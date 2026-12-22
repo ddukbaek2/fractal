@@ -3,6 +3,8 @@
 typedef signed long long i64;
 typedef unsigned long long u64;
 typedef unsigned int u32;
+typedef u64 __attribute__((may_alias)) any64; /* memory that changes its type */
+typedef void *__attribute__((may_alias)) anyptr;
 typedef struct { const char *p; i64 n; } str;
 
 #define RT_REGION (1ull << 32)
@@ -148,13 +150,14 @@ struct rt_obj { rt_obj *parent, *child, *next, *prev; u32 gen; unsigned char cls
 typedef struct { rt_obj *p; u64 gen; } ref; /* what a field or an element holds */
 typedef struct { rt_obj h; char *n, *p, *cap; int cls; } rt_list; /* n and cap are numbers kept as pointers so that writing an int element cannot change them */
 static char *hp_base, *hp_top, *hp_end;
-static void *hp_free[2][40];
+static void *hp_free[2][96];
 
-static int hp_class(u64 n) { int c = 5; while ((1ull << c) < n) c++; return c; }
-static void *hp_alloc(int obj, int c) {
-  void *r = hp_free[obj][c];
-  if (r) { hp_free[obj][c] = obj ? (void *)((rt_obj *)r)->next : *(void **)r; return r; }
-  u64 n = 1ull << c;
+/* sizes: steps of 16 bytes up to 1024, then powers of two */
+static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 15) / 16) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 64; }
+static inline u64 hp_size(int c) { return c < 64 ? ((u64)c + 1) * 16 : 2048ull << (c - 64); }
+__attribute__((noinline)) static void *hp_more(int c) {
+  void *r;
+  u64 n = hp_size(c);
   if ((u64)(hp_end - hp_top) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull;
     if ((u64)(hp_end - hp_base) + more > HP_REGION || !os_commit(hp_end, more)) rt_stop("program", "out of memory");
@@ -164,7 +167,13 @@ static void *hp_alloc(int obj, int c) {
   hp_top += n;
   return r;
 }
-static void hp_raw_free(void *p, int c) { *(void **)p = hp_free[0][c]; hp_free[0][c] = p; }
+static inline void *hp_alloc(int obj, int c) {
+  void *r = hp_free[obj][c];
+  if (__builtin_expect(!r, 0)) return hp_more(c);
+  hp_free[obj][c] = obj ? (void *)((rt_obj *)r)->next : *(anyptr *)r;
+  return r;
+}
+static void hp_raw_free(void *p, int c) { *(anyptr *)p = hp_free[0][c]; hp_free[0][c] = p; }
 
 static inline void rt_attach(rt_obj *to, rt_obj *o) {
   o->parent = to;
@@ -178,10 +187,10 @@ static inline void rt_detach(rt_obj *o) {
   if (o->next) o->next->prev = o->prev;
   o->parent = o->next = o->prev = 0;
 }
-__attribute__((returns_nonnull, noinline)) static void *rt_new(rt_obj *block, u64 size) {
+__attribute__((returns_nonnull)) static inline void *rt_new(rt_obj *block, u64 size) {
   int c = hp_class(size);
   rt_obj *o = hp_alloc(1, c);
-  u64 *w = (u64 *)(o + 1);
+  any64 *w = (any64 *)(o + 1);
   for (u64 i = 0; i < (size - sizeof(rt_obj)) / 8; i++) w[i] = 0;
   o->cls = (unsigned char)c;
   o->kind = 0;
@@ -253,9 +262,15 @@ __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   if (l->p) hp_raw_free(l->p, l->cls);
   l->p = p;
   l->cls = c;
-  l->cap = (char *)((1ull << c) / elem);
+  l->cap = (char *)(hp_size(c) / elem);
 }
 #define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), (u64)(l)->n + 1); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
+/* room for a list whose length is known before it is filled */
+static void rt_room(rt_list *l, u64 elem, i64 n, const char *w) {
+  if (n <= 0) return;
+  if ((u64)n > HP_REGION / 16) rt_stop(w, "out of memory");
+  rt_grow(l, elem, (u64)n);
+}
 static inline void rt_at(const rt_list *l, i64 i, const char *w) { if (__builtin_expect((u64)i >= (u64)l->n, 0)) rt_stop(w, "index out of range"); }
 
 /* ---------- numbers ---------- */

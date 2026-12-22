@@ -231,6 +231,7 @@ struct Node {
   char *s, *fmt, **names;
   int64_t v;
   double f;
+  bool safe;    /* an index already proven to be in range */
   bool escapes; /* a loop body that gives text or an object to an outer variable */
   /* filled by check */
   Type *t;
@@ -1179,6 +1180,7 @@ static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_LIST || n->k == 
 static char *object(Node *n) { char *v = gen(n); if (!sure(n)) line("rt_some(%s, %s);", v, where(n)); return v; }
 static char *place(Node *n) { /* a field or element, checked, ready to read or write */
   if (n->k == N_FIELD) return fmt("%s->f_%s", object(n->a), n->s);
+  if (n->safe) { char *v = gen(n->a); return fmt("((%s *)%s->p)[%s]", stype(n->t), v, gen(n->b)); }
   char *l = object(n->a), *i = gen(n->b);
   line("rt_at(%s, %s, %s);", l, i, where(n));
   return fmt("((%s *)%s->p)[%s]", stype(n->t), l, i);
@@ -1191,15 +1193,15 @@ static char *open_for(char *name, Node *src, Type *of, Node *at) { /* opens a C 
   int id = temps++;
   if (src->k == N_RANGE) {
     char *a = temp(&t_int, gen(src->a)), *b = temp(&t_int, gen(src->b));
-    line("for (i64 i%d = %s; i%d < %s; i%d++) {", id, a, id, b, id);
+    line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, a, id, b, id);
     level++;
-    line("%s = i%d;", name, id);
+    line("%s = at%d;", name, id);
     return 0;
   }
   char *l = temp(src->t, object(src));
-  line("for (i64 i%d = 0; i%d < (i64)%s->n; i%d++) {", id, id, l, id);
+  line("for (i64 at%d = 0; at%d < (i64)%s->n; at%d++) {", id, id, l, id);
   level++;
-  line("%s = %s;", name, loaded(fmt("((%s *)%s->p)[i%d]", stype(of), l, id), of, at));
+  line("%s = %s;", name, loaded(fmt("((%s *)%s->p)[at%d]", stype(of), l, id), of, at));
   return l;
 }
 static char *gen_call(Node *n) {
@@ -1302,14 +1304,27 @@ static char *gen(Node *n) {
   case N_COMP: {
     char *l = temp(n->t, fmt("rt_list_new(%s)", owner_block()));
     Type *of = real(real(n->t)->of);
-    open_for(var(n->slot), n->b, element(n->b), n);
+    bool known = n->b->k == N_RANGE && !n->c;
+    char *va = 0, *vb = 0, *nth = 0;
+    if (known) {
+      va = temp(&t_int, gen(n->b->a));
+      vb = temp(&t_int, gen(n->b->b));
+      line("rt_room(%s, sizeof(%s), %s < %s ? (i64)((u64)%s - (u64)%s) : 0, %s);", l, stype(of), va, vb, vb, va, where(n));
+      int id = temps++;
+      line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, va, id, vb, id);
+      level++;
+      line("%s = at%d;", var(n->slot), id);
+      nth = fmt("(at%d - %s)", id, va);
+    } else open_for(var(n->slot), n->b, element(n->b), n);
     if (n->c) { line("if (%s) {", gen(n->c)); level++; }
     char *v = temp(of, gen(n->a)), *k = fmt("t%d", temps++);
     line("%s %s = %s;", stype(of), k, stored(v, of, l));
-    line("RT_ADD(%s, %s, %s);", stype(of), l, k);
+    if (known) line("((%s *)%s->p)[%s] = %s;", stype(of), l, nth, k);
+    else line("RT_ADD(%s, %s, %s);", stype(of), l, k);
     if (n->c) { level--; line("}"); }
     level--;
     line("}");
+    if (known) line("%s->n = (char *)(%s < %s ? (u64)%s - (u64)%s : 0);", l, va, vb, vb, va);
     return l;
   }
   case N_BUILD: {
@@ -1385,6 +1400,77 @@ static bool makes(Node *n) { /* could this code make text or objects? */
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;
   return makes(n->a) || makes(n->b) || makes(n->c);
 }
+/* Range checks leave inner loops: for j in a..b, every index of the form j, x + j, x - ... + j is checked once
+   before the loop. If all of them stay in range the loop runs without checks, otherwise the checked loop runs. */
+static bool sets(Node *n, const char *name) { /* could running n change the variable, or the length of any list? */
+  if (!n) return false;
+  if (n->k == N_SET && n->a->k == N_NAME && eq(n->a->s, name)) return true;
+  if ((n->k == N_FOR || n->k == N_COMP) && eq(n->s, name)) return true;
+  if (n->k == N_CALL && (n->inst || n->v == B_PUSH)) return true;
+  for (int i = 0; i < n->n; i++) if (sets(n->kids[i], name)) return true;
+  return sets(n->a, name) || sets(n->b, name) || sets(n->c, name);
+}
+static bool inner(Node *n) { /* no loops inside */
+  if (!n) return true;
+  if (n->k == N_FOR || n->k == N_WHILE || n->k == N_COMP) return false;
+  for (int i = 0; i < n->n; i++) if (!inner(n->kids[i])) return false;
+  return inner(n->a) && inner(n->b) && inner(n->c);
+}
+static bool fixed(Node *n, Node *body, const char *name) { /* a whole number that stays the same during the loop */
+  if (n->k == N_INT) return true;
+  if (n->k == N_NAME) return !n->value && real(n->t)->k == T_INT && !eq(n->s, name) && !sets(body, n->s);
+  return n->k == N_BIN && strchr("+-*", n->s[0]) && real(n->t)->k == T_INT && fixed(n->a, body, name) && fixed(n->b, body, name);
+}
+static bool moves(Node *n, Node *body, const char *name) { /* name, or name plus or minus something fixed */
+  if (n->k == N_NAME) return eq(n->s, name);
+  if (n->k != N_BIN) return false;
+  if (eq(n->s, "+")) return (moves(n->a, body, name) && fixed(n->b, body, name)) || (fixed(n->a, body, name) && moves(n->b, body, name));
+  return eq(n->s, "-") && moves(n->a, body, name) && fixed(n->b, body, name);
+}
+static void find_indexes(Node *n, Node *loop, Node ***out, int *count) {
+  if (!n) return;
+  if (n->k == N_INDEX && n->a->k == N_NAME && !n->a->value && !sets(loop->b, n->a->s) && !eq(n->a->s, loop->s) && moves(n->b, loop->b, loop->s)) ADD(*out, *count, n);
+  for (int i = 0; i < n->n; i++) find_indexes(n->kids[i], loop, out, count);
+  find_indexes(n->a, loop, out, count);
+  find_indexes(n->b, loop, out, count);
+  find_indexes(n->c, loop, out, count);
+}
+static void gen_for(Node *n) {
+  open_for(var(n->slot), n->a, element(n->a), n);
+  gen_body(n->b, makes(n->b) && !n->escapes);
+  level--;
+  line("}");
+}
+static void gen_loop(Node *n) {
+  Node **x = 0;
+  int count = 0;
+  if (n->a->k == N_RANGE && inner(n->b) && !sets(n->b, n->s)) find_indexes(n->b, n, &x, &count);
+  if (!count) { gen_for(n); return; }
+  char *va = temp(&t_int, gen(n->a->a)), *vb = temp(&t_int, gen(n->a->b));
+  char *ok = temp(&t_bool, "1"), *name = var(n->slot);
+  for (int i = 0; i < count; i++) {
+    char *l = gen(x[i]->a);
+    line("%s = %s;", name, va);
+    char *lo = temp(&t_int, gen(x[i]->b));
+    line("%s = (i64)((u64)%s - 1);", name, vb);
+    char *hi = temp(&t_int, gen(x[i]->b));
+    line("%s = %s && %s && %s >= 0 && %s >= %s && %s < (i64)%s->n;", ok, ok, l, lo, hi, lo, hi, l);
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    line(pass ? "} else {" : "if (%s && %s < %s) {", ok, va, vb);
+    level++;
+    for (int i = 0; i < count; i++) x[i]->safe = !pass;
+    int id = temps++;
+    line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, va, id, vb, id);
+    level++;
+    line("%s = at%d;", name, id);
+    gen_body(n->b, makes(n->b) && !n->escapes);
+    level--;
+    line("}");
+    level--;
+  }
+  line("}");
+}
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
@@ -1397,8 +1483,8 @@ static void gen_statement(Node *n) {
       Node *o = n->a;
       if (o->k == N_FIELD) { char *w = object(o->a); line("%s->f_%s = %s;", w, o->s, stored(v, o->t, w)); }
       else {
-        char *l = object(o->a), *i = gen(o->b);
-        line("rt_at(%s, %s, %s);", l, i, where(o));
+        char *l = o->safe ? gen(o->a) : object(o->a), *i = gen(o->b);
+        if (!o->safe) line("rt_at(%s, %s, %s);", l, i, where(o));
         line("((%s *)%s->p)[%s] = %s;", stype(o->t), l, i, stored(v, o->t, l));
       }
     }
@@ -1440,12 +1526,7 @@ static void gen_statement(Node *n) {
     level--;
     line("}");
     break;
-  case N_FOR:
-    open_for(var(n->slot), n->a, element(n->a), n);
-    gen_body(n->b, makes(n->b) && !n->escapes);
-    level--;
-    line("}");
-    break;
+  case N_FOR: gen_loop(n); break;
   case N_BREAK: close_scopes(loop_scope); line("break;"); break;
   case N_RETURN: {
     Type *t = real(I->rt);
@@ -1743,7 +1824,7 @@ int main(int argc, char **argv) {
     link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console \"%s\"", arm ? "aarch64" : "x86_64", lib);
   } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
   else link = fmt("--target=%s-linux-gnu -fuse-ld=lld -static", arm ? "aarch64" : "x86_64");
-  int r = run(fmt("\"%s/clang\" -std=gnu11 %s -w -ffreestanding %s -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O2" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
+  int r = run(fmt("\"%s/clang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O2" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
   if (win) { remove(fmt("%s/build/kernel32.def", full)); remove(fmt("%s/build/kernel32.lib", full)); }
   if (r) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
   if (!keep) remove(c);
