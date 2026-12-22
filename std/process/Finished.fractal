@@ -1,0 +1,5 @@
+struct Finished{
+int code;
+string output;
+string errors;
+}

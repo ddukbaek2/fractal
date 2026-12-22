@@ -1196,7 +1196,8 @@ int main(int argc, char **argv) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
             "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
             "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
-            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n", f);
+            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n"
+            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\n", f);
       fclose(f);
     }
     if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;

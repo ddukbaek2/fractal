@@ -101,6 +101,8 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
   {"inner.wall_clock", B_SIGN, 0, "i:", "os_date()"},
   {"inner.system_offset", B_SIGN, 1, "i?:i", "os_offset($1)"},
+  {"inner.run", B_SIGN, 4, "S?:sSss", "rt_program($1, $2, $3, $4, @)"},
+  {"inner.platform", B_SIGN, 0, "i:", "OS_PLATFORM"},
   {"inner.random_bytes", B_SIGN, 1, "B:i", "rt_random_bytes($1)"},
   {"foreign.pointer", B_POINTER, 1},
   {"foreign.size", B_SIZE, 1},

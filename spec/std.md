@@ -1,4 +1,4 @@
-# Fractal std 0.0.30
+# Fractal std 0.0.31
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -46,6 +46,13 @@ Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path
 Result<bool,IoError> write(path,s) write_bytes(path,b) (make the folders they need)
 Result<string[],IoError> list(folder) (full paths, sorted)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
 enum IoError{NotFound,Denied,End (no more input),Other(string message)}
+
+## process
+Result<Finished,IoError> run(program,arguments)   process.run("git",["status","--short"]): waits for it. a program that ends with an error is Ok too: see code
+Result<Finished,IoError> run_with(program,arguments,folder,input)   folder where it runs, input what it reads. null: here, nothing
+Finished: int code   string output   string errors
+every argument arrives as it is: never quote. there is no shell: for pipes and * write process.run("sh",["-c",line])
+Platform platform()   enum Platform{Windows,Linux,Mac}
 
 ## time
 Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)

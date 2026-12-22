@@ -591,3 +591,23 @@ return 0;
 enum Mood{Good,Bad
 int points(){return 1;}
 }
+=== write process.run("git",["status"])
+int main(){
+os.system("git status");
+return 0;
+}
+=== used null
+int main(){
+match(process.run("sh",["-c",null])){Ok(x){}Err(e){}}
+return 0;
+}
+=== main.fractal:2:26: error: arguments needs string[] but this is string
+int main(){
+match(process.run("git","status")){Ok(x){}Err(e){}}
+return 0;
+}
+=== this Result is ignored: match on it, or write try
+int main(){
+process.run("git",["status"]);
+return 0;
+}

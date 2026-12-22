@@ -1,0 +1,38 @@
+string shell(string line){
+match(process.run("sh",["-c",line])){
+Ok(ran){
+return $"{ran.code}|{ran.output}|{ran.errors}";
+}
+Err(e){return $"{e}";}
+}
+}
+test shell("echo hi")=="0|hi\n|";
+test shell("echo oops >&2;exit 7")=="7||oops\n";
+test shell("printf 'a\\377b'").starts("0|a");
+test shell("cat")=="0||";
+test{missing=false;match(process.run("no_such_program_here",[])){Ok(ran){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{missing=false;match(process.run("./no/such/program",["a"])){Ok(ran){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{texts=["a b","","\"q\"","back\\","\\\"","tab\there","%PATH%","한글 é","*","$HOME","new\nline","'"];
+arguments=["-c","for a in \"$@\";do printf '%s\\001' \"$a\";done","x"].concatenate(texts);
+same=false;
+match(process.run("sh",arguments)){Ok(ran){same=ran.output.split("\u{1}")==texts.concatenate([""]);}Err(e){}}
+same;}
+test{big=["0123456789abcdef" for i in 0..100000].join("\n");
+same=false;
+match(process.run_with("cat",[],null,big)){Ok(ran){same=ran.output==big&&ran.errors=="";}Err(e){}}
+same;}
+test{big=["0123456789abcdef" for i in 0..100000].join("\n");
+fine=false;
+match(process.run_with("sh",["-c","exit 3"],null,big)){Ok(ran){fine=ran.code==3;}Err(e){}}
+fine;}
+test{found=false;match(process.run_with("sh",["-c","ls"],"tests/library/programs",null)){Ok(ran){found=ran.output.contains("shell.fractal");}Err(e){found=false;}}found||!file.exists("tests/library/programs");}
+test{missing=false;match(process.run_with("sh",["-c","ls"],"no/such/folder",null)){Ok(ran){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{noise="i=0;while [ $i -lt 20000 ];do echo $i;echo $i >&2;i=$((i+1));done";
+fine=false;
+match(process.run("sh",["-c",noise])){Ok(ran){fine=ran.output==ran.errors&&ran.output.lines().length()==20000;}Err(e){fine=false;}}
+fine;}
+test{tasks=[spawn shell($"echo {i}") for i in 0..20];
+fine=true;
+for(i in 0..20){if(tasks[i].join()!=$"0|{i}\n|"){fine=false;}}
+fine;}
+test process.platform()!=null;
