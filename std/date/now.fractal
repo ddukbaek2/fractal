@@ -1,0 +1,5 @@
+Date now(){
+nanoseconds=inner.wall_clock();
+seconds=nanoseconds/1000000000;
+return inner.date_from(seconds,nanoseconds%1000000000,inner.local_offset(seconds));
+}

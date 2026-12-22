@@ -1,0 +1,37 @@
+int[] rolls(Random dice,int sides,int count){
+counts=[0 for i in 0..sides];
+for(i in 0..count){
+side=dice.below(sides);
+counts[side]=counts[side]+1;
+}
+return counts;
+}
+test{dice=random.from_seed(1234567);
+[dice.next() for i in 0..5]==[6457827717110365317,3203168211198807973,-8629252141511181193,4593380528125082431,-2037821214251327795];}
+test{a=random.from_seed(7);
+b=random.from_seed(7);
+c=random.from_seed(8);
+same=rolls(a,1000,5000);
+same==rolls(b,1000,5000)&&same!=rolls(c,1000,5000);}
+test{counts=rolls(random.from_system(),6,60000);
+counts.sum()==60000&&counts.minimum()>9000&&counts.maximum()<11000;}
+test{dice=random.from_system();
+numbers=[dice.fraction() for i in 0..10000];
+numbers.minimum()>=0.0&&numbers.maximum()<1.0&&math.absolute(numbers.sum()/10000.0-0.5)<0.02;}
+test{dice=random.from_seed(1);
+dice.below(1)==0&&dice.below(0x7FFFFFFFFFFFFFFF)>=0;}
+test{dice=random.from_seed(5);
+cards=[i for i in 0..52];
+dice.shuffle(cards);
+mixed=cards!=[i for i in 0..52];
+cards.sort();
+mixed&&cards==[i for i in 0..52];}
+test{dice=random.from_seed(5);
+names=["a","b","c"];
+picked=Set();
+for(i in 0..100){picked.add(dice.pick(names));}
+picked.length()==3;}
+test{a=random.secret(32);
+b=random.secret(32);
+a.length()==32&&a!=b&&random.secret(0).length()==0;}
+test random.from_system().next()!=random.from_system().next();

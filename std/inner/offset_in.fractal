@@ -1,0 +1,26 @@
+int offset_in(string text){
+if(text==""||text=="Z"||text=="z"){
+return 0;
+}
+minutes=null;
+hours=inner.digits(text,1,2);
+if(text.length()==6&&text[3..4]==":"){
+minutes=inner.digits(text,4,2);
+}
+if(text.length()==5){
+minutes=inner.digits(text,3,2);
+}
+if(text.length()==3){
+minutes=0;
+}
+if(hours==null||minutes==null||minutes>59||hours>23){
+return null;
+}
+if(text.starts("+")){
+return hours*60+minutes;
+}
+if(text.starts("-")){
+return -(hours*60+minutes);
+}
+return null;
+}

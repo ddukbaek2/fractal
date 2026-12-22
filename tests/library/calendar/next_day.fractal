@@ -1,0 +1,23 @@
+Date next_day(Date day){
+return day.add_days(1);
+}
+test date.at(2026,12,22).text()=="2026-12-22T00:00:00Z";
+test date.at(2026,12,22).unix()==1797897600;
+test date.at(1970,1,1).unix()==0&&date.at(1,1,1).unix()==-62135596800&&date.at(9999,12,31).unix()==253402214400;
+test date.from_unix(1797897600)==date.at(2026,12,22);
+test date.from_unix(-1).text()=="1969-12-31T23:59:59Z";
+test next_day(date.at(2024,2,28)).day==29&&next_day(date.at(2023,2,28)).month==3&&next_day(date.at(2026,12,31)).text()=="2027-01-01T00:00:00Z";
+test date.at(2026,12,22).weekday()==2&&date.at(2000,1,1).weekday()==6&&date.at(1970,1,4).weekday()==7;
+test date.at(2024,12,31).day_of_year()==366&&date.at(2023,3,1).day_of_year()==60;
+test date.at(2026,1,31).add_months(1).text()=="2026-02-28T00:00:00Z"&&date.at(2026,1,31).add_months(-2).text()=="2025-11-30T00:00:00Z"&&date.at(2026,11,5).add_months(14).text()=="2028-01-05T00:00:00Z";
+test date.days_in_month(1900,2)==28&&date.days_in_month(2000,2)==29&&date.days_in_month(2026,4)==30;
+test{day=date.at(1,1,1);
+good=true;
+count=0;
+while(day.year<2500){
+next=date.from_unix(day.unix()+86400*17);
+good=good&&next.unix()==day.unix()+86400*17&&next.weekday()==(day.weekday()+2)%7+1;
+day=next;
+count=count+1;
+}
+good&&count>50000;}

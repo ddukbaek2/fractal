@@ -1,0 +1,17 @@
+Date date_from(int unix,int nanosecond,int offset)where unix+offset*60>=-62135596800&&unix+offset*60<253402300800{
+seconds=unix+offset*60+62162035200;
+days=seconds/86400;
+rest=seconds%86400;
+era=days/146097;
+day=days%146097;
+year=(day-day/1460+day/36524-day/146096)/365;
+day=day-(year*365+year/4-year/100);
+m=(day*5+2)/153;
+month=m+3;
+year=year+era*400;
+if(m>=10){
+month=m-9;
+year=year+1;
+}
+return Date(year:year,month:month,day:day-(m*153+2)/5+1,hour:rest/3600,minute:rest/60%60,second:rest%60,nanosecond:nanosecond,offset:offset);
+}

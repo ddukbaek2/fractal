@@ -1,0 +1,12 @@
+struct Meeting{string title;Date start;Date[] others;}
+test{meeting=Meeting(title:"a",start:date.at(2026,2,3).add(time.seconds(90)),others:[date.parse("2020-01-01T10:00:00.5+09:00"),null]);
+text=meeting.json();
+same=false;
+match(Meeting.from_json(text)){Ok(again){same=again.others.length()==1&&again==meeting;}Err(e){same=e=="line 1: others[1]: expected a date but found null";}}
+same&&text=="{\"title\":\"a\",\"start\":\"2026-02-03T00:01:30Z\",\"others\":[\"2020-01-01T10:00:00.5+09:00\",null]}";}
+test{same=false;
+match(Meeting.from_json("{\"title\":null,\"start\":\"2026-02-03\",\"others\":[\"2020-01-01T10:00:00.5+09:00\"]}")){Ok(meeting){same=meeting.start.day==3&&meeting.others[0].offset==540&&meeting.title==null;}Err(e){io.print(e);}}
+same;}
+test{found="";
+match(Meeting.from_json("{\"start\":\"2026-02-30\"}")){Ok(meeting){}Err(e){found=e;}}
+found=="line 1: start: expected a date like 2026-12-31T23:59:59Z but found \"2026-02-30\"";}

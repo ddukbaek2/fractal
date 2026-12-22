@@ -1,0 +1,37 @@
+int zone_offset(u8[] zone,int second){
+if(zone.length()<44||zone.i32_be(0)!=0x545A6966){
+return 0;
+}
+start=0;
+size=4;
+if(zone[4]>=50){
+start=44+zone.i32_be(32)*5+zone.i32_be(36)*6+zone.i32_be(40)+zone.i32_be(28)*8+zone.i32_be(24)+zone.i32_be(20);
+size=8;
+}
+times=zone.i32_be(start+32);
+kinds=zone.i32_be(start+36);
+data=start+44;
+found=0;
+for(i in 0..times){
+time=0;
+if(size==8){
+time=zone.i64_be(data+i*8);
+}else{
+time=zone.i32_be(data+i*4);
+}
+if(time<=second){
+found=i+1;
+}
+}
+kind=0;
+if(found>0){
+kind=zone[data+times*size+found-1];
+}
+if(found==times&&size==8){
+rule=zone[data+times*9+kinds*6+zone.i32_be(start+40)+zone.i32_be(start+28)*12+zone.i32_be(start+24)+zone.i32_be(start+20)..].text();
+if(rule!=null&&rule.trim()!=""){
+return inner.rule_offset(rule.trim(),second);
+}
+}
+return zone.i32_be(data+times*(size+1)+kind*6);
+}

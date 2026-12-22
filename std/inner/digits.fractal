@@ -1,0 +1,13 @@
+int digits(string text,int at,int count){
+if(at+count>text.length()){
+return null;
+}
+value=0;
+for(byte in text[at..at+count].bytes()){
+if(byte<48||byte>57){
+return null;
+}
+value=value*10+byte-48;
+}
+return value;
+}

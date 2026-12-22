@@ -834,9 +834,75 @@ static bool on_objects(const char *name) { /* library functions that belong to a
   static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "task.", "channel.", "pointer.", 0};
   if (eq(name, "char.from_code")) return false;
   for (int i = 0; spaces[i]; i++) if (!strncmp(name, spaces[i], strlen(spaces[i]))) return true;
-  return eq(name, "clone") || eq(name, "hash") || eq(name, "compare");
+  return eq(name, "clone") || eq(name, "hash") || eq(name, "compare") || eq(name, "json");
+}
+static void other_name(Node *n, char *space) { /* functions that other languages have under another name: how the same is written here */
+  static const char *known_[][2] = {
+    {"stringify", "write x.json()"}, {"dumps", "write x.json()"}, {"to_json", "write x.json()"}, {"toJson", "write x.json()"}, {"toJSON", "write x.json()"}, {"ToJson", "write x.json()"}, {"serialize", "write x.json()"}, {"Serialize", "write x.json()"},
+    {"loads", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"deserialize", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"Deserialize", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"fromJson", "write Enemy.from_json(text)"}, {"FromJson", "write Enemy.from_json(text)"}, {"parse_json", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"},
+    {"randint", "write dice=random.from_system(); and then 1+dice.below(6)"}, {"rand", "write dice=random.from_system(); and then dice.below(6) or dice.fraction()"}, {"randrange", "write dice=random.from_system(); and then dice.below(6)"}, {"nextInt", "write dice=random.from_system(); and then dice.below(6)"}, {"next_int", "write dice=random.from_system(); and then dice.below(6)"}, {"random", "write dice=random.from_system(); and then dice.below(6) or dice.fraction()"}, {"uniform", "write dice=random.from_system(); and then dice.fraction()"}, {"choice", "write dice=random.from_system(); and then dice.pick(xs)"}, {"seed", "write dice=random.from_seed(5);"},
+    {"shuffle", "write dice=random.from_system(); and then dice.shuffle(xs);"},
+    {"today", "write date.now()"}, {"utcnow", "write date.now().utc()"}, {"strftime", "write date.text() or $\"{date.year}-{date.month:D2}\""}, {"strptime", "write date.parse(text)"}, {"isoformat", "write date.text()"}, {"toISOString", "write date.text()"}, {"timestamp", "write date.unix()"}, {"getTime", "write date.unix()"}, {"fromtimestamp", "write date.from_unix(seconds)"}};
+  char *last = space ? strrchr(space, '.') ? strrchr(space, '.') + 1 : space : "";
+  if (eq(n->s, "parse") && space) {
+    if (eq(last, "int") || eq(last, "float")) fail(F, n->at, "write text.parse_%s()", last);
+    if (!eq(last, "Date") && !eq(last, "date") && !eq(last, "datetime")) fail(F, n->at, "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known");
+  }
+  for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (eq(n->s, known_[i][0])) fail(F, n->at, "%s is not a function here: %s", n->s, known_[i][1]);
+}
+static bool is_json(Type *t) { t = real(t); return t->k == T_ENUM && t->def->f->lib && eq(t->def->name, "Json"); }
+static bool is_date(Type *t) { t = core(t); return t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date"); }
+static Inst *date_json(Type *t, int at, bool reads) { /* a Date is a text in JSON: Date.text writes it, inner.date_into reads it */
+  Def *d = reads ? find_def(&library_file, at, "inner.date_into", D_FUNCTION, D_FUNCTION) : member_of(core(t)->def, "text");
+  Type **pt = need(2 * sizeof *pt);
+  pt[0] = core(t);
+  pt[1] = &t_text;
+  return instance(d, pt, 0, false);
+}
+static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what) { /* can values of this type be written as JSON, or be read from it? */
+  t = core(bare(core(t)));
+  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a Channel" : t->k == T_RESULT ? "is a Result" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
+  if (no) fail(F, n->at, "%s %s: it has no JSON", what, no);
+  if (is_json(t)) return;
+  if (is_date(t)) { date_json(t, n->at, reads); return; }
+  if (t->k == T_MAP) {
+    Type *key = core(bare(core(t->key)));
+    if (key->k != T_TEXT && key->k != T_INT && key->k != T_CHAR && key->k != T_BOOL && !(key->k == T_ENUM && !key->def->data)) fail(F, n->at, "%s has %s as keys: in JSON a key is a string, int, char, bool or a case without values", what, tname(key));
+  }
+  if (t->k == T_LIST || t->k == T_SET || t->k == T_MAP) { has_json(t->of, n, reads, seen, count, fmt("what stands in %s", what)); return; }
+  if (t->k != T_STRUCT && t->k != T_ENUM) return;
+  Def *d = t->def;
+  for (int i = 0; i < *count; i++) if ((*seen)[i] == d) return;
+  ADD(*seen, *count, d);
+  if (from_foreign(d, "CStruct")) fail(F, n->at, "%s is a struct of C: it has no JSON", d->name);
+  if (reads && t->k == T_STRUCT && needs_more(d)) fail(F, n->at, "%s cannot be built: a function in it has no body yet", d->name);
+  for (int i = 0; i < d->nfields; i++) {
+    Field *f = &d->fields[i];
+    for (int j = 0; t->k == T_ENUM && j < f->nsub; j++) {
+      if (reads && plain(f->sub[j].t)) { f->sub[j].t = maybe(f->sub[j].t); dirty = true; } /* it can be missing */
+      has_json(f->sub[j].t, n, reads, seen, count, fmt("%s.%s", f->name, f->sub[j].name));
+    }
+    if (t->k != T_STRUCT) continue;
+    if (reads && plain(f->t)) { f->t = maybe(f->t); dirty = true; }
+    if (reads && d->nkept) field_in_all(n, d, f);
+    has_json(f->t, n, reads, seen, count, fmt("%s.%s", d->name, f->name));
+  }
+  if (!reads && t->k == T_STRUCT) for (int i = 0; i < d->nkept; i++) has_json(&d->kept[i]->type, n, reads, seen, count, d->kept[i]->name);
+}
+static Type *check_from_json(Node *n) {
+  Type *t = new_type(T_RESULT);
+  Def **seen = 0;
+  int count = 0;
+  t->of = type_of(F, n->te);
+  t->key = &t_text;
+  value(&n->kids[0]);
+  only(n->kids[0], &t_text);
+  has_json(t->of, n, true, &seen, &count, tname(t->of));
+  made_by(t, n);
+  return t;
 }
 static Type *check_call(Node *n) {
+  if (n->te) return check_from_json(n);
   char *out = 0, *from = n->a && !n->fmt ? path_text(n->a) : 0;
   if (n->foreign || (from && !n->i)) {
     Def *c_ = c_function(n, from ? fmt("%s.%s", from, n->s) : 0);
@@ -880,6 +946,8 @@ static Type *check_call(Node *n) {
       if (!f && built(F, n->s) >= 0) return check_built(n, built(F, n->s));
       if (!f || core(f->t)->k != T_FN) {
         if (find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION)) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
+        if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date") && (eq(n->s, "format") || eq(n->s, "ToString"))) fail(F, n->at, "write x.text(), or the parts: $\"{x.year}-{x.month:D2}-{x.day:D2}\"");
+        other_name(n, 0);
         fail(F, n->at, "%s has no function %s%s", tname(t), n->s, names_of(t->def, true));
       }
       Node *g = node(0, N_FIELD, n->at);
@@ -892,7 +960,7 @@ static Type *check_call(Node *n) {
       memmove(n->names, n->names + 1, sizeof *n->names * (size_t)n->n);
     } else {
       const char *space = space_of(t);
-      char *name = eq(n->s, "clone") || eq(n->s, "hash") || eq(n->s, "compare") ? n->s : fmt("%s.%s", space ? space : "?", n->s);
+      char *name = eq(n->s, "clone") || eq(n->s, "hash") || eq(n->s, "compare") || eq(n->s, "json") ? n->s : fmt("%s.%s", space ? space : "?", n->s);
       if (t->k == T_NULL) fail(F, n->at, "null is used here");
       int b = built(F, name);
       if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
@@ -902,6 +970,7 @@ static Type *check_call(Node *n) {
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+      if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
     }
   }
@@ -920,6 +989,7 @@ static Type *check_call(Node *n) {
   if (b >= 0) return check_built(n, b);
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
+  if (!d) other_name(n, out);
   if (!d && library_name(F, n->s)) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
   if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);

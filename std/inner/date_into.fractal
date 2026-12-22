@@ -1,0 +1,15 @@
+bool date_into(Date to,string text){
+found=date.parse(text);
+if(found==null){
+return false;
+}
+to.year=found.year;
+to.month=found.month;
+to.day=found.day;
+to.hour=found.hour;
+to.minute=found.minute;
+to.second=found.second;
+to.nanosecond=found.nanosecond;
+to.offset=found.offset;
+return true;
+}

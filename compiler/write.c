@@ -469,6 +469,7 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   put(&bodies, b.p);
 }
 static char *gen_call(Node *n) {
+  if (n->te) { char *text = temp(&t_text, as(n->kids[0], &t_text)); return temp(n->t, fmt("%s(%s)", helper(H_FROM, n->t, 0), text)); }
   if (n->foreign) return gen_foreign(n);
   if (n->inst) return gen_inst(n);
   if (n->v) return gen_built(n);
@@ -1085,7 +1086,8 @@ static void compile_function(Inst *in) {
   put(&head, ")");
   for (int i = 0; i <= d->nfields; i++) {
     Node *w = i < d->nfields ? d->fields[i].where : d->where;
-    if (w) line("if (!%s) rt_stop(at, \"a where of %s is false\");", gen(w), d->name);
+    if (w && d->limits) line("if (!%s) { if (at != rt_asks) rt_stop(at, \"a where of %s is false\"); rt_refused = 1; }", gen(w), d->name);
+    else if (w) line("if (!%s) rt_stop(at, \"a where of %s is false\");", gen(w), d->name);
   }
   gen_block(d->body);
   if (!done) { own_line(1, "rt_block_end(own1);"); if (keeps_text) line("rt_top = mark0;"); }

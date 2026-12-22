@@ -1,0 +1,11 @@
+struct Wolf from Beast{string pack;}
+test{beasts=[Beast(hp:1),Wolf(hp:2,pack:"p")];
+beasts.json()=="[{\"hp\":1},{\"hp\":2,\"pack\":\"p\"}]";}
+test{found=false;
+match(Beast[].from_json("[{\"hp\":1},{\"hp\":null,\"pack\":\"p\"}]")){Ok(beasts){
+beasts.push(Wolf(hp:3,pack:"q"));
+found=beasts.length()==3&&beasts[1].hp==null&&beasts[2].json()=="{\"hp\":3,\"pack\":\"q\"}";}Err(e){io.print(e);}}
+found;}
+test{wolf=null;
+match(Wolf.from_json("{\"pack\":\"p\"}")){Ok(w){wolf=w;}Err(e){io.print(e);}}
+wolf.pack=="p"&&wolf.hp==null;}

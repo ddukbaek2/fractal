@@ -1,0 +1,26 @@
+int rule_offset(string rule,int second){
+reader=inner.Reader(text:rule,place:0);
+reader.skip_name();
+standard=-reader.seconds();
+if(reader.next()==""){
+return standard;
+}
+reader.skip_name();
+summer=standard+3600;
+if(reader.next()!=","&&reader.next()!=""){
+summer=-reader.seconds();
+}
+year=inner.date_from(second+standard,0,0).year;
+start=inner.rule_moment(reader,year)-standard;
+end=inner.rule_moment(reader,year)-summer;
+if(start<end){
+if(second>=start&&second<end){
+return summer;
+}
+return standard;
+}
+if(second>=end&&second<start){
+return standard;
+}
+return summer;
+}

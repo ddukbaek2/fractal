@@ -516,3 +516,78 @@ return task.join();
 int work(Channel<int> c){
 return c.receive()+1;
 }
+=== write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known
+int main(){
+x=JSON.parse("{}");
+return 0;
+}
+=== main.fractal:2:14: error: to_json is not a function here: write x.json()
+int main(){
+s=Enemy(hp:1).to_json();
+return 0;
+}
+--- Enemy.fractal
+struct Enemy{int hp;}
+=== write the type in front: Enemy.from_json(text)
+int main(){
+text="{}";
+x=text.from_json();
+return 0;
+}
+=== Enemy.think is a function: it has no JSON
+int main(){
+x=Enemy.from_json("{}");
+return 0;
+}
+--- Enemy.fractal
+struct Enemy{int hp;int(int) think;}
+=== in JSON a key is a string, int, char, bool or a case without values
+int main(){
+match(Map<Enemy,int>.from_json("{}")){Ok(x){}Err(e){}}
+return 0;
+}
+--- Enemy.fractal
+struct Enemy{int hp;}
+=== a type stands here only in Enemy[].from_json(text)
+int main(){
+xs=int[];
+return 0;
+}
+=== main.fractal:4: stopped: this has no JSON: it goes around in circles, or is more than 1000 deep
+int main(){
+a=Node(next:null);
+a.next=a;
+io.print(a.json());
+return 0;
+}
+--- Node.fractal
+struct Node{Node next;}
+=== used null
+int main(){
+match(Enemy.from_json("{}")){Ok(enemy){return enemy.hp+1;}Err(e){}}
+return 0;
+}
+--- Enemy.fractal
+struct Enemy{int hp;}
+=== write dice=random.from_system(); and then 1+dice.below(6)
+int main(){
+return random.randint(1,6);
+}
+=== write x.text(), or the parts: $"{x.year}-{x.month:D2}-{x.day:D2}"
+int main(){
+io.print(date.now().format("yyyy"));
+return 0;
+}
+=== a where of at is false
+int main(){
+io.print(date.at(2026,2,30).text());
+return 0;
+}
+=== a , between two cases, and a ; before the functions: enum Mood{Good,...;int f(){...}}
+int main(){
+return 0;
+}
+--- Mood.fractal
+enum Mood{Good,Bad
+int points(){return 1;}
+}

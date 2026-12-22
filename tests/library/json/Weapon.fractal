@@ -1,0 +1,6 @@
+struct Weapon{
+enum Kind{Sword,Bow}
+string name;
+Kind kind;
+Power power;
+}

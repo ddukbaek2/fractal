@@ -1,4 +1,4 @@
-# Fractal std 0.0.29
+# Fractal std 0.0.30
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -50,6 +50,27 @@ enum IoError{NotFound,Denied,End (no more input),Other(string message)}
 ## time
 Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)
 Time: Duration elapsed()     Duration: float seconds()   int milliseconds()
+
+## date
+Date now() (local time)   Date at(year,month,day) (0:00 UTC)   Date from_unix(seconds)   Date parse(text) or null (ISO 8601)   int days_in_month(year,month)
+Date: int year month day hour minute second nanosecond offset (minutes from UTC)   a.compare(b), dates.sort(): by the moment
+string text() (2026-12-31T23:59:59+09:00, also $"{date}")   int unix()   Date utc()   int weekday() (1 Monday..7 Sunday) day_of_year()
+Date add(duration) add_days(n) add_months(n) (31 January + 1 month = 28 February)   Duration since(other)
+
+## random
+dice=random.from_system();   random.from_seed(5): always the same numbers   u8[] random.secret(count): for keys and passwords
+Random: int below(n) (0..n-1)   float fraction() (0.0 to below 1.0)   T pick(xs)   shuffle(xs) (in place)   int next() (any int)
+a task gets a copy: it draws the same numbers. give it random.from_seed(dice.next())
+
+## json
+string json()   of every type: enemy.json() enemies.json()
+Result<Enemy,string> Enemy.from_json(text)   Enemy[].from_json(text)   Map<string,int>.from_json(text)
+   the names are the names of the fields. what is missing or null in the text is null in the object, what no field has is left out
+   everything else that does not fit is an Err that says where: line 12: enemies[3].hp: expected a whole number but found "abc"
+   {"name":"x"} a struct or Map   [1,2] a list or Set   "Idle" and {"Circle":{"radius":5}} cases   "2026-12-31T23:59:59Z" a Date
+Json.from_json(text)   when the fields are not known. null in the text is null
+enum Json{Bool(bool value),Number(float value),Text(string value),List(Json[] items),Object(Map<string,Json> fields)}
+Json: Json get(name) or null   Json[] items()   string text()   float number()   (null when it is something else)   bool is_true()
 
 ## foreign  (in raw{...}, see X1)
 foreign.Library   foreign.CStruct   Ptr foreign.pointer(x)   int foreign.size(x) (of a CStruct)

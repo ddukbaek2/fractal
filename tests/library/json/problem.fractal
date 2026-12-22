@@ -1,0 +1,18 @@
+string problem(string text){
+match(Hero[].from_json(text)){
+Ok(heroes){return "";}
+Err(message){return message;}
+}
+}
+test problem("[]")==""&&problem(" [ {} , { \"level\" : 1 } ] ")=="";
+test problem("[{\"level\":1},\n{\"level\":\"abc\"}]")=="line 2: [1].level: expected a whole number but found \"abc\"";
+test problem("[{\"weapons\":[{},{\"power\":101}]}]")=="line 1: [0].weapons[1].power: expected a value that fits Power but found 101";
+test problem("[{\"weapons\":[{\"kind\":\"Axe\"}]}]")=="line 1: [0].weapons[0].kind: expected Sword or Bow but found \"Axe\"";
+test problem("[{\"counts\":{\"a\":1,\"a\":2}}]")=="line 1: [0].counts.a: this name stands here twice";
+test problem("[{\"color\":256}]")=="line 1: [0].color: expected a number that fits but found 256";
+test problem("[{\"mark\":\"ab\"}]").contains("a text of one character");
+test problem("[{\"figure\":{\"Circle\":{\"radius\":\"x\"}}}]")=="line 1: [0].figure.radius: expected a number but found \"x\"";
+test problem("[{\"figure\":\"Circle\"}]").contains("Circle")&&problem("[{\"figure\":{\"Box\":{\"width\":1},\"Circle\":{}}}]")!="";
+test problem("{}")=="line 1: expected [ but found {"&&problem("[null]")=="line 1: [0]: expected Hero in { } but found null";
+test problem("[{\"grid\":[[1,null]]}]")=="line 1: [0].grid[0][1]: expected a whole number but found null";
+test problem("[{}]]")=="line 1: expected the end but found ]"&&problem("")=="line 1: expected [ but found the end";

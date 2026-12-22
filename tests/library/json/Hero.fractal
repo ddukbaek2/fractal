@@ -1,0 +1,25 @@
+struct Hero{
+string name;
+int level;
+float speed;
+bool alive;
+char mark;
+Weapon[] weapons;
+Map<string,int> counts;
+Set<string> titles;
+Figure figure;
+Hero friend;
+u8 color;
+int[][] grid;
+}
+test{hero=Hero(name:"Ann \"A\"",level:3,speed:1.5,alive:true,mark:'é',weapons:[Weapon(name:"x",kind:Weapon.Kind.Bow,power:7)],counts:Map(),titles:Set(),figure:Circle(radius:2.0),friend:null,color:200,grid:[[1,2],[]]);
+hero.counts.put("a b",1);
+hero.titles.add("t");
+text=hero.json();
+again="";
+match(Hero.from_json(text)){Ok(copy){if(copy==hero){again=copy.json();}}Err(e){again=e;}}
+again==text&&text=="{\"name\":\"Ann \\\"A\\\"\",\"level\":3,\"speed\":1.5,\"alive\":true,\"mark\":\"é\",\"weapons\":[{\"name\":\"x\",\"kind\":\"Bow\",\"power\":7}],\"counts\":{\"a b\":1},\"titles\":[\"t\"],\"figure\":{\"Circle\":{\"radius\":2}},\"friend\":null,\"color\":200,\"grid\":[[1,2],[]]}";}
+test{a=Hero(name:"a",level:1,speed:1.0,alive:true,mark:'a',weapons:[],counts:Map(),titles:Set(),figure:Figure.Point,friend:null,color:0,grid:[]);
+text="";
+match(Hero.from_json("{\"friend\":{\"friend\":{\"name\":\"c\"}},\"unknown\":[1,{\"x\":null}]}")){Ok(hero){text=$"{hero.name==null} {hero.level==null} {hero.friend.friend.name} {hero.weapons==null}";}Err(e){text=e;}}
+text=="true true c true"&&a.json().contains("\"figure\":\"Point\"");}

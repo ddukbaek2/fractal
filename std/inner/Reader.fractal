@@ -1,0 +1,52 @@
+struct Reader{
+string text;
+int place;
+string next(){
+if(this.place>=this.text.length()){
+return "";
+}
+return this.text[this.place..this.place+1];
+}
+bool take(string part){
+if(this.text[this.place..].starts(part)){
+this.place=this.place+part.length();
+return true;
+}
+return false;
+}
+void skip_name(){
+if(this.take("<")){
+while(this.next()!=""&&!this.take(">")){
+this.place=this.place+1;
+}
+return;
+}
+while(this.next()!=""&&!"+-,0123456789".contains(this.next())){
+this.place=this.place+1;
+}
+}
+int number(){
+value=0;
+while(this.next()!=""&&"0123456789".contains(this.next())){
+value=value*10+inner.digits(this.text,this.place,1);
+this.place=this.place+1;
+}
+return value;
+}
+int seconds(){
+sign=1;
+if(this.take("-")){
+sign=-1;
+}else{
+this.take("+");
+}
+value=this.number()*3600;
+if(this.take(":")){
+value=value+this.number()*60;
+if(this.take(":")){
+value=value+this.number();
+}
+}
+return value*sign;
+}
+}

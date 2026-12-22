@@ -357,6 +357,7 @@ struct Node {
   Slot *slot;
   Inst *inst;
   Def *foreign; /* a call of this C function */
+  Node *te;     /* Enemy[].from_json(text): the type */
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint; int epoch; /* what a later line of the same function told about it */
@@ -389,6 +390,7 @@ struct Def {
   bool stores; /* a function that can do that, or give an object a place in an existing one */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
+  bool limits; /* the function that checks a value for a struct with a condition */
 };
 struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
@@ -586,6 +588,21 @@ static Node *primary(Lex *L) {
     return n;
   }
   if (t->k == K_ID) {
+    Tok *e = t + 1;
+    while (symbol(e, ".") && e[1].k == K_ID) e += 2;
+    if ((symbol(e, "[") && symbol(e + 1, "]")) || (symbol(e, "<") && e == t + 1 && (eq(t->s, "Map") || eq(t->s, "Set")))) { /* Enemy[].from_json(text) */
+      n = node(L, N_CALL, t->at);
+      n->te = type_expr(L);
+      if (symbol(e, "<") && symbol(&L->t[L->p - 1], ")")) fail(L->f, t->at, eq(t->s, "Map") ? "write m=Map(); what goes in says the types" : "write s=Set(); what goes in says the type");
+      if (!is(L, ".") || !L->t[L->p + 1].s || !eq(L->t[L->p + 1].s, "from_json")) fail(L->f, t->at, "a type stands here only in Enemy[].from_json(text). a new list is [], a new Map is Map()");
+      L->p += 2;
+      n->s = "from_json";
+      want(L, "(");
+      Node *text = expr(L);
+      ADD(n->kids, n->n, text);
+      want(L, ")");
+      return n;
+    }
     if (got(L, "true") || got(L, "false")) { n = node(L, N_BOOL, t->at); n->v = eq(t->s, "true"); return n; }
     if (got(L, "null")) return node(L, N_NULL, t->at);
 
@@ -644,6 +661,14 @@ static Node *postfix(Lex *L) {
       }
       want(L, ")");
       e = n;
+      if (n->k == N_CALL && eq(n->s, "from_json") && n->a) { /* Enemy.from_json(text) */
+        char *path = path_text(n->a), *last = path ? strrchr(path, '.') ? strrchr(path, '.') + 1 : path : "";
+        if (!isupper((unsigned char)*last) && !eq(last, "int") && !eq(last, "float") && !eq(last, "bool") && !eq(last, "string")) fail(L->f, n->at, "write the type in front: Enemy.from_json(text) or Enemy[].from_json(text), or Json.from_json(text) when it is not known");
+        if (n->n != 1) fail(L->f, n->at, "from_json takes the text");
+        n->te = node(L, N_NAME, n->a->at);
+        n->te->s = path;
+        n->a = 0;
+      }
     } else if (got(L, "[")) {
       Node *n = node(L, N_INDEX, at);
       n->a = e;
@@ -874,7 +899,7 @@ static Def *parse_type(Lex *L, Def *outer) {
     if (d->k == D_ENUM || d->nfrom != 1) fail(f, at, "a condition is for a struct from one number type, string, char or bool: struct Health from int where it>=0{}");
     L->p++;
     Def *c = d->limit = need(sizeof *c); /* what fits is given back: base Health(base value where ...){return value;} */
-    *c = (Def){.k = D_FUNCTION, .f = f, .at = at, .name = d->name, .ret = node(L, N_NAME, at), .body = node(L, N_BLOCK, at)};
+    *c = (Def){.k = D_FUNCTION, .limits = true, .f = f, .at = at, .name = d->name, .ret = node(L, N_NAME, at), .body = node(L, N_BLOCK, at)};
     c->ret->s = d->from[0];
     d->nfrom = 0;
     Field p = {.name = "value", .at = at, .te = c->ret, .where = expr(L)};
@@ -913,6 +938,7 @@ static Def *parse_type(Lex *L, Def *outer) {
     p.where->t = &t_int;
     for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, p.name)) fail(f, p.at, "%s is already in %s", p.name, d->name);
     ADD(d->fields, d->nfields, p);
+    if (cur(L)->k == K_ID) fail(f, cur(L)->at, "a , between two cases, and a ; before the functions: enum %s{%s,...;int f(){...}}", d->name, d->fields[0].name);
     if (!is(L, "}") && !is(L, ";")) want(L, ",");
   }
   while (!got(L, "}")) {
@@ -1168,7 +1194,7 @@ int main(int argc, char **argv) {
     char *def = fmt("%s/build/kernel32.def", full), *lib = fmt("%s/build/kernel32.lib", full);
     if ((f = fopen(def, "wb"))) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
-            "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
+            "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
             "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
             "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n", f);
       fclose(f);

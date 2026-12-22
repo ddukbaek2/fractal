@@ -1,0 +1,9 @@
+int days_before(int year,int month,int day){
+y=year;
+m=month-3;
+if(month<=2){
+y=year-1;
+m=month+9;
+}
+return y*365+y/4-y/100+y/400+(m*153+2)/5+day-1-719468;
+}

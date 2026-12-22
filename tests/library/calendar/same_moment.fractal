@@ -1,0 +1,17 @@
+bool same_moment(string a,string b){
+return date.parse(a).compare(date.parse(b))==Comparison.Equal;
+}
+test same_moment("2026-12-22T21:30:00+09:00","2026-12-22T12:30:00Z")&&same_moment("2026-12-22T21:30:00-0330","2026-12-23 01:00:00");
+test{d=date.parse("2026-12-22T21:30:05.250+09:00");
+d.year==2026&&d.month==12&&d.day==22&&d.hour==21&&d.minute==30&&d.second==5&&d.nanosecond==250000000&&d.offset==540&&d.text()=="2026-12-22T21:30:05.25+09:00"&&d.utc().text()=="2026-12-22T12:30:05.25Z"&&$"{d}"==d.text();}
+test{bad=["","2026","2026-13-01","2026-02-29","2026-1-1","2026-01-01T","2026-01-01T24:00:00","2026-01-01T10:00","2026-01-01T10:00:00+9","2026-01-01T10:00:00.Z","2026/01/01","abcd-ef-gh","2026-01-01T10:00:00Zz","２026-01-01"];
+[text for text in bad if date.parse(text)!=null]==[];}
+test{a=date.parse("2026-03-01T00:00:00Z");
+b=date.parse("2026-02-28T23:59:58.5Z");
+a.since(b).nanoseconds==1500000000&&b.add(a.since(b)).compare(a)==Comparison.Equal&&a.add(time.seconds(-1.5)).compare(b)==Comparison.Equal;}
+test{days=[date.at(2026,5,1),date.at(2025,1,1),date.at(2026,4,30)];
+days.sort();
+[d.month for d in days]==[1,4,5];}
+test{a=date.now();
+b=date.now();
+a.year>=2026&&b.since(a).seconds()<5.0&&b.compare(a)!=Comparison.Less&&a.utc().offset==0&&math.absolute(a.offset)<=14*60&&date.parse(a.text()).unix()==a.unix();}

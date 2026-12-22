@@ -1,0 +1,35 @@
+struct Random{
+int state;
+int next(){
+this.state=this.state-0x61C8864680B583EB;
+x=this.state;
+x=bits.xor(x,bits.shift_right(x,30))*-0x40A7B892E31B1A47;
+x=bits.xor(x,bits.shift_right(x,27))*-0x6B2FB644ECCEEE15;
+return bits.xor(x,bits.shift_right(x,31));
+}
+int below(int limit where it>0){
+while(true){
+value=bits.shift_right(this.next(),1);
+result=value%limit;
+if(value-result<=0x7FFFFFFFFFFFFFFF-(limit-1)){
+return result;
+}
+}
+}
+float fraction(){
+return bits.shift_right(this.next(),11)/9007199254740992.0;
+}
+T pick(T[] list where it.length()>0){
+return list[this.below(list.length())];
+}
+void shuffle(T[] list){
+i=list.length();
+while(i>1){
+i=i-1;
+j=this.below(i+1);
+last=list[i];
+list[i]=list[j];
+list[j]=last;
+}
+}
+}

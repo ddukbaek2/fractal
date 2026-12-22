@@ -1,0 +1,68 @@
+struct Date{
+int year;
+int month;
+int day;
+int hour;
+int minute;
+int second;
+int nanosecond;
+int offset;
+int unix(){
+return inner.days_before(this.year,this.month,this.day)*86400+this.hour*3600+this.minute*60+this.second-this.offset*60;
+}
+Date utc(){
+return inner.date_from(this.unix(),this.nanosecond,0);
+}
+Date add(Duration duration){
+rest=this.nanosecond+duration.nanoseconds%1000000000;
+total=this.unix()+duration.nanoseconds/1000000000;
+if(rest<0){
+return inner.date_from(total-1,rest+1000000000,this.offset);
+}
+return inner.date_from(total+rest/1000000000,rest%1000000000,this.offset);
+}
+Date add_days(int count){
+return inner.date_from(this.unix()+count*86400,this.nanosecond,this.offset);
+}
+Date add_months(int count){
+months=this.year*12+this.month-1+count;
+y=months/12;
+m=months%12+1;
+return this.clone(year:y,month:m,day:math.minimum(this.day,date.days_in_month(y,m)));
+}
+Duration since(Date other){
+return Duration(nanoseconds:(this.unix()-other.unix())*1000000000+this.nanosecond-other.nanosecond);
+}
+int weekday(){
+return (inner.days_before(this.year,this.month,this.day)+719162)%7+1;
+}
+int day_of_year(){
+return inner.days_before(this.year,this.month,this.day)-inner.days_before(this.year,1,1)+1;
+}
+string text(){
+zone="Z";
+if(this.offset!=0){
+sign="+";
+if(this.offset<0){
+sign="-";
+}
+size=math.absolute(this.offset);
+zone=$"{sign}{size/60:D2}:{size%60:D2}";
+}
+part="";
+if(this.nanosecond!=0){
+part=$".{this.nanosecond:D9}";
+while(part.ends("0")){
+part=part[0..part.length()-1];
+}
+}
+return $"{this.year:D4}-{this.month:D2}-{this.day:D2}T{this.hour:D2}:{this.minute:D2}:{this.second:D2}{part}{zone}";
+}
+Comparison compare(Date other){
+order=this.unix().compare(other.unix());
+if(order!=Comparison.Equal){
+return order;
+}
+return this.nanosecond.compare(other.nanosecond);
+}
+}

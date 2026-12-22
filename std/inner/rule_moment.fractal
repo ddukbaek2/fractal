@@ -1,0 +1,31 @@
+int rule_moment(inner.Reader reader,int year){
+reader.take(",");
+first=inner.days_before(year,1,1);
+day=first;
+if(reader.take("M")){
+month=reader.number();
+reader.take(".");
+week=reader.number();
+reader.take(".");
+weekday=reader.number();
+begin=inner.days_before(year,month,1);
+day=begin+(weekday-(begin+4)%7+7)%7+(week-1)*7;
+while(day>=begin+date.days_in_month(year,month)){
+day=day-7;
+}
+}else{
+if(reader.take("J")){
+day=first+reader.number()-1;
+if(date.days_in_month(year,2)==29&&day>=first+59){
+day=day+1;
+}
+}else{
+day=first+reader.number();
+}
+}
+time=7200;
+if(reader.take("/")){
+time=reader.seconds();
+}
+return day*86400+time;
+}

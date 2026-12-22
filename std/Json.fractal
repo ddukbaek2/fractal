@@ -1,0 +1,33 @@
+enum Json{
+Bool(bool value),Number(float value),Text(string value),List(Json[] items),Object(Map<string,Json> fields);
+Json get(string name){
+match(this){
+Object(fields){return fields.get(name);}
+_{return null;}
+}
+}
+Json[] items(){
+match(this){
+List(items){return items;}
+_{return null;}
+}
+}
+string text(){
+match(this){
+Text(value){return value;}
+_{return null;}
+}
+}
+float number(){
+match(this){
+Number(value){return value;}
+_{return null;}
+}
+}
+bool is_true(){
+match(this){
+Bool(value){return value;}
+_{return false;}
+}
+}
+}

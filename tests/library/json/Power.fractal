@@ -1,0 +1,1 @@
+struct Power from int where it>=0&&it<=100{}

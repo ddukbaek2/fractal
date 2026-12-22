@@ -54,6 +54,10 @@ OS(int) FindNextFileW(void *, void *);
 OS(int) FindClose(void *);
 OS(u32) GetLastError(void);
 OS(int) QueryPerformanceCounter(i64 *);
+OS(void) GetSystemTimePreciseAsFileTime(i64 *);
+OS(int) FileTimeToSystemTime(const i64 *, unsigned short *);
+OS(int) SystemTimeToTzSpecificLocalTimeEx(const void *, const unsigned short *, unsigned short *);
+OS(int) SystemTimeToFileTime(const unsigned short *, i64 *);
 OS(int) QueryPerformanceFrequency(i64 *);
 OS(void) Sleep(u32);
 OS(void *) LoadLibraryW(const unsigned short *);
@@ -132,10 +136,10 @@ static i64 os_call(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
 #endif
 }
 #if defined(__x86_64__)
-enum { SYS_CLONE = 56, SYS_FUTEX = 202, SYS_MPROTECT = 10, SYS_AFFINITY = 204, SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
+enum { SYS_GETRANDOM = 318, SYS_CLONE = 56, SYS_FUTEX = 202, SYS_MPROTECT = 10, SYS_AFFINITY = 204, SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
 __asm__(".globl _start\n_start:\n xor %ebp,%ebp\n mov %rsp,rt_args(%rip)\n and $-16,%rsp\n call rt_stack\n mov %rax,%rsp\n call rt_start\n");
 #else
-enum { SYS_CLONE = 220, SYS_FUTEX = 98, SYS_MPROTECT = 226, SYS_AFFINITY = 123, SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
+enum { SYS_GETRANDOM = 278, SYS_CLONE = 220, SYS_FUTEX = 98, SYS_MPROTECT = 226, SYS_AFFINITY = 123, SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
 __asm__(".globl _start\n_start:\n mov x29,#0\n mov x9,sp\n adrp x10,rt_args\n str x9,[x10,:lo12:rt_args]\n bl rt_stack\n mov sp,x0\n bl rt_start\n");
 #endif
 void *rt_args; /* where the system put the arguments: how many, their texts, 0, the environment */
@@ -282,6 +286,8 @@ void *memmove(void *d, const void *s, __SIZE_TYPE__ n) { char *a = d; const char
 int memcmp(const void *x, const void *y, __SIZE_TYPE__ n) { const unsigned char *a = x, *b = y; for (; n--; a++, b++) if (*a != *b) return *a - *b; return 0; }
 #else
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
 #endif
 static void rt_copy(char *d, const char *s, i64 n) { for (i64 i = 0; i < n; i++) d[i] = s[i]; }
 
@@ -1559,6 +1565,36 @@ static void sb_cut(char *from, i64 most) { /* not more than that from here on */
   sb_put("...", 3);
 }
 
+/* ---------- JSON ---------- */
+static LOCAL int rt_json_deep;
+static void rt_json_nested(const char *at) { if (RARE(++rt_json_deep > 1000)) rt_stop(at, "this has no JSON: it goes around in circles, or is more than 1000 deep"); }
+static void sb_json_text(str s) {
+  if (!s.p) { sb_put("null", 4); return; }
+  sb_c('"');
+  for (i64 i = 0, from = 0; i <= s.n; i++) {
+    unsigned char c = i < s.n ? (unsigned char)s.p[i] : 0;
+    if (i < s.n && c >= 32 && c != '"' && c != '\\') continue;
+    if (i > from) sb_put(s.p + from, i - from);
+    from = i + 1;
+    if (i == s.n) break;
+    char e = c == '"' || c == '\\' ? (char)c : c == '\n' ? 'n' : c == '\t' ? 't' : c == '\r' ? 'r' : 0;
+    sb_c('\\');
+    if (e) sb_c(e); else { sb_put("u00", 3); sb_hex(c, 2, 0); }
+  }
+  sb_c('"');
+}
+static void sb_float(double x);
+static void sb_json_float(double x) { if (x - x == 0) sb_float(x); else sb_put("null", 4); }
+static void sb_json_char(u32 c) { char *p = rt_top; sb_char(c); char t[4]; int n = (int)(rt_top - p); rt_copy(t, p, n); rt_top = p; sb_json_text((str){t, n}); }
+
+static void sb_json_moved(char *to, str s) { /* a text that was made behind to */
+  char t[64];
+  i64 n = s.n < 64 ? s.n : 64;
+  rt_copy(t, s.p, n);
+  rt_top = to;
+  sb_json_text((str){t, n});
+}
+
 /* big integers, only for exact float printing */
 typedef struct { int n; u32 w[128]; } big;
 static void big_set(big *a, u64 v) { a->n = 0; while (v) { a->w[a->n++] = (u32)v; v >>= 32; } }
@@ -1875,6 +1911,182 @@ static mf rt_parse_float(str s) { /* the nearest float. digits, a point, an expo
   else r.u = q;
   return (mf){sign * r.d, 1};
 }
+/* reading JSON. every function goes over what it reads and gives 0 when it is not what was asked: then bad says why */
+typedef struct rt_spot { struct rt_spot *up; str name; i64 i; } rt_spot; /* a field, or the element i of a list when there is no name */
+typedef struct { const char *p, *end, *from; rt_spot *spot; int deep; str bad; } rt_json;
+static const char rt_asks[] = ""; /* a condition that is only asked and not a reason to stop: at is rt_asks */
+static LOCAL int rt_refused;
+static void rt_json_path(rt_spot *s) {
+  if (!s) return;
+  rt_json_path(s->up);
+  if (!s->name.p) { sb_c('['); sb_int(s->i, 0, 0); sb_c(']'); return; }
+  if (s->up) sb_c('.');
+  sb_put(s->name.p, s->name.n);
+}
+static void rt_json_line(rt_json *j, const char *p) {
+  i64 n = 1;
+  for (const char *q = j->from; q < p && q < j->end; q++) n += *q == '\n';
+  sb_put("line ", 5);
+  sb_int(n, 0, 0);
+  sb_put(": ", 2);
+  if (j->spot) { rt_json_path(j->spot); sb_put(": ", 2); }
+}
+__attribute__((cold, noinline)) static int rt_json_say(rt_json *j, const char *p, const char *why) { char *s = rt_top; rt_json_line(j, p); sb_put(why, rt_cstr(why)); j->bad = sb_end(s); return 0; }
+__attribute__((cold, noinline)) static int rt_json_fail(rt_json *j, const char *p, const char *want) { /* what was expected, and what stands at p */
+  char *s = rt_top;
+  rt_json_line(j, p);
+  sb_put("expected ", 9);
+  sb_put(want, rt_cstr(want));
+  sb_put(" but found ", 11);
+  if (p >= j->end) sb_put("the end", 7);
+  else {
+    const char *q = p;
+    int quoted = *p == '"';
+    if (quoted) { for (q++; q < j->end && *q != '"' && *q != '\n'; q++) if (*q == '\\' && q + 1 < j->end) q++; if (q < j->end && *q == '"') q++; }
+    else { while (q < j->end && !(*q == ',' || *q == '}' || *q == ']' || *q == ':' || (unsigned char)*q <= ' ')) q++; if (q == p) q++; }
+    if (q > j->end) q = j->end;
+    if (q - p > 40) { for (q = p + 40; ((unsigned char)*q & 0xC0) == 0x80;) q--; sb_put(p, q - p); sb_put("...", 3); } else sb_put(p, q - p);
+  }
+  j->bad = sb_end(s);
+  return 0;
+}
+static inline void rt_json_space(rt_json *j) { while (j->p < j->end && (*j->p == ' ' || *j->p == '\n' || *j->p == '\r' || *j->p == '\t')) j->p++; }
+static inline char rt_json_peek(rt_json *j) { rt_json_space(j); return j->p < j->end ? *j->p : 0; }
+static int rt_json_word(rt_json *j, const char *w) { i64 n = rt_cstr(w); if (rt_json_peek(j) != *w || j->end - j->p < n || memcmp(j->p, w, (u64)n)) return 0; j->p += n; return 1; }
+static int rt_json_null(rt_json *j) { return rt_json_word(j, "null"); }
+static int rt_json_open(rt_json *j, char c, const char *want) {
+  if (rt_json_peek(j) != c) return rt_json_fail(j, j->p, want);
+  if (++j->deep > 1000) return rt_json_say(j, j->p, "this is nested more than 1000 deep");
+  j->p++;
+  return 1;
+}
+static int rt_json_more(rt_json *j, char close, int first) { /* 1: one more, 0: it was closed, -1: neither */
+  char c = rt_json_peek(j);
+  if (c == close && c) { j->p++; j->deep--; return 0; }
+  if (first) return 1;
+  if (c != ',') { rt_json_fail(j, j->p, close == '}' ? ", or }" : ", or ]"); return -1; }
+  j->p++;
+  return 1;
+}
+static int rt_json_hex(rt_json *j, const char *p, u32 *to) {
+  u32 v = 0;
+  if (j->end - p < 4) return 0;
+  for (int i = 0; i < 4; i++) { u32 c = (unsigned char)p[i], d = c - '0' < 10 ? c - '0' : (c | 32) - 'a' < 6 ? (c | 32) - 'a' + 10 : 99; if (d == 99) return 0; v = v * 16 + d; }
+  *to = v;
+  return 1;
+}
+static int rt_json_string(rt_json *j, str *to, const char *want) { /* a part of the text itself, or a new one when it has escapes */
+  if (rt_json_peek(j) != '"') return rt_json_fail(j, j->p, want);
+  const char *start = j->p, *p = start + 1, *from = p;
+  while (p < j->end && *p != '"' && *p != '\\' && (unsigned char)*p >= 32) p++;
+  if (p < j->end && *p == '"') { *to = (str){from, p - from}; j->p = p + 1; return 1; }
+  char *s = rt_top;
+  for (;;) {
+    sb_put(from, p - from);
+    if (p >= j->end || (unsigned char)*p < 32) { rt_top = s; return rt_json_say(j, start, "this text has no \" at its end"); }
+    if (*p == '"') break;
+    char c = ++p < j->end ? *p : 0;
+    p++;
+    u32 u, low;
+    switch (c) {
+    case 'n': sb_c('\n'); break;
+    case 't': sb_c('\t'); break;
+    case 'r': sb_c('\r'); break;
+    case 'b': sb_c('\b'); break;
+    case 'f': sb_c('\f'); break;
+    case '"': case '\\': case '/': sb_c(c); break;
+    case 'u':
+      if (rt_json_hex(j, p, &u)) {
+        p += 4;
+        if (u >> 10 == 0x36 && j->end - p > 5 && p[0] == '\\' && p[1] == 'u' && rt_json_hex(j, p + 2, &low) && low >> 10 == 0x37) { u = 0x10000 + ((u & 1023) << 10 | (low & 1023)); p += 6; }
+        if (u >> 11 != 0x1B) { sb_char(u); break; }
+      } /* fall through */
+    default: rt_top = s; j->p = start; return rt_json_say(j, p, "this \\ is not right in JSON");
+    }
+    from = p;
+    while (p < j->end && *p != '"' && *p != '\\' && (unsigned char)*p >= 32) p++;
+  }
+  j->p = p + 1;
+  *to = sb_end(s);
+  return 1;
+}
+static int rt_json_digits(rt_json *j, str *to, int *whole, const char *want) { /* a number, as it is written */
+  char c = rt_json_peek(j);
+  const char *start = j->p, *p = start + (c == '-'), *q = p;
+#define DIGITS while (p < j->end && *p >= '0' && *p <= '9') p++
+  *whole = 1;
+  DIGITS;
+  if (p == q || (*q == '0' && p > q + 1)) return rt_json_fail(j, start, want);
+  if (p < j->end && *p == '.') { q = ++p; *whole = 0; DIGITS; if (p == q) return rt_json_fail(j, start, want); }
+  if (p < j->end && (*p == 'e' || *p == 'E')) { p++; if (p < j->end && (*p == '+' || *p == '-')) p++; q = p; *whole = 0; DIGITS; if (p == q) return rt_json_fail(j, start, want); }
+#undef DIGITS
+  *to = (str){start, p - start};
+  j->p = p;
+  return 1;
+}
+static int rt_json_float(rt_json *j, double *to) { str s; int whole; if (!rt_json_digits(j, &s, &whole, "a number")) return 0; *to = rt_parse_float(s).v; return 1; }
+static int rt_json_int(rt_json *j, i64 *to, i64 least, i64 most) {
+  str s;
+  int whole;
+  if (!rt_json_digits(j, &s, &whole, "a whole number")) return 0;
+  mi v = rt_parse_int(s);
+  if (!whole) { double d = rt_parse_float(s).v; v = d >= -9007199254740992.0 && d <= 9007199254740992.0 && d == (double)(i64)d ? (mi){(i64)d, 1} : (mi){0}; }
+  if (!v.some && !whole) return rt_json_fail(j, s.p, "a whole number");
+  if (!v.some || v.v < least || v.v > most) return rt_json_fail(j, s.p, "a number that fits");
+  *to = v.v;
+  return 1;
+}
+static int rt_json_uint(rt_json *j, u64 *to) {
+  str s;
+  int whole;
+  u64 v = 0;
+  if (!rt_json_digits(j, &s, &whole, "a whole number")) return 0;
+  if (!whole || *s.p == '-') return rt_json_fail(j, s.p, "a whole number from 0 on");
+  for (i64 i = 0; i < s.n; i++) { u64 d = (u64)(s.p[i] - '0'); if (v > (~0ull - d) / 10) return rt_json_fail(j, s.p, "a number that fits"); v = v * 10 + d; }
+  *to = v;
+  return 1;
+}
+static int rt_json_bool(rt_json *j, _Bool *to) { *to = rt_json_word(j, "true"); return *to || rt_json_word(j, "false") || rt_json_fail(j, j->p, "true or false"); }
+static int rt_json_one_char(rt_json *j, u32 *to) {
+  str s;
+  i64 i = 0;
+  rt_json_space(j);
+  const char *start = j->p;
+  if (!rt_json_string(j, &s, "a text of one character")) return 0;
+  *to = s.n ? rt_next(s, &i) : 0;
+  return (s.n && i == s.n) || rt_json_fail(j, start, "a text of one character");
+}
+static int rt_json_key(rt_json *j, str *to) {
+  if (!rt_json_string(j, to, "a name in \" \"")) return 0;
+  if (rt_json_peek(j) != ':') return rt_json_fail(j, j->p, ":");
+  j->p++;
+  return 1;
+}
+static int rt_json_skip(rt_json *j) { /* a value that nobody asked for */
+  str s;
+  _Bool b;
+  int whole, m;
+  char c = rt_json_peek(j), *mark = rt_top;
+  if (c == '"') { m = rt_json_string(j, &s, ""); if (m) rt_top = mark; return m; }
+  if (c == '{' || c == '[') {
+    if (!rt_json_open(j, c, "")) return 0;
+    for (int first = 1; (m = rt_json_more(j, c == '{' ? '}' : ']', first)) > 0; first = 0) {
+      if (c == '{') { if (!rt_json_key(j, &s)) return 0; rt_top = mark; }
+      if (!rt_json_skip(j)) return 0;
+    }
+    return m == 0;
+  }
+  if (c == 't' || c == 'f') return rt_json_bool(j, &b);
+  if (c == 'n' && rt_json_null(j)) return 1;
+  return rt_json_digits(j, &s, &whole, "a value");
+}
+static int rt_json_field(const str *names, int n, str key, int next) { /* they mostly come in the same order */
+  if (next < n && rt_eq(names[next], key)) return next;
+  for (int i = 0; i < n; i++) if (rt_eq(names[i], key)) return i;
+  return -1;
+}
+static int rt_json_end(rt_json *j) { return !rt_json_peek(j) && j->p >= j->end ? 1 : rt_json_fail(j, j->p, "the end"); }
+
 static i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_big, const char *w) {
   if (at < 0 || size > (i64)l->n - at) rt_stop(w, "index out of range");
   u64 v = 0;
@@ -2002,6 +2214,19 @@ static i64 os_input(char *p, i64 n) { /* the keyboard gives UTF-16, everything e
   return WideCharToMultiByte(65001, 0, w, (int)done, p, (int)n, 0, 0);
 }
 static i64 os_clock(void) { i64 t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t / f * 1000000000 + t % f * 1000000000 / f; }
+static i64 os_date(void) { i64 t; GetSystemTimePreciseAsFileTime(&t); return (t - 116444736000000000) * 100; }
+static mi os_offset(i64 second) { /* minutes between here and UTC at that time. null: read what the system says in its files */
+  i64 utc = (second + 11644473600) * 10000000, here;
+  unsigned short u[8], h[8];
+  return FileTimeToSystemTime(&utc, u) && SystemTimeToTzSpecificLocalTimeEx(0, u, h) && SystemTimeToFileTime(h, &here) ? (mi){(here - utc) / 600000000, 1} : (mi){0, 1};
+}
+static int os_random(char *p, i64 n) {
+  static const wide file[] = {'a', 'd', 'v', 'a', 'p', 'i', '3', '2', '.', 'd', 'l', 'l', 0};
+  void *h = LoadLibraryW(file);
+  unsigned char (__stdcall *f)(void *, u32) = h ? GetProcAddress(h, "SystemFunction036") : 0;
+  for (i64 k; f && n > 0; p += k, n -= k) if (k = n > 1 << 30 ? 1 << 30 : n, !f(p, (u32)k)) return 0;
+  return f != 0;
+}
 static void rt_pause(i64 ns) { if (ns > 0) for (u64 ms = ((u64)ns + 999999) / 1000000; ms;) { u32 k = ms > 1000000000 ? 1000000000 : (u32)ms; Sleep(k); ms -= k; } }
 /* the stack is used up: say it instead of just disappearing */
 static int __stdcall rt_trouble(u32 ***e) {
@@ -2033,6 +2258,18 @@ static int os_make_folder(str path) { return os_call(SYS_MKDIRAT, HERE, (i64)os_
 static i64 rt_file_kind(str path) { unsigned short st[128]; return os_call(SYS_STATX, HERE, (i64)os_path(path), 0, 1, (i64)st, 0) < 0 ? 0 : (st[14] & 0xF000) == 0x4000 ? 2 : 1; }
 static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; return os_try(os_call(SYS_UNLINKAT, HERE, (i64)os_path(path), folder ? 0x200 : 0, 0, 0, 0)) >= 0; }
 static i64 os_clock(void) { i64 t[2]; os_call(SYS_CLOCK, 1, (i64)t, 0, 0, 0, 0); return t[0] * 1000000000 + t[1]; }
+static mi os_offset(i64 second) { return (mi){0, 0}; }
+static i64 os_date(void) { i64 t[2]; os_call(SYS_CLOCK, 0, (i64)t, 0, 0, 0, 0); return t[0] * 1000000000 + t[1]; }
+static int os_random(char *p, i64 n) {
+  while (n > 0) {
+    i64 k = os_call(SYS_GETRANDOM, (i64)p, n > 1 << 20 ? 1 << 20 : n, 0, 0, 0, 0);
+    if (k == -4) continue;
+    if (k <= 0) return 0;
+    p += k;
+    n -= k;
+  }
+  return 1;
+}
 static void rt_pause(i64 ns) { i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (os_call(SYS_NANOSLEEP, (i64)t, (i64)t, 0, 0, 0, 0) == -4) {} }
 static char **os_argv(void) { return (char **)rt_args + 1; }
 static int os_argc(void) { return (int)*(i64 *)rt_args; }
@@ -2085,6 +2322,8 @@ extern int access(const char *, int);
 extern int *__error(void);
 extern char ***_NSGetEnviron(void);
 extern u64 clock_gettime_nsec_np(int);
+extern void arc4random_buf(void *, unsigned long);
+extern void *localtime_r(const i64 *, void *);
 extern int nanosleep(const i64 *, i64 *);
 extern int closedir(void *);
 #if defined(__x86_64__)
@@ -2104,6 +2343,9 @@ static int os_make_folder(str path) { return mkdir(os_path(path), 0777) == 0; }
 static i64 rt_file_kind(str path) { char *p = os_path(path); if (access(p, 0)) return 0; void *d = opendir(p); if (d) closedir(d); return d ? 2 : 1; }
 static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; char *p = os_path(path); return os_try(folder ? rmdir(p) : unlink(p)) >= 0; }
 static i64 os_clock(void) { return (i64)clock_gettime_nsec_np(8); }
+static i64 os_date(void) { return (i64)clock_gettime_nsec_np(0); }
+static mi os_offset(i64 second) { i64 parts[8] = {0}; localtime_r(&second, parts); return (mi){parts[5] / 60, 1}; } /* after nine numbers: the seconds between here and UTC */
+static int os_random(char *p, i64 n) { arc4random_buf(p, (unsigned long)n); return 1; }
 static void rt_pause(i64 ns) { i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (nanosleep(t, t)) {} }
 static char **os_argv(void) { return rt_argv; }
 static int os_argc(void) { return rt_argc; }
@@ -2135,6 +2377,7 @@ static void rt_away(void), rt_back(void); /* this thread waits for something out
 #define rt_away()
 #define rt_back()
 #endif
+static rt_list *rt_random_bytes(i64 n) { rt_need(n); if (!os_random(rt_top, n)) rt_stop("program", "the system gives no random numbers"); return rt_list_from(rt_top, 1, n); }
 static void rt_sleep(i64 ns) { rt_flush(); rt_away(); rt_pause(ns); rt_back(); }
 static str rt_next_line(void) { /* without the line end. null at the end of the input, with rt_error set */
   static char in[1 << 16];

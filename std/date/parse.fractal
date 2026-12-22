@@ -1,0 +1,43 @@
+Date parse(string text){
+year=inner.digits(text,0,4);
+month=inner.digits(text,5,2);
+day=inner.digits(text,8,2);
+if(year==null||month==null||day==null||text[4..5]!="-"||text[7..8]!="-"){
+return null;
+}
+if(year<1||month<1||month>12||day<1||day>date.days_in_month(year,month)){
+return null;
+}
+result=date.at(year,month,day);
+if(text.length()==10){
+return result;
+}
+hour=inner.digits(text,11,2);
+minute=inner.digits(text,14,2);
+second=inner.digits(text,17,2);
+if(hour==null||minute==null||second==null||text[13..14]!=":"||text[16..17]!=":"||hour>23||minute>59||second>59){
+return null;
+}
+if(text[10..11]!="T"&&text[10..11]!=" "&&text[10..11]!="t"){
+return null;
+}
+place=19;
+nanosecond=0;
+if(place<text.length()&&text[19..20]=="."){
+unit=100000000;
+place=20;
+while(inner.digits(text,place,1)!=null){
+nanosecond=nanosecond+inner.digits(text,place,1)*unit;
+unit=unit/10;
+place=place+1;
+}
+if(place==20){
+return null;
+}
+}
+offset=inner.offset_in(text[place..]);
+if(offset==null){
+return null;
+}
+return result.clone(hour:hour,minute:minute,second:second,nanosecond:nanosecond,offset:offset);
+}

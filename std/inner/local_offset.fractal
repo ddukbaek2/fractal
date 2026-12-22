@@ -1,0 +1,24 @@
+int local_offset(int second){
+known=inner.system_offset(second);
+if(known!=null){
+return known;
+}
+place=io.environment("TZ");
+if(place==null){
+place="/etc/localtime";
+}else{
+if(place.starts(":")){
+place=place[1..];
+}
+if(!place.starts("/")){
+if(!file.is_file($"/usr/share/zoneinfo/{place}")){
+return inner.rule_offset(place,second)/60;
+}
+place=$"/usr/share/zoneinfo/{place}";
+}
+}
+match(file.read_bytes(place)){
+Ok(zone){return inner.zone_offset(zone,second)/60;}
+Err(error){return 0;}
+}
+}
