@@ -1,0 +1,3 @@
+enum Limit
+  Low
+  High

@@ -292,6 +292,11 @@ static Node *node(Lex *L, NKind k, int at) { Node *n = need(sizeof *n); n->k = k
 static Node *expr(Lex *L);
 static Node *range_or_expr(Lex *L);
 
+static char *path_name(Lex *L, const char *what) { /* Name, or codespace.Name */
+  char *s = ident(L, what);
+  while (got(L, ".")) s = fmt("%s.%s", s, ident(L, what));
+  return s;
+}
 /* a type: N_NAME, or N_LIST with a */
 static Node *type_expr(Lex *L) {
   int at = cur(L)->at;
@@ -303,7 +308,7 @@ static Node *type_expr(Lex *L) {
   }
   if (is(L, "function")) fail(L->f, at, "function types are not implemented yet");
   Node *n = node(L, N_NAME, at);
-  n->s = ident(L, "a type");
+  n->s = path_name(L, "a type");
   if (is(L, "<")) fail(L->f, at, "%s<...> is not implemented yet", n->s);
   return n;
 }
@@ -566,7 +571,7 @@ static void parse_file(File *f) {
     d->at = cur(&L)->at;
     d->name = ident(&L, "a name");
     if (is(&L, ":")) fail(f, cur(&L)->at, "an enum with a number type is not implemented yet");
-    if (d->k == D_STRUCT && got(&L, "from")) do { char *s = ident(&L, "a struct"); ADD(d->from, d->nfrom, s); } while (got(&L, ","));
+    if (d->k == D_STRUCT && got(&L, "from")) do { char *s = path_name(&L, "a struct"); ADD(d->from, d->nfrom, s); } while (got(&L, ","));
     if (is(&L, "where")) fail(f, cur(&L)->at, "a struct with a condition is not implemented yet");
     want_kind(&L, K_NL, "the end of the line");
     if (cur(&L)->k == K_IN) {
@@ -632,39 +637,54 @@ static bool same(Type *a, Type *b) {
 static bool is_ref(Type *t) { t = real(t); return t->k == T_LIST || t->k == T_STRUCT; }
 static bool heavy(Type *t) { t = real(t); return is_ref(t) || t->k == T_TEXT || t->k == T_NULL; }
 
-static Def *lookup(File *from, int at, Type *first, const char *name, DKind k1, DKind k2, bool must) {
-  Def *hit = 0;
-  int n = 0;
-  const char *dot = strrchr(name, '.');
-  const char *base = dot ? dot + 1 : name;
-  char *dir = dot ? slice(name, 0, (int)(dot - name)) : 0;
-  if (dir) for (char *c = dir; *c; c++) if (*c == '.') *c = '/';
-#define EACH(D) for (int i_ = 0; i_ < ndefs; i_++) if ((D = defs[i_]), ((D->k == k1 || D->k == k2) && eq(D->name, base)))
-  Def *d;
-  if (dir) { EACH(d) if (eq(d->f->dir, dir)) return d; }
-  else {
-    Def *stack[64];
-    int m = 0;
-    if (first && (real(first)->k == T_STRUCT || real(first)->k == T_ENUM)) stack[m++] = real(first)->def;
-    for (int i = 0; i < m; i++) {
-      EACH(d) if (eq(d->f->dir, stack[i]->f->dir) && stack[i]->f->dir[0]) return d;
-      for (int j = 0; j < stack[i]->nfrom && m < 64; j++) if (stack[i]->origin && stack[i]->origin[j]) stack[m++] = stack[i]->origin[j];
-    }
-    char *here = slice(from->dir, 0, (int)strlen(from->dir));
-    for (;;) {
-      EACH(d) if (eq(d->f->dir, here)) return d;
-      if (!*here) break;
-      char *s = strrchr(here, '/');
-      if (s) *s = 0; else *here = 0;
-    }
-    EACH(d) { hit = d; n++; }
-    if (n == 1) return hit;
-    if (n > 1) fail(from, at, "%s is defined in several places: write the path, like %s.%s", name, "folder", name);
-  }
-  if (must) fail(from, at, "%s is not defined", name);
-  return 0;
+/* Where something is declared never matters. A name that exists once is found from anywhere. Functions may share a name
+   when their first parameters differ: the type of the first value chooses. What is left over needs the full codespace. */
+static char *full_name(Def *d) {
+  char *s = *d->f->dir ? fmt("%s.%s", d->f->dir, d->name) : d->name;
+  for (char *c = s; *c; c++) if (*c == '/') *c = '.';
+  return s;
 }
+static Type *type_of(File *f, Node *n);
 static void resolve_struct(Def *d);
+static Def *only_one(File *from, int at, const char *name, Def **hit, int n) {
+  if (n < 2) return n ? hit[0] : 0;
+  Buf b = {0};
+  for (int i = 0; i < n; i++) put(&b, fmt("%s%s", i ? " or " : "", full_name(hit[i])));
+  fail(from, at, "%s is defined in %d places: write %s", name, n, b.p);
+}
+static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
+  Def **hit = 0;
+  int n = 0;
+  bool path = strchr(name, '.') != 0;
+  for (int i = 0; i < ndefs; i++)
+    if ((defs[i]->k == k1 || defs[i]->k == k2) && eq(path ? full_name(defs[i]) : defs[i]->name, name)) ADD(hit, n, defs[i]);
+  if (!n) fail(from, at, "%s is not defined", name);
+  return only_one(from, at, name, hit, n);
+}
+static Def *lookup_function(File *from, int at, Type *first, const char *name, bool built_in) {
+  Def **all = 0, **hit = 0, **line_ = 0;
+  int n = 0, m = 0, k = 0;
+  bool path = strchr(name, '.') != 0;
+  for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_FUNCTION && eq(path ? full_name(defs[i]) : defs[i]->name, name)) ADD(all, n, defs[i]);
+  if (path || !n) return only_one(from, at, name, all, n);
+  first = first ? real(first) : 0;
+  if (first && (first->k == T_STRUCT || first->k == T_ENUM)) { /* the type itself, then its originals */
+    ADD(line_, k, first->def);
+    for (int i = 0; i < k; i++) {
+      for (int j = 0; j < n; j++) {
+        if (!all[j]->nfields) continue;
+        Type *t = type_of(all[j]->f, all[j]->fields[0].te);
+        if ((t->k == T_STRUCT || t->k == T_ENUM) && t->def == line_[i]) ADD(hit, m, all[j]);
+      }
+      if (m) return only_one(from, at, name, hit, m);
+      for (int j = 0; j < line_[i]->nfrom; j++) if (line_[i]->origin && line_[i]->origin[j]) ADD(line_, k, line_[i]->origin[j]);
+    }
+  } else if (first && (n > 1 || built_in)) {
+    for (int j = 0; j < n; j++) if (all[j]->nfields && eq(tname(type_of(all[j]->f, all[j]->fields[0].te)), tname(first))) ADD(hit, m, all[j]);
+    if (m) return only_one(from, at, name, hit, m);
+  }
+  return built_in ? 0 : only_one(from, at, name, all, n);
+}
 static Type *type_of(File *f, Node *n) {
   if (n->k == N_LIST) { Type *t = need(sizeof *t); t->k = T_LIST; t->of = type_of(f, n->a); return t; }
   if (eq(n->s, "int")) return &t_int;
@@ -673,7 +693,7 @@ static Type *type_of(File *f, Node *n) {
   if (eq(n->s, "string")) return &t_text;
   static const char *later[] = {"char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f32", "Map", "Set", "Chan", "Result", 0};
   for (int i = 0; later[i]; i++) if (eq(n->s, later[i])) fail(f, n->at, "%s is not implemented yet", n->s);
-  return &lookup(f, n->at, 0, n->s, D_STRUCT, D_ENUM, true)->type;
+  return &lookup(f, n->at, n->s, D_STRUCT, D_ENUM)->type;
 }
 static Field *field_of(Def *d, const char *name) { for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, name)) return &d->fields[i]; return 0; }
 static void resolve_struct(Def *d) {
@@ -684,7 +704,7 @@ static void resolve_struct(Def *d) {
   int nown = d->nfields, n = 0;
   d->origin = need(sizeof(Def *) * (size_t)(d->nfrom + 1));
   for (int i = 0; i < d->nfrom; i++) {
-    Def *o = d->origin[i] = lookup(d->f, d->at, 0, d->from[i], D_STRUCT, D_STRUCT, true);
+    Def *o = d->origin[i] = lookup(d->f, d->at, d->from[i], D_STRUCT, D_STRUCT);
     resolve_struct(o);
     for (int j = 0; j < o->nfields; j++) {
       bool twice = false, mine = false;
@@ -802,6 +822,24 @@ static Type *element(Node *n) {
   if (t->k != T_LIST) fail(F, n->at, "cannot go through %s", tname(t));
   return t->of;
 }
+static char *last_part(char *path) { char *dot = strrchr(path, '.'); return dot ? dot + 1 : path; }
+static char *outside(Node *n) { /* the text of a.b.C when it starts with a codespace or a type, not with a variable */
+  Node *root = n;
+  while (root->k == N_FIELD) root = root->a;
+  return root->k == N_NAME && !find_var(root->s) ? path_text(n) : 0;
+}
+static Type *constant(Node *n, char *name) {
+  Def *d = lookup(F, n->at, name, D_CONST, D_CONST);
+  Type *t = type_of(d->f, d->ret);
+  n->value = need(sizeof *n);
+  *n->value = *d->body;
+  File *keep = F;
+  F = d->f;
+  check(n->value);
+  fits(n->value, t, d->name);
+  F = keep;
+  return t;
+}
 static Type *check_(Node *n) {
   switch (n->k) {
   case N_INT: return &t_int;
@@ -819,16 +857,7 @@ static Type *check_(Node *n) {
     }
     if (isupper((unsigned char)n->s[0])) {
       if (eq(n->s, "PI")) { n->value = need(sizeof *n); *n->value = (Node){.k = N_FLOAT, .f = 3.141592653589793, .t = &t_float}; return &t_float; }
-      Def *d = lookup(F, n->at, 0, n->s, D_CONST, D_CONST, true);
-      Type *t = type_of(d->f, d->ret);
-      n->value = need(sizeof *n);
-      *n->value = *d->body;
-      File *keep = F;
-      F = d->f;
-      check(n->value);
-      fits(n->value, t, d->name);
-      F = keep;
-      return t;
+      return constant(n, n->s);
     }
     fail(F, n->at, "%s has no value yet", n->s);
   }
@@ -904,8 +933,10 @@ static Type *check_(Node *n) {
     if (real(n->a->t)->k != T_LIST) fail(F, n->at, "cannot index %s", tname(n->a->t));
     return real(n->a->t)->of;
   case N_FIELD: {
-    if (n->a->k == N_NAME && isupper((unsigned char)n->a->s[0]) && !find_var(n->a->s)) {
-      Def *d = lookup(F, n->at, 0, n->a->s, D_ENUM, D_ENUM, true);
+    char *path = outside(n), *left = outside(n->a);
+    if (path && isupper((unsigned char)n->s[0]) && !(left && isupper((unsigned char)last_part(left)[0]))) return constant(n, path);
+    if (left && isupper((unsigned char)last_part(left)[0])) {
+      Def *d = lookup(F, n->at, left, D_ENUM, D_ENUM);
       Field *c = field_of(d, n->s);
       if (!c) fail(F, n->at, "%s has no case %s", d->name, n->s);
       n->value = c->where;
@@ -920,7 +951,7 @@ static Type *check_(Node *n) {
     return f->t;
   }
   case N_BUILD: {
-    Def *d = lookup(F, n->at, 0, n->s, D_STRUCT, D_STRUCT, true);
+    Def *d = lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
     for (int i = 0; i < n->n; i++) {
       Field *f = field_of(d, n->names[i]);
       check(n->kids[i]);
@@ -939,8 +970,8 @@ static Type *check_(Node *n) {
     for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
     n->inst = 0;
     if (find_var(n->s)) fail(F, n->at, "functions in variables are not implemented yet");
-    Def *d = lookup(F, n->at, n->n ? n->kids[0]->t : 0, n->s, D_FUNCTION, D_FUNCTION, false);
     Built b = built(n->s);
+    Def *d = lookup_function(F, n->at, n->n ? n->kids[0]->t : 0, n->s, b != B_NO);
     if (!d && b) return check_built(n, b);
     if (!d) fail(F, n->at, "%s is not defined, or not implemented yet", n->s);
     if (n->n != d->nfields) fail(F, n->at, "%s takes %d values but got %d", d->name, d->nfields, n->n);
@@ -1810,7 +1841,8 @@ int main(int argc, char **argv) {
       entry = in;
     }
   }
-  for (volatile int i = 0; i < ninsts; i++) if (!setjmp(give_up)) compile_function(insts[i]);
+  volatile int made = 0;
+  for (; made < ninsts; made++) if (!setjmp(give_up)) compile_function(insts[made]);
   int ntests = 0;
   Buf start = {0};
   if (test) {
@@ -1822,6 +1854,7 @@ int main(int argc, char **argv) {
                       (int)strlen(fmt("FAIL %s:%d", defs[i]->f->path, line_of(defs[i]->f, defs[i]->tests[j]->at)))));
       ntests++;
     }
+    for (; made < ninsts; made++) if (!setjmp(give_up)) compile_function(insts[made]); /* copies used only by tests */
     put(&start, "  return bad ? 1 : 0;\n}\n");
   } else if (entry) put(&start, fmt("static i64 fractal_main(void) { return f%d_main(); }\n", entry->id));
   else if (!nerrors) { fprintf(stderr, "fractal: no main.fractal in %s\n", root); return 1; }

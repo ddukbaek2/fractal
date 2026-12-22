@@ -1,0 +1,2 @@
+struct Boss from Enemy
+  phase: int

@@ -1,4 +1,4 @@
-# Fractal std 0.0.19
+# Fractal std 0.0.20
 
 Organised by type codespace. f(x) finds these through the type of x (L2). Never listed in use.
 "or null" = gives null when there is none. IoError = NotFound | Denied | Other(string)

@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.19
+# Fractal keyword table 0.0.20
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -24,7 +24,7 @@ D2 function name(p: T): R           without a body: a requirement. its codespace
 D3 struct Name                      fields below, one per line: name: T
 D4 struct Name from A, B            a copy. below: a new name adds a field, a known name changes it, - name removes it
    every function of A and B works on Name; calls inside them find Name's own functions first
-   to replace one, write it in Name's codespace. a function that does not fit = build error where it is called
+   to replace one, write it with Name as its first parameter. a function that does not fit = build error where it is called
 D5 struct Name from int where it >= 0   a copy with a condition. `it` = the value
 D6 enum Name                        cases below, one per line: Idle  or  Idle = 2  or  Circle(radius: float)
    enum Name: u32                   fixed number type, for foreign code
@@ -84,8 +84,9 @@ V5 == !=  compare contents, for every type. every type can be a Map key. floats:
 
 ## Calls
 L1 f(x, y)  only call form. no methods, no default arguments
-L2 f(x), NAME, Type are found in: 1. codespace of x's type (then of its originals)  2. current codespace and its parents
-   3. std  4. anywhere in the project if exactly one. more than one: write the path: geometry.shape.area(s)
+L2 f(x), NAME, Type: found by name in the whole project. where it is declared never matters
+   functions may share a name when their first parameters differ: x's type chooses, then its originals
+   the same name twice = build error that lists them: write the full codespace: geometry.shape.area(s)
 
 ## Concurrency
 K1 h = spawn f(x)  coroutine. joined when its block ends.  join(h): R, join_all(hs): [R]

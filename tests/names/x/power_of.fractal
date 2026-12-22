@@ -1,0 +1,2 @@
+function power_of(enemy: Enemy): int
+  return enemy.hp

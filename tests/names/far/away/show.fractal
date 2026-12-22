@@ -1,0 +1,6 @@
+function show(enemy: Enemy): string
+  return $"enemy {power_of(enemy)}"
+
+test show(Enemy(hp: 3)) == "enemy 3"
+test show(Boss(hp: 3, phase: 2)) == "enemy 6"
+test show(Item(hp: 1)) == "enemy 1"
