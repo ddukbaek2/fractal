@@ -1,12 +1,31 @@
 # Fractal
 
-**A programming language designed natively for AI agents, not humans.**
+**A native programming language written by AI, not by humans.**
+사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-Modern programming languages were built around human ergonomics—readability, syntactic sugar, and file-based navigation. **Fractal** strips away human-centric overhead to optimize what actually matters for autonomous coding agents:
+> **Status: in development.** The language specification exists (0.0.18). The first compiler is being written; no Fractal program can be built yet.
 
-- **Token-Dense Syntax:** Express complex logic with minimal tokens and zero parsing ambiguity.
-- **Self-Contained Context:** Modular, graph-addressable units designed to fit cleanly inside LLM context windows.
-- **Built-in Verification:** Strict contracts and invariants that catch hallucinations before runtime.
-- **Machine-Readable Feedback:** Structured compiler diagnostics built for instant AI self-correction.
+Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
-*Humans define the intent; Fractal handles the execution.*
+```
+fn main() -> int {
+  name = "Fractal"
+  print($"hello, {name}")
+  return 0
+}
+```
+
+- **One way to do each thing.** Nothing to choose between, so small and cheap models can use it too.
+- **The whole language is two tables**, about 3,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
+- **High-level surface, low-level inside.** Memory layout, freeing and checks are the compiler's work and never appear in the code.
+- **Template effect without templates.** Copy a type, change a field, and the original's functions work on the copy: `type SpecificCache from Cache { = data: SpecificData }`
+- **No backward compatibility.** The tables describe the current version only.
+
+Performance on a level with C++ is a design goal, not a measured result.
+
+## Specification
+
+- [spec/keyword-table.md](spec/keyword-table.md): the language
+- [spec/std.md](spec/std.md): the standard library
+
+[Homepage](https://publish.ddukbaek2.com/fractal/) · [MIT License](LICENSE)
