@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.21
+# Fractal keyword table 0.0.22
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -89,9 +89,11 @@ V5 == !=  compare contents, for every type. every type can be a Map key. floats:
 
 ## Calls
 L1 f(x,y)  only call form. no methods, no default arguments
-L2 f(x), NAME, Type: found by name in the whole project. where it is declared never matters
+L2 f(x), NAME, Type of the project: found by name anywhere. where it is declared never matters
    functions may share a name when their first parameters differ: x's type chooses, then its originals
    the same name twice = build error that lists them: write the full codespace: geometry.shape.area(s)
+L3 standard library: always with its codespace: list.length(xs)  math.power(x,2)  io.print(s). see std.md
+   so your own names never collide with it. these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
 K1 h=spawn f(x);  coroutine. joined when its block ends.  R join(h)  R[] join_all(hs)
@@ -100,8 +102,8 @@ K3 no locks. two tasks changing one object = build error: clone it or send it
 
 ## System code
 X1 raw{...}   the only place for pointers, foreign calls and atomics
-X2 struct User32 from std.foreign.Library where it.name=="user32"{}   bodyless functions beside it are its C functions
-X3 struct Msg from std.foreign.CStruct{...}   C layout. sized types only, no null in numbers
+X2 struct User32 from foreign.Library where it.name=="user32"{}   bodyless functions beside it are its C functions
+X3 struct Msg from foreign.CStruct{...}   C layout. sized types only, no null in numbers
 X4 a function given to foreign code, directly or in a CStruct, becomes a C function pointer
 X5 Ptr<T>: pointer(x), load(p), store(p, v), null
 
@@ -111,7 +113,7 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 
 ## Operators
 + - * / %  == != < <= > >=  && || !  .. = | _   ( ) groups. integer / truncates toward zero
-+ - * wrap around when they overflow. bits are functions: and or xor not shift_left shift_right
++ - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
 void struct enum public from if else match for in while break return try as test where it raw spawn true false null

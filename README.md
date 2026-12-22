@@ -3,14 +3,14 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.21. The first compiler builds and runs part of the language on Windows: functions, structs and their copies, enums without data, lists, text and tests. There is no release yet.
+> **Status: in development.** The specification is at 0.0.22. The first compiler builds and runs part of the language on Windows: functions, structs and their copies, enums without data, lists, text and tests. There is no release yet.
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
 ```
 int main(){
 name="Fractal";
-print($"hello, {name}");
+io.print($"hello, {name}");
 return 0;
 }
 ```
@@ -20,7 +20,7 @@ This is the form an AI reads and writes: indentation and line ends mean nothing,
 ```
 int main() {
   name = "Fractal";
-  print($"hello, {name}");
+  io.print($"hello, {name}");
   return 0;
 }
 ```

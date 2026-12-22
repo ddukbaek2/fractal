@@ -1,4 +1,4 @@
 int main(){
-print("run the tests: fractal test tests/names");
+io.print("run the tests: fractal test tests/names");
 return 0;
 }

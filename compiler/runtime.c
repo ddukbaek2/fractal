@@ -361,6 +361,15 @@ static void sb_put(const char *p, i64 n) { rt_need(n); rt_copy(rt_top, p, n); rt
 static void sb_c(char c) { sb_put(&c, 1); }
 static void sb_fill(char c, i64 n) { while (n-- > 0) sb_c(c); }
 static str sb_end(char *s) { return (str){s, rt_top - s}; }
+static str rt_join(const rt_list *l, str sep) {
+  i64 n = (i64)l->n, all = 0;
+  const str *p = (const str *)l->p;
+  for (i64 i = 0; i < n; i++) all += p[i].n + (i ? sep.n : 0);
+  rt_need(all);
+  char *s = rt_top;
+  for (i64 i = 0; i < n; i++) { if (i) sb_put(sep.p, sep.n); sb_put(p[i].p, p[i].n); }
+  return sb_end(s);
+}
 /* C# alignment: n > 0 right-aligns, n < 0 left-aligns. counts characters, not bytes */
 static void sb_align(char *s, i64 n) {
   i64 len = 0, w = n < 0 ? -n : n;

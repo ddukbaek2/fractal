@@ -587,6 +587,8 @@ static Node *block(Lex *L) {
 static void parse_file(File *f) {
   Lex L;
   lex(&L, f, 0, (int)strlen(f->text));
+  static const char *taken[] = {"io", "list", "string", "char", "map", "set", "math", "bits", "file", "time", "foreign", 0};
+  for (int i = 0; taken[i]; i++) if (eq(f->dir, taken[i]) || !strncmp(f->dir, fmt("%s/", taken[i]), strlen(taken[i]) + 1)) fail(f, 0, "the codespace %s belongs to the standard library: give this folder another name", taken[i]);
   Def *d = need(sizeof *d);
   d->f = f;
   if (got(&L, "public")) {}
@@ -669,7 +671,7 @@ static char *tname(Type *t) {
   case T_TEXT: return "string";
   case T_NULL: return "null";
   case T_OPEN: return "?";
-  case T_LIST: return fmt("[%s]", tname(t->of));
+  case T_LIST: return fmt("%s[]", tname(t->of));
   default: return t->def->name;
   }
 }
@@ -709,7 +711,7 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   if (!n) fail(from, at, "%s is not defined", name);
   return only_one(from, at, name, hit, n);
 }
-static Def *lookup_function(File *from, int at, Type *first, const char *name, bool built_in) {
+static Def *lookup_function(File *from, int at, Type *first, const char *name) {
   Def **all = 0, **hit = 0, **line_ = 0;
   int n = 0, m = 0, k = 0;
   bool path = strchr(name, '.') != 0;
@@ -727,11 +729,11 @@ static Def *lookup_function(File *from, int at, Type *first, const char *name, b
       if (m) return only_one(from, at, name, hit, m);
       for (int j = 0; j < line_[i]->nfrom; j++) if (line_[i]->origin && line_[i]->origin[j]) ADD(line_, k, line_[i]->origin[j]);
     }
-  } else if (first && (n > 1 || built_in)) {
+  } else if (first && n > 1) {
     for (int j = 0; j < n; j++) if (all[j]->nfields && eq(tname(type_of(all[j]->f, all[j]->fields[0].te)), tname(first))) ADD(hit, m, all[j]);
     if (m) return only_one(from, at, name, hit, m);
   }
-  return built_in ? 0 : only_one(from, at, name, all, n);
+  return only_one(from, at, name, all, n);
 }
 static Type *type_of(File *f, Node *n) {
   if (n->k == N_LIST) { Type *t = need(sizeof *t); t->k = T_LIST; t->of = type_of(f, n->a); return t; }
@@ -840,23 +842,36 @@ static Inst *instance(Def *d, Type **pt, Node *at) {
   ADD(insts, ninsts, n);
   return n;
 }
-typedef enum { B_NO, B_PRINT, B_PRINT_ERROR, B_LENGTH, B_PUSH, B_ABS, B_MIN, B_MAX, B_SQRT, B_POWER, B_AND, B_OR, B_XOR, B_NOT, B_SHL, B_SHR } Built;
-static Built built(const char *s) {
-  static const char *n[] = {"", "print", "print_error", "length", "push", "absolute", "minimum", "maximum", "square_root", "power", "and", "or", "xor", "not", "shift_left", "shift_right"};
-  for (int i = 1; i < 16; i++) if (eq(s, n[i])) return (Built)i;
-  return B_NO;
+typedef enum { B_NO, B_PRINT, B_PRINT_ERROR, B_LENGTH, B_PUSH, B_ABS, B_MIN, B_MAX, B_SQRT, B_POWER, B_AND, B_OR, B_XOR, B_NOT, B_SHL, B_SHR, B_JOIN } Built;
+/* the standard library: always written with its codespace */
+static const struct { const char *name; Built b; int args; } library[] = {
+  {"io.print", B_PRINT, 1}, {"io.print_error", B_PRINT_ERROR, 1}, {"list.length", B_LENGTH, 1}, {"list.push", B_PUSH, 2},
+  {"string.length", B_LENGTH, 1}, {"string.join", B_JOIN, 2}, {"math.absolute", B_ABS, 1}, {"math.minimum", B_MIN, 2}, {"math.maximum", B_MAX, 2},
+  {"math.square_root", B_SQRT, 1}, {"math.power", B_POWER, 2}, {"bits.and", B_AND, 2}, {"bits.or", B_OR, 2}, {"bits.xor", B_XOR, 2},
+  {"bits.not", B_NOT, 1}, {"bits.shift_left", B_SHL, 2}, {"bits.shift_right", B_SHR, 2}};
+#define LIBRARY (int)(sizeof library / sizeof *library)
+static int built(const char *s) { /* its place in the library, or -1 */
+  for (int i = 0; i < LIBRARY; i++) if (eq(s, library[i].name)) return i;
+  return -1;
+}
+static char *library_name(const char *s) { /* where the library has a function of this name */
+  Buf b = {0};
+  const char *dot = strrchr(s, '.');
+  for (int i = 0; i < LIBRARY; i++) if (eq(strchr(library[i].name, '.') + 1, dot ? dot + 1 : s)) put(&b, fmt("%s%s", b.n ? " or " : "", library[i].name));
+  return b.n ? b.p : 0;
 }
 static void number(Node *n) { TKind k = real(n->t)->k; if (k != T_INT && k != T_FLOAT) fail(F, n->at, "expected a number but this is %s", tname(n->t)); }
 static void only(Node *n, Type *t) { if (!same(n->t, t)) fail(F, n->at, "expected %s but this is %s", tname(t), tname(n->t)); }
-static Type *check_built(Node *n, Built b) {
-  static const int args[] = {0, 1, 1, 1, 2, 1, 2, 2, 1, 2, 2, 2, 2, 1, 2, 2};
-  if (n->n != args[b]) fail(F, n->at, "%s takes %d values", n->s, args[b]);
+static Type *check_built(Node *n, int at) {
+  Built b = library[at].b;
+  if (n->n != library[at].args) fail(F, n->at, "%s takes %d values", n->s, library[at].args);
   Type *t = real(n->kids[0]->t);
   n->v = b;
   switch (b) {
   case B_PRINT: case B_PRINT_ERROR: only(n->kids[0], &t_text); return &t_none;
-  case B_LENGTH: if (t->k != T_TEXT && t->k != T_LIST) fail(F, n->at, "length of %s", tname(t)); return &t_int;
-  case B_PUSH: if (t->k != T_LIST) fail(F, n->at, "push needs a list but this is %s", tname(t)); fits(n->kids[1], t->of, "this list"); return &t_none;
+  case B_LENGTH: if (t->k != (*n->s == 's' ? T_TEXT : T_LIST)) fail(F, n->at, t->k == T_TEXT ? "this is string: write string.length" : t->k == T_LIST ? "this is %s: write list.length" : "%s has no length", tname(t)); return &t_int;
+  case B_JOIN: if (t->k != T_LIST || real(t->of)->k != T_TEXT) fail(F, n->kids[0]->at, "string.join needs string[] but this is %s", tname(t)); only(n->kids[1], &t_text); return &t_text;
+  case B_PUSH: if (t->k != T_LIST) fail(F, n->at, "list.push needs a list but this is %s", tname(t)); fits(n->kids[1], t->of, "this list"); return &t_none;
   case B_ABS: number(n->kids[0]); return t;
   case B_SQRT: number(n->kids[0]); return &t_float;
   case B_POWER: number(n->kids[0]); only(n->kids[1], &t_int); return t;
@@ -1018,9 +1033,10 @@ static Type *check_(Node *n) {
     for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
     n->inst = 0;
     if (find_var(n->s)) fail(F, n->at, "functions in variables are not implemented yet");
-    Built b = built(n->s);
-    Def *d = lookup_function(F, n->at, n->n ? n->kids[0]->t : 0, n->s, b != B_NO);
-    if (!d && b) return check_built(n, b);
+    int b = built(n->s);
+    if (b >= 0) return check_built(n, b);
+    Def *d = lookup_function(F, n->at, n->n ? n->kids[0]->t : 0, n->s);
+    if (!d && library_name(n->s)) fail(F, n->at, "%s is in the standard library: write %s", n->s, library_name(n->s));
     if (!d) fail(F, n->at, "%s is not defined, or not implemented yet", n->s);
     if (n->n != d->nfields) fail(F, n->at, "%s takes %d values but got %d", d->name, d->nfields, n->n);
     Type **pt = need(sizeof *pt * (size_t)(n->n + 1));
@@ -1105,7 +1121,7 @@ static void check_statement(Node *n) {
     if (n->a->k != N_NAME) { check(n->a); if (n->a->value) fail(F, n->a->at, "cannot change this"); fits(n->b, n->a->t, "this place"); break; }
     char *name = n->a->s;
     if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
-    if (built(name) || eq(name, "it")) fail(F, n->a->at, "%s is a word of the language", name);
+    if (eq(name, "it")) fail(F, n->a->at, "%s is a word of the language", name);
     Var *v = find_var(name);
     if (v && v - vars < outer_from && heavy(t)) outer_heavy = true;
     if (v && !v->mixed) {
@@ -1341,6 +1357,7 @@ static char *gen_call(Node *n) {
   switch (f) {
   case B_PRINT: line("rt_print(%s);", a[0]); return "";
   case B_PRINT_ERROR: line("rt_eprint(%s);", a[0]); return "";
+  case B_JOIN: return temp(n->t, fmt("rt_join(%s, %s)", a[0], a[1]));
   case B_ABS: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("__builtin_fabs(%s)", a[0]) : fmt("%s < 0 ? (i64)(0 - (u64)%s) : %s", a[0], a[0], a[0]));
   case B_MIN: return temp(n->t, fmt("%s < %s ? %s : %s", a[1], a[0], a[1], a[0]));
   case B_MAX: return temp(n->t, fmt("%s > %s ? %s : %s", a[1], a[0], a[1], a[0]));
@@ -1502,7 +1519,7 @@ static void gen_body(Node *n, bool own) { /* a loop body: what it makes ends wit
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
   if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || n->k == N_BUILD) return true;
-  if (n->k == N_CALL && n->inst && heavy(n->inst->rt)) return true;
+  if (n->k == N_CALL && (n->inst ? heavy(n->inst->rt) : n->v == B_JOIN)) return true;
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;
   return makes(n->a) || makes(n->b) || makes(n->c);
 }

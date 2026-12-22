@@ -1,0 +1,22 @@
+string row(int[]numbers,string between){
+return string.join([$"{n}" for n in numbers],between);
+}
+test row([1,2,3],", ")=="1, 2, 3"&&row([7],"-")=="7"&&row([],"-")=="";
+test{
+words=["가","","c"];
+string.join(words,"/")=="가//c";
+}
+test{
+power=math.power(2,10);
+length=list.length([1,2,3]);
+file="notes";
+string=string.length(file);
+power==1024&&length==3&&string==5&&bits.or(1,6)==7;
+}
+test{
+rows=[];
+for(i in 0..1000){
+list.push(rows,string.join([$"{i}",row([i,i+1]," ")],":"));
+}
+rows[999]=="999:999 1000"&&rows[0]=="0:0 1";
+}
