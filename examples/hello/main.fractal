@@ -1,0 +1,4 @@
+function main(): int
+  name = "Fractal"
+  print($"hello, {name}")
+  return 0
