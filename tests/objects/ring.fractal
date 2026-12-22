@@ -1,0 +1,30 @@
+Link ring(int count){
+first=Link(v:0);
+last=first;
+for(i in 1..count){
+last.after=Link(v:i,before:last);
+last=last.after;
+}
+last.after=first;
+first.before=last;
+return first;
+}
+test{
+first=ring(100000);
+link=first.after;
+for(i in 0..49999){
+next=link.after.after;
+cut(link);
+link=next;
+}
+sum=0;
+link=first;
+while(true){
+sum=sum+link.v;
+link=link.after;
+if(link.v==0){
+break;
+}
+}
+sum==2500049999&&first.before.v==99999;
+}

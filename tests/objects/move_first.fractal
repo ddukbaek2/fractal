@@ -1,0 +1,22 @@
+void move_first(World source,World target){
+enemy=source.enemies[0];
+target.enemies.push(enemy);
+source.enemies.remove(0);
+}
+test{
+a=new_world(3);
+b=new_world(0);
+move_first(a,b);
+move_first(a,b);
+b.enemies.push(a.enemies.remove(0));
+a.enemies.length()==0&&b.enemies.length()==3&&b.enemies[0].name=="e0"&&b.enemies[2].hp==2;
+}
+test{
+world=new_world(0);
+some=[Enemy(name:"one",hp:1),Enemy(name:"two",hp:2)];
+for(enemy in some){
+world.enemies.push(enemy);
+}
+some=[];
+world.enemies[1].name=="two"&&some.length()==0;
+}

@@ -1,0 +1,5 @@
+struct Link{
+int v;
+Link before;
+Link after;
+}

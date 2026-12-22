@@ -1,0 +1,12 @@
+World next_state(World old,int i){
+return World(enemies:old.enemies,boss:Enemy(name:$"boss {i}",hp:i,target:old.boss),names:old.names);
+}
+test{
+world=new_world(3);
+for(i in 0..50000){
+world=next_state(world,i);
+world.boss.target=null;
+world.names.put($"{i%10}",world.boss);
+}
+world.enemies[2].name=="e2"&&world.boss.hp==49999&&world.names.get("3").name=="boss 49993"&&world.names.length()==10;
+}

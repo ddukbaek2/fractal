@@ -178,22 +178,57 @@ static str rt_keep(char *mark, str s) {
   return s;
 }
 
-/* ---------- objects: every object has one parent ---------- */
-/* Objects and blocks live in one region and name each other by 32-bit numbers (units of 8 bytes), so a link costs 4 bytes.
-   A new object has no parent until something stores it: a value that is stored at once never enters a block. */
+/* ---------- objects ---------- */
+/* Every object stands in a tree: its parent is another object, or a block of the running code. What a block owns ends with it, whole trees at once.
+   An object lives as long as something holds it. refs counts the fields and elements that do. Variables are not counted: what only variables
+   hold belongs to a block that ends after them. So nothing is counted while functions pass objects around, and trees cost one count per object.
+
+   What an object refers to never ends before it. That is why a stored object moves to the holder that lives longer, and it is the reason
+   why a reference is just a number and needs no check of its age. Only destroy ends something that is still held: the object then stays
+   as an empty shell for as long as something refers to it, and reads as null.
+
+   When the last field lets go of an object, a variable may still hold it. It goes to the block of the running round of a loop, if it was made
+   after that loop began: then no variable outside of the loop can hold it, except those the loop itself gives a value, and they are looked
+   after when the round ends. If it is older, an outer loop is tried. If there is none, it stays in the block it lived in.
+
+   Objects that refer to each other in a circle keep their counts. When a parent lets go of an object that others still refer to, it becomes a suspect.
+   Before memory would grow to twice what is in use, all suspects are tried together: without the references among them, is anything left?
+   If not, they go too. */
 #define HP_REGION (1ull << 35)
 #define BLOCKS (1u << 20)
-typedef struct { u32 parent, child, next, prev, gen; unsigned char cls, kind, holds; } rt_obj; /* kind: 0 struct, text or Map, 1 list, 2 block, 3 a case of an enum or a Result.
-   holds: 1 an object, not only text, was stored in it, 2 something in it refers to an object that belongs elsewhere */
-typedef struct { u32 gen, at; } ref; /* what a field or an element holds. in this order one shift gives the address */
+typedef struct { u32 parent, child, next, prev, birth; u32 cls : 8, refs : 6, kind : 2, holds : 5, type : 11; } rt_obj;
+/* parent, child, next, prev: numbers of objects, in units of 8 bytes. 0: none
+   birth: how many loops had begun. never later than that of a child. a block that is a round of a loop: the number of the loop. prev of a block: the innermost round
+   next of a block: the size of what rt_collect put into it, in units of 8 bytes
+   type: which references are in it, see rt_walk. 0: none */
+enum { LIST = 1, BLOCK = 2, ENDED = 3 }; /* kind */
+enum {
+  OUT = 1,     /* something in it refers to an object that is not its child. set in everything above it too */
+  SHARED = 2,  /* it, or something in it, is referred to by something that is not its parent. set in everything above it too */
+  SUSPECT = 4, /* its parent may not refer to it */
+  MARK = 8, TREE = 16 /* only used while a tree is looked at */
+};
+#ifndef MANY /* the tests try smaller limits */
+#define MANY 63 /* refs: so many that they are counted in a table */
+#define DEEP 24 /* what stands deeper gets a place near the top of its tree */
+#define AGES 0xFFFFFFFFu /* the last number for a loop */
+#define HEAP (1 << 20) /* less memory than this is not worth a look */
+#define GROW 2
+#endif
+typedef u32 ref; /* what a field or an element holds */
 typedef struct { rt_obj h; char *n, *p, *cap; int cls; } rt_list; /* n and cap are numbers kept as pointers so that writing an int element cannot change them */
-static char *hp_base, *hp_top, *hp_end; /* objects */
+static char *hp_base, *hp_first, *hp_top, *hp_end; /* objects. object 0 is an ended one: null */
 static char *bf_base, *bf_top, *bf_end; /* the elements of lists */
 static void *hp_free[2][160];
-static u32 rt_blocks = 1; /* number of the next block; 0 means no parent */
+static u32 rt_blocks = 1; /* the next block */
+static u32 rt_age; /* how many loops have begun */
+static i64 rt_used; /* bytes in use, without what rt_collect has found and what ends with its block */
 #define AT(i) ((rt_obj *)(hp_base + (u64)(i) * 8))
 #define NO(o) ((u32)(((char *)(o) - hp_base) >> 3))
-#define BLOCK(b) ((b) * (u32)(sizeof(rt_obj) / 8))
+#define NTH(b) ((b) * (u32)(sizeof(rt_obj) / 8)) /* the number of block b */
+#define RARE(x) __builtin_expect(!!(x), 0)
+typedef void rt_visit(rt_obj *o, rt_obj *me, void *with);
+static void rt_walk(rt_obj *me, rt_visit *f, void *with); /* calls f for every object that me refers to. part of the written program */
 
 /* sizes: steps of 8 bytes up to 1024, then powers of two */
 static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 7) / 8) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 128; }
@@ -212,12 +247,60 @@ __attribute__((noinline)) static void *hp_more(int obj, int c) {
 }
 static inline void *hp_alloc(int obj, int c) {
   void *r = hp_free[obj][c];
-  if (__builtin_expect(!r, 0)) return hp_more(obj, c);
+  rt_used += (i64)hp_size(c);
+  if (RARE(!r)) return hp_more(obj, c);
   hp_free[obj][c] = obj ? (((rt_obj *)r)->next ? (void *)AT(((rt_obj *)r)->next) : 0) : *(anyptr *)r;
   return r;
 }
-static void hp_raw_free(void *p, int c) { *(anyptr *)p = hp_free[0][c]; hp_free[0][c] = p; }
+static void hp_raw_free(void *p, int c) { rt_used -= (i64)hp_size(c); *(anyptr *)p = hp_free[0][c]; hp_free[0][c] = p; }
+static void *rt_raw(u64 n) { int c = hp_class(n + 16); char *p = hp_alloc(0, c); *(any64 *)p = (u64)c; return p + 16; }
+static void rt_raw_end(void *p) { char *b = (char *)p - 16; hp_raw_free(b, (int)*(any64 *)b); }
+static inline u64 rt_mix(u64 h) { h ^= h >> 32; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; return h ^ h >> 32; }
+typedef struct { u32 *p; u64 n, room; } rt_row; /* a row of numbers that grows */
+static void rt_widen(rt_row *r) {
+  u32 *more = rt_raw((r->room = r->room ? r->room * 2 : 64) * 4);
+  for (u64 i = 0; i < r->n; i++) more[i] = r->p[i];
+  if (r->p) rt_raw_end(r->p);
+  r->p = more;
+}
+static void rt_add(rt_row *r, u32 x) { if (r->n == r->room) rt_widen(r); r->p[r->n++] = x; }
 
+/* counting */
+static u32 (*rt_many)[2]; /* object, count */
+static u64 rt_many_n, rt_many_size;
+static u64 rt_many_at(u32 no) { u64 i = rt_mix(no) & (rt_many_size - 1); while (rt_many[i][0] && rt_many[i][0] != no) i = (i + 1) & (rt_many_size - 1); return i; }
+static void rt_many_put(u32 no, u32 count) { u64 i = rt_many_at(no); rt_many[i][0] = no; rt_many[i][1] = count; }
+__attribute__((noinline)) static void rt_many_more(rt_obj *o) {
+  if (o->refs == MANY) { rt_many[rt_many_at(NO(o))][1]++; return; }
+  if ((rt_many_n + 1) * 2 > rt_many_size) {
+    u32 (*old)[2] = rt_many;
+    u64 k = rt_many_size;
+    rt_many = rt_raw((rt_many_size = k ? k * 2 : 64) * 8);
+    for (u64 i = 0; i < rt_many_size; i++) rt_many[i][0] = 0;
+    for (u64 i = 0; i < k; i++) if (old[i][0]) rt_many_put(old[i][0], old[i][1]);
+    if (old) rt_raw_end(old);
+  }
+  rt_many_put(NO(o), MANY);
+  rt_many_n++;
+  o->refs = MANY;
+}
+static void rt_many_forget(rt_obj *o) {
+  u64 i = rt_many_at(NO(o)), m = rt_many_size - 1;
+  rt_many[i][0] = 0;
+  rt_many_n--;
+  for (i = (i + 1) & m; rt_many[i][0]; i = (i + 1) & m) { u32 no = rt_many[i][0]; rt_many[i][0] = 0; rt_many_put(no, rt_many[i][1]); }
+}
+__attribute__((noinline)) static void rt_many_less(rt_obj *o) {
+  if (--rt_many[rt_many_at(NO(o))][1] >= MANY) return;
+  rt_many_forget(o);
+  o->refs = MANY - 1;
+}
+static inline void rt_more(rt_obj *o) { if (RARE(o->refs >= MANY - 1)) rt_many_more(o); else o->refs++; }
+static inline void rt_less(rt_obj *o) { if (RARE(o->refs == MANY)) rt_many_less(o); else o->refs--; }
+
+/* the tree */
+__attribute__((noinline)) static void rt_flag(rt_obj *o, u32 flag) { for (; (o->holds & flag) != flag; o = AT(o->parent)) { o->holds |= flag; if (!o->parent) return; } }
+__attribute__((noinline)) static void rt_older(rt_obj *o, u32 birth) { for (; o->kind != BLOCK && o->birth > birth; o = AT(o->parent)) { o->birth = birth; if (!o->parent) return; } }
 static inline void rt_attach(rt_obj *to, rt_obj *o) {
   u32 no = NO(o), first = to->child;
   o->parent = NO(to);
@@ -225,140 +308,388 @@ static inline void rt_attach(rt_obj *to, rt_obj *o) {
   o->next = first;
   if (first) AT(first)->prev = no;
   to->child = no;
+  if (RARE(o->holds & (OUT | SHARED))) rt_flag(to, o->holds & (OUT | SHARED));
+  if (RARE(to->birth > o->birth)) rt_older(to, o->birth);
 }
 static inline void rt_detach(rt_obj *o) {
   if (o->prev) AT(o->prev)->next = o->next; else if (o->parent) AT(o->parent)->child = o->next;
   if (o->next) AT(o->next)->prev = o->prev;
   o->parent = o->next = o->prev = 0;
 }
-__attribute__((returns_nonnull)) static inline void *rt_new(u64 size) {
+__attribute__((returns_nonnull)) static inline void *rt_new(u64 size, u32 type) {
   int c = hp_class(size);
   rt_obj *o = hp_alloc(1, c);
   any64 *w = (any64 *)(o + 1);
   for (u64 i = 0; i < (size - sizeof(rt_obj) + 7) / 8; i++) w[i] = 0;
-  o->parent = o->child = o->next = o->prev = 0;
-  o->cls = (unsigned char)c;
-  o->kind = o->holds = 0;
+  *o = (rt_obj){.birth = rt_age, .cls = (u32)c, .type = type};
   return o;
 }
-static inline rt_obj *rt_block(void) {
-  if (__builtin_expect(rt_blocks == BLOCKS, 0)) rt_stop("program", "too many nested calls");
-  rt_obj *b = AT(BLOCK(rt_blocks++));
-  b->child = 0;
-  b->kind = 2;
-  return b;
+/* the next object of a tree, the object first, then what is in it. only what has the flag is looked into, 0: everything. over: not into o itself */
+static rt_obj *rt_step(rt_obj *o, rt_obj *top, u32 flag, int over) {
+  u32 n = over ? 0 : o->child;
+  for (;;) {
+    for (; n; n = AT(n)->next) if (!flag || AT(n)->holds & flag) return AT(n);
+    if (o == top) return 0;
+    n = o->next;
+    o = AT(o->parent);
+  }
 }
-/* end every child of an object or block, without recursion: go down to the first leaf, free it, go on to its neighbor or back up */
-__attribute__((noinline)) static void rt_end_all(rt_obj *top) {
+#define EACH(x, top, flag) for (rt_obj *x = top; x; x = rt_step(x, top, flag, 0))
+static void rt_mark(rt_obj *top) { EACH(x, top, SHARED) x->holds |= MARK; }
+static void rt_unmark(rt_obj *top) { EACH(x, top, SHARED) x->holds &= ~(u32)(MARK | TREE); }
+
+/* suspects */
+#define ALL(o, row) for (u64 i_ = 0; i_ < row.n; i_++) for (rt_obj *o = AT(row.p[i_]), *one_ = o; one_; one_ = 0)
+static rt_row rt_suspects;
+static int rt_changed; /* a reference went away from something that others still refer to. only that can leave a circle behind */
+static i64 rt_used_ok = HEAP;
+static void rt_sift(void) { /* forget those that have ended, or are no suspects any more */
+  u64 n = 0;
+  ALL(o, rt_suspects) if (o->kind != ENDED && o->holds & SUSPECT) { o->holds &= ~(u32)SUSPECT; rt_suspects.p[n++] = NO(o); }
+  rt_suspects.n = n;
+  ALL(o, rt_suspects) o->holds |= SUSPECT;
+}
+static void rt_suspect(rt_obj *o) {
+  rt_flag(o, SHARED);
+  if (o->holds & SUSPECT) return;
+  if (rt_suspects.n == rt_suspects.room) { rt_sift(); if (rt_suspects.n * 2 >= rt_suspects.room) rt_widen(&rt_suspects); }
+  o->holds |= SUSPECT;
+  rt_add(&rt_suspects, NO(o));
+}
+
+/* the block o lives in: one inside another has a higher number and ends earlier. 0: nothing owns it yet.
+   an object that stands very deep, as in a long chain, gets a place near the top, so that this never takes long */
+static u32 rt_home(rt_obj *o) {
+  int n = 0;
+  for (rt_obj *top = o;; n++) {
+    rt_obj *p = AT(top->parent);
+    if (top->parent && p->kind != BLOCK) { top = p; continue; }
+    u32 home = top->parent;
+    if (n > DEEP) { rt_flag(AT(o->parent), OUT); rt_detach(o); rt_attach(top, o); rt_suspect(o); }
+    return home;
+  }
+}
+static void rt_move(rt_obj *to, rt_obj *o) { /* the old parent still refers to it, the new one does too */
+  if (o->parent && AT(o->parent)->kind != BLOCK) { rt_flag(AT(o->parent), OUT); o->holds |= SHARED; }
+  if (o->parent) rt_detach(o);
+  o->holds &= ~(u32)SUSPECT;
+  rt_attach(to, o);
+}
+/* top lives in the block `home` from now on: what it refers to in blocks that end earlier comes along */
+static void rt_along(rt_obj *o, rt_obj *me, void *with) {
+  if (o->parent == NO(me) || !o->parent || o->holds & MARK || rt_home(o) <= *(u32 *)with) return;
+  rt_move(me, o);
+  rt_mark(o);
+}
+__attribute__((noinline)) static void rt_follow(rt_obj *top, u32 home) {
+  if (!(top->holds & OUT)) return;
+  rt_mark(top);
+  EACH(x, top, OUT) rt_walk(x, rt_along, &home);
+  rt_unmark(top);
+}
+
+/* storing o in a field or an element of h */
+__attribute__((noinline)) static void rt_store_far(rt_obj *h, rt_obj *o) {
+  if (o->parent == NO(h)) return;
+  u32 top = NTH(rt_blocks - 1), home;
+  rt_obj *root = h;
+  int depth = 0;
+  while (root != o && root->parent && AT(root->parent)->kind != BLOCK) { root = AT(root->parent); depth++; }
+  if (root == o) { /* h is in o */
+    if (!o->parent) rt_attach(AT(top), o);
+    rt_flag(h, OUT);
+    rt_flag(o, SHARED);
+    return;
+  }
+  home = root->parent;
+  if (depth > DEEP) rt_home(h);
+  if (!o->parent) { /* new */
+    rt_attach(h, o);
+    if (home) rt_follow(o, home);
+    return;
+  }
+  int only = AT(o->parent)->kind == BLOCK; /* until now only variables held it */
+  u32 was = only ? o->parent : home ? rt_home(o) : 0;
+  if (only ? home ? home <= was : was == top : home < was) {
+    rt_move(h, o);
+    if (home && home < was) rt_follow(o, home);
+    return;
+  }
+  rt_flag(h, OUT);
+  rt_flag(o, SHARED);
+}
+static inline ref rt_store(rt_obj *h, void *v) {
+  rt_obj *o = v;
+  if (!o) return 0;
+  rt_more(o);
+  if (!(o->parent | o->child) && !(o->holds & OUT)) rt_attach(h, o);
+  else rt_store_far(h, o);
+  return NO(o);
+}
+static inline ref rt_store_new(rt_obj *h, void *v) { /* h is just being built: nothing contains it, and it is in nothing */
+  rt_obj *o = v;
+  if (!o) return 0;
+  rt_more(o);
+  if (!o->parent) rt_attach(h, o);
+  else rt_store_far(h, o);
+  return NO(o);
+}
+
+/* letting go */
+static rt_obj *rt_way_out(rt_obj *o) { /* the block that o goes to when nothing but variables can hold it any more */
+  u32 home = rt_home(o), top = rt_blocks - 1, round = AT(NTH(top))->prev;
+  if (!home) home = NTH(top);
+  if (AT(round)->birth > o->birth) { /* made before this loop began */
+    u32 lo = home / NTH(1), hi = round / NTH(1); /* the round of lo is old enough or does not matter, that of hi is not */
+    while (hi - lo > 1 && hi > lo) { u32 m = lo + (hi - lo) / 2; if (AT(AT(NTH(m))->prev)->birth <= o->birth) lo = m; else hi = m; }
+    round = AT(NTH(lo))->prev;
+  }
+  return AT(round > home ? round : home);
+}
+static void rt_leave(rt_obj *o) {
+  rt_obj *to = rt_way_out(o);
+  rt_detach(o);
+  o->holds &= ~(u32)SUSPECT;
+  rt_attach(to, o);
+}
+static void rt_leave_behind(rt_obj *top) { /* top is about to leave. what others may refer to stays with its parent */
+  rt_obj *to = AT(top->parent), *next;
+  for (rt_obj *o = rt_step(top, top, SHARED, 0); o; o = next) {
+    int stays = o->refs > (AT(o->parent)->kind != ENDED) || o->holds & SUSPECT; /* an ended parent refers to nothing */
+    next = rt_step(o, top, SHARED, stays);
+    if (!stays) continue;
+    u32 was = o->holds & SUSPECT;
+    rt_move(to, o);
+    o->holds |= was;
+    rt_suspect(o);
+  }
+}
+static void rt_let_go(rt_obj *o) { /* there is one reference less */
+  if (!o->parent || AT(o->parent)->kind == BLOCK) return;
+  if (o->refs) { rt_changed = 1; rt_suspect(o); return; }
+  if (o->holds & SHARED) rt_leave_behind(o);
+  rt_leave(o);
+}
+static void rt_collect(void);
+static inline void rt_tidy(void) { if (RARE(rt_used > rt_used_ok) && rt_changed) rt_collect(); }
+__attribute__((noinline)) static void rt_drop_far(rt_obj *o) { rt_let_go(o); rt_tidy(); }
+static inline void rt_drop(rt_obj *h, ref r) { /* another value took the place of r in h */
+  rt_obj *o = AT(r);
+  if (!r) return;
+  rt_less(o);
+  if (!o->refs || o->parent == NO(h) || o->holds & SUSPECT) rt_drop_far(o);
+  else rt_changed = 1;
+}
+
+/* are the suspects, and what is in them, only referred to from within? */
+static void rt_try(rt_obj *o, rt_obj *me, void *with) { (void)me; (void)with; if (o->holds & TREE) rt_less(o); }
+static void rt_tried(rt_obj *o, rt_obj *me, void *with) { (void)me; (void)with; if (o->holds & TREE) rt_more(o); }
+static void rt_reach(rt_obj *o, rt_obj *me, void *with) {
+  if (o->holds & TREE ? !(o->holds & MARK) : o->parent != NO(me) || !(o->holds & OUT)) return;
+  o->holds &= ~(u32)MARK;
+  rt_add(with, NO(o));
+}
+__attribute__((noinline)) static void rt_collect(void) {
+  rt_row tops = {0}, stay = {0}, gone = {0}, work = {0};
+  rt_sift();
+  ALL(o, rt_suspects) { /* MARK: nothing found yet that holds it */
+    int over;
+    if (!(o->holds & TREE)) for (rt_obj *x = o; x; x = rt_step(x, o, SHARED, over)) { over = x->holds & TREE; x->holds |= TREE | MARK; }
+  }
+  ALL(o, rt_suspects) if (!(AT(o->parent)->holds & TREE)) rt_add(&tops, NO(o));
+  ALL(t, tops) EACH(x, t, OUT | SHARED) rt_walk(x, rt_try, 0);
+  ALL(t, tops) EACH(x, t, SHARED) if (x->holds & MARK && x->refs) {
+    x->holds &= ~(u32)MARK;
+    rt_add(&work, NO(x));
+    while (work.n) rt_walk(AT(work.p[--work.n]), rt_reach, &work);
+  }
+  ALL(t, tops) EACH(x, t, OUT | SHARED) rt_walk(x, rt_tried, 0);
+  ALL(t, tops) EACH(x, t, SHARED) {
+    int parent_goes = x != t && AT(x->parent)->holds & MARK;
+    if (x->holds & MARK) { if (!parent_goes) rt_add(&gone, NO(x)); }
+    else if (parent_goes) { rt_add(&stay, NO(x)); rt_add(&stay, t->parent); }
+  }
+  ALL(t, tops) rt_unmark(t);
+  for (u64 i = 0; i < stay.n; i += 2) {
+    rt_obj *o = AT(stay.p[i]);
+    u32 was = o->holds & SUSPECT;
+    rt_move(AT(stay.p[i + 1]), o);
+    o->holds |= was;
+    rt_suspect(o);
+  }
+  ALL(o, gone) {
+    u64 size = 0;
+    EACH(x, o, 0) size += hp_size(x->cls) + (x->kind == LIST && ((rt_list *)x)->p ? hp_size(((rt_list *)x)->cls) : 0);
+    rt_leave(o);
+    AT(o->parent)->next += (u32)(size / 8);
+    rt_used -= (i64)size;
+  }
+  ALL(o, gone) rt_follow(o, o->parent);
+  if (tops.p) rt_raw_end(tops.p);
+  if (stay.p) rt_raw_end(stay.p);
+  if (gone.p) rt_raw_end(gone.p);
+  if (work.p) rt_raw_end(work.p);
+  rt_changed = 0;
+  rt_used_ok = rt_used * GROW > HEAP ? rt_used * GROW : HEAP;
+}
+
+/* ending */
+__attribute__((noinline)) static void rt_end_all(rt_obj *top) { /* every child, without recursion: down to the first leaf, then on to its neighbor or back up */
   rt_obj *o = AT(top->child);
+  u64 ended = 0;
   top->child = 0;
   for (;;) {
     if (o->child) { rt_obj *c = AT(o->child); o->child = 0; o = c; continue; }
     u32 next = o->next, parent = o->parent;
-    if (o->kind == 1 && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
+    if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
+    if (RARE(o->refs == MANY)) rt_many_forget(o);
     void **list = &hp_free[1][o->cls];
-    o->gen++;
+    ended += hp_size((int)o->cls);
+    o->kind = ENDED;
     o->parent = 0;
     o->next = *list ? NO(*list) : 0;
     *list = o;
     if (next) o = AT(next);
-    else if ((o = AT(parent)) == top) return;
+    else if ((o = AT(parent)) == top) { rt_used -= (i64)ended; return; }
   }
 }
-static inline void rt_end_children(rt_obj *top) { if (top->child) rt_end_all(top); }
-static inline void rt_block_end(rt_obj *b) { rt_end_children(b); rt_blocks--; }
+static void rt_let_down(rt_obj *o, rt_obj *me, void *with) { /* me ends */
+  (void)with;
+  if (o->parent == NO(me) || o->holds & MARK) return; /* o ends too */
+  rt_less(o);
+  if (o->refs) rt_changed = 1; else rt_let_go(o);
+}
+__attribute__((noinline)) static void rt_end_children(rt_obj *b) {
+  if (b->holds & OUT) for (u32 done = 0; b->child != done;) { /* what they were the last to refer to may come into this block too */
+    u32 first = b->child;
+    for (u32 n = first; n != done; n = AT(n)->next) if (AT(n)->holds & SHARED) rt_mark(AT(n));
+    for (u32 n = first; n != done; n = AT(n)->next) if (AT(n)->holds & OUT) EACH(x, AT(n), OUT) rt_walk(x, rt_let_down, 0);
+    done = first;
+  }
+  b->holds = 0;
+  rt_used += (i64)b->next * 8;
+  b->next = 0;
+  if (b->child) rt_end_all(b);
+}
+/* the last number for a loop was given out: count again from the loops that run now. every object counts as old as the round it lives in */
+__attribute__((noinline)) static void rt_count_again(void) {
+  u32 age = 0;
+  for (u32 b = 1; b < rt_blocks; b++) if (AT(NTH(b))->birth) age++;
+  rt_age = age;
+  for (char *p = hp_first; p < hp_top; p += hp_size(((rt_obj *)p)->cls)) ((rt_obj *)p)->birth = age;
+  age = 0;
+  for (u32 b = 1; b < rt_blocks; b++) {
+    rt_obj *top = AT(NTH(b));
+    if (top->birth) top->birth = ++age;
+    EACH(x, top, 0) if (x != top) x->birth = age;
+  }
+}
+static inline rt_obj *rt_block(void) {
+  if (RARE(rt_blocks == BLOCKS)) rt_stop("program", "too many nested calls");
+  rt_obj *b = AT(NTH(rt_blocks));
+  *b = (rt_obj){.prev = AT(NTH(rt_blocks - 1))->prev, .kind = BLOCK};
+  rt_blocks++;
+  return b;
+}
+static inline void rt_block_end(rt_obj *b) { if (b->child) rt_end_children(b); rt_blocks--; }
+static inline rt_obj *rt_loop(void) { /* the block of the rounds of a loop that begins */
+  if (RARE(rt_age >= AGES)) rt_count_again();
+  rt_obj *b = rt_block();
+  b->birth = ++rt_age;
+  b->prev = NO(b);
+  return b;
+}
+static inline void rt_next_round(rt_obj *b) { if (b->child) rt_end_children(b); }
+
 /* a new object that a variable is about to hold: the block owns it */
 static inline void *rt_own(rt_obj *block, void *v) {
   rt_obj *o = v;
   if (o && !o->parent) rt_attach(block, o);
   return v;
 }
-/* storing: a new object, or one owned by a block, moves to its new place, unless that place is inside the object itself.
-   what is in an Ok(...) or a case that no object owns counts as owned by the block too */
-static int rt_inside(rt_obj *to, rt_obj *o) { for (;; to = AT(to->parent)) { if (to == o) return 1; if (!to->parent) return 0; } }
-static inline int rt_loose(rt_obj *o) {
+/* v leaves the blocks from `from` on, which are about to end: it is the result, or a variable outside of the loop holds it */
+static void rt_out_of(rt_obj *from, void *v) {
+  rt_obj *o = v;
+  if (!o || !o->parent || o->birth < from->birth || (o->parent != NO(from) && rt_home(o) < NO(from))) return;
   rt_obj *p = AT(o->parent);
-  while (__builtin_expect(p->kind == 3, 0)) { if (!p->parent) return 1; p = AT(p->parent); }
-  return p->kind == 2;
-}
-__attribute__((noinline)) static void rt_refers(rt_obj *to) { for (; !(to->holds & 2); to = AT(to->parent)) { to->holds |= 3; if (!to->parent) return; } }
-/* the same for an object that is being built: nothing can contain it yet */
-static inline ref rt_store_new(rt_obj *to, void *v) {
-  rt_obj *o = v;
-  if (!o) return (ref){0, 0};
-  to->holds |= 1;
-  if (!o->parent) { to->holds |= o->holds; rt_attach(to, o); }
-  else if (rt_loose(o)) { rt_detach(o); to->holds |= o->holds; rt_attach(to, o); }
-  else to->holds |= 2;
-  return (ref){o->gen, NO(o)};
-}
-static inline ref rt_store(rt_obj *block, rt_obj *to, void *v) {
-  rt_obj *o = v;
-  if (!o) return (ref){0, 0};
-  to->holds |= 1;
-  int loose = !o->parent || rt_loose(o);
-  if (loose && !((o->holds || o == to) && rt_inside(to, o))) {
-    if (o->parent) rt_detach(o);
-    rt_attach(to, o);
-    if (o->holds & 2) rt_refers(to);
-  } else {
-    if (!o->parent) rt_attach(block, o);
-    if (o->parent != NO(to)) rt_refers(to);
-  }
-  return (ref){o->gen, NO(o)};
-}
-/* a variable that was looked at before is used again: is it still the same object? */
-static inline void rt_alive(const void *v, u32 gen, const char *w) { if (__builtin_expect(v && ((const rt_obj *)v)->gen != gen, 0)) rt_stop(w, "used an object that has ended"); }
-static void rt_destroy(void *v) {
-  rt_obj *o = v;
-  if (!o) return;
-  rt_obj *b = rt_block();
+  if (p->kind != BLOCK) { rt_flag(p, OUT); o->holds |= SHARED; }
   rt_detach(o);
-  rt_attach(b, o);
-  rt_block_end(b);
+  o->holds &= ~(u32)SUSPECT;
 }
-/* an element leaves its container: from now on it belongs to nobody */
-static inline void *rt_take(rt_obj *owner, void *v) { rt_obj *o = v; if (o && o->parent == NO(owner)) rt_detach(o); return v; }
-/* a result leaves the function. when it, or what it is in, belongs to this block, it goes free */
-static void rt_let_go(void *v, rt_obj *own) {
-  if (!v || !own->child) return;
-  for (rt_obj *p = v; p->parent;) {
-    p = AT(p->parent);
-    if (p == own) { rt_detach(v); return; }
-    if (p->kind == 2) return;
+static void rt_out_with(rt_obj *from, void *v) { /* and what it refers to in them */
+  rt_obj *o = v;
+  if (!o || o->parent || !(o->holds & OUT)) return;
+  for (u32 b = NTH(rt_blocks - 1); b >= NO(from); b -= NTH(1)) if (AT(b)->child) { rt_follow(o, NO(from) - 1); return; }
+}
+/* a round ends and a variable outside of the loop goes on: rt_carry, rt_out_with, the end of the round, rt_carried.
+   when something in the round was the last to refer to v, v would leave into this very round: hold it until it is over */
+static _Bool rt_carry(rt_obj *round, void *v) {
+  rt_obj *o = v;
+  rt_out_of(round, v);
+  if (!o || !o->parent || o->birth < round->birth) return 0;
+  rt_more(o);
+  rt_flag(o, SHARED);
+  return 1;
+}
+static void rt_carried(rt_obj *block, void *v, _Bool held) {
+  rt_own(block, v);
+  if (!held) return;
+  rt_less(v);
+  if (!((rt_obj *)v)->refs) rt_let_go(v);
+}
+
+/* destroy */
+static void rt_lost(rt_obj *o, rt_obj *me, void *with) { rt_less(o); rt_changed = 1; if (!o->refs && !(o->holds & MARK) && o->parent != NO(me)) rt_add(with, NO(o)); }
+static void rt_destroy(void *v) {
+  rt_obj *top = v;
+  if (!top || top->kind == ENDED) return;
+  if (!top->parent) rt_attach(AT(NTH(rt_blocks - 1)), top);
+  rt_row held = {0}, lost = {0};
+  rt_mark(top);
+  EACH(x, top, 0) rt_walk(x, rt_lost, &lost);
+  EACH(x, top, SHARED) if (x != top && x->refs) rt_add(&held, NO(x));
+  rt_unmark(top);
+  EACH(x, top, 0) {
+    if (x->kind == LIST && ((rt_list *)x)->p) { hp_raw_free(((rt_list *)x)->p, ((rt_list *)x)->cls); ((rt_list *)x)->p = 0; }
+    x->kind = ENDED;
+    x->type = x->holds = 0;
   }
+  rt_obj *to = AT(top->parent);
+  ALL(o, held) { rt_detach(o); o->holds = SHARED; rt_attach(to, o); if (to->kind != BLOCK) rt_suspect(o); }
+  if (held.p) rt_raw_end(held.p);
+  if (top->refs) rt_flag(top, SHARED);
+  rt_let_go(top);
+  ALL(o, lost) rt_let_go(o);
+  if (lost.p) rt_raw_end(lost.p);
 }
-static inline int rt_must_rescue(const void *v, rt_obj *own) { return v && !((const rt_obj *)v)->parent && ((const rt_obj *)v)->holds & 2 && own->child; }
-/* what the result still refers to in the block goes with it. gives what to look into next */
-static void *rt_rescue(ref r, rt_obj *me, rt_obj *own) {
-  rt_obj *o = AT(r.at);
-  if (!r.at || o->gen != r.gen) return 0;
-  if (o->parent == NO(me)) return o;
-  for (rt_obj *p = o; p->parent;) {
-    p = AT(p->parent);
-    if (p == own) { rt_detach(o); rt_attach(me, o); return o; }
-    if (p->kind == 2) return 0;
-  }
-  return 0;
+
+static void rt_destroy_in(ref *p) { /* what a field or an element holds */
+  ref r = *p;
+  if (!r) return;
+  *p = 0;
+  rt_less(AT(r));
+  if (AT(r)->kind == ENDED) rt_let_go(AT(r)); else rt_destroy(AT(r));
 }
-/* a null ref is {0, 0} and object 0 has gen 1, so one comparison finds both null and ended objects */
-__attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r.at ? "used an object that has ended" : "used null"); }
-__attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { rt_obj *o = AT(r.at); if (__builtin_expect(o->gen != r.gen, 0)) rt_bad_ref(r, w); return o; }
-static inline void *rt_load(ref r, const char *w) {
-  rt_obj *o = AT(r.at);
-  if (__builtin_expect(o->gen == r.gen, 1)) return o;
-  if (r.at) rt_bad_ref(r, w);
-  return 0;
-}
-static inline void rt_some(const void *p, const char *w) { if (__builtin_expect(!p, 0)) rt_stop(w, "used null"); }
+
+/* a variable that holds an ended object is null. when it is used anyway, say why */
+static inline void rt_alive(const void *v, const char *w) { if (RARE(v && ((const rt_obj *)v)->kind == ENDED)) rt_stop(w, "used an object that has ended"); }
+#define RT_HERE(v) do { if (RARE(v && ((rt_obj *)v)->kind == ENDED)) v = 0; } while (0)
+__attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r ? "used an object that has ended" : "used null"); }
+__attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { rt_obj *o = AT(r); if (RARE(o->kind == ENDED)) rt_bad_ref(r, w); return o; }
+static inline void *rt_load(ref r) { rt_obj *o = AT(r); return RARE(o->kind == ENDED) ? 0 : o; }
+static inline void rt_some(const void *p, const char *w) { if (RARE(!p)) rt_stop(w, "used null"); }
+
+/* text of an object: a child without references */
 static str rt_store_text(rt_obj *to, str s) {
-  int moving = (s.p >= rt_base && s.p < rt_end) || (s.p >= hp_base && s.p < hp_end);
-  if (!moving) return s;
-  rt_obj *o = rt_new(sizeof(rt_obj) + (u64)s.n);
+  if (!(s.p >= rt_base && s.p < rt_end) && !(s.p >= hp_base && s.p < hp_end)) return s; /* written in the program */
+  int c = hp_class(sizeof(rt_obj) + (u64)s.n);
+  rt_obj *o = hp_alloc(1, c);
+  *o = (rt_obj){.birth = rt_age, .cls = (u32)c};
   rt_attach(to, o);
   rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
+static void rt_drop_text(str s) { if (s.p >= hp_base && s.p < hp_end) rt_leave((rt_obj *)s.p - 1); } /* another one took its place */
 /* text leaving a function whose objects are about to end */
 static str rt_keep_copy(char *mark, str s) {
   if (s.p >= hp_base && s.p < hp_end) {
@@ -380,27 +711,61 @@ static str rt_text_out(str s) {
   rt_top += s.n;
   return (str){p, s.n};
 }
-static void rt_drop_text(str s) { /* the text of a field that got another one */
-  if (s.p < hp_base || s.p >= hp_end) return;
-  rt_obj *o = (rt_obj *)s.p - 1;
-  rt_detach(o);
-  void **list = &hp_free[1][o->cls];
-  o->gen++;
-  o->next = *list ? NO(*list) : 0;
-  *list = o;
+/* s=$"{s}...": the new part stands at the end of the text stack, from `from` on. s grows where it stands when nothing is in between.
+   else a long one moves to a place of its own with room to grow, so that it is not copied again for every part */
+typedef struct { rt_obj h; i64 n, cap; } rt_growing;
+#define GROWING(g) ((char *)((g) + 1))
+static str rt_append(rt_obj *block, rt_growing **at, str s, char *from) {
+  rt_growing *g = *at;
+  i64 k = rt_top - from, n = s.n + k;
+  if (s.p + s.n == from && s.p >= rt_base) return (str){s.p, n};
+  if (n <= 256 && !(g && s.p == GROWING(g))) { /* short: put it in front of the new part */
+    rt_need(s.n);
+    for (i64 i = k - 1; i >= 0; i--) from[s.n + i] = from[i];
+    rt_copy(from, s.p, s.n);
+    rt_top += s.n;
+    return (str){from, n};
+  }
+  if (!g || s.p != GROWING(g) || s.n != g->n || n > g->cap) {
+    i64 room = n * 2 + 64;
+    g = *at = (rt_growing *)hp_alloc(1, hp_class(sizeof *g + (u64)room));
+    g->h = (rt_obj){.birth = rt_age, .cls = (u32)hp_class(sizeof *g + (u64)room)};
+    g->cap = room;
+    rt_copy(GROWING(g), s.p, s.n);
+    rt_attach(block, &g->h);
+  }
+  rt_copy(GROWING(g) + s.n, from, k);
+  g->n = n;
+  rt_top = from;
+  return (str){GROWING(g), n};
 }
-/* s=$"{s}...": the text grows where it stands when it is the newest */
-static char *rt_continue(str s) {
-  if (s.p >= rt_base && s.p + s.n == rt_top) return (char *)s.p;
-  rt_need(s.n);
-  char *p = rt_top;
-  rt_copy(p, s.p, s.n);
-  rt_top += s.n;
-  return p;
+/* the end of a round of a loop: of the text above mark only what these variables hold stays, moved together */
+static void rt_keep_texts(char *mark, str **t, rt_growing ***own, int n) {
+  str *a[64];
+  int k = 0;
+  for (int i = 0; i < n; i++) {
+    if (own[i] && *own[i] && t[i]->p == GROWING(*own[i])) continue;
+    *t[i] = rt_text_out(*t[i]);
+    if (t[i]->p + t[i]->n <= mark || t[i]->p >= rt_end || t[i]->p < rt_base) continue;
+    int j = k++;
+    for (; j > 0 && a[j - 1]->p > t[i]->p; j--) a[j] = a[j - 1];
+    a[j] = t[i];
+  }
+  char *to = mark;
+  for (int i = 0; i < k;) {
+    const char *p = a[i]->p < mark ? mark : a[i]->p, *e = a[i]->p + a[i]->n; /* one from before the loop may have grown past mark */
+    int j = i + 1;
+    for (; j < k && a[j]->p <= e; j++) if (a[j]->p + a[j]->n > e) e = a[j]->p + a[j]->n;
+    if (to != p) rt_copy(to, p, e - p);
+    for (; i < j; i++) a[i]->p = to + (a[i]->p - p);
+    to += e - p;
+  }
+  rt_top = to;
 }
 
 /* ---------- lists ---------- */
-static rt_list *rt_list_new(void) { rt_list *l = rt_new(sizeof(rt_list)); l->h.kind = 1; return l; }
+static rt_list *rt_list_new(void) { rt_list *l = rt_new(sizeof(rt_list), 0); l->h.kind = LIST; return l; }
+static rt_list *rt_refs_new(void) { rt_list *l = rt_list_new(); l->h.type = 1; return l; } /* a list of objects */
 __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   u64 n = (u64)l->n * elem, need = want * elem;
   int c = hp_class(need < 64 ? 64 : need);
@@ -424,6 +789,13 @@ static void rt_check_part(i64 a, i64 b, i64 n, const char *w) { if (a < 0 || b <
 static void rt_fill(rt_list *l, const char *p, u64 elem, i64 n) { if (n > 0) { rt_grow(l, elem, (u64)n); rt_copy(l->p, p, n * (i64)elem); l->n = (char *)n; } }
 static rt_list *rt_list_from(const char *p, u64 elem, i64 n) { rt_list *l = rt_list_new(); rt_fill(l, p, elem, n); return l; }
 static rt_list *rt_slice(const rt_list *l, u64 elem, i64 a, i64 b, const char *w) { rt_check_part(a, b, (i64)l->n, w); return rt_list_from(l->p + (u64)a * elem, elem, b - a); }
+static rt_list *rt_slice_refs(const rt_list *l, i64 a, i64 b, const char *w) {
+  rt_check_part(a, b, (i64)l->n, w);
+  rt_list *r = rt_refs_new();
+  if (a < b) rt_grow(r, sizeof(ref), (u64)(b - a));
+  for (i64 i = a; i < b; i++) { ref x = rt_store_new(&r->h, rt_load(((ref *)l->p)[i])); RT_ADD(ref, r, x); }
+  return r;
+}
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
   i64 n = (i64)l->n;
   if (i < 0 || i > n) rt_stop(w, "index out of range");
@@ -432,8 +804,6 @@ static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more ele
   l->n = (char *)(n + 1);
 }
 static void rt_close(rt_list *l, u64 elem, i64 i) { i64 n = (i64)l->n; rt_copy(l->p + (u64)i * elem, l->p + (u64)(i + 1) * elem, (n - i - 1) * (i64)elem); l->n = (char *)(n - 1); }
-static void *rt_raw(u64 n) { int c = hp_class(n + 16); char *p = hp_alloc(0, c); *(any64 *)p = (u64)c; return p + 16; }
-static void rt_raw_end(void *p) { char *b = (char *)p - 16; hp_raw_free(b, (int)*(any64 *)b); }
 static void rt_arrange(rt_list *l, u64 elem, const rt_list *order, const char *w) { /* element order[i] goes to i */
   i64 n = (i64)l->n;
   if ((i64)order->n != n) rt_stop(w, "the list changed while it was being sorted");
@@ -447,7 +817,6 @@ static void rt_arrange(rt_list *l, u64 elem, const rt_list *order, const char *w
 /* the entries stand in the order they were put in, each starts with the hash of its key, 0 = removed.
    the index is a table of a power of two: place of the entry + 1, and the hash again */
 typedef struct { rt_obj h; rt_list *e, *x; u64 live; } rt_map;
-static inline u64 rt_mix(u64 h) { h ^= h >> 32; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; return h ^ h >> 32; }
 static u64 rt_hash_text(str s) {
   u64 h = (u64)s.n * 0x9E3779B97F4A7C15ull;
   if (!s.p) return 7;
@@ -459,8 +828,8 @@ static u64 rt_hash_text(str s) {
 }
 static u64 rt_hash_float(double x) { union { double d; u64 u; } v = {x == 0 ? 0 : x}; return x != x ? 11 : rt_mix(v.u); }
 static inline u32 rt_short(u64 h) { u32 s = (u32)h; return s ? s : 1; }
-static rt_map *rt_map_new(void) {
-  rt_map *m = rt_new(sizeof *m);
+static rt_map *rt_map_new(u32 type) {
+  rt_map *m = rt_new(sizeof *m, type);
   m->e = rt_list_new();
   m->x = rt_list_new();
   rt_attach(&m->h, &m->e->h);
@@ -468,7 +837,7 @@ static rt_map *rt_map_new(void) {
   return m;
 }
 static rt_map *rt_map_copy(const rt_map *a, u64 size) {
-  rt_map *m = rt_map_new();
+  rt_map *m = rt_map_new(a->h.type);
   rt_fill(m->e, a->e->p, size, (i64)a->e->n);
   rt_fill(m->x, a->x->p, 8, (i64)a->x->n);
   m->live = a->live;
@@ -501,6 +870,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
 /* a copy of an object with everything it owns. what refers to something inside refers to its copy, what is outside stays the same */
 typedef struct { rt_obj *top; u32 few[8][2]; u32 (*more)[2]; u64 n, size, loose; } rt_copies;
 typedef void *rt_cloner(void *, rt_copies *, u64);
+static int rt_inside(rt_obj *o, rt_obj *in) { for (;; o = AT(o->parent)) { if (o == in) return 1; if (!o->parent) return 0; } }
 static rt_obj *rt_copy_of(rt_copies *c, rt_obj *o) {
   u32 no = NO(o);
   if (!c->more) { for (u64 i = 0; i < c->n; i++) if (c->few[i][0] == no) return AT(c->few[i][1]); return 0; }
@@ -526,25 +896,26 @@ static void rt_copied(rt_copies *c, void *from, void *to) {
   c->n++;
 }
 static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* from holds r, to is the copy of from */
-  rt_obj *o = AT(r.at), *me = to, *k;
-  if (!r.at || o->gen != r.gen) return r;
+  rt_obj *o = AT(r), *me = to, *k;
+  if (o->kind == ENDED) return 0;
   int own = o->parent == NO(from);
-  me->holds |= 1;
   if (!(k = rt_copy_of(c, o))) {
-    if (!own && !rt_inside(o, c->top)) { me->holds |= 2; return r; }
+    if (!own && !rt_inside(o, c->top)) return rt_store_new(me, o);
     k = f(o, c, 0);
     if (!own) c->loose++;
   } else if (own && !k->parent && o != c->top) c->loose--;
-  if (own && !k->parent) { rt_attach(me, k); me->holds |= k->holds; } else me->holds |= 2;
-  return (ref){k->gen, NO(k)};
+  rt_more(k);
+  if (own && !k->parent && o != c->top) rt_attach(me, k);
+  else if (k->parent != NO(me)) { rt_flag(me, OUT); rt_flag(k, SHARED); }
+  return NO(k);
 }
 static void *rt_clone(void *o, rt_cloner *f, u64 skip) {
   rt_copies c = {.top = o};
   if (!o) return 0;
   rt_obj *r = f(o, &c, skip);
-  if (c.loose) { /* copies whose owner no longer refers to them */
+  if (c.loose) { /* copies whose owner does not refer to them */
     u32 (*t)[2] = c.more ? c.more : c.few;
-    for (u64 i = 0; i < (c.more ? c.size : c.n); i++) if (t[i][0] && AT(t[i][1]) != r && !AT(t[i][1])->parent) rt_attach(r, AT(t[i][1]));
+    for (u64 i = 0; i < (c.more ? c.size : c.n); i++) if (t[i][0] && AT(t[i][1]) != r && !AT(t[i][1])->parent) { rt_attach(r, AT(t[i][1])); rt_suspect(AT(t[i][1])); }
   }
   if (c.more) rt_raw_end(c.more);
   return r;
@@ -1446,9 +1817,9 @@ void rt_start(void) {
   rt_base = rt_top = rt_end = os_reserve(RT_REGION);
   hp_base = os_reserve(HP_REGION);
   bf_base = bf_top = bf_end = os_reserve(HP_REGION);
-  hp_top = hp_end = hp_base + ((BLOCK((u64)BLOCKS) * 8 + 0xFFFFF) & ~0xFFFFFull);
+  hp_first = hp_top = hp_end = hp_base + (((u64)NTH(BLOCKS) * 8 + 0xFFFFF) & ~0xFFFFFull);
   if (!rt_base || !hp_base || !bf_base || !os_commit(hp_base, (u64)(hp_top - hp_base))) rt_stop("program", "out of memory");
-  AT(0)->gen = 1;
+  AT(0)->kind = ENDED;
   rt_watch();
 #if defined(__APPLE__)
   char attributes[64] __attribute__((aligned(16))); /* a thread, because its stack can be large */

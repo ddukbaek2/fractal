@@ -1,0 +1,27 @@
+string longest(World world,int rounds){
+best="";
+found=world.enemies[0];
+log="";
+for(i in 0..rounds){
+text="";
+for(j in 0..i%5){
+part=$"{i*j} ".trim();
+text=$"{text}{part};";
+if(j==3){
+found=Enemy(name:text,hp:i,target:found);
+break;
+}
+}
+if(text.length()>best.length()){
+best=text;
+}
+found.target=null;
+log=$"{log}{text.length()%10}";
+if(i==rounds-1){
+return $"{best} {found.name} {found.hp} {log.length()} {log[log.length()-2..log.length()]}";
+}
+}
+return "";
+}
+test longest(new_world(1),2000)=="0;1004;2008;3012; 0;1999;3998;5997; 1999 2000 27";
+test longest(new_world(1),2)=="0; e0 0 2 02";

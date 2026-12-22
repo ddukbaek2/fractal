@@ -1,0 +1,20 @@
+void swap(Enemy[]enemies,int i,int j){
+keep=enemies[i];
+enemies[i]=enemies[j];
+enemies[j]=keep;
+}
+test{
+world=new_world(4);
+for(i in 0..1001){
+swap(world.enemies,i%4,(i+1)%4);
+}
+[enemy.name for enemy in world.enemies].join(",")=="e2,e0,e3,e1";
+}
+test{
+a=Enemy(name:"a",hp:1,target:Enemy(name:"x",hp:2));
+b=Enemy(name:"b",hp:3,target:Enemy(name:"y",hp:4));
+keep=a.target;
+a.target=b.target;
+b.target=keep;
+a.target.name=="y"&&b.target.name=="x";
+}

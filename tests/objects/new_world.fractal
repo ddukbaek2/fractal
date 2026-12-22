@@ -1,0 +1,3 @@
+World new_world(int count){
+return World(enemies:[Enemy(name:$"e{i}",hp:i)for i in 0..count],names:Map());
+}

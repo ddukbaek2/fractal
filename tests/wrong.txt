@@ -106,3 +106,17 @@ int main(){ zero=0; return 5/zero; }
 int main(){ return down(1); }
 --- down.fractal
 int down(int x){ return down(x+1)+1; }
+=== i is already a variable here: give this one another name
+int main(){ i=5; for(i in 0..3){ io.print($"{i}"); } return i; }
+=== x is already a variable here: give this one another name
+int main(){ x=5; xs=[x*2 for x in [1,2]]; return xs[0]+x; }
+=== used an object that has ended
+int main(){ a=Enemy(hp:1); b=a; destroy(a); return b.hp; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+=== used an object that has ended
+int main(){ a=Team(best:Enemy(hp:1)); b=a.best; destroy(a); return b.hp; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- Team.fractal
+struct Team{ Enemy best; }

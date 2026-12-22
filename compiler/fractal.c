@@ -325,7 +325,8 @@ typedef struct Node Node;
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; };
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
-typedef struct { int id; char *name; Type *type; bool param; } Slot;
+typedef struct { int id; char *name; Type *type; bool param, grows; } Slot; /* grows: text that is made longer with s=$"{s}..." */
+typedef struct { char *name; Slot *slot; bool mixed, gone; Type *was; } Var;
 typedef struct Inst Inst;
 typedef enum {
   N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
@@ -341,7 +342,8 @@ struct Node {
   int64_t v;
   double f;
   bool safe;    /* an index already proven to be in range */
-  bool escapes; /* a loop body that gives text or an object to an outer variable */
+  int outside;  /* a loop: how many variables there are outside of it. a variable that is set: its place among all */
+  Var *before;  /* a loop: these variables */
   /* filled by check */
   Type *t;
   Slot *slot;
@@ -371,7 +373,9 @@ struct Def {
   int id;
   bool data;  /* an enum with a case that holds values: an object, like a struct */
   bool null;  /* a function that can give null */
-  bool ends;  /* a function that can end objects, or replace text, that others may still look at */
+  bool ends;  /* a function that can destroy something */
+  bool drops; /* a function that can take an object or a text out of its place */
+  bool stores; /* a function that can do that, or give an object a place in an existing one */
 };
 struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; }; /* f, at: who first asked for it */
 static Def **defs;

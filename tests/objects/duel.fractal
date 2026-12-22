@@ -1,0 +1,17 @@
+int duel(World world,int rounds){
+sum=0;
+for(i in 0..rounds){
+one=Enemy(name:"one",hp:i);
+two=Enemy(name:"two",hp:i+1,target:one);
+one.target=two;
+world.enemies.push(one);
+world.enemies.push(two);
+one=null;
+while(world.enemies.length()>1){
+gone=world.enemies.pop();
+sum=sum+gone.target.target.hp-gone.hp+1;
+}
+}
+return sum;
+}
+test duel(new_world(0),100000)==199999;

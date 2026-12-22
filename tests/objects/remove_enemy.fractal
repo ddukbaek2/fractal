@@ -1,0 +1,27 @@
+void remove_enemy(World world,int i){
+destroy(world.enemies[i]);
+world.enemies.remove(i);
+}
+test{
+world=new_world(3);
+world.enemies[2].target=world.enemies[0];
+world.boss=world.enemies[0];
+one=world.enemies[0];
+remove_enemy(world,0);
+one==null&&world.boss==null&&world.enemies[1].target==null&&world.enemies.length()==2;
+}
+test{
+world=new_world(2);
+other=Enemy(name:"other",hp:1,target:world.enemies[1]);
+destroy(world);
+other.target==null&&other.name=="other";
+}
+test{
+text="";
+for(i in 0..1000){
+enemy=Enemy(name:$"n{i}",hp:i);
+text=enemy.name;
+destroy(enemy);
+}
+text=="n999";
+}

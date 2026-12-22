@@ -1,4 +1,4 @@
-# Fractal std 0.0.23
+# Fractal std 0.0.24
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -13,10 +13,10 @@ int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concate
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
 sort() (in place, stable)   sort_by(K(T) key)     string[]: string join(between)
 pop and remove hand the element to the calling block (M2): it ends there unless stored
-char[]: string text()   u8[]: string text() or null, u8 i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
+char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
 
 ## string
-int length() (bytes)   string[] split(between)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
+int length() (bytes)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
 trim()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null
 
@@ -39,7 +39,7 @@ and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n)
 print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(name) or null
 
 ## file   paths use / on every OS
-Result<string,IoError> read(path)   Result<u8[],IoError> read_bytes(path)
+Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)
 Result<bool,IoError> write(path,s) write_bytes(path,b) (make the folders they need)
 Result<string[],IoError> list(folder) (full paths, sorted)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
 enum IoError{NotFound,Denied,End (no more input),Other(string message)}

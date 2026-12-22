@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.23
+# Fractal keyword table 0.0.24
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -56,18 +56,20 @@ D11 public                        before a definition: exported to other project
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
    if branches leave x with different structures, x cannot be used until assigned again
    a variable ends with the block it was first assigned in
+   the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with everything a owns.  b=a.clone(hp:50);  with another value in hp
 A4 x=null;  no value, type stays. any variable, field or element can be null. a field left out when building is null
-A5 destroy(x);  ends the object and the variable x. destroy(a.f); leaves null in a.f
+A5 destroy(x);  ends the object now (M3)
 A6 x.f=v; xs[i]=v;  change in place. no += or ++: x=x+1;. fields and parameters keep their declared type
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
 
 ## Lifetime
-M1 every object has one parent: a block or another object. when the parent ends, its children end
-M2 returned, or stored in a field or list, an object whose parent is a block gets the new place as parent
-   an object that already belongs to an object stays there; the new place only refers to it
-M3 no ownership, borrowing, reference counting or garbage collection
+M1 every object has one parent: the block it was made in, then the object it is stored in (field or element)
+   when the parent ends, its children end. a child that a field or element elsewhere still holds goes there instead
+M2 taken out of its last place (replaced, popped, removed) an object goes to the block: it ends there unless stored again
+M3 destroy(x) ends x and its children at once. every variable, field and element that still refers to them is null then
+M4 nothing else to write: no ownership, borrowing, weak references or freeing. objects may refer to each other in circles
 
 ## Statements
 S1 if(c){...}else if(d){...}else{...}   bool only
@@ -99,7 +101,7 @@ V1 Name(f:v,g:w)  builds a struct or case.  Name(..x,f:v)  takes the fields with
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice
-V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 'c', true, false, null
+V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
 V5 == !=  compare contents, for every type. every type can be a Map key. floats: IEEE
 
 ## Calls

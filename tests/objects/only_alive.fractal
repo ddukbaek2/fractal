@@ -1,0 +1,21 @@
+void only_alive(World world,int limit){
+world.enemies=[enemy for enemy in world.enemies if enemy.hp>limit];
+}
+test{
+world=new_world(5);
+first=world.enemies[0];
+world.boss=world.enemies[1];
+only_alive(world,2);
+first.name=="e0"&&world.boss.name=="e1"&&world.enemies.length()==2&&world.enemies[0].name=="e3";
+}
+test{
+world=new_world(0);
+last=Enemy(name:"none",hp:-1);
+for(i in 0..100000){
+world.enemies.push(Enemy(name:$"n{i}",hp:i));
+only_alive(world,i-10);
+last=world.enemies[0];
+world.boss=Enemy(name:$"boss {i}",hp:i,target:last);
+}
+last.name=="n99990"&&world.enemies.length()==10&&world.boss.target.hp==99990&&world.boss.name=="boss 99999";
+}

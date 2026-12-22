@@ -1,0 +1,4 @@
+void cut(Link link){
+link.before.after=link.after;
+link.after.before=link.before;
+}

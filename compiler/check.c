@@ -286,7 +286,6 @@ static Type *parameter(Def *d, Def *copy, int i) { /* as written. a member funct
 }
 
 /* ---------- variables ---------- */
-typedef struct { char *name; Slot *slot; bool mixed, gone; Type *was; } Var;
 typedef struct { char *name; Type *t; } Known;
 static Inst *I;
 static Var *vars;
@@ -330,6 +329,7 @@ static void becomes(char *name, Type *t) { /* a variable that starts as null tur
 static Var *find_var(const char *name) { for (int i = nvars - 1; i >= 0; i--) if (eq(vars[i].name, name)) return &vars[i]; return 0; }
 static void add_var(char *name, Slot *s) { Var v = {name, s, false, false, 0}; ADD(vars, nvars, v); }
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
+  if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
   if (written && written->k == D_STRUCT && field_of(written, name)) fail(F, at, "%s is a field: write this.%s, or give the variable another name", name, name);
   add_var(name, s);
 }
@@ -879,31 +879,24 @@ static bool has_break(Node *n) {
   return false;
 }
 static Var *snap(void) { Var *s = need(sizeof *s * (size_t)(nvars + 1)); memcpy(s, vars, sizeof *s * (size_t)nvars); return s; }
-static int outer_from; /* variables below this index belong to code outside the innermost loop */
-static bool outer_heavy;
-
 static void check_loop(Node *n, Node *body, char *name, Type *of) {
-  int base = nvars, keep_from = outer_from;
-  bool keep_heavy = outer_heavy;
+  int base = nvars;
   for (int round = 0;; round++) {
     Var *before = snap();
-    outer_from = base;
-    outer_heavy = false;
     if (name) { n->slot = slot_for(name, of); new_var(name, n->slot, n->at); }
     if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); }
     loops++;
     check_block(body);
     loops--;
     nvars = base;
-    n->escapes = outer_heavy;
+    n->outside = base;
+    n->before = before;
     Var *after = snap();
     bool changed = false;
     for (int i = 0; i < base; i++) changed |= (before[i].slot != after[i].slot || before[i].gone != after[i].gone) && !before[i].mixed;
     merge(before, base, after);
     if (!changed || round > 8) break;
   }
-  outer_from = keep_from;
-  outer_heavy = keep_heavy || n->escapes;
 }
 static void check_set(Node *n) {
   Type *t = check(n->b);
@@ -927,7 +920,6 @@ static void check_set(Node *n) {
   if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
   if (eq(name, "it") || eq(name, "this")) fail(F, n->a->at, "%s is a word of the language", name);
   Var *v = find_var(name);
-  if (v && v - vars < outer_from && heavy(t)) outer_heavy = true;
   Type *r = real(t);
   if (v && !v->mixed) {
     Type *o = real(v->slot->type);
@@ -938,6 +930,7 @@ static void check_set(Node *n) {
     else if (o->k == T_FN && r->k == T_FN ? !equal_type(o, r) : (numeric(o) && numeric(r)) ? !equal_type(o, r) : !same(v->slot->type, t)) v->slot = slot_for(name, t);
   } else if (v) { v->slot = slot_for(name, t); v->mixed = v->gone = false; v->was = 0; }
   else { new_var(name, slot_for(name, t), n->a->at); v = &vars[nvars - 1]; }
+  n->outside = (int)(v - vars);
   n->a->slot = v->slot;
   n->a->value = 0;
   n->a->t = v->slot->type;
@@ -1084,8 +1077,7 @@ static void check_statement(Node *n) {
   File *keep_f = F;
   Type **keep_env = env;
   Def *keep_w = written, *keep_h = home;
-  int keep_vars = nvars, keep_loops = loops, keep_from = outer_from;
-  bool keep_heavy = outer_heavy;
+  int keep_vars = nvars, keep_loops = loops;
   if (!setjmp(give_up)) check_statement_(n);
   else {
     F = keep_f;
@@ -1094,8 +1086,7 @@ static void check_statement(Node *n) {
     home = keep_h;
     nvars = keep_vars;
     loops = keep_loops;
-    outer_from = keep_from;
-    outer_heavy = keep_heavy;
+
     if (n->k == N_IF) { check_block(n->b); if (n->c) check_statement(n->c); }
     if (n->k == N_WHILE) { loops++; check_block(n->b); loops--; }
   }

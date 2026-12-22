@@ -1,0 +1,5 @@
+struct Enemy{
+string name;
+int hp;
+Enemy target;
+}
