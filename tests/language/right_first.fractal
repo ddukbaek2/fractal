@@ -1,0 +1,9 @@
+int right_first(int[] xs){
+xs.push(9);
+return 0;
+}
+test{
+xs=[1,2];
+xs[xs.length()-1]=right_first(xs);
+xs==[1,2,0];
+}

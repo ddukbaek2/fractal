@@ -246,7 +246,7 @@ static Rounds *open_rounds(Node *loop, Node *cond, Node *body) { /* written in f
   line("char *mark%d = rt_top;", id);
   for (int i = 0; i < r->n; i++) {
     Slot *s = r->all[i].slot;
-    if (r->all[i].fresh) line("%s = %s;", var(s), empty(s->type));
+    if (r->all[i].fresh) line("%s = (%s){0};", var(s), ctype(s->type));
     if (s->grows) line("grow%s = 0;", var(s));
   }
   return r;
@@ -325,9 +325,10 @@ static char *pointer(Type *from, Type *to, Node *n) { /* a C function that gives
 }
 
 /* ---------- expressions ---------- */
+static bool null_inside(Type *t) { t = real(t); return t->k == T_LIST && real(t->of)->k == T_MAYBE; }
 static Inst *registered(Inst *in) { /* the one copy of a function for these types */
   for (int i = 0; i < ninsts; i++) {
-    bool ok = insts[i]->d == in->d;
+    bool ok = insts[i]->d == in->d && null_inside(insts[i]->rt) == null_inside(in->rt);
     for (int j = 0; ok && j < in->d->nfields; j++) ok = equal_type(insts[i]->pt[j], in->pt[j]);
     if (ok) return insts[i];
   }
@@ -477,7 +478,7 @@ static char *gen_build(Node *n) {
   if (t->k == T_RESULT) {
     bool ok = eq(name, "Ok");
     Type *held_ = ok ? t->of : t->key;
-    if (real(n->kids[0]->t)->k == T_NULL && !is_ref(held_)) fail(F, n->kids[0]->at, "null in a Result of %s is not implemented yet", tname(held_));
+    if (real(n->kids[0]->t)->k == T_NULL && !is_ref(held_) && real(held_)->k != T_MAYBE) fail(F, n->kids[0]->at, "null in an Err of %s is not implemented yet", tname(held_));
     char *v = temp(held_, as_new(n->kids[0], held_)), *o = temp(t, fmt("rt_new(sizeof(struct R%d), %d)", place_of(&results, &nresults, t), walked(t)));
     line("%s->ok = %d;", o, ok);
     line("%s->%s = %s;", o, ok ? "v" : "e", stored(v, held_, o, true));
@@ -519,7 +520,7 @@ static char *gen_new(Node *n) {
   case N_NAME:
     if (real(n->t)->k == T_FN && !n->slot) return "0";
     if (careful && is_ref(n->t)) line("RT_HERE(%s);", var(n->slot));
-    return var(n->slot);
+    return n->some && boxed(n->slot->type) ? fmt("%s.v", var(n->slot)) : var(n->slot);
   case N_CALL: return gen_call(n);
   case N_NEG: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("-%s", gen(n->a)) : fmt("(%s)(0 - (u64)%s)", ctype(n->t), gen(n->a)));
   case N_NOT: return temp(n->t, fmt("!%s", gen(n->a)));
@@ -885,7 +886,8 @@ static void gen_types(void) { /* when everything else is known */
 static void begin(void) { /* one round of checking */
   vars = 0;
   slots = 0;
-  nvars = nslots = loops = 0;
+  nvars = nslots = loops = broken_n = 0;
+  broken = 0;
   unsure = false;
   doubt = 0;
 }

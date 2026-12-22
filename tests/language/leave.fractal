@@ -1,0 +1,25 @@
+string leave(int limit){
+x="none";
+i=0;
+while(true){
+x=$"text {i}";
+if(i==limit){
+break;
+}
+x=5;
+i=i+1;
+}
+return x;
+}
+test leave(0)=="text 0"&&leave(3)=="text 3";
+test{
+last=null;
+sum=0;
+for(i in 0..4){
+if(last!=null&&last>0){
+sum=sum+last;
+}
+last=i;
+}
+sum==3&&last==3;
+}

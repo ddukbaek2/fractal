@@ -1,0 +1,29 @@
+int[] known_ages(int[] ages){
+return [age for age in ages if age!=null];
+}
+test{
+ages=[30,null,20];
+ages[0]==30&&ages[1]==null&&ages[2]==20&&ages.length()==3&&known_ages(ages).sum()==50&&known_ages([1,2])==[1,2];
+}
+test{
+ages=[null,null];
+ages[1]=5;
+ages[0]==null&&ages[1]==5;
+}
+test{
+ages=[1,2];
+ages.push(null);
+last=ages.pop();
+last==null&&ages.sum()==3;
+}
+test{
+numbers=[word.parse_int() for word in ["12","x"]];
+numbers[0]==12&&numbers[1]==null&&numbers.contains(null)&&numbers.find(null)==1;
+}
+test{
+rows=[[null for x in 0..2] for y in 0..2];
+rows[1][0]=7;
+copied=rows.clone();
+copied[0][0]=1;
+rows==[[null,null],[7,null]]&&copied==[[1,null],[7,null]];
+}

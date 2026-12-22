@@ -120,3 +120,13 @@ int main(){ a=Team(best:Enemy(hp:1)); b=a.best; destroy(a); return b.hp; }
 struct Enemy{ int hp; }
 --- Team.fractal
 struct Team{ Enemy best; }
+=== used null
+int main(){ a=[3,null,1]; a.sort(); io.print($"{a[0]}"); return 0; }
+=== used null
+int main(){ a=[1,null,3]; return a.sum(); }
+=== used null
+int main(){ a=[1,null]; return a[1]+1; }
+=== cannot hold null: make a new one, [x for x in xs]
+int main(){ a="abc".chars(); a[0]=null; return 0; }
+=== x is string on one path and int on another
+int main(){ x=1; i=0; while(i<9){ x=$"text {i}"; if(i==3){break;} x=5; i=i+1; } io.print($"{x}"); return 0; }

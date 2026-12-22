@@ -145,7 +145,7 @@ static Type *check_built(Node *n, int at) {
     }
     return sign_type(*s, s[1] == '?');
   }
-  for (int i = 0; i < n->n; i++) if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
+  for (int i = 0; i < n->n; i++) if (real(n->kids[i]->t)->k == T_MAYBE && !(i && (b == B_CLONE || ((b == B_PUSH || b == B_INSERT || b == B_PUT) && i == n->n - 1)))) used(&n->kids[i]);
   Type *t = core(n->kids[0]->t);
   if (!strncmp(name, "list.", 5) && t->k != T_LIST) fail(F, n->kids[0]->at, "%s needs a list but this is %s", name, tname(t));
   if (!strncmp(name, "string.", 7) && t->k != T_TEXT) fail(F, n->kids[0]->at, "%s needs a string but this is %s", name, tname(t));
@@ -161,8 +161,7 @@ static Type *check_built(Node *n, int at) {
   case B_PUSH: case B_INSERT: {
     Node *v = b == B_PUSH ? k1 : k2;
     if (b == B_INSERT) only(k1, &t_int);
-    if (real(v->t)->k == T_NULL && plain(t->of)) fail(F, v->at, "null in a list of %s is not implemented yet", tname(t->of));
-    fits(v, t->of, "this list");
+    keep_in(v, t, "this list");
     return &t_none;
   }
   case B_POP: return maybe(wide(t->of));
@@ -170,14 +169,13 @@ static Type *check_built(Node *n, int at) {
   case B_REVERSE: return &t_none;
   case B_SORT: case B_ORDER: needs_order(n, t->of); return b == B_SORT ? &t_none : list_of(&t_int);
   case B_ARRANGE: return &t_none;
-  case B_SUM: if (!numeric(t->of)) fail(F, n->kids[0]->at, "list.sum needs numbers but this is %s", tname(t)); return wide(t->of);
+  case B_SUM: if (!numeric(core(t->of))) fail(F, n->kids[0]->at, "list.sum needs numbers but this is %s", tname(t)); return wide(core(t->of));
   case B_GET: case B_TAKE: case B_HAS: case B_ADD: case B_PUT: {
     Type *key = t->k == T_MAP ? t->key : t->of;
     if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be a key");
     fits(k1, key, t->k == T_MAP ? "the key" : "this Set");
     if (b == B_PUT) {
-      if (real(k2->t)->k == T_NULL && plain(t->of)) fail(F, k2->at, "null in a Map of %s is not implemented yet", tname(t->of));
-      fits(k2, t->of, "this Map");
+      keep_in(k2, t, "this Map");
     }
     return b == B_HAS ? &t_bool : b == B_ADD || b == B_PUT || t->k == T_SET ? &t_none : maybe(wide(t->of));
   }
@@ -217,6 +215,7 @@ static char *ctype(Type *t);
 static char *stype(Type *t);
 static char *struct_name(Def *d);
 static bool boxed(Type *t);
+static char *is_null(char *v, Type *t);
 static int place_of(Type ***all, int *n, Type *t);
 static Type **results, **maps;
 static int nresults, nmaps;
@@ -431,7 +430,12 @@ static char *helper(HKind k, Type *t, Inst *order) {
     bool rank = k == H_RANK;
     char *x = rank ? load_in(fmt("((%s *)l->p)[x]", E), t->of) : load_in("x", t->of), *y = rank ? load_in(fmt("((%s *)l->p)[y]", E), t->of) : load_in("y", t->of), *S = rank ? "i64" : E;
     put(&protos, fmt("static _Bool %s_after(rt_list *l, %s x, %s y, const char *at);\n", name, S, S));
-    put(&helpers, fmt("static inline _Bool %s_after(rt_list *l, %s x, %s y, const char *at) { return %s; }\n", name, S, S, order || core(t->of)->k == T_TEXT ? fmt("%s == 2", ordered(t->of, x, y, order, "at")) : fmt("%s > %s", x, y)));
+    char *null = "";
+    if (real(t->of)->k == T_MAYBE) {
+      null = fmt("if (%s || %s) rt_stop(at, \"used null\"); ", is_null(x, t->of), is_null(y, t->of));
+      if (boxed(t->of)) { x = fmt("%s.v", x); y = fmt("%s.v", y); }
+    }
+    put(&helpers, fmt("static inline _Bool %s_after(rt_list *l, %s x, %s y, const char *at) { %sreturn %s; }\n", name, S, S, null, order || core(t->of)->k == T_TEXT ? fmt("%s == 2", ordered(t->of, x, y, order, "at")) : fmt("%s > %s", x, y)));
     head = rank ? fmt("static rt_list *%s(rt_list *l, const char *at)", name) : fmt("static void %s(rt_list *l, const char *at)", name);
     put(&b, fmt("  i64 n = (i64)l->n;\n  %s *a = rt_raw((u64)n * 2 * sizeof(%s)), *s = a, *d = a + n;\n", S, S));
     put(&b, rank ? "  for (i64 i = 0; i < n; i++) a[i] = i;\n" : fmt("  for (i64 i = 0; i < n; i++) a[i] = ((%s *)l->p)[i];\n", S));
@@ -611,8 +615,11 @@ static char *gen_built(Node *n) {
     case B_ARRANGE: line("rt_arrange(%s, sizeof(%s), %s, %s);", l, E, v[1], at); return "";
     default: { /* B_SUM */
       char *r = temp(n->t, "0");
-      bool whole = real(n->t)->k == T_INT;
-      line("for (i64 i = 0; i < (i64)%s->n; i++) %s = %s(%s%s + %s((%s *)%s->p)[i]);", l, r, whole ? fmt("(%s)", ctype(n->t)) : "", whole ? "(u64)" : "", r, whole ? "(u64)" : "", E, l);
+      bool whole = real(n->t)->k == T_INT, null = real(of)->k == T_MAYBE;
+      line("for (i64 i = 0; i < (i64)%s->n; i++) {", l);
+      if (null) line("  if (!((%s *)%s->p)[i].some) rt_stop(%s, \"used null\");", E, l, at);
+      line("  %s = %s(%s%s + %s((%s *)%s->p)[i]%s);", r, whole ? fmt("(%s)", ctype(n->t)) : "", whole ? "(u64)" : "", r, whole ? "(u64)" : "", E, l, null ? ".v" : "");
+      line("}");
       return r;
     }
     }

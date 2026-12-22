@@ -321,12 +321,13 @@ typedef struct Def Def;
 typedef struct Node Node;
 /* T_INT and T_FLOAT: w = bits in a field or an element, negative when unsigned, 0 = the usual 64.
    of: the element, the value of a Map, the Ok of a Result, the result of a function, what a T_MAYBE is when it is not null.
-   key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it. */
-struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; };
+   key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it.
+   from: the code that made the list, Map or Result, or, if written, the type in a definition: that is where it says that it holds null. */
+struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
 typedef struct { int id; char *name; Type *type; bool param, grows; } Slot; /* grows: text that is made longer with s=$"{s}..." */
-typedef struct { char *name; Slot *slot; bool mixed, gone; Type *was; } Var;
+typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
   N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
@@ -342,6 +343,7 @@ struct Node {
   int64_t v;
   double f;
   bool safe;    /* an index already proven to be in range */
+  bool some;    /* a variable that could hold null, but does not here */
   int outside;  /* a loop: how many variables there are outside of it. a variable that is set: its place among all */
   Var *before;  /* a loop: these variables */
   /* filled by check */
@@ -351,6 +353,7 @@ struct Node {
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint; int epoch; /* what a later line of the same function told about it */
+  int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; }; /* sub: the values of an enum case. by: the type it was written in */
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;

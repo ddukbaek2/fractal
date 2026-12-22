@@ -9,12 +9,15 @@ static int epoch;          /* counts functions, so that hints of another functio
 static Def *written, *home; /* the struct or enum the code stands in, and the copy of it that is being compiled */
 
 static Type *new_type(TKind k) { Type *t = need(sizeof *t); t->k = k; return t; }
-static Type *real(Type *t) { while (t->k == T_OPEN && t->of) t = t->of; return t; }
-static Type *core(Type *t) { t = real(t); return t->k == T_MAYBE ? real(t->of) : t; } /* without "or null" */
-static bool is_ref(Type *t) { /* an object: held by a ref, can be null by itself */
-  t = real(t);
-  return t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || (t->k == T_ENUM && t->def->data);
+static bool object_type(Type *t) { return t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || (t->k == T_ENUM && t->def->data); }
+static Type *real(Type *t) {
+  while (t->k == T_OPEN && t->of) t = t->of;
+  if (t->k != T_MAYBE) return t;
+  Type *of = real(t->of);
+  return object_type(of) || of->k == T_MAYBE ? of : t; /* an object can be null by itself */
 }
+static Type *core(Type *t) { t = real(t); return t->k == T_MAYBE ? real(t->of) : t; } /* without "or null" */
+static bool is_ref(Type *t) { return object_type(real(t)); } /* an object: held by a ref, can be null by itself */
 static bool heavy(Type *t) { t = core(t); return is_ref(t) || t->k == T_TEXT || t->k == T_NULL; }
 static bool numeric(Type *t) { TKind k = real(t)->k; return k == T_INT || k == T_FLOAT; }
 static Type *maybe(Type *t) {
@@ -30,6 +33,23 @@ static Type *open_type(Node *from) { /* known after its first use. from: the [] 
   t->from = from;
   if (from && from->hint && from->epoch == epoch) t->of = from->hint;
   return t;
+}
+static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code makes */
+  t->from = n;
+  if (n->nulls == epoch) t->of = maybe(t->of);
+}
+static bool holds_null(Type *t) { /* the values in this list, Map or Result can be null from now on. false: it is made in the library */
+  t = real(t);
+  if (is_ref(t->of) || real(t->of)->k == T_MAYBE) return true;
+  if (!t->from) {
+    if (t->of->k != T_OPEN || !t->of->of) return false;
+    t->of->of = maybe(t->of->of); /* T of a library function */
+    return true;
+  }
+  if (t->written) { t->from->nulls = 1; dirty = true; }
+  else if (t->from->nulls != epoch) { t->from->nulls = epoch; again = true; }
+  t->of = maybe(t->of);
+  return true;
 }
 static const struct { const char *name; Type type; } numbers[] = {
   {"int", {T_INT}}, {"i64", {T_INT}}, {"isize", {T_INT}}, {"u64", {T_INT, .w = -64}}, {"usize", {T_INT, .w = -64}}, {"i32", {T_INT, .w = 32}}, {"u32", {T_INT, .w = -32}},
@@ -53,7 +73,7 @@ static char *tname(Type *t) {
   case T_NULL: return "null";
   case T_OPEN: return "?";
   case T_MAYBE: return fmt("%s or null", tname(t->of));
-  case T_LIST: return fmt("%s[]", tname(t->of));
+  case T_LIST: return fmt(real(t->of)->k == T_MAYBE ? "(%s)[]" : "%s[]", tname(t->of));
   case T_MAP: return fmt("Map<%s,%s>", tname(t->key), tname(t->of));
   case T_SET: return fmt("Set<%s>", tname(t->of));
   case T_RESULT: return fmt("Result<%s,%s>", tname(t->of), tname(t->key));
@@ -87,6 +107,14 @@ static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold 
   return true;
 }
 static Type *function_type(Def *d);
+static bool same(Type *a, Type *b);
+static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hold. when one of them holds null, both do */
+  Type *x = real(a->of), *y = real(b->of);
+  if (x->k == T_MAYBE && y->k == T_MAYBE) return same(x->of, y->of);
+  if (x->k == T_MAYBE && y->k != T_OPEN && !is_ref(y)) return same(x->of, b->of) && holds_null(b);
+  if (y->k == T_MAYBE && x->k != T_OPEN && !is_ref(x)) return same(a->of, y->of) && holds_null(a);
+  return same(a->of, b->of);
+}
 static bool same(Type *a, Type *b) { /* binds what is still open */
   Type *x = real(a), *y = real(b);
   if (x == y) return true;
@@ -96,6 +124,7 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if (x->k != y->k || x->def != y->def || x->nin != y->nin || x->lib != y->lib) return false;
   if (x->k == T_FN && (x->def || x->lib)) return true;
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
+  if (x->k == T_LIST || x->k == T_MAP || x->k == T_RESULT) return same_held(x, y) && (!x->key || same(x->key, y->key));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
@@ -177,18 +206,27 @@ static bool copy_of(Def *a, Def *b) {
   for (int i = 0; i < a->nfrom; i++) if (copy_of(a->origin[i], b)) return true;
   return false;
 }
-/* is t what w asks for, or made of copies of it? Boss[] fits a function on Enemy[] */
+/* is t what w asks for, or made of copies of it? Boss[] fits a function on Enemy[]. a list that holds null fits too */
+static bool adapts(Type *t, Type *w);
+static bool adapts_held(Type *t, Type *w) { t = real(t); return adapts(t->k == T_MAYBE ? t->of : t, core(w)) && (t->k == T_MAYBE || real(w)->k != T_MAYBE); }
 static bool adapts(Type *t, Type *w) {
   t = real(t);
   w = real(w);
   if (t->k != w->k || t->k == T_OPEN) return false;
   if (t->k == T_STRUCT || t->k == T_ENUM) return copy_of(t->def, w->def);
-  if (t->k == T_LIST || t->k == T_SET) return adapts(t->of, w->of);
-  if (t->k == T_MAP) return adapts(t->of, w->of) && adapts(t->key, w->key);
+  if (t->k == T_LIST || t->k == T_SET) return adapts_held(t->of, w->of);
+  if (t->k == T_MAP) return adapts_held(t->of, w->of) && adapts(t->key, w->key);
   return equal_type(t, w);
 }
+static Type *written_as(Type *t, File *f, Node *n) {
+  if (f->lib) return t;
+  t->from = n;
+  t->written = true;
+  if (n->nulls) t->of = maybe(t->of);
+  return t;
+}
 static Type *type_of(File *f, Node *n) {
-  if (n->k == N_LIST) return list_of(type_of(f, n->a));
+  if (n->k == N_LIST) return written_as(list_of(type_of(f, n->a)), f, n);
   if (n->k == N_FN) {
     Type *t = new_type(T_FN);
     t->of = type_of(f, n->a);
@@ -201,7 +239,7 @@ static Type *type_of(File *f, Node *n) {
     Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : T_RESULT), *a = type_of(f, n->kids[0]);
     if (t->k == T_MAP) { t->key = a; t->of = type_of(f, n->kids[1]); }
     else { t->of = a; if (takes == 2) t->key = type_of(f, n->kids[1]); }
-    return t;
+    return t->k == T_SET ? t : written_as(t, f, n);
   }
   if (f->lib && isupper((unsigned char)n->s[0]) && !n->s[1]) {
     Type **e = &env[n->s[0] - 'A'];
@@ -327,7 +365,17 @@ static void becomes(char *name, Type *t) { /* a variable that starts as null tur
   also_null(name, t);
 }
 static Var *find_var(const char *name) { for (int i = nvars - 1; i >= 0; i--) if (eq(vars[i].name, name)) return &vars[i]; return 0; }
-static void add_var(char *name, Slot *s) { Var v = {name, s, false, false, 0}; ADD(vars, nvars, v); }
+static void add_var(char *name, Slot *s) { Var v = {.name = name, .slot = s}; ADD(vars, nvars, v); }
+static Var *snap(void) { Var *s = need(sizeof *s * (size_t)(nvars + 1)); memcpy(s, vars, sizeof *s * (size_t)nvars); return s; }
+static void known(Node *c, bool yes) { /* the condition c turned out to be yes: which variables cannot be null then? */
+  if (c->k == N_NOT) { known(c->a, !yes); return; }
+  if (c->k != N_BIN) return;
+  if (eq(c->s, yes ? "&&" : "||")) { known(c->a, yes); known(c->b, yes); return; }
+  if (!eq(c->s, yes ? "!=" : "==")) return;
+  Node *x = c->a->k == N_NULL ? c->b : c->b->k == N_NULL ? c->a : 0;
+  Var *v = x && x->k == N_NAME && !x->value ? find_var(x->s) : 0;
+  if (v && v->slot == x->slot) v->some = true;
+}
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
   if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
   if (written && written->k == D_STRUCT && field_of(written, name)) fail(F, at, "%s is a field: write this.%s, or give the variable another name", name, name);
@@ -367,7 +415,7 @@ static void fits(Node *n, Type *want, const char *where) {
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
   if (t->k == T_NULL && (is_ref(w) || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
   if (t->k == T_NULL) fail(F, n->at, "null in %s is not implemented yet", where);
-  if (w->k == T_MAYBE) want = w = real(w->of);
+  if (w->k == T_MAYBE) { want = w->of; w = real(want); }
   if (t->k == T_MAYBE) t0 = t = real(t->of);
   if (numeric(t) && numeric(w)) { if (t->k == T_FLOAT && w->k == T_INT) loosen(want, &t_float); return; }
   if (w->k == T_FN && t->k == T_FN) { if (!fits_function(n, w)) fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t)); return; }
@@ -382,6 +430,12 @@ static bool keep(Node *n, Type **place, const char *where) {
   if (more) *place = maybe(*place);
   fits(n, *place, where);
   return more;
+}
+/* a value goes into a list, a Map or a Result. null makes it one that holds null */
+static void keep_in(Node *n, Type *list, const char *where) {
+  Type *t = real(n->t);
+  if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where);
+  fits(n, real(list)->of, where);
 }
 static Type *element(Node *n) { /* what for gives */
   Type *t = real(n->t);
@@ -428,15 +482,18 @@ static Type *call_def(Node *n, Def *d) {
     Type *w = parameter(d, copy, i);
     env = keep_env;
     Type *t = real(n->kids[i]->t);
-    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE) t = real(used(&n->kids[i]));
+    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE && w->k != T_OPEN) t = real(used(&n->kids[i]));
     pt[i] = w;
     if (real(w)->k != T_OPEN && !equal_type(t, w) && adapts(t, w)) pt[i] = t;
     else keep(n->kids[i], &pt[i], d->fields[i].name);
     if (real(w)->k == T_FN && (t->def || t->lib)) pt[i] = t;
   }
+  if (lib) for (int i = 0; i < n->n; i++) if (object_type(real(pt[i])) && !equal_type(n->kids[i]->t, pt[i])) fits(n->kids[i], pt[i], d->fields[i].name); /* T turned out to hold null */
   n->inst = instance(d, pt, mine);
   n->inst->at = F->lib && I ? I->at : n->at;
-  return wide(n->inst->rt);
+  Type *rt = n->inst->rt;
+  if (lib && rt->k == T_LIST) made_by(rt, n);
+  return wide(rt);
 }
 #include "library.c"
 /* a function by name, given where w is wanted: called with the values w gives, it must give what w gives */
@@ -546,15 +603,19 @@ static Type *check_build(Node *n) {
     Type *t = new_type(eq(name, "Map") ? T_MAP : T_SET);
     if (t->k == T_MAP) t->key = open_type(0);
     t->of = open_type(n);
+    if (t->k == T_MAP) made_by(t, n);
     return t;
   }
   if (eq(name, "Ok") || eq(name, "Err")) {
     if (n->n != 1) fail(F, n->at, "%s(value) holds one value", name);
     check(n->kids[0]);
-    if (real(n->kids[0]->t)->k != T_NULL) used(&n->kids[0]);
+    bool ok = eq(name, "Ok");
+    if (!ok && real(n->kids[0]->t)->k != T_NULL) used(&n->kids[0]);
     Type *t = new_type(T_RESULT), *held = real(n->kids[0]->t)->k == T_NULL ? new_type(T_OPEN) : n->kids[0]->t;
-    t->of = eq(name, "Ok") ? held : new_type(T_OPEN);
-    t->key = eq(name, "Ok") ? new_type(T_OPEN) : held;
+    t->of = ok ? held : new_type(T_OPEN);
+    t->key = ok ? new_type(T_OPEN) : held;
+    made_by(t, n);
+    if (ok && real(n->kids[0]->t)->k == T_NULL) holds_null(t);
     return t;
   }
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
@@ -713,7 +774,8 @@ static Type *check_(Node *n) {
       if (v->gone) fail(F, n->at, "%s was destroyed", n->s);
       if (v->mixed) fail(F, n->at, "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type));
       n->slot = v->slot;
-      return v->slot->type;
+      n->some = v->some && real(v->slot->type)->k == T_MAYBE;
+      return n->some ? real(v->slot->type)->of : v->slot->type;
     }
     if (isupper((unsigned char)n->s[0])) return constant(n, n->s);
     if (eq(n->s, "base")) fail(F, n->at, "a field exists once: write this. in front of it. base.f(...) calls a function");
@@ -746,7 +808,12 @@ static Type *check_(Node *n) {
   case N_BIN: {
     bool equal = eq(n->s, "==") || eq(n->s, "!=");
     check(n->a);
-    check(n->b);
+    if (eq(n->s, "&&") || eq(n->s, "||")) { /* the second is only looked at when the first says so */
+      Var *before = snap();
+      known(n->a, n->s[0] == '&');
+      check(n->b);
+      memcpy(vars, before, sizeof *vars * (size_t)nvars);
+    } else check(n->b);
     if (!equal) { used(&n->a); used(&n->b); }
     Type *a = core(n->a->t), *b = core(n->b->t);
     if (eq(n->s, "&&") || eq(n->s, "||")) { only(n->a, &t_bool); only(n->b, &t_bool); return &t_bool; }
@@ -765,26 +832,29 @@ static Type *check_(Node *n) {
   }
   case N_LIST: {
     Type *of = open_type(n), *t = list_of(of);
+    made_by(t, n);
     for (int i = 0; i < n->n; i++) {
       check(n->kids[i]);
-      if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
-      if (i && real(of)->k == T_INT && real(n->kids[i]->t)->k == T_FLOAT) of->of = &t_float;
-      if (real(n->kids[i]->t)->k == T_NULL && plain(of)) fail(F, n->kids[i]->at, "null in a list of %s is not implemented yet", tname(of));
-      fits(n->kids[i], of, "this list");
+      if (i && real(of)->k == T_INT && core(n->kids[i]->t)->k == T_FLOAT) of->of = &t_float;
+      keep_in(n->kids[i], t, "this list");
     }
     return t;
   }
   case N_COMP: {
     int keep_vars = nvars;
+    Var *before = snap();
     if (n->b->k == N_RANGE) check(n->b); else value(&n->b);
     n->slot = slot_for(n->s, element(n->b));
     new_var(n->s, n->slot, n->at);
-    if (n->c) { value(&n->c); only(n->c, &t_bool); }
-    value(&n->a);
+    if (n->c) { value(&n->c); only(n->c, &t_bool); known(n->c, true); }
+    if (real(check(n->a))->k == T_NONE) fail(F, n->a->at, "this gives no value");
     nvars = keep_vars;
-    Type *of = open_type(n);
-    if (!of->of) of->of = n->a->t;
-    return list_of(of);
+    memcpy(vars, before, sizeof *vars * (size_t)nvars);
+    Type *of = open_type(n), *t = list_of(of), *a = real(n->a->t);
+    made_by(t, n);
+    if (a->k == T_NULL || a->k == T_MAYBE) holds_null(t);
+    if (!of->of && a->k != T_NULL) of->of = a->k == T_MAYBE ? a->of : n->a->t;
+    return t;
   }
   case N_RANGE: value(&n->a); value(&n->b); only(n->a, &t_int); only(n->b, &t_int); return &t_int;
   case N_INDEX: case N_SLICE: {
@@ -856,6 +926,7 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
       else if (y->k == T_NULL) becomes(r.name, x);
       else { r.mixed = true; r.was = b[i].slot->type; }
     }
+    r.some = a[i].some && b[i].some;
     vars[i] = r;
   }
 }
@@ -878,13 +949,17 @@ static bool has_break(Node *n) {
   if (n->k == N_BLOCK || n->k == N_MATCH) for (int i = 0; i < n->n; i++) if (has_break(n->kids[i])) return true;
   return false;
 }
-static Var *snap(void) { Var *s = need(sizeof *s * (size_t)(nvars + 1)); memcpy(s, vars, sizeof *s * (size_t)nvars); return s; }
+static Var *broken; /* the variables where a break leaves the innermost loop, or 0 */
+static int broken_n;
 static void check_loop(Node *n, Node *body, char *name, Type *of) {
-  int base = nvars;
+  int base = nvars, keep_n = broken_n;
+  Var *keep = broken;
+  broken_n = base;
   for (int round = 0;; round++) {
     Var *before = snap();
+    broken = 0;
     if (name) { n->slot = slot_for(name, of); new_var(name, n->slot, n->at); }
-    if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); }
+    if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); known(n->a, true); }
     loops++;
     check_block(body);
     loops--;
@@ -893,10 +968,16 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
     n->before = before;
     Var *after = snap();
     bool changed = false;
-    for (int i = 0; i < base; i++) changed |= (before[i].slot != after[i].slot || before[i].gone != after[i].gone) && !before[i].mixed;
+    for (int i = 0; i < base; i++) changed |= ((before[i].slot != after[i].slot || before[i].gone != after[i].gone) && !before[i].mixed) || (before[i].some && !after[i].some);
     merge(before, base, after);
+    if (round > 2) for (int i = 0; i < base; i++) vars[i].some = false; /* one variable can tell the next, one round each: enough */
     if (!changed || round > 8) break;
   }
+  if (n->k == N_WHILE) known(n->a, false);
+  if (broken && n->k == N_WHILE && n->a->k == N_BOOL && n->a->v) memcpy(vars, broken, sizeof *vars * (size_t)base);
+  else if (broken) { Var *end = snap(); merge(end, base, broken); }
+  broken = keep;
+  broken_n = keep_n;
 }
 static void check_set(Node *n) {
   Type *t = check(n->b);
@@ -910,10 +991,8 @@ static void check_set(Node *n) {
   }
   if (n->a->k == N_INDEX) {
     check(n->a);
-    if (real(t)->k == T_MAYBE) used(&n->b);
-    Type *of = real(n->a->a->t)->of;
-    if (real(t)->k == T_NULL && plain(of)) fail(F, n->b->at, "null in a list of %s is not implemented yet", tname(of));
-    fits(n->b, of, "this element");
+    keep_in(n->b, n->a->a->t, "this list");
+    n->a->t = wide(real(n->a->a->t)->of);
     return;
   }
   char *name = n->a->s;
@@ -931,6 +1010,7 @@ static void check_set(Node *n) {
   } else if (v) { v->slot = slot_for(name, t); v->mixed = v->gone = false; v->was = 0; }
   else { new_var(name, slot_for(name, t), n->a->at); v = &vars[nvars - 1]; }
   n->outside = (int)(v - vars);
+  v->some = real(v->slot->type)->k == T_MAYBE && r->k != T_MAYBE && r->k != T_NULL;
   n->a->slot = v->slot;
   n->a->value = 0;
   n->a->t = v->slot->type;
@@ -1038,10 +1118,12 @@ static void check_statement_(Node *n) {
     only(n->a, &t_bool);
     int base = nvars;
     Var *before = snap();
+    known(n->a, true);
     check_block(n->b);
     nvars = base;
     Var *one = snap();
     memcpy(vars, before, sizeof *vars * (size_t)base);
+    known(n->a, false);
     if (n->c) { if (n->c->k == N_IF) check_statement(n->c); else check_block(n->c); }
     nvars = base;
     Var *two = snap();
@@ -1053,7 +1135,11 @@ static void check_statement_(Node *n) {
   case N_MATCH: check_match(n); break;
   case N_WHILE: n->i = has_break(n->b); check_loop(n, n->b, 0, 0); break;
   case N_FOR: if (n->a->k == N_RANGE) check(n->a); else value(&n->a); check_loop(n, n->b, n->s, element(n->a)); break;
-  case N_BREAK: if (!loops) fail(F, n->at, "break outside a loop"); break;
+  case N_BREAK:
+    if (!loops) fail(F, n->at, "break outside a loop");
+    if (broken) { Var *now = snap(); merge(broken, broken_n, now); broken = snap(); memcpy(vars, now, sizeof *vars * (size_t)nvars); }
+    else broken = snap();
+    break;
   case N_RETURN:
     if (n->a) check(n->a);
     if (!n->a && real(I->rt)->k != T_NONE) fail(F, n->at, "return needs %s", tname(I->rt));
@@ -1077,7 +1163,8 @@ static void check_statement(Node *n) {
   File *keep_f = F;
   Type **keep_env = env;
   Def *keep_w = written, *keep_h = home;
-  int keep_vars = nvars, keep_loops = loops;
+  int keep_vars = nvars, keep_loops = loops, keep_n = broken_n;
+  Var *keep_broken = broken;
   if (!setjmp(give_up)) check_statement_(n);
   else {
     F = keep_f;
@@ -1086,6 +1173,8 @@ static void check_statement(Node *n) {
     home = keep_h;
     nvars = keep_vars;
     loops = keep_loops;
+    broken = keep_broken;
+    broken_n = keep_n;
 
     if (n->k == N_IF) { check_block(n->b); if (n->c) check_statement(n->c); }
     if (n->k == N_WHILE) { loops++; check_block(n->b); loops--; }

@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.24
+# Fractal keyword table 0.0.25
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -61,7 +61,7 @@ A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with everything a owns.  b=a.clone(hp:50);  with another value in hp
 A4 x=null;  no value, type stays. any variable, field or element can be null. a field left out when building is null
 A5 destroy(x);  ends the object now (M3)
-A6 x.f=v; xs[i]=v;  change in place. no += or ++: x=x+1;. fields and parameters keep their declared type
+A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
 
 ## Lifetime

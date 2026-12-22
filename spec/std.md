@@ -1,4 +1,4 @@
-# Fractal std 0.0.24
+# Fractal std 0.0.25
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.

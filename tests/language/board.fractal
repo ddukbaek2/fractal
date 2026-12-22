@@ -1,0 +1,23 @@
+string board(string[] cells){
+text="";
+for(cell in cells){
+if(cell==null){
+text=$"{text}.";
+}else{
+text=$"{text}{cell}";
+}
+}
+return text;
+}
+test{
+cells=[null for i in 0..9];
+cells[4]="X";
+cells[0]="O";
+board(cells)=="O...X....";
+}
+test board(["X",null])=="X."&&board(["X"])=="X"&&board([])=="";
+test{
+cells=["" for i in 0..3];
+cells[1]=null;
+cells[0]==""&&cells[1]==null&&cells!=["","",""]&&cells==["",null,""];
+}
