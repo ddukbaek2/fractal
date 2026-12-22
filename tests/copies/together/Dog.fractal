@@ -1,0 +1,9 @@
+struct Dog from Animal{
+bool loud;
+string sound(){
+if(this.loud){
+return "WOOF";
+}
+return "woof";
+}
+}

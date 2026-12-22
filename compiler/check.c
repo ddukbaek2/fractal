@@ -55,13 +55,17 @@ static const struct { const char *name; Type type; } numbers[] = {
   {"int", {T_INT}}, {"i64", {T_INT}}, {"isize", {T_INT}}, {"u64", {T_INT, .w = -64}}, {"usize", {T_INT, .w = -64}}, {"i32", {T_INT, .w = 32}}, {"u32", {T_INT, .w = -32}},
   {"i16", {T_INT, .w = 16}}, {"u16", {T_INT, .w = -16}}, {"i8", {T_INT, .w = 8}}, {"u8", {T_INT, .w = -8}}, {"float", {T_FLOAT}}, {"f32", {T_FLOAT, .w = 32}}};
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
-static Type *wide(Type *t) { /* read into a variable, every number has 64 bits */
+static bool limited(Type *t) { t = real(t); return t->def && t->def->limit; } /* a struct with a condition: Health. T_INT and the like with a def */
+static Type *bare(Type *t) { while (limited(t)) t = real(t)->def->base; return t; } /* what it is without the conditions */
+static Type *wide(Type *t) { /* read into a variable, every number has 64 bits, and it may get any value */
+  t = bare(t);
   Type *r = real(t);
-  if (r->k == T_MAYBE) return real(r->of)->w ? maybe(wide(r->of)) : t;
+  if (r->k == T_MAYBE) return real(r->of)->w || limited(r->of) ? maybe(wide(r->of)) : t;
   return r->k == T_INT && r->w && r->w != -64 ? &t_int : r->k == T_FLOAT && r->w ? &t_float : t;
 }
 static char *tname(Type *t) {
   t = real(t);
+  if (limited(t)) return t->def->name;
   switch (t->k) {
   case T_NONE: return "nothing";
   case T_INT: case T_FLOAT:
@@ -98,10 +102,15 @@ static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
   for (int i = 0; i < a->nin; i++) if (!equal_type(a->in[i], b->in[i])) return false;
   return (!a->of || equal_type(a->of, b->of)) && (!a->key || equal_type(a->key, b->key));
 }
-static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold int learns that it holds float or u8 */
+static void mix(Def *place, Def *d);
+static Def *common(Def *a, Def *b);
+static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold int learns that it holds float or u8, one of Boss that it holds Enemy */
   Type *last = 0;
   for (; t->k == T_OPEN && t->of; t = t->of) last = t;
-  if (!last || !last->from || t->w || !numeric(t) || (t->k == T_FLOAT && to->k == T_INT)) return false;
+  if (!last || !last->from) return false;
+  if (t->k == T_STRUCT) mix(to->def, t->def);
+  else if (t->w || t->def || (t->k == T_FLOAT && real(to)->k == T_INT)) return false;
+  else if (!numeric(t) && !(limited(to) && real(to)->k == t->k)) return false;
   last->of = to;
   if (last->from->hint != to || last->from->epoch != epoch) { last->from->hint = to; last->from->epoch = epoch; again = true; }
   return true;
@@ -113,6 +122,10 @@ static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hol
   if (x->k == T_MAYBE && y->k == T_MAYBE) return same(x->of, y->of);
   if (x->k == T_MAYBE && y->k != T_OPEN && !is_ref(y)) return same(x->of, b->of) && holds_null(b);
   if (y->k == T_MAYBE && x->k != T_OPEN && !is_ref(x)) return same(a->of, y->of) && holds_null(a);
+  if (x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def) {
+    Def *c = common(x->def, y->def);
+    return c && (c == x->def || loosen(a->of, &c->type)) && (c == y->def || loosen(b->of, &c->type));
+  }
   return same(a->of, b->of);
 }
 static bool same(Type *a, Type *b) { /* binds what is still open */
@@ -120,11 +133,11 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if (x == y) return true;
   if (x->k == T_OPEN) { x->of = y->k == T_FN && y->def && function_type(y->def) ? function_type(y->def) : b; return true; }
   if (y->k == T_OPEN) { y->of = x->k == T_FN && x->def && function_type(x->def) ? function_type(x->def) : a; return true; }
-  if (numeric(x) && numeric(y)) return (x->k == y->k && x->w == y->w) || loosen(a, y) || loosen(b, x);
+  if ((numeric(x) && numeric(y)) || (x->k == y->k && (limited(x) || limited(y)))) return (x->k == y->k && x->w == y->w && x->def == y->def) || loosen(a, y) || loosen(b, x);
   if (x->k != y->k || x->def != y->def || x->nin != y->nin || x->lib != y->lib) return false;
   if (x->k == T_FN && (x->def || x->lib)) return true;
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
-  if (x->k == T_LIST || x->k == T_MAP || x->k == T_RESULT) return same_held(x, y) && (!x->key || same(x->key, y->key));
+  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT) return same_held(x, y) && (!x->key || same(x->key, y->key));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
@@ -149,7 +162,7 @@ static Def *only_one(File *from, int at, const char *name, Def **hit, int n) {
   for (int i = 0; i < n; i++) put(&b, fmt("%s%s", i ? " or " : "", full_name(hit[i])));
   fail(from, at, "%s is defined in %d places: write %s", name, n, b.p);
 }
-static char *library_name(File *from, const char *s);
+static char *library_name(File *from, const char *s), *names_in(const char *space), *names_of(Def *d, bool functions);
 static File library_file = {"std", "", "", "", true};
 static Def *member_of(Def *t, const char *name) { /* a function, type or constant of t, its own or from its originals */
   for (int i = 0; i < t->nmembers; i++) if (eq(t->members[i]->name, name)) return t->members[i];
@@ -206,6 +219,39 @@ static bool copy_of(Def *a, Def *b) {
   for (int i = 0; i < a->nfrom; i++) if (copy_of(a->origin[i], b)) return true;
   return false;
 }
+static bool needs_more(Def *t) { /* a function without a body is left to the copies */
+  for (int i = 0; i < t->nmembers; i++) if (t->members[i]->k == D_FUNCTION && !t->members[i]->body) return true;
+  for (int i = 0; i < t->nfrom; i++) {
+    Def *o = t->origin[i];
+    for (; o;) { for (int j = 0; j < o->nmembers; j++) { Def *m = member_of(t, o->members[j]->name); if (m && m->k == D_FUNCTION && !m->body) return true; } o = o->nfrom ? o->origin[0] : 0; }
+  }
+  return false;
+}
+static Def *common(Def *a, Def *b) { /* the nearest struct that both are, or are copies of */
+  if (copy_of(b, a)) return a;
+  Def *hit = 0;
+  for (int i = 0; i < a->nfrom; i++) {
+    Def *c = common(a->origin[i], b);
+    if (!c || (hit && copy_of(hit, c))) continue;
+    if (hit && !copy_of(c, hit)) return 0;
+    hit = c;
+  }
+  return hit;
+}
+/* A place declared as Enemy holds its copies too. Which copies a program really keeps like that is written down here: only then
+   a call on an Enemy has to look at what the object is (Inst.chooses), and a field may stand somewhere else in it. */
+static void mix(Def *place, Def *d) {
+  for (int i = 0; i < place->nkept; i++) if (place->kept[i] == d) return;
+  if (place == d) return;
+  ADD(place->kept, place->nkept, d);
+  place->family = d->family = dirty = true;
+}
+static void all_kept(Def *d, Def ***all, int *n) { /* everything that can stand where d is declared */
+  for (int i = 0; i < *n; i++) if ((*all)[i] == d) return;
+  if (!needs_more(d)) ADD(*all, *n, d);
+  for (int i = 0; i < d->nkept; i++) all_kept(d->kept[i], all, n);
+}
+static bool is_this(Node *n) { return n->k == N_NAME && eq(n->s, "this"); } /* always just what its function was compiled for */
 /* is t what w asks for, or made of copies of it? Boss[] fits a function on Enemy[]. a list that holds null fits too */
 static bool adapts(Type *t, Type *w);
 static bool adapts_held(Type *t, Type *w) { t = real(t); return adapts(t->k == T_MAYBE ? t->of : t, core(w)) && (t->k == T_MAYBE || real(w)->k != T_MAYBE); }
@@ -216,7 +262,7 @@ static bool adapts(Type *t, Type *w) {
   if (t->k == T_STRUCT || t->k == T_ENUM) return copy_of(t->def, w->def);
   if (t->k == T_LIST || t->k == T_SET) return adapts_held(t->of, w->of);
   if (t->k == T_MAP) return adapts_held(t->of, w->of) && adapts(t->key, w->key);
-  return equal_type(t, w);
+  return equal_type(t, w) || (limited(t) && equal_type(bare(t), w));
 }
 static Type *written_as(Type *t, File *f, Node *n) {
   if (f->lib) return t;
@@ -267,7 +313,18 @@ static void find_origins(Def *d) { /* before anything else: names inside a type 
   if (d->origin || !is_type(d)) return;
   d->origin = need(sizeof(Def *) * (size_t)(d->nfrom + 1));
   written = home = d->outer;
-  for (int i = 0; i < d->nfrom; i++) d->origin[i] = lookup(d->f, d->at, d->from[i], d->k, d->k);
+  if (d->limit) {
+    Type *b = d->base = type_of(d->f, d->limit->ret);
+    if (b->def && b->def->limit && !b->def->base) { find_origins(b->def); written = home = d->outer; }
+    if (b == &d->type || b->k == T_LIST || object_type(b) || b->k == T_ENUM || b->k == T_NONE) fail(d->f, d->limit->at, "a condition is for numbers, string, char and bool%s", b->k == T_STRUCT ? fmt(": the fields of %s can have types with conditions", d->limit->ret->s) : "");
+    d->type.k = b->k;
+    d->type.w = b->w;
+    if (limited(b)) d->limit->ret->s = b->def->limit->ret->s; /* Percent from Health: one after the other, see convert */
+  }
+  for (int i = 0; i < d->nfrom; i++) {
+    d->origin[i] = lookup(d->f, d->at, d->from[i], d->k, d->k);
+    if (d->origin[i]->limit) fail(d->f, d->at, "%s is a value with a condition: struct %s from %s where ...{}", d->from[i], d->name, d->from[i]);
+  }
   written = home = 0;
 }
 static void resolve_type(Def *d) { /* the fields or cases of d, with those of its originals */
@@ -333,13 +390,14 @@ static int nslots;
 static Inst **insts;
 static int ninsts;
 static int loops;
-static Known *soft, *first; /* of this function: variables that also hold null, and what a variable that starts as null becomes */
-static int nsoft, nfirst;
+static Known *soft, *first, *wider; /* of this function: variables that also hold null, what a variable that starts as null becomes, and Enemy for one that is a Boss on some path */
+static int nsoft, nfirst, nwider;
 
 static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
 static Slot *slot_for(char *name, Type *t) {
   if (real(t)->k == T_NULL) for (int i = 0; i < nfirst; i++) if (eq(first[i].name, name)) { t = first[i].t; break; }
   if (real(t)->k == T_NULL) unsure = true;
+  if (real(t)->k == T_STRUCT) for (int i = 0; i < nwider; i++) if (eq(wider[i].name, name) && copy_of(real(t)->def, wider[i].t->def)) { mix(wider[i].t->def, real(t)->def); t = wider[i].t; }
   if (plain(t)) for (int i = 0; i < nsoft; i++) if (eq(soft[i].name, name) && equal_type(soft[i].t, t)) { t = maybe(t); break; }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name) && equal_type(slots[i]->type, t)) return slots[i];
   Slot *s = need(sizeof *s);
@@ -417,10 +475,16 @@ static void fits(Node *n, Type *want, const char *where) {
   if (t->k == T_NULL) fail(F, n->at, "null in %s is not implemented yet", where);
   if (w->k == T_MAYBE) { want = w->of; w = real(want); }
   if (t->k == T_MAYBE) t0 = t = real(t->of);
+  if (limited(w)) w = real(want = bare(want)); /* the condition is looked at when the value goes there */
+  if (limited(t)) t = real(t0 = bare(t0));
   if (numeric(t) && numeric(w)) { if (t->k == T_FLOAT && w->k == T_INT) loosen(want, &t_float); return; }
+  if (t->k == T_STRUCT && w->k == T_STRUCT && t->def != w->def) {
+    Def *c = common(t->def, w->def);
+    if (c && (c == w->def || loosen(want, &c->type))) { mix(c, t->def); return; }
+  }
   if (w->k == T_FN && t->k == T_FN) { if (!fits_function(n, w)) fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t)); return; }
   if (same(t0, want)) return;
-  if (adapts(t, w)) fail(F, n->at, "keeping a %s in a place declared as %s is not implemented yet", tname(t), tname(w));
+  if (adapts(t, w) && t->k != T_ENUM) fail(F, n->at, "%s needs %s but this is %s, and others may use it as that: give a new one, [x for x in xs]", where, tname(w), tname(t));
   fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t));
 }
 /* a field, a parameter or a result that is given null holds null from now on */
@@ -446,37 +510,53 @@ static Type *element(Node *n) { /* what for gives */
   fail(F, n->at, "cannot go through %s", tname(t));
 }
 
+static void field_in_all(Node *n, Def *d, Field *f) { /* x.hp of an Enemy that may be a Boss */
+  Def **all = 0;
+  int count = 0;
+  all_kept(d, &all, &count);
+  for (int i = 0; i < count; i++) {
+    if (all[i] == d) continue;
+    Field *g = field_of(all[i], f->name);
+    if (!g) fail(F, n->at, "%s has no field %s, and a %s is kept as %s", all[i]->name, f->name, all[i]->name, d->name);
+    if (real(f->t)->k == T_MAYBE && plain(g->t)) { g->t = maybe(g->t); dirty = true; }
+    if (real(g->t)->k == T_MAYBE && plain(f->t)) { f->t = maybe(f->t); dirty = true; }
+    Type *a = core(f->t), *b = core(g->t);
+    if (!same(a, b)) fail(F, n->at, "%s is %s in %s but %s in %s, and a %s is kept as %s", f->name, a->def ? full_name(a->def) : tname(a), d->name, b->def ? full_name(b->def) : tname(b), all[i]->name, all[i]->name, d->name);
+  }
+}
+
 /* ---------- calls ---------- */
 /* a function whose result is Enemy but that always gives back a Boss, gives a Boss */
-typedef struct { Def *d; Type **pt; Type *rt; } Gives;
+typedef struct { Def *d; Type **pt; Type *rt, *declared; } Gives;
 static Gives *gives;
 static int ngives;
 static Inst **met; /* the calls of the function being checked */
 static int nmet;
 static bool same_values(Def *d, Type **a, Type **b) { for (int j = 0; j < d->nfields; j++) if (!equal_type(a[j], b[j])) return false; return true; }
-static Inst *instance(Def *d, Type **pt, Type **e) { /* write.c gives it a number when it is really called */
+static Inst *instance(Def *d, Type **pt, Type **e, bool chooses) { /* write.c gives it a number when it is really called */
   Inst *n = need(sizeof *n);
   n->d = d;
+  n->chooses = chooses;
   n->pt = pt;
   n->env = e;
   n->f = F->lib && I ? I->f : F;
   Type **keep_env = env;
   env = e;
   n->rt = d->ret ? type_in(d->f, d->outer, d->outer ? core(pt[0])->def : 0, d->ret) : &t_none;
-  for (int i = 0; i < ngives; i++) if (gives[i].d == d && same_values(d, gives[i].pt, pt)) n->rt = gives[i].rt;
+  for (int i = 0; i < ngives; i++) if (gives[i].d == d && !chooses && same_values(d, gives[i].pt, pt)) n->rt = gives[i].rt;
   if (d->null) n->rt = maybe(n->rt);
   env = keep_env;
   ADD(met, nmet, n);
   return n;
 }
-static Type *call_def(Node *n, Def *d) {
+static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   int hidden_ = d->outer ? 1 : 0;
-  if (n->n != d->nfields) fail(F, n->at, "%s takes %d values but got %d", d->name, d->nfields - hidden_, n->n - hidden_);
-  if (!d->body) fail(F, n->at, "%s has no body%s", d->name, d->outer ? fmt(": write it in %s", tname(core(n->kids[0]->t))) : "");
+  Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
+  if (n->n != d->nfields) fail(F, n->at, "%s%s takes %d values but got %d", copy && copy->family ? fmt("%s.", copy->name) : "", d->name, d->nfields - hidden_, n->n - hidden_);
+  if (!d->body && !chooses) fail(F, n->at, "%s has no body%s", d->name, d->outer ? fmt(": write it in %s", tname(core(n->kids[0]->t))) : "");
   Type **pt = need(sizeof *pt * (size_t)(n->n + 1)), **keep_env = env, **mine = 0;
   bool lib = d->f->lib;
   if (lib) mine = need(26 * sizeof *mine);
-  Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
   for (int i = 0; i < n->n; i++) {
     if (lib) env = mine;
     Type *w = parameter(d, copy, i);
@@ -489,11 +569,17 @@ static Type *call_def(Node *n, Def *d) {
     if (real(w)->k == T_FN && (t->def || t->lib)) pt[i] = t;
   }
   if (lib) for (int i = 0; i < n->n; i++) if (object_type(real(pt[i])) && !equal_type(n->kids[i]->t, pt[i])) fits(n->kids[i], pt[i], d->fields[i].name); /* T turned out to hold null */
-  n->inst = instance(d, pt, mine);
+  n->inst = instance(d, pt, mine, chooses);
   n->inst->at = F->lib && I ? I->at : n->at;
   Type *rt = n->inst->rt;
   if (lib && rt->k == T_LIST) made_by(rt, n);
   return wide(rt);
+}
+static Type *call_def(Node *n, Def *d) { /* x.f(...) is the function that x has */
+  if (!d->outer || !n->n || (core(n->kids[0]->t)->k != T_STRUCT && core(n->kids[0]->t)->k != T_ENUM)) return call_this(n, d, false);
+  Def *copy = core(n->kids[0]->t)->def, *own = member_of(copy, d->name);
+  if (own && own->k == D_FUNCTION) d = own;
+  return call_this(n, d, !is_this(n->kids[0]) && (copy->nkept || !d->body));
 }
 #include "library.c"
 /* a function by name, given where w is wanted: called with the values w gives, it must give what w gives */
@@ -540,6 +626,7 @@ static Type *constant(Node *n, char *name) {
   File *keep_file = F;
   F = d->f;
   written = home = d->outer;
+  if (limited(t)) fail(F, d->at, "a constant never changes, so it needs no condition: write %s %s=...;", tname(bare(t)), d->name);
   check(n->value);
   fits(n->value, t, d->name);
   F = keep_file;
@@ -586,7 +673,11 @@ static void give(Node *n, Field *all, int count, const char *what, Type *from) {
   for (int i = 0; i < n->n; i++) {
     Field *f = 0;
     for (int j = 0; j < count; j++) if (eq(all[j].name, n->names[i])) f = &all[j];
-    if (!f) fail(F, n->kids[i]->at, "%s has no field %s", what, n->names[i]);
+    if (!f) {
+      Buf has = {0};
+      for (int j = 0; j < count; j++) put(&has, fmt("%s%s", j ? ", " : ": ", all[j].name));
+      fail(F, n->kids[i]->at, "%s has no field %s%s", what, n->names[i], has.n ? has.p : "");
+    }
     for (int j = 0; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
     if (keep(n->kids[i], &f->t, f->name)) dirty = true;
   }
@@ -611,17 +702,20 @@ static Type *check_build(Node *n) {
     check(n->kids[0]);
     bool ok = eq(name, "Ok");
     if (!ok && real(n->kids[0]->t)->k != T_NULL) used(&n->kids[0]);
-    Type *t = new_type(T_RESULT), *held = real(n->kids[0]->t)->k == T_NULL ? new_type(T_OPEN) : n->kids[0]->t;
+    Type *t = new_type(T_RESULT), *held = open_type(n), *a = real(n->kids[0]->t);
     t->of = ok ? held : new_type(T_OPEN);
     t->key = ok ? new_type(T_OPEN) : held;
     made_by(t, n);
-    if (ok && real(n->kids[0]->t)->k == T_NULL) holds_null(t);
+    if (ok && (a->k == T_NULL || a->k == T_MAYBE)) holds_null(t);
+    if (held->of) fits(n->kids[0], held, name);
+    else if (a->k != T_NULL) held->of = a->k == T_MAYBE ? a->of : n->kids[0]->t;
     return t;
   }
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c) fail(F, n->at, "%s is a struct and a case of %s: write %s.%s", name, owner->name, owner->name, name);
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
+  if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
   if (n->a) {
     Type *t = real(check(n->a));
@@ -629,6 +723,7 @@ static Type *check_build(Node *n) {
     if (t->def == d) fail(F, n->a->at, "this is a %s already: write x.clone(name:value)", name);
   }
   if (c && !c->nsub) fail(F, n->at, "%s holds no values: write %s.%s", name, owner->name, name);
+  if (d && needs_more(d)) fail(F, n->at, "%s has functions without a body: make a copy that has them, struct Name from %s{...}", name, name);
   give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0);
   return c ? &owner->type : &d->type;
 }
@@ -660,7 +755,7 @@ static Def *original(Node *n) { /* base.f(...): the f of what this struct was co
     if (m && hit && m != hit) fail(F, n->at, "%s is in %s and in %s: write base.%s.%s(...)", n->s, hit->outer->name, m->outer->name, m->outer->name, n->s);
     if (m) hit = m;
   }
-  if (!hit || hit->k != D_FUNCTION) fail(F, n->at, "%s has no function %s", which ? which : "the original", n->s);
+  if (!hit || hit->k != D_FUNCTION) fail(F, n->at, "%s has no function %s%s", which ? which : "the original", n->s, names_of(t ? t : written->origin[0], true));
   return hit;
 }
 static void put_first(Node *n, Node *object) { /* x.f(a) is kept as f with the values x, a */
@@ -688,7 +783,7 @@ static Type *check_call(Node *n) {
       put_first(n, me);
     }
     for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
-    return call_def(n, original(n));
+    return call_this(n, original(n), false);
   }
   if (n->a && !n->i && !n->fmt) { /* object.f(...) or codespace.f(...) */
     out = outside(n->a);
@@ -713,7 +808,7 @@ static Type *check_call(Node *n) {
       if (!f && built(F, n->s) >= 0) return check_built(n, built(F, n->s));
       if (!f || core(f->t)->k != T_FN) {
         if (find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION)) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
-        fail(F, n->at, "%s has no function %s", tname(t), n->s);
+        fail(F, n->at, "%s has no function %s%s", tname(t), n->s, names_of(t->def, true));
       }
       Node *g = node(0, N_FIELD, n->at);
       g->a = n->kids[0];
@@ -734,7 +829,7 @@ static Type *check_call(Node *n) {
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
       char *other = library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
-      fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : "%s has no function %s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other);
+      fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
     }
   }
   if (n->fmt) { check(n->a); used(&n->a); n->d = n->a; return call_value(n, n->a->t); }
@@ -754,7 +849,7 @@ static Type *check_call(Node *n) {
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
   if (!d && library_name(F, n->s)) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
-  if (!d) fail(F, n->at, "%s is not defined", name);
+  if (!d) fail(F, n->at, *names_in(out ? out : "?") ? "%s is not defined. %s has%s" : "%s is not defined", name, out, names_in(out ? out : "?"));
   return call_def(n, d);
 }
 static Type *check_(Node *n) {
@@ -772,6 +867,14 @@ static Type *check_(Node *n) {
     n->value = 0;
     if (v) {
       if (v->gone) fail(F, n->at, "%s was destroyed", n->s);
+      Def *both = v->mixed && v->was && real(v->was)->k == T_STRUCT && real(v->slot->type)->k == T_STRUCT ? common(real(v->was)->def, real(v->slot->type)->def) : 0;
+      if (both) {
+        Known k = {n->s, &both->type};
+        ADD(wider, nwider, k);
+        again = true;
+        v->slot = slot_for(n->s, v->slot->type);
+        v->mixed = false;
+      }
       if (v->mixed) fail(F, n->at, "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type));
       n->slot = v->slot;
       n->some = v->some && real(v->slot->type)->k == T_MAYBE;
@@ -826,6 +929,10 @@ static Type *check_(Node *n) {
     if (a->k == T_NONE || b->k == T_NONE) fail(F, n->at, "this gives no value");
     if (numeric(a) && numeric(b)) return &t_bool;
     if (equal && (a->k == T_NULL || b->k == T_NULL)) return &t_bool;
+    if (equal && a->k == T_STRUCT && b->k == T_STRUCT) {
+      Def *c = common(a->def, b->def);
+      if (c) { mix(c, a->def); mix(c, b->def); return &t_bool; }
+    }
     if (!same(a, b)) fail(F, n->at, "cannot compare %s with %s", tname(n->a->t), tname(n->b->t));
     if (!equal && a->k != T_TEXT && a->k != T_CHAR) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
     return &t_bool;
@@ -853,7 +960,8 @@ static Type *check_(Node *n) {
     Type *of = open_type(n), *t = list_of(of), *a = real(n->a->t);
     made_by(t, n);
     if (a->k == T_NULL || a->k == T_MAYBE) holds_null(t);
-    if (!of->of && a->k != T_NULL) of->of = a->k == T_MAYBE ? a->of : n->a->t;
+    if (of->of) fits(n->a, t->of, "this list");
+    else if (a->k != T_NULL) of->of = a->k == T_MAYBE ? a->of : n->a->t;
     return t;
   }
   case N_RANGE: value(&n->a); value(&n->b); only(n->a, &t_int); only(n->b, &t_int); return &t_int;
@@ -876,7 +984,7 @@ static Type *check_(Node *n) {
     Def *d = path && left && isupper((unsigned char)last_part(left)[0]) && isupper((unsigned char)n->s[0]) ? find_def(F, n->at, left, D_ENUM, D_ENUM) : 0;
     if (d && !member_of(d, n->s)) { /* State.Idle */
       Field *c = field_of(d, n->s);
-      if (!c) fail(F, n->at, "%s has no case %s", d->name, n->s);
+      if (!c) fail(F, n->at, "%s has no case %s%s", d->name, n->s, names_of(d, false));
       if (c->nsub) fail(F, n->at, "%s holds values: write %s(%s:value)", n->s, n->s, c->sub[0].name);
       n->field = c;
       n->v = 1; /* not a field of an object */
@@ -889,8 +997,9 @@ static Type *check_(Node *n) {
     if (t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     Field *f = field_of(t->def, n->s);
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
-    if (!f) fail(F, n->at, "%s has no field %s", t->def->name, n->s);
+    if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
     n->field = f;
+    if (t->def->nkept && !is_this(n->a)) field_in_all(n, t->def, f);
     return wide(f->t);
   }
   case N_BUILD: return check_build(n);
@@ -919,7 +1028,7 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
   for (int i = 0; i < na; i++) {
     Var r = a[i];
     if (a[i].gone || b[i].gone) { r.gone = true; r.mixed = true; }
-    else if (a[i].mixed || b[i].mixed) { r.mixed = true; if (!r.was) r.was = b[i].was ? b[i].was : b[i].slot->type; }
+    else if (a[i].mixed || b[i].mixed) { r.mixed = true; if (!r.was) r.was = b[i].slot != r.slot || !b[i].was ? b[i].slot->type : b[i].was; }
     else if (a[i].slot != b[i].slot) {
       Type *x = real(a[i].slot->type), *y = real(b[i].slot->type);
       if (x->k == T_NULL) { becomes(r.name, y); r = b[i]; }
@@ -1039,7 +1148,7 @@ static void check_pattern(Node *p, Type *t, bool alone) {
     Def *said = left ? lookup(F, p->at, left, D_ENUM, D_ENUM) : 0;
     if (said && !copy_of(t->def, said)) fail(F, p->at, "this is %s, not %s", t->def->name, left);
     p->field = field_of(t->def, name);
-    if (!p->field) fail(F, p->at, "%s has no case %s", t->def->name, name);
+    if (!p->field) fail(F, p->at, "%s has no case %s%s", t->def->name, name, names_of(t->def, false));
     if (!left && !p->v) fail(F, p->at, "write %s.%s", t->def->name, name);
     sub = p->field->sub;
     nsub = p->field->nsub;
@@ -1147,7 +1256,11 @@ static void check_statement_(Node *n) {
     if (n->a && !equal_type(n->a->t, I->rt) && adapts(core(n->a->t), core(I->rt)) && core(I->rt)->k != T_ENUM) { /* always a copy of what is promised: say so to the callers */
       bool known = false;
       for (int i = 0; i < ngives; i++) known |= gives[i].d == I->d && same_values(I->d, gives[i].pt, I->pt);
-      if (!known) { Gives g = {I->d, I->pt, core(n->a->t)}; ADD(gives, ngives, g); dirty = true; return; }
+      if (!known) { Gives g = {I->d, I->pt, core(n->a->t), I->rt}; ADD(gives, ngives, g); dirty = true; return; }
+    } else if (n->a && !equal_type(n->a->t, I->rt)) for (int i = 0; i < ngives; i++) if (gives[i].d == I->d && same_values(I->d, gives[i].pt, I->pt) && !equal_type(gives[i].rt, gives[i].declared) && adapts(core(n->a->t), core(gives[i].declared))) {
+      gives[i].rt = gives[i].declared; /* not always the same copy */
+      dirty = true;
+      return;
     }
     if (n->a && keep(n->a, &I->rt, "the result")) { I->d->null = true; dirty = true; }
     break;

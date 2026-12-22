@@ -1,0 +1,64 @@
+struct Farm{
+Animal[] animals;
+Animal favorite;
+Map<string,Animal> homes;
+string voices(){
+return [animal.speak() for animal in this.animals].join(", ");
+}
+int weight(){
+sum=0;
+for(animal in this.animals){
+sum=sum+animal.weight;
+}
+return sum;
+}
+Animal heaviest(){
+best=null;
+for(animal in this.animals){
+if(best==null||animal.size()>best.size()){
+best=animal;
+}
+}
+return best;
+}
+test{
+farm=Farm(animals:[adopt("dog"),adopt("puppy")]);
+farm.animals.push(Cat(name:"Tom",weight:5));
+farm.voices()=="Rex: WOOF, Bit: woof, Tom: meow"&&farm.weight()==33&&farm.heaviest().name=="Rex";
+}
+test{
+farm=Farm(animals:[Puppy(name:"a",weight:10,loud:true,days:1),Cat(name:"b",weight:4)],homes:Map());
+for(animal in farm.animals){
+animal.feed(3);
+}
+farm.favorite=farm.animals[0];
+farm.homes.put("shed",farm.favorite);
+farm.homes.put("roof",farm.animals[1]);
+farm.favorite.weight=farm.favorite.weight+1;
+farm.homes.get("shed").weight==17&&farm.homes.get("roof").size()==7&&farm.favorite.sound()=="WOOF";
+}
+test{
+others=[adopt("dog"),adopt("puppy"),adopt("cat")];
+others.sort();
+names=[animal.name for animal in others].join(" ");
+others.sort_by(Animal.speak);
+copied=others.clone();
+copied[0].feed(1);
+names=="Bit Tom Rex"&&others[2].name=="Tom"&&copied[0].weight==10&&others[0].weight==8&&copied!=others;
+}
+test{
+pet=Dog(name:"x",weight:1,loud:false);
+if(pet.weight==1){
+pet=Cat(name:"y",weight:2);
+}
+heavy=pet.clone(weight:9);
+pet.sound()=="meow"&&heavy.weight==9&&heavy.sound()=="meow"&&pet.weight==2;
+}
+test{
+seen=Set();
+seen.add(adopt("dog"));
+seen.add(adopt("cat"));
+seen.add(adopt("dog"));
+seen.length()==2&&seen.contains(Cat(name:"Tom",weight:5));
+}
+}

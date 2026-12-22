@@ -367,6 +367,7 @@ struct Def {
   Node **tests; int ntests;
   char **from; int nfrom;
   Def **origin;
+  Def *limit; Type *base;   /* struct Health from int where it>=0{}: the function that checks a value, and what it is */
   Def *outer;               /* the struct or enum it was written in */
   Def **members; int nmembers; /* functions, types and constants written in it */
   char **gone; int ngone;      /* members of the originals that this copy leaves out */
@@ -379,8 +380,10 @@ struct Def {
   bool ends;  /* a function that can destroy something */
   bool drops; /* a function that can take an object or a text out of its place */
   bool stores; /* a function that can do that, or give an object a place in an existing one */
+  Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
+  bool family; /* it is one of them, or has some: its objects say what they are */
 };
-struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; }; /* f, at: who first asked for it */
+struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
 static int ndefs;
 
@@ -789,7 +792,26 @@ static Def *parse_type(Lex *L, Def *outer) {
   ADD(defs, ndefs, d);
   if (d->k == D_ENUM && got(L, ":")) d->ret = type_expr(L);
   if (got(L, "from")) do { char *s = path_name(L, d->k == D_ENUM ? "an enum" : "a struct"); ADD(d->from, d->nfrom, s); } while (got(L, ","));
-  if (is(L, "where")) fail(f, cur(L)->at, "a struct with a condition is not implemented yet");
+  if (is(L, "[") || is(L, "<")) fail(f, cur(L)->at, "a condition is for numbers, string, char and bool");
+  if (is(L, "where")) {
+    int at = cur(L)->at;
+    if (d->k == D_ENUM || d->nfrom != 1) fail(f, at, "a condition is for a struct from one number type, string, char or bool: struct Health from int where it>=0{}");
+    L->p++;
+    Def *c = d->limit = need(sizeof *c); /* what fits is given back: base Health(base value where ...){return value;} */
+    *c = (Def){.k = D_FUNCTION, .f = f, .at = at, .name = d->name, .ret = node(L, N_NAME, at), .body = node(L, N_BLOCK, at)};
+    c->ret->s = d->from[0];
+    d->nfrom = 0;
+    Field p = {.name = "value", .at = at, .te = c->ret, .where = expr(L)};
+    ADD(c->fields, c->nfields, p);
+    Node *back = node(L, N_RETURN, at);
+    back->a = node(L, N_NAME, at);
+    back->a->s = "value";
+    ADD(c->body->kids, c->body->n, back);
+    want(L, "{");
+    if (!is(L, "}")) fail(f, cur(L)->at, "a struct with a condition is just the value: nothing else is in it");
+    L->p++;
+    return d;
+  }
   want(L, "{");
   int64_t next = 0;
   bool cases = d->k == D_ENUM;

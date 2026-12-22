@@ -1,0 +1,10 @@
+struct Puppy from Dog{
+int days;
+void feed(int food){
+base.feed(food*2);
+this.days=this.days+1;
+}
+int size(){
+return this.weight/2;
+}
+}

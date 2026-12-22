@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.25
+# Fractal keyword table 0.0.26
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -41,24 +41,26 @@ D4 struct Boss from Enemy{...}    a copy: fields, functions, inner types, everyt
    a new name adds, a known name replaces, -name; removes. in an enum: ,-Case
    the functions that came along work on Boss and call Boss's own ones
    base.hit(10)  the function as the original has it.  base.Enemy.hit(10)  when two originals have it
-   a Boss, or Boss[], goes where a function asks for Enemy, or Enemy[]
-D5 R name(T p);                   without a body in a struct: every copy has to write it
+   a place for an Enemy (variable, field, element, parameter, result) holds a Boss too: x.hit(10) runs the hit of what is really there
+   [boss,slime] is a list of what both are copies of: Enemy[]. a function takes a Boss[] as Enemy[], a field does not: give it [x for x in bosses]
+D5 R name(T p);                   without a body in a struct: every copy has to write it. the struct itself cannot be built then
 D6 enum Name{Idle,Run=2,Circle(float radius)}   with functions: enum Name{Idle,Run;string label(){...}}
    enum Name from A{New,-Old}   enum Name:u32{...}  fixed number type, for foreign code
 D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMIT
 D8 T NAME=value;                  constant. fields have no value here
-D9 struct Name from int where it>=0{}   a copy with a condition. `it` = the value
+D9 struct Health from int where it>=0{}   an int, string, char... with a condition. `it` = the value. every int that goes to a Health hp is checked there
+   there is nothing to build: Enemy(hp:50). read into a variable it is an int again
 D10 R(A,B)                        the type of a function in a variable or parameter: int(Enemy) key. value = name of a function: Enemy.power
    no lambdas, no functions inside functions, no captures, no decorators or attributes
 D11 public                        before a definition: exported to other projects. default: whole project
 
 ## Variables (the same for every type, numbers included)
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
-   if branches leave x with different structures, x cannot be used until assigned again
+   if branches leave x with different structures, x cannot be used until assigned again. a Boss and a Slime meet as Enemy
    a variable ends with the block it was first assigned in
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
-A3 b=a.clone();  a separate one, with everything a owns.  b=a.clone(hp:50);  with another value in hp
+A3 b=a.clone();  a separate one, with everything that a owns or that only a refers to.  b=a.clone(hp:50);  with another value in hp
 A4 x=null;  no value, type stays. any variable, field or element can be null. a field left out when building is null
 A5 destroy(x);  ends the object now (M3)
 A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
@@ -66,6 +68,7 @@ A7 no casts. mixed numbers compute in the wider type. storing into a smaller typ
 
 ## Lifetime
 M1 every object has one parent: the block it was made in, then the object it is stored in (field or element)
+   building takes nothing away from a variable: Enemy(world:world) refers to the world, its parent stays the same
    when the parent ends, its children end. a child that a field or element elsewhere still holds goes there instead
 M2 taken out of its last place (replaced, popped, removed) an object goes to the block: it ends there unless stored again
 M3 destroy(x) ends x and its children at once. every variable, field and element that still refers to them is null then
@@ -102,7 +105,7 @@ V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice
 V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
-V5 == !=  compare contents, for every type. every type can be a Map key. floats: IEEE
+V5 == !=  compare contents, for every type, circles too. every type can be a Map key. floats: IEEE
 
 ## Calls
 L1 x.f(y)  a function of x.   f(y)  a function of its own.   no default arguments

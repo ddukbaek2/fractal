@@ -60,7 +60,7 @@ int main(){ return 0; }
 struct Enemy{ enum State{Idle,Run} State state; }
 --- f.fractal
 int f(State state){ return 1; }
-=== area has no body: write it in Shape
+=== Shape has functions without a body: make a copy that has them
 int main(){ return f(Shape(name:"x")); }
 --- Shape.fractal
 struct Shape{ string name; int area(); }
@@ -130,3 +130,71 @@ int main(){ a=[1,null]; return a[1]+1; }
 int main(){ a="abc".chars(); a[0]=null; return 0; }
 === x is string on one path and int on another
 int main(){ x=1; i=0; while(i<9){ x=$"text {i}"; if(i==3){break;} x=5; i=i+1; } io.print($"{x}"); return 0; }
+=== Enemy has no field rage
+int main(){ xs=[Boss(hp:1,rage:2),Enemy(hp:3)]; return xs[0].rage; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- Boss.fractal
+struct Boss from Enemy{ int rage; }
+=== Ghost has no field hp, and a Ghost is kept as Enemy
+int main(){ xs=[Ghost(),Enemy(hp:3)]; return xs[1].hp; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- Ghost.fractal
+struct Ghost from Enemy{ -hp; }
+=== name is int in Enemy but string in Boss, and a Boss is kept as Enemy
+int main(){ xs=[Boss(name:"b"),Enemy(name:3)]; return xs[1].name; }
+--- Enemy.fractal
+struct Enemy{ int name; }
+--- Boss.fractal
+struct Boss from Enemy{ string name; }
+=== give a new one, [x for x in xs]
+int main(){ team=Team(bosses:[Boss(hp:1)]); all=World(enemies:team.bosses); return all.enemies[0].hp; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- Boss.fractal
+struct Boss from Enemy{ int rage; }
+--- Team.fractal
+struct Team{ Boss[] bosses; }
+--- World.fractal
+struct World{ Enemy[] enemies; }
+=== Boss has no function hit, and a Boss is kept as Enemy
+int main(){ xs=[Boss(hp:1),Enemy(hp:2)]; xs[0].hit(); return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; void hit(){ this.hp=0; } }
+--- Boss.fractal
+struct Boss from Enemy{ -hit; }
+=== int[] has no function size: length, push, pop,
+int main(){ return [1].size(); }
+=== io.println is not defined. io has: print, 
+int main(){ io.println("a"); return 0; }
+=== Enemy has no field health: hp, name
+int main(){ return Enemy(hp:1).health; }
+--- Enemy.fractal
+struct Enemy{ int hp; string name; }
+=== Color has no case Blue: Red, Green
+int main(){ c=Color.Blue; return 0; }
+--- Color.fractal
+enum Color{Red,Green}
+=== main.fractal:1: stopped: a where of Health is false
+int main(){ fighter=Fighter(hp:5); fighter.hp=fighter.hp-6; return 0; }
+--- Health.fractal
+struct Health from int where it>=0{}
+--- Fighter.fractal
+struct Fighter{ Health hp; }
+=== main.fractal:1: stopped: a where of Health is false
+int main(){ marks=[1,2]; best(marks); marks.push(-1); return 0; }
+--- Health.fractal
+struct Health from int where it>=0{}
+--- best.fractal
+Health best(Health[] marks){ return marks.maximum(); }
+=== a Health is just its value: write the value where a Health belongs
+int main(){ x=Health(value:5); return 0; }
+--- Health.fractal
+struct Health from int where it>=0{}
+=== a condition is for numbers, string, char and bool: the fields of Enemy can have types with conditions
+int main(){ return 0; }
+--- Alive.fractal
+struct Alive from Enemy where it.hp>0{}
+--- Enemy.fractal
+struct Enemy{ int hp; }

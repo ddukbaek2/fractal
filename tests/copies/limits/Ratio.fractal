@@ -1,0 +1,1 @@
+struct Ratio from float where it>=0.0&&it<=1.0{}

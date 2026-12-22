@@ -1,0 +1,1 @@
+struct Title from string where it.length()>0{}

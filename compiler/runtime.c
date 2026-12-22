@@ -426,12 +426,12 @@ static inline ref rt_store(rt_obj *h, void *v) {
   else rt_store_far(h, o);
   return NO(o);
 }
-static inline ref rt_store_new(rt_obj *h, void *v) { /* h is just being built: nothing contains it, and it is in nothing */
+static inline ref rt_store_new(rt_obj *h, void *v) { /* h is just being built: it does not take what a variable has. Enemy(world:world) must not own the world */
   rt_obj *o = v;
   if (!o) return 0;
   rt_more(o);
   if (!o->parent) rt_attach(h, o);
-  else rt_store_far(h, o);
+  else { rt_flag(h, OUT); rt_flag(o, SHARED); }
   return NO(o);
 }
 
@@ -870,7 +870,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
 /* a copy of an object with everything it owns. what refers to something inside refers to its copy, what is outside stays the same */
 typedef struct { rt_obj *top; u32 few[8][2]; u32 (*more)[2]; u64 n, size, loose; } rt_copies;
 typedef void *rt_cloner(void *, rt_copies *, u64);
-static int rt_inside(rt_obj *o, rt_obj *in) { for (;; o = AT(o->parent)) { if (o == in) return 1; if (!o->parent) return 0; } }
+static int rt_inside(rt_obj *o, rt_obj *in) { for (;; o = AT(o->parent)) { if (o == in || o->holds & MARK) return 1; if (!o->parent) return 0; } }
 static rt_obj *rt_copy_of(rt_copies *c, rt_obj *o) {
   u32 no = NO(o);
   if (!c->more) { for (u64 i = 0; i < c->n; i++) if (c->few[i][0] == no) return AT(c->few[i][1]); return 0; }
@@ -909,10 +909,40 @@ static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f)
   else if (k->parent != NO(me)) { rt_flag(me, OUT); rt_flag(k, SHARED); }
   return NO(k);
 }
+/* what a variable had when the object was built is still in a block. when nothing else refers to it, it is copied too: MARK */
+typedef struct { rt_obj *root; rt_row found; } rt_with;
+static void rt_found(rt_obj *o, rt_obj *me, void *with) {
+  (void)me;
+  rt_with *w = with;
+  if (o->holds & TREE || o == w->root || o->kind == ENDED || !o->parent || AT(o->parent)->kind != BLOCK) return;
+  o->holds |= TREE | MARK;
+  rt_add(&w->found, NO(o));
+}
+static void rt_elsewhere(rt_obj *o, rt_obj *me, void *with) { (void)me; if (o->holds & TREE && o->holds & MARK) { o->holds &= ~(u32)MARK; rt_add(with, NO(o)); } }
+__attribute__((noinline)) static rt_row rt_only_here(rt_obj *top) {
+  rt_with w = {.root = top};
+  rt_row work = {0};
+  while (w.root->parent && AT(w.root->parent)->kind != BLOCK) w.root = AT(w.root->parent);
+  EACH(x, top, OUT) rt_walk(x, rt_found, &w);
+  for (u64 i = 0; i < w.found.n; i++) EACH(x, AT(w.found.p[i]), OUT) rt_walk(x, rt_found, &w);
+  if (!w.found.n) return w.found;
+  EACH(x, top, OUT) rt_walk(x, rt_try, 0);
+  ALL(o, w.found) EACH(x, o, OUT) rt_walk(x, rt_try, 0);
+  ALL(o, w.found) if (o->refs && o->holds & MARK) { o->holds &= ~(u32)MARK; rt_add(&work, NO(o)); }
+  while (work.n) { rt_obj *o = AT(work.p[--work.n]); EACH(x, o, OUT) rt_walk(x, rt_elsewhere, &work); }
+  EACH(x, top, OUT) rt_walk(x, rt_tried, 0);
+  ALL(o, w.found) EACH(x, o, OUT) rt_walk(x, rt_tried, 0);
+  ALL(o, w.found) o->holds &= ~(u32)TREE;
+  if (work.p) rt_raw_end(work.p);
+  return w.found;
+}
 static void *rt_clone(void *o, rt_cloner *f, u64 skip) {
   rt_copies c = {.top = o};
+  rt_row with = {0};
   if (!o) return 0;
+  if (((rt_obj *)o)->holds & OUT) with = rt_only_here(o);
   rt_obj *r = f(o, &c, skip);
+  if (with.p) { ALL(x, with) x->holds &= ~(u32)MARK; rt_raw_end(with.p); }
   if (c.loose) { /* copies whose owner does not refer to them */
     u32 (*t)[2] = c.more ? c.more : c.few;
     for (u64 i = 0; i < (c.more ? c.size : c.n); i++) if (t[i][0] && AT(t[i][1]) != r && !AT(t[i][1])->parent) { rt_attach(r, AT(t[i][1])); rt_suspect(AT(t[i][1])); }
@@ -920,6 +950,20 @@ static void *rt_clone(void *o, rt_cloner *f, u64 skip) {
   if (c.more) rt_raw_end(c.more);
   return r;
 }
+
+/* ---------- comparing objects that can refer back to themselves ---------- */
+static int rt_deep, rt_steps; /* comparisons inside each other, and those of objects that several refer to: only they can come back */
+static int rt_hash_deep, rt_hash_left;
+static rt_copies rt_pairs;
+static int rt_met(rt_obj *a, rt_obj *b) { /* is this pair already being compared, or was it equal? then it makes no difference */
+  rt_copies *c = &rt_pairs;
+  u32 x = NO(a), y = NO(b);
+  if (!c->more) { for (u64 i = 0; i < c->n; i++) if (c->few[i][0] == x && c->few[i][1] == y) return 1; }
+  else for (u64 i = rt_mix(x) & (c->size - 1); c->more[i][0]; i = (i + 1) & (c->size - 1)) if (c->more[i][0] == x && c->more[i][1] == y) return 1;
+  rt_copied(c, a, b);
+  return 0;
+}
+static void rt_forget_pairs(void) { if (rt_pairs.more) rt_raw_end(rt_pairs.more); rt_pairs = (rt_copies){0}; }
 
 /* ---------- numbers ---------- */
 static u64 rt_udiv(u64 a, u64 b, const char *w) { if (!b) rt_stop(w, "integer divided by zero"); return a / b; }

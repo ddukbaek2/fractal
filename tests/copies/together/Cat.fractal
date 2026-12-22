@@ -1,0 +1,5 @@
+struct Cat from Animal{
+string sound(){
+return "meow";
+}
+}

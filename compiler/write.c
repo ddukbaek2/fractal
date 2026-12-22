@@ -105,10 +105,29 @@ static char *empty(Type *t) { /* null */
 }
 static bool boxed(Type *t) { t = real(t); return t->k == T_MAYBE && core(t)->k != T_TEXT && core(t)->k != T_FN; }
 static char *is_null(char *v, Type *t) { t = real(t); return boxed(t) ? fmt("!%s.some", v) : core(t)->k == T_TEXT ? fmt("!%s.p", v) : is_ref(t) || t->k == T_NULL || core(t)->k == T_FN ? fmt("!%s", v) : "0"; }
+static Inst *registered(Inst *in);
 static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type of the place it goes to */
   from = real(from);
   to = real(to);
   if (from->k == T_NULL) return empty(to);
+  if (limited(core(to)) && core(from)->def != core(to)->def) { /* struct Health from int where it>=0{}: does it fit? */
+    Type *b = core(to), **pt = need(sizeof *pt);
+    v = temp(from, v);
+    char *some = from->k != T_MAYBE ? "" : fmt("if (!(%s)) ", is_null(v, from)), *of = boxed(from) ? fmt("%s.v", v) : v;
+    if (from->k == T_MAYBE && to->k != T_MAYBE) { line("%srt_stop(%s, \"used null\");", fmt("if (__builtin_expect(%s, 0)) ", is_null(v, from)), where(n)); some = ""; }
+    *pt = bare(b);
+    Def **all = 0;
+    int count = 0;
+    for (Type *l = b; limited(l) && real(l)->def != core(from)->def; l = real(l)->def->base) ADD(all, count, real(l)->def);
+    of = convert(of, core(from), *pt, n);
+    if (*some) line("%s{", some);
+    while (count--) {
+      Inst *in = registered(instance(all[count]->limit, pt, 0, false));
+      line("f%d_%s(%s, %s);", in->id, in->d->name, where(n), of);
+    }
+    if (*some) line("}");
+    to = to->k == T_MAYBE ? maybe(*pt) : *pt;
+  }
   if (from->k == T_MAYBE && to->k != T_MAYBE) {
     line("if (__builtin_expect(%s, 0)) rt_stop(%s, \"used null\");", is_null(v, from), where(n));
     return convert(boxed(from) ? fmt("%s.v", v) : v, core(from), to, n);
@@ -121,6 +140,7 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
     return fmt("(%s){%s, %s.some}", ctype(to), convert(fmt("%s.v", v), a, b, n), v);
   }
   if (from->k == T_FN && to->k == T_FN && (from->def || from->lib)) return to->def || to->lib ? "0" : pointer(from, to, n);
+  if (from->k == T_STRUCT && to->k == T_STRUCT && from->def != to->def) return fmt("((%s)%s)", ctype(to), v);
   if (from->k == T_FLOAT && to->k == T_INT) v = fmt("rt_f2i(%s)", v);
   if (from->k == T_INT && to->k == T_FLOAT) v = fmt("(double)%s", v);
   if (small(to)) return fmt("(%s)%s", stype(to), v);
@@ -131,7 +151,7 @@ static bool new_case(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /
 static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SLICE || new_case(n); } /* never null */
 static bool fresh(Node *n) { return !n->value && is_ref(n->t) && (sure(n) || n->k == N_CALL); }
 /* the value on its way to a field, an element or the result: a new object goes there directly */
-static char *as_new(Node *n, Type *want) { return fresh(n) ? gen_new(n) : as(n, want); }
+static char *as_new(Node *n, Type *want) { return fresh(n) ? convert(gen_new(n), n->t, want, n) : as(n, want); }
 /* something comes before that place gets it. later: that can move what is in the new object, so the object needs an owner until then */
 static char *kept(Node *n, Type *want, bool later) {
   char *v = temp(want, as_new(n, want));
@@ -179,8 +199,14 @@ static bool calls(Node *n) {
   return calls(n->a) || calls(n->b) || calls(n->c);
 }
 static char *index_of(Node *n) { char *i = gen(n); return calls(n) ? temp(&t_int, i) : i; }
+static char *offset_one(Def *d, void *name) { return fmt("__builtin_offsetof(%s, f_%s)", struct_name(d), (char *)name); }
+static char *field_in(char *o, Node *a, Field *f) { /* a field of o, the value of a. in a copy it may stand somewhere else */
+  Type *t = core(a->t);
+  if (!t->def->nkept || is_this(a)) return fmt("%s->f_%s", o, f->name);
+  return fmt("(*(%s *)((char *)%s + (%s)))", stype(f->t), o, choose(o, t->def, offset_one, f->name));
+}
 static char *place(Node *n) { /* a field or element, checked, ready to read or write */
-  if (n->k == N_FIELD) return fmt("%s->f_%s", object(n->a), n->s);
+  if (n->k == N_FIELD) return field_in(object(n->a), n->a, n->field);
   char *e = stype(real(n->a->t)->of);
   if (n->safe) { char *v = gen(n->a); return fmt("((%s *)%s->p)[%s]", e, v, gen(n->b)); }
   char *i = calls(n->b) ? index_of(n->b) : 0, *l = object(n->a);
@@ -328,7 +354,7 @@ static char *pointer(Type *from, Type *to, Node *n) { /* a C function that gives
 static bool null_inside(Type *t) { t = real(t); return t->k == T_LIST && real(t->of)->k == T_MAYBE; }
 static Inst *registered(Inst *in) { /* the one copy of a function for these types */
   for (int i = 0; i < ninsts; i++) {
-    bool ok = insts[i]->d == in->d && null_inside(insts[i]->rt) == null_inside(in->rt);
+    bool ok = insts[i]->d == in->d && insts[i]->chooses == in->chooses && null_inside(insts[i]->rt) == null_inside(in->rt);
     for (int j = 0; ok && j < in->d->nfields; j++) ok = equal_type(insts[i]->pt[j], in->pt[j]);
     if (ok) return insts[i];
   }
@@ -353,7 +379,7 @@ static char *gen_inst(Node *n) {
   }
   for (int i = 0; i < n->n; i++) held(v[i], in->pt[i], more[i]);
   put(&b, fmt("f%d_%s(", in->id, in->d->name));
-  if (told(in->d)) put(&b, fmt("%s%s", where(n), n->n ? ", " : ""));
+  if (told(in)) put(&b, fmt("%s%s", where(n), n->n ? ", " : ""));
   for (int i = 0; i < n->n; i++) { put(&b, i ? ", " : ""); put(&b, v[i]); }
   put(&b, ")");
   return finish_call(n, b.p, in->rt);
@@ -428,7 +454,7 @@ static char *gen_equal(Node *n) {
     char *v = o->k == N_NULL ? "0" : gen(o);
     return temp(&t_bool, o->k == N_NULL ? (not ? "0" : "1") : fmt("%s(%s)", not ? "!" : "", is_null(v, o->t)));
   }
-  Type *w = core(a)->k == T_FLOAT || core(b)->k == T_FLOAT ? &t_float : core(a);
+  Type *w = core(a)->k == T_FLOAT || core(b)->k == T_FLOAT ? &t_float : core(a)->k == T_STRUCT ? &common(core(a)->def, core(b)->def)->type : core(a);
   if (a->k == T_MAYBE || b->k == T_MAYBE) w = maybe(w);
   bool more = calls(n->b);
   char *x = as(n->a, w);
@@ -790,7 +816,7 @@ static void gen_set(Node *n) {
   char *v = as_new(n->b, t);
   if (!simple(n->b)) v = temp(t, v);
   char *owner, *to;
-  if (o->k == N_FIELD) { owner = object(o->a); to = fmt("%s->f_%s", owner, o->s); }
+  if (o->k == N_FIELD) { owner = object(o->a); to = field_in(owner, o->a, o->field); }
   else {
     char *i = calls(o->b) ? index_of(o->b) : 0;
     owner = o->safe ? gen(o->a) : object(o->a);
@@ -922,7 +948,9 @@ static void finish(const char *head, Buf *body) {
   }
   put(&bodies, "}\n");
 }
+static void compile_choice(Inst *in);
 static void compile_function(Inst *in) {
+  if (in->chooses) { compile_choice(in); return; }
   Def *d = in->d;
   Buf body = {0}, head = {0};
   F = d->f;
@@ -933,8 +961,8 @@ static void compile_function(Inst *in) {
   lib_file = in->f;
   lib_at = in->at;
   epoch++;
-  soft = first = 0;
-  nsoft = nfirst = 0;
+  soft = first = wider = 0;
+  nsoft = nfirst = nwider = 0;
   bool done = false;
   for (int round = 0; round < 50; round++) {
     again = false;
@@ -957,7 +985,7 @@ static void compile_function(Inst *in) {
     break;
   }
   begin_code(&body, d->body);
-  put(&head, fmt("static %s f%d_%s(%s", ctype(in->rt), in->id, d->name, told(d) ? d->nfields ? "const char *at, " : "const char *at" : d->nfields ? "" : "void"));
+  put(&head, fmt("static %s f%d_%s(%s", ctype(in->rt), in->id, d->name, told(in) ? d->nfields ? "const char *at, " : "const char *at" : d->nfields ? "" : "void"));
   for (int i = 0; i < d->nfields; i++) {
     Slot *s = 0;
     for (int j = 0; j < nslots && !s; j++) if (eq(slots[j]->name, d->fields[i].name)) s = slots[j];
@@ -977,6 +1005,57 @@ static void compile_function(Inst *in) {
   put(&protos, ";\n");
   finish(head.p, &body);
 }
+static void compile_choice(Inst *in) { /* the function of the copy that the object is */
+  Def *d = in->d, **all = 0;
+  Buf body = {0}, head = {0};
+  int count = 0;
+  F = in->f;
+  I = in;
+  env = 0;
+  written = home = 0;
+  lib_file = 0;
+  epoch++;
+  soft = first = wider = 0;
+  nsoft = nfirst = nwider = 0;
+  begin();
+  all_kept(core(in->pt[0])->def, &all, &count);
+  Node **call = need(sizeof *call * (size_t)(count + 1));
+  for (int i = 0; i < count; i++) {
+    Def *m = member_of(all[i], d->name);
+    if (!m || m->k != D_FUNCTION) fail(F, in->at, "%s has no function %s, and a %s is kept as %s", all[i]->name, d->name, all[i]->name, tname(in->pt[0]));
+    call[i] = node(0, N_CALL, in->at);
+    call[i]->s = d->name;
+    for (int j = 0; j < d->nfields; j++) {
+      Node *k = node(0, N_KNOWN, in->at);
+      k->t = j ? in->pt[j] : &all[i]->type;
+      k->s = fmt(j ? "p%d" : "((%s *)p0)", j);
+      if (!j) k->s = fmt("((%s *)p0)", struct_name(all[i]));
+      ADD(call[i]->kids, call[i]->n, k);
+    }
+    Type *t = real(call[i]->t = call_this(call[i], m, false)), *r = real(in->rt);
+    if ((t->k == T_NONE) != (r->k == T_NONE)) fail(F, in->at, "%s gives %s in %s but %s in %s", d->name, tname(t), all[i]->name, tname(r), tname(in->pt[0]));
+    if (t->k == T_NONE) continue;
+    if (keep(call[i], &in->rt, fmt("%s of %s", d->name, all[i]->name))) { d->null = true; dirty = true; }
+  }
+  begin_code(&body, 0);
+  put(&head, fmt("static %s f%d_%s(const char *at", ctype(in->rt), in->id, d->name));
+  for (int j = 0; j < d->nfields; j++) put(&head, fmt(", %s p%d", ctype(in->pt[j]), j));
+  put(&head, ")");
+  F = &library_file;
+  line("rt_some(p0, at);");
+  if (count > 1) line("switch (((rt_obj *)p0)->type) {");
+  for (int i = count - 1; i >= 0; i--) {
+    if (count > 1) line(i ? "case %d: {" : "default: {", walked(&all[i]->type));
+    char *v = gen_inst(call[i]);
+    line(real(in->rt)->k == T_NONE ? "return;" : "return %s;", real(in->rt)->k == T_NONE ? "" : convert(v, call[i]->t, in->rt, call[i]));
+    if (count > 1) line("}");
+  }
+  if (count > 1) line("}");
+  if (!count) line("rt_stop(at, \"used null\");");
+  put(&protos, head.p);
+  put(&protos, ";\n");
+  finish(head.p, &body);
+}
 static void compile_test(Def *d, Node *t, int id) {
   static Def test = {.name = "a test", .ends = true, .drops = true, .stores = true};
   static Inst none = {.d = &test, .rt = &t_none};
@@ -986,8 +1065,8 @@ static void compile_test(Def *d, Node *t, int id) {
   env = 0;
   written = home = d->outer;
   epoch++;
-  soft = first = 0;
-  nsoft = nfirst = 0;
+  soft = first = wider = 0;
+  nsoft = nfirst = nwider = 0;
   Node **last = &t->a;
   if (t->b) {
     if (!t->b->n || t->b->kids[t->b->n - 1]->k != N_EXPR) fail(F, t->at, "the last line of a test is a bool");
@@ -1044,21 +1123,13 @@ static bool settled(Type *t) {
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
   return t->k != T_OPEN && (!t->of || settled(t->of)) && (!t->key || settled(t->key));
 }
-static bool needs_more(Def *t) { /* a function without a body is left to the copies */
-  for (int i = 0; i < t->nmembers; i++) if (t->members[i]->k == D_FUNCTION && !t->members[i]->body) return true;
-  for (int i = 0; i < t->nfrom; i++) {
-    Def *o = t->origin[i];
-    for (; o;) { for (int j = 0; j < o->nmembers; j++) { Def *m = member_of(t, o->members[j]->name); if (m && m->k == D_FUNCTION && !m->body) return true; } o = o->nfrom ? o->origin[0] : 0; }
-  }
-  return false;
-}
 static bool is_recipe(Type *t) { /* it asks its copies for functions: nothing can be done with it alone */
   t = core(t);
   return t->k == T_STRUCT ? needs_more(t->def) : (t->of && is_recipe(t->of)) || (t->key && is_recipe(t->key));
 }
 static void compile_met(void) { /* the function has a mistake. it may only be there because the functions it calls were not looked at yet */
   for (int i = 0; i < nmet; i++) {
-    bool known = met[i]->d->body != 0;
+    bool known = met[i]->d->body != 0 || met[i]->chooses;
     for (int j = 0; j < met[i]->d->nfields; j++) known &= settled(met[i]->pt[j]);
     if (known) registered(met[i]);
   }
@@ -1071,7 +1142,7 @@ static Inst *root(Def *d, Def *of) { /* a function as it is written, or as the c
   Type **pt = need(sizeof *pt * (size_t)(d->nfields + 1));
   for (int i = 0; i < d->nfields; i++) pt[i] = d->outer && !i ? &(of ? of : d->outer)->type : parameter(d, of ? of : d->outer, i);
   for (int i = 0; i < d->nfields; i++) if (is_recipe(pt[i])) return 0;
-  return registered(instance(d, pt, 0));
+  return registered(instance(d, pt, 0, false));
 }
 static void inherited(Def *t, Def *from) { /* functions of an original that was not complete are checked in its copies */
   for (int i = 0; i < from->nfrom; i++) {

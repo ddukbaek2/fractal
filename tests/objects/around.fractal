@@ -1,0 +1,66 @@
+Node around(string name,int size){
+root=Node(name:name,v:size,kids:[]);
+for(i in 0..size){
+root.kids.push(Node(v:i,next:root));
+}
+return root;
+}
+test{
+a=around("a",3);
+b=a.clone();
+same=a==b&&a.hash()==b.hash();
+b.kids[1].v=9;
+same&&a!=b&&a.kids[1].v==1&&b.kids[2].next.kids[1].v==9;
+}
+test{
+rings=[around("a",i%7) for i in 0..70];
+seen=Map();
+for(ring in rings){
+if(!seen.contains(ring)){
+seen.put(ring,ring.v);
+}
+}
+seen.length()==7&&seen.get(around("a",5))==5&&!seen.contains(around("b",5));
+}
+test{
+a=Node(v:1);
+a.next=Node(v:2,next:a);
+destroy(a.next);
+a.v==1&&a.next==null;
+}
+test{
+player=Node(v:9);
+bullet=Node(v:1,next:player);
+destroy(bullet);
+player.v==9;
+}
+test{
+boss=Node(v:5);
+world=Node(next:boss);
+other=world.clone();
+other.next.v=50;
+apart=world.next.v==5;
+second=Node(next:boss);
+shared=world.clone();
+shared.next.v=70;
+apart&&second.next.v==70&&other.next.v==50;
+}
+test{
+list=null;
+for(i in 0..1000){
+list=Node(v:i,next:list);
+}
+other=list.clone();
+node=other;
+while(node!=null){
+node.v=0;
+node=node.next;
+}
+sum=0;
+node=list;
+while(node!=null){
+sum=sum+node.v;
+node=node.next;
+}
+sum==499500;
+}

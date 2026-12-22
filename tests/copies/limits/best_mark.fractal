@@ -1,0 +1,21 @@
+Health best_mark(Health[]marks){
+return marks.maximum();
+}
+test best_mark([1,7,3])==7;
+test{
+fighter=Fighter(title:"a",hp:50,luck:100,speed:1,marks:[3,1,null]);
+fighter.hit(70);
+hp=fighter.hp;
+hp=hp-5;
+hp==-5&&fighter.hp==0&&fighter.half()==0&&fighter.speed==1.0&&fighter.title.upper()=="A";
+}
+test{
+fighter=Fighter(marks:[3,1,2],scores:Map());
+fighter.marks.sort();
+fighter.marks.push(9);
+fighter.scores.put("a",4);
+fighter.scores.put("b",fighter.marks[3]);
+copy=fighter.clone(hp:8);
+copy.marks[0]=70;
+fighter.marks==[1,2,3,9]&&best_mark(copy.marks)==70&&copy.scores.get("b")==9&&copy.hp==8&&fighter.hp==null;
+}

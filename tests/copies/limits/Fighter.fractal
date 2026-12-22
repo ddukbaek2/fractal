@@ -1,0 +1,14 @@
+struct Fighter{
+Title title;
+Health hp;
+Percent luck;
+Ratio speed;
+Health[]marks;
+Map<Title,Health>scores;
+void hit(Health damage){
+this.hp=math.maximum(this.hp-damage,0);
+}
+Health half(){
+return this.hp/2;
+}
+}

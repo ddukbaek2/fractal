@@ -108,6 +108,27 @@ static char *library_name(File *from, const char *s) { /* where the library has 
   return b.n ? b.p : 0;
 }
 
+#define NAME(x) put(b, fmt("%s%s", b->n ? ", " : ": ", x))
+static char *names_in(const char *space) { /* the functions of a codespace of the library: ": a, b, c" */
+  Buf all = {0}, *b = &all;
+  size_t k = strlen(space);
+  for (int i = 0; i < LIBRARY; i++) if (!strncmp(library[i].name, space, k) && library[i].name[k] == '.' && !eq(space, "inner")) NAME(library[i].name + k + 1);
+  for (int i = 0; i < ndefs; i++) if (defs[i]->f->lib && !defs[i]->outer && !is_type(defs[i]) && !strncmp(full_name(defs[i]), space, k) && full_name(defs[i])[k] == '.' && !(eq(space, "list") && strpbrk(defs[i]->name, "123468"))) NAME(defs[i]->name); /* not u16_le and the like */
+  return b->n ? b->p : "";
+}
+static void names_from(Def *d, bool functions, Def *top, Buf *b) {
+  if (functions) {
+    for (int i = 0; i < d->nmembers; i++) if (d->members[i]->k == D_FUNCTION && member_of(top, d->members[i]->name) == d->members[i]) NAME(d->members[i]->name);
+    for (int i = 0; i < d->nfrom; i++) if (d->origin && d->origin[i]) names_from(d->origin[i], true, top, b);
+  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove) NAME(d->fields[i].name);
+}
+#undef NAME
+static char *names_of(Def *d, bool functions) { /* what a struct or enum has instead */
+  Buf b = {0};
+  names_from(d, functions, d, &b);
+  return b.n ? b.p : "";
+}
+
 /* ---------- check ---------- */
 static Type t_u8 = {T_INT, .w = -8}, t_u16 = {T_INT, .w = -16};
 static Type *sign_type(char c, bool null) {
@@ -116,7 +137,7 @@ static Type *sign_type(char c, bool null) {
   return null ? maybe(t) : t;
 }
 static Node *imagined_call(Type *t, Type *w, int at);
-static void needs_order(Node *n, Type *t) { /* can values of this type be put in order? for a struct: finds its compare */
+static void needs_order(Node *n, Type *t, Type *other) { /* can values of this type be put in order? for a struct: finds its compare */
   t = core(t);
   n->b = 0;
   if (t->k == T_INT || t->k == T_FLOAT || t->k == T_TEXT || t->k == T_CHAR || t->k == T_BOOL || (t->k == T_ENUM && !t->def->data && !member_of(t->def, "compare"))) return;
@@ -125,7 +146,7 @@ static void needs_order(Node *n, Type *t) { /* can values of this type be put in
   Type *f = new_type(T_FN), *w = new_type(T_FN);
   f->def = m;
   ADD(w->in, w->nin, t);
-  ADD(w->in, w->nin, t);
+  ADD(w->in, w->nin, t->k == T_STRUCT ? core(other) : t);
   n->b = imagined_call(f, w, n->at);
   if (core(n->b->t)->k != T_ENUM || !eq(core(n->b->t)->def->name, "Comparison")) fail(F, n->at, "compare of %s must give a Comparison", tname(t));
   if (real(n->b->t)->k == T_MAYBE) used(&n->b);
@@ -167,7 +188,7 @@ static Type *check_built(Node *n, int at) {
   case B_POP: return maybe(wide(t->of));
   case B_REMOVE: only(k1, &t_int); return wide(t->of);
   case B_REVERSE: return &t_none;
-  case B_SORT: case B_ORDER: needs_order(n, t->of); return b == B_SORT ? &t_none : list_of(&t_int);
+  case B_SORT: case B_ORDER: needs_order(n, t->of, t->of); return b == B_SORT ? &t_none : list_of(&t_int);
   case B_ARRANGE: return &t_none;
   case B_SUM: if (!numeric(core(t->of))) fail(F, n->kids[0]->at, "list.sum needs numbers but this is %s", tname(t)); return wide(core(t->of));
   case B_GET: case B_TAKE: case B_HAS: case B_ADD: case B_PUT: {
@@ -183,15 +204,16 @@ static Type *check_built(Node *n, int at) {
     if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     for (int i = 1; i < n->n; i++) {
       Field *f = n->names[i] ? field_of(t->def, n->names[i]) : 0;
-      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i]);
+      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i], names_of(t->def, false));
       for (int j = 1; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
       if (keep(n->kids[i], &f->t, f->name)) dirty = true;
+      if (t->def->nkept && !is_this(n->kids[0])) field_in_all(n, t->def, f);
     }
     return n->kids[0]->t;
   case B_HASH: if (t->k == T_FN) fail(F, n->at, "a function has no hash"); return &t_u64;
   case B_COMPARE:
     if (!(numeric(t) && numeric(k1->t)) && !same(n->kids[0]->t, k1->t) && !adapts(core(k1->t), t) && !adapts(t, core(k1->t))) fail(F, n->at, "cannot compare %s with %s", tname(t), tname(k1->t));
-    needs_order(n, t);
+    needs_order(n, t, k1->t);
     return order_type(n);
   case B_ABS: number(n->kids[0]); return t;
   case B_POWER: number(n->kids[0]); only(k1, &t_int); return t;
@@ -206,7 +228,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM } HKind;
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -233,15 +255,16 @@ static int walked(Type *t) {
   if (t->k == T_ENUM) for (int i = 0; i < t->def->nfields; i++) for (int j = 0; j < t->def->fields[i].nsub; j++) any |= is_ref(t->def->fields[i].sub[j].t);
   if (t->k == T_MAP || t->k == T_RESULT) any = is_ref(t->of) || is_ref(t->key);
   if (t->k == T_SET) any = is_ref(t->of);
-  if (!any) return 0;
+  if (!any && !(t->k == T_STRUCT && t->def->family)) return 0;
   int n = place_of(&walks, &nwalks, t) + 2;
   if (n > 2047) { fputs("fractal: this program has more than 2045 types that hold objects, that is not implemented yet\n", stderr); exit(2); }
   return n;
 }
 static char *new_list(Type *t) { return is_ref(core(t)->of) ? "rt_refs_new()" : "rt_list_new()"; }
 
-static bool told(Def *d) { /* functions that get the place of the call: a mistake in the values is a mistake of the caller */
-  if (d->f->lib || d->where) return true;
+static bool told(Inst *in) { /* functions that get the place of the call: a mistake in the values is a mistake of the caller */
+  Def *d = in->d;
+  if (d->f->lib || d->where || in->chooses) return true;
   for (int i = 0; i < d->nfields; i++) if (d->fields[i].where) return true;
   return false;
 }
@@ -272,7 +295,7 @@ static char *hashed(Type *t, char *v, char *at) {
 }
 static char *ordered(Type *t, char *a, char *b, Inst *order, char *at) { /* a C expression: 0 less, 1 equal, 2 greater */
   t = core(t);
-  if (order) return fmt("f%d_compare(%s%s, %s)", order->id, told(order->d) ? fmt("%s, ", at) : "", a, b);
+  if (order) return fmt("f%d_compare(%s%s, %s)", order->id, told(order) ? fmt("%s, ", at) : "", a, b);
   if (t->k == T_TEXT) return fmt("(i64)(rt_cmp(%s, %s) + 1)", a, b);
   return fmt("(i64)(%s < %s ? 0 : %s > %s ? 2 : 1)", a, b, a, b);
 }
@@ -335,9 +358,43 @@ static void write_walk(Buf *b) { /* calls f for everything an object refers to *
   }
   put(b, "  }\n}\n");
 }
+/* can an object of this type refer to another one of it, over any number of others? then two of them can go around in circles */
+static bool reaches(Type *t, Def *d, Def ***seen, int *n) {
+  t = core(t);
+  if ((t->of && reaches(t->of, d, seen, n)) || (t->key && reaches(t->key, d, seen, n))) return true;
+  if (t->k != T_STRUCT && t->k != T_ENUM) return false;
+  if (*n && t->def == d) return true;
+  for (int i = 0; i < *n; i++) if ((*seen)[i] == t->def) return false;
+  ADD(*seen, *n, t->def);
+  for (int i = 0; i < t->def->nkept; i++) if (reaches(&t->def->kept[i]->type, d, seen, n)) return true;
+  for (int i = 0; i < t->def->nfields; i++) {
+    Field *f = &t->def->fields[i];
+    if (t->k == T_STRUCT && reaches(f->t, d, seen, n)) return true;
+    for (int j = 0; j < f->nsub; j++) if (reaches(f->sub[j].t, d, seen, n)) return true;
+  }
+  return false;
+}
+static bool circular(Type *t) {
+  Def **seen = 0;
+  int n = 0;
+  t = core(t);
+  return is_ref(t) && ((t->k != T_STRUCT && t->k != T_ENUM) || reaches(t, t->def, &seen, &n));
+}
+static char *choose(char *o, Def *d, char *(*one)(Def *, void *), void *with) { /* C: what one gives for the struct that the object o really is */
+  Def **all = 0;
+  int n = 0;
+  all_kept(d, &all, &n);
+  char *s = n ? one(all[0], with) : "0";
+  for (int i = 1; i < n; i++) s = fmt("((rt_obj *)%s)->type == %d ? %s : %s", o, walked(&all[i]->type), one(all[i], with), s);
+  return s;
+}
+static char *equal_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, (%s *)b, at)", helper((HKind)(H_ONLY + H_EQUAL), &d->type, 0), struct_name(d), struct_name(d)); }
+static char *hash_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, at)", helper((HKind)(H_ONLY + H_HASH), &d->type, 0), struct_name(d)); }
+static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s((%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
 static char *helper(HKind k, Type *t, Inst *order) {
-  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum"};
+  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "", "equal_only", "hash_only", "clone_only"};
   t = real(t);
+  if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
   while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
   char *name = fmt("%s%d", names[k], id);
@@ -348,6 +405,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
   char *c = ctype(t), *head = 0, *E = t->k == T_LIST ? stype(t->of) : 0;
   int m = t->k == T_MAP || t->k == T_SET ? place_of(&maps, &nmaps, t) : 0;
   Type *key = t->k == T_MAP ? t->key : t->of;
+  bool mixed = t->k == T_STRUCT && t->def->nkept && k < H_ONLY, around = k < H_ONLY && (k == H_EQUAL || k == H_HASH) && (t->k == T_STRUCT || t->k == T_ENUM) && circular(t);
+  if (k > H_ONLY) k = (HKind)(k - H_ONLY);
   switch (k) {
   case H_NAME: /* the case an enum is in, as text */
     head = fmt("static void %s(i64 a)", name);
@@ -357,8 +416,14 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_EQUAL:
     head = fmt("static _Bool %s(%s a, %s b, const char *at)", name, c, c);
+    if (around) {
+      put(&protos, fmt("%s;\n", head));
+      put(&helpers, fmt("%s {\n  if (a == b) return 1;\n  if (!a || !b) return 0;\n  if (((rt_obj *)a)->holds & SHARED && RARE(++rt_steps > 64) && rt_met((rt_obj *)a, (rt_obj *)b)) return 1;\n  rt_deep++;\n  _Bool r = %s_in(a, b, at);\n  if (!--rt_deep) { rt_steps = 0; if (RARE(rt_pairs.n)) rt_forget_pairs(); }\n  return r;\n}\n", head, name));
+      head = fmt("static _Bool %s_in(%s a, %s b, const char *at)", name, c, c);
+    }
     put(&b, "  if (a == b) return 1;\n  if (!a || !b) return 0;\n");
-    if (t->k == T_LIST) {
+    if (mixed) put(&b, fmt("  if (((rt_obj *)a)->type != ((rt_obj *)b)->type) return 0;\n  return %s;\n", choose("a", t->def, equal_one, 0)));
+    else if (t->k == T_LIST) {
       put(&b, "  if (a->n != b->n) return 0;\n  for (i64 i = 0; i < (i64)a->n; i++) {\n");
       put(&b, fmt("    %s x = %s, y = %s;\n", strchr(ctype(t->of), '*') ? "void *" : ctype(t->of), load_in(fmt("((%s *)a->p)[i]", E), t->of), "0"));
       b.n -= strlen(", y = 0;\n");
@@ -384,12 +449,20 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_HASH:
     head = fmt("static u64 %s(%s a, const char *at)", name, c);
+    if (around) { /* only the first 64 objects count */
+      put(&protos, fmt("%s;\n", head));
+      put(&helpers, fmt("%s {\n  if (!rt_hash_deep) rt_hash_left = 64;\n  if (!a || !rt_hash_left) return 7;\n  rt_hash_left--;\n  rt_hash_deep++;\n  u64 h = %s_in(a, at);\n  rt_hash_deep--;\n  return h;\n}\n", head, name));
+      head = fmt("static u64 %s_in(%s a, const char *at)", name, c);
+    }
     put(&b, "  if (!a) return 7;\n");
-    if (t->k == T_LIST) put(&b, fmt("  u64 h = (u64)a->n;\n  for (i64 i = 0; i < (i64)a->n; i++) h = rt_mix(h ^ %s);\n  return h;\n", hashed(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of), "at")));
+    if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, hash_one, 0)));
+    else if (t->k == T_LIST) put(&b, fmt("  u64 h = (u64)a->n;\n  for (i64 i = 0; i < (i64)a->n; i++) h = rt_mix(h ^ %s);\n  return h;\n", hashed(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of), "at")));
     else if (t->k == T_MAP || t->k == T_SET) { /* the order of the entries does not count */
+      bool apart = circular(key) || (t->k == T_MAP && circular(t->of)); /* their order would count */
+      if (apart) put(&b, "  int left = rt_hash_left;\n  rt_hash_left = 0;\n  rt_hash_deep++;\n");
       put(&b, fmt("  u64 h = a->live;\n  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (x->h) h += rt_mix(%s", m, m, hashed(key, load_in("x->k", key), "at")));
       if (t->k == T_MAP) put(&b, fmt(" ^ rt_mix(%s)", hashed(t->of, load_in("x->v", t->of), "at")));
-      put(&b, ");\n  }\n  return rt_mix(h);\n");
+      put(&b, apart ? ");\n  }\n  rt_hash_left = left;\n  rt_hash_deep--;\n  return rt_mix(h);\n" : ");\n  }\n  return rt_mix(h);\n");
     } else {
       put(&b, t->k == T_ENUM ? "  u64 h = rt_mix((u64)a->tag);\n" : "  u64 h = 11;\n");
       each_part(&b, t, one_hash, 0);
@@ -398,7 +471,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_CLONE: /* skip: fields that get another value anyway */
     head = fmt("static %s %s(%s a, rt_copies *c, u64 skip)", c, name, c);
-    if (t->k == T_LIST) {
+    if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, clone_one, 0)));
+    else if (t->k == T_LIST) {
       put(&b, fmt("  rt_list *o = %s;\n  rt_copied(c, a, o);\n", new_list(t)));
       if (is_ref(t->of) || core(t->of)->k == T_TEXT) {
         put(&b, fmt("  if (a->n) rt_grow(o, sizeof(%s), (u64)a->n);\n  for (i64 i = 0; i < (i64)a->n; i++) {\n", E));
@@ -450,8 +524,10 @@ static char *helper(HKind k, Type *t, Inst *order) {
   }
   case H_FIND:
     head = fmt("static i64 %s(rt_map *m, %s k, u32 h, const char *at)", name, ctype(key));
-    put(&b, fmt("  u64 n = (u64)m->x->n;\n  if (!n) return -1;\n  any64 *x = (any64 *)m->x->p;\n  for (u64 i = h & (n - 1); x[i]; i = (i + 1) & (n - 1)) if ((u32)x[i] == h) {\n    i64 j = (i64)(x[i] >> 32) - 1;\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n    if (e->h) { %s q = %s; if (%s) return j; }\n  }\n  return -1;\n",
-                m, m, ctype(key), load_in("e->k", key), core(key)->k == T_FLOAT ? "k == q || (k != k && q != q)" : equal(key, "k", "q", "at")));
+    bool apart = circular(key); /* a key that is not the same says nothing about what is being compared around this */
+    char *out = apart ? "rt_deep = deep; rt_steps = steps; rt_pairs = pairs; " : "";
+    put(&b, fmt("  u64 n = (u64)m->x->n;\n  if (!n) return -1;\n%s  any64 *x = (any64 *)m->x->p;\n  for (u64 i = h & (n - 1); x[i]; i = (i + 1) & (n - 1)) if ((u32)x[i] == h) {\n    i64 j = (i64)(x[i] >> 32) - 1;\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n    if (e->h) { %s q = %s; if (%s) { %sreturn j; } }\n  }\n  %sreturn -1;\n",
+                apart ? "  int deep = rt_deep, steps = rt_steps;\n  rt_copies pairs = rt_pairs;\n  rt_deep = rt_steps = 0;\n  rt_pairs = (rt_copies){0};\n" : "", m, m, ctype(key), load_in("e->k", key), core(key)->k == T_FLOAT ? "k == q || (k != k && q != q)" : equal(key, "k", "q", "at"), out, out));
     break;
   case H_PUT: /* gives the entry for the key, new or old */
     head = fmt("static struct M%d *%s(rt_map *m, %s k, const char *at)", m, name, ctype(key));
@@ -490,6 +566,8 @@ static void dropping(void), storing(void);
 static char *kept(Node *n, Type *want, bool later);
 static bool relocates(Node *n);
 static char *empty(Type *t);
+static char *field_in(char *o, Node *a, Field *f);
+static void replace(char *place, Type *t, char *owner, char *v, bool building);
 static Inst *order_of(Node *n) { /* the compare that needs_order found */
   Node *c = n->b && n->b->k == N_SOME ? n->b->a : n->b;
   if (!c) return 0;
@@ -538,18 +616,23 @@ static char *gen_built(Node *n) {
     if (!is_ref(t)) return gen(n->kids[0]);
     char *o = temp(t, gen(n->kids[0])), *skip = "0";
     uint64_t bits = 0;
+    bool mixed = t->k == T_STRUCT && t->def->nkept && !is_this(n->kids[0]);
     char **x = need(sizeof *x * (size_t)n->n);
     for (int i = 1; i < n->n; i++) {
       int f = (int)(field_of(t->def, n->names[i]) - t->def->fields);
-      if (f < 64) bits |= 1ull << f;
+      if (f < 64 && !mixed) bits |= 1ull << f;
       bool more = false;
       for (int j = i + 1; j < n->n; j++) more |= relocates(n->kids[j]);
       x[i] = kept(n->kids[i], t->def->fields[f].t, more);
     }
     if (bits) skip = fmt("%lluull", (unsigned long long)bits);
-    char *r = temp(t, fmt("rt_clone(%s, (rt_cloner *)%s, %s)", o, helper(H_CLONE, t, 0), skip));
+    char *r = temp(t, fmt("rt_clone(%s, (rt_cloner *)%s, %s)", o, helper(is_this(n->kids[0]) && t->k == T_STRUCT ? (HKind)(H_ONLY + H_CLONE) : H_CLONE, t, 0), skip));
     if (n->n > 1) line("rt_some(%s, %s);", r, where(n));
-    for (int i = 1; i < n->n; i++) { Type *ft = field_of(t->def, n->names[i])->t; line("%s->f_%s = %s;", r, n->names[i], stored(x[i], ft, r, clean(n->kids[i]))); }
+    for (int i = 1; i < n->n; i++) {
+      Field *f = field_of(t->def, n->names[i]);
+      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x[i], clean(n->kids[i]));
+      else line("%s->f_%s = %s;", r, f->name, stored(x[i], f->t, r, clean(n->kids[i])));
+    }
     return r;
   }
   if (b == B_HASH) { char *x = temp(n->kids[0]->t, gen(n->kids[0])); return temp(n->t, hashed(n->kids[0]->t, x, where(n))); }

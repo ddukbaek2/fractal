@@ -1,0 +1,18 @@
+Animal adopt(string kind){
+match(kind){
+"dog"{
+return Dog(name:"Rex",weight:20,loud:true);
+}
+"puppy"{
+return Puppy(name:"Bit",weight:8,loud:false,days:30);
+}
+"cat"{
+return Cat(name:"Tom",weight:5);
+}
+_{
+return null;
+}
+}
+}
+test adopt("dog").speak()=="Rex: WOOF"&&adopt("cat").speak()=="Tom: meow"&&adopt("cow")==null;
+test adopt("dog")==adopt("dog")&&adopt("dog")!=adopt("puppy");

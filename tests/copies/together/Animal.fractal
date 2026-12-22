@@ -1,0 +1,17 @@
+struct Animal{
+string name;
+int weight;
+string sound();
+string speak(){
+return $"{this.name}: {this.sound()}";
+}
+void feed(int food){
+this.weight=this.weight+food;
+}
+int size(){
+return this.weight;
+}
+Comparison compare(Animal other){
+return this.size().compare(other.size());
+}
+}
