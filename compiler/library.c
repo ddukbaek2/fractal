@@ -29,7 +29,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.order", B_ORDER, 1},
   {"inner.arrange", B_ARRANGE, 2, .changes = true},
   {"string.length", B_LENGTH, 1},
-  {"list.join", B_SIGN, 2, "s:Ss", "rt_join($1, $2)"},
+  {"list.join", B_SIGN, 2, "s:Ss", "rt_join($1, $2, @)"},
   {"list.text", B_TEXT, 1},
   {"string.chars", B_SIGN, 1, "C:s", "rt_chars($1)"},
   {"string.bytes", B_SIGN, 1, "B:s", "rt_bytes($1)"},
@@ -168,8 +168,10 @@ static Type *check_built(Node *n, int at) {
   if (b == B_SIGN) {
     const char *s = library[at].sign, *in = strchr(s, ':') + 1;
     for (int i = 0; i < n->n; i++) {
-      Type *w = sign_type(in[i], false);
+      Type *w = sign_type(in[i], false), *have = real(n->kids[i]->t);
+      if (in[i] == 'S' && have->k == T_LIST && real(have->of)->k == T_MAYBE && core(have->of)->k == T_TEXT) continue; /* looked at while the program runs */
       if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
+      if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
       if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
     }
     return sign_type(*s, s[1] == '?');
@@ -261,7 +263,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -424,8 +426,30 @@ static char *choose(char *o, Def *d, char *(*one)(Def *, void *), void *with) { 
 static char *equal_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, (%s *)b, at)", helper((HKind)(H_ONLY + H_EQUAL), &d->type, 0), struct_name(d), struct_name(d)); }
 static char *hash_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, at)", helper((HKind)(H_ONLY + H_HASH), &d->type, 0), struct_name(d)); }
 static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s((%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
+static char *put_word(char *s) { return fmt("sb_put(\"%s\", %d)", s, (int)strlen(s)); }
+static char *show(Type *t, char *v) { /* C: writes a value as it would stand in a program */
+  bool number_ = boxed(t);
+  if (number_) return fmt("(%s.some ? %s : %s)", v, show(core(t), fmt("%s.v", v)), put_word("null"));
+  t = core(bare(core(t)));
+  switch (t->k) {
+  case T_INT: return fmt("sb_%s(%s, 0, 0)", t->w == -64 ? "uint" : "int", v);
+  case T_FLOAT: return fmt("sb_float(%s)", v);
+  case T_BOOL: return fmt("sb_bool(%s)", v);
+  case T_CHAR: return fmt("sb_quoted_char(%s)", v);
+  case T_TEXT: return fmt("sb_quoted(%s)", v);
+  case T_NULL: return put_word("null");
+  case T_FN: return put_word("a function");
+  case T_PTR: return put_word("a Ptr");
+  case T_OPEN: case T_NONE: return put_word("");
+  default: return is_ref(t) ? fmt("%s(%s)", helper(H_SHOW, t, 0), v) : fmt("%s(%s)", helper(H_NAME, t, 0), v);
+  }
+}
+static char *show_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a)", helper((HKind)(H_ONLY + H_SHOW), &d->type, 0), struct_name(d)); }
+static void show_parts(Buf *b, Field *f, int n, char *prefix) {
+  for (int i = 0; i < n; i++) put(b, fmt("  %s;\n  %s;\n", put_word(fmt("%s%s:", i ? "," : "", f[i].name)), show(f[i].t, load_in(fmt("a->%sf_%s", prefix, f[i].name), f[i].t))));
+}
 static char *helper(HKind k, Type *t, Inst *order) {
-  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "", "equal_only", "hash_only", "clone_only"};
+  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
   t = real(t);
   if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
@@ -447,6 +471,36 @@ static char *helper(HKind k, Type *t, Inst *order) {
     for (int i = 0; i < t->def->nfields; i++) put(&b, fmt("  case %lldll: sb_put(\"%s\", %d); return;\n", (long long)t->def->fields[i].where->v, t->def->fields[i].name, (int)strlen(t->def->fields[i].name)));
     put(&b, "  }\n  sb_int(a, 0, 0);\n");
     break;
+  case H_SHOW: { /* an object that several refer to is written out once: it could go around in circles */
+    head = fmt("static void %s(%s a)", name, c);
+    char *type = t->def ? t->def->name : "";
+    put(&b, fmt("  if (!a) { %s; return; }\n", put_word("null")));
+    if (mixed) { put(&b, fmt("  %s;\n", choose("a", t->def, show_one, 0))); break; }
+    if (t->k == T_STRUCT && circular(t)) put(&b, fmt("  if (((rt_obj *)a)->holds & SHARED && rt_met((rt_obj *)a, (rt_obj *)a)) { %s; return; }\n", put_word(fmt("%s(...)", type))));
+    put(&b, fmt("  if (rt_show_deep > 200) { %s; return; }\n  rt_show_deep++;\n", put_word("...")));
+    if (t->k == T_LIST) put(&b, fmt("  sb_c('[');\n  for (i64 i = 0; i < (i64)a->n; i++) {\n    if (i) sb_c(',');\n    %s;\n  }\n  sb_c(']');\n", show(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of))));
+    else if (t->k == T_MAP || t->k == T_SET) {
+      put(&b, fmt("  int more = 0;\n  sb_c('{');\n  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n    if (more++) sb_c(',');\n    %s;\n", m, m, show(key, load_in("x->k", key))));
+      if (t->k == T_MAP) put(&b, fmt("    sb_c(':');\n    %s;\n", show(t->of, load_in("x->v", t->of))));
+      put(&b, "  }\n  sb_c('}');\n");
+    } else if (t->k == T_RESULT) put(&b, fmt("  if (a->ok) {\n    %s;\n    %s;\n  } else {\n    %s;\n    %s;\n  }\n  sb_c(')');\n", put_word("Ok("), show(t->of, load_in("a->v", t->of)), put_word("Err("), show(t->key, load_in("a->e", t->key))));
+    else if (t->k == T_STRUCT) {
+      put(&b, fmt("  %s;\n", put_word(fmt("%s(", type))));
+      show_parts(&b, t->def->fields, t->def->nfields, "");
+      put(&b, "  sb_c(')');\n");
+    } else {
+      put(&b, "  switch (a->tag) {\n");
+      for (int i = 0; i < t->def->nfields; i++) {
+        Field *f = &t->def->fields[i];
+        put(&b, fmt("  case %d:\n  %s;\n", i, put_word(fmt("%s%s", f->name, f->nsub ? "(" : ""))));
+        show_parts(&b, f->sub, f->nsub, fmt("u.c%d.", i));
+        put(&b, f->nsub ? "  sb_c(')');\n  break;\n" : "  break;\n");
+      }
+      put(&b, "  }\n");
+    }
+    put(&b, "  rt_show_deep--;\n");
+    break;
+  }
   case H_EQUAL:
     head = fmt("static _Bool %s(%s a, %s b, const char *at)", name, c, c);
     if (around) {

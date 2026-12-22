@@ -21,6 +21,7 @@ return false;
 }
 }
 }
+}
 test{
 survey=Survey(answers:[1,null,3],counted:Map(),last:Ok(null));
 survey.answers.push(null);
@@ -29,4 +30,3 @@ survey.counted.put("b",2);
 survey.answered()==2&&survey.answers[3]==null&&survey.counted.contains("a")&&survey.counted.get("a")==null&&survey.counted.get("b")==2&&survey.nothing_last();
 }
 test Survey(last:Ok(3)).nothing_last()==false&&Survey(last:Err("x")).nothing_last()==false;
-}

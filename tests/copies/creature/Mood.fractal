@@ -10,6 +10,6 @@ return $"{this}!";
 }
 }
 }
-test Mood.Good.word()=="good"&&Mood.Worse.word()=="Worse!";
 int LAST=6;
 }
+test Mood.Good.word()=="good"&&Mood.Worse.word()=="Worse!";

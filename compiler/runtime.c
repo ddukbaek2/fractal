@@ -1193,7 +1193,8 @@ static void sb_char(u32 c) {
 }
 static void sb_fill(char c, i64 n) { while (n-- > 0) sb_c(c); }
 static str sb_end(char *s) { return (str){s, rt_top - s}; }
-static str rt_join(const rt_list *l, str sep) {
+static str rt_join(const rt_list *l, str sep, const char *at) {
+  for (i64 i = 0; i < (i64)l->n; i++) if (!((str *)l->p)[i].p) rt_stop(at, "used null");
   i64 n = (i64)l->n, all = 0;
   const str *p = (const str *)l->p;
   for (i64 i = 0; i < n; i++) all += p[i].n + (i ? sep.n : 0);
@@ -1240,6 +1241,25 @@ static void sb_hex(i64 v, i64 min, int upper) {
   sb_put(t + 16 - n, n);
 }
 static void sb_bool(int b) { if (b) sb_put("true", 4); else sb_put("false", 5); }
+static int rt_show_deep;
+static void sb_escaped(u32 c, u32 quote) {
+  static const char from[] = "\n\t\r\\", to[] = "ntr\\";
+  for (int i = 0; i < 4; i++) if (c == (u32)from[i]) { sb_c('\\'); sb_c(to[i]); return; }
+  if (c == quote) sb_c('\\');
+  if (c < 32) { sb_put("\\u{", 3); sb_hex(c, 0, 1); sb_c('}'); } else sb_char(c);
+}
+static void sb_quoted(str s) {
+  if (!s.p) { sb_put("null", 4); return; }
+  sb_c('"');
+  for (i64 i = 0; i < s.n; i++) if ((unsigned char)s.p[i] < 128) sb_escaped((u32)s.p[i], '"'); else sb_c(s.p[i]);
+  sb_c('"');
+}
+static void sb_quoted_char(u32 c) { sb_c('\''); sb_escaped(c, '\''); sb_c('\''); }
+static void sb_cut(char *from, i64 most) { /* not more than that from here on */
+  if (rt_top - from <= most) return;
+  for (rt_top = from + most; ((unsigned char)*rt_top & 0xC0) == 0x80;) rt_top--;
+  sb_put("...", 3);
+}
 
 /* big integers, only for exact float printing */
 typedef struct { int n; u32 w[128]; } big;

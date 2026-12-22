@@ -3,5 +3,5 @@ float side;
 float area(){
 return this.side*this.side;
 }
-test Square(name:"square",side:1.5).describe()=="square 2.25";
 }
+test Square(name:"square",side:1.5).describe()=="square 2.25";

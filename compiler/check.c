@@ -92,7 +92,7 @@ static char *tname(Type *t) {
     put(&b, ")");
     return b.p;
   }
-  default: return t->def->name;
+  default: return t->def->outer ? fmt("%s.%s", t->def->outer->name, t->def->name) : t->def->name;
   }
 }
 static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
@@ -220,6 +220,8 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   Def *d = find_def(from, at, name, k1, k2);
   if (!d && library_name(from, name)) fail(from, at, "%s is in the standard library: write %s", name, library_name(from, name));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && (defs[i]->k == k1 || defs[i]->k == k2) && eq(defs[i]->name, name)) fail(from, at, "%s belongs to %s: write %s.%s", name, defs[i]->outer->name, defs[i]->outer->name, name);
+  if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && is_type(defs[i]) && !strncmp(name, defs[i]->name, strlen(defs[i]->name)) && name[strlen(defs[i]->name)] == '.') fail(from, at, "%s belongs to %s: write %s.%s", defs[i]->name, defs[i]->outer->name, defs[i]->outer->name, name);
+  if (!d) habit(from, at, name);
   if (!d) fail(from, at, "%s is not defined", name);
   return d;
 }
@@ -482,6 +484,7 @@ static Type *used(Node **p) {
 static Type *value(Node **p) { check(*p); return used(p); }
 static void number(Node *n) {
   if (real(n->t)->k == T_CHAR) fail(F, n->at, "a char is not a number: c.code()");
+  if (real(n->t)->k == T_OPEN) fail(F, n->at, "nothing says yet what this is: up to here nothing was put into the list or Map it comes from");
   if (!numeric(n->t)) fail(F, n->at, "expected a number but this is %s", tname(n->t));
 }
 static void only(Node *n, Type *t) {
@@ -580,7 +583,7 @@ static Inst *instance(Def *d, Type **pt, Type **e, bool chooses) { /* write.c gi
 static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   int hidden_ = d->outer ? 1 : 0;
   Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
-  if (n->n != d->nfields) fail(F, n->at, "%s%s takes %d values but got %d", copy && copy->family ? fmt("%s.", copy->name) : "", d->name, d->nfields - hidden_, n->n - hidden_);
+  if (n->n != d->nfields) fail(F, n->at, "%s%s takes %d values but got %d", copy && copy->family ? fmt("%s.", copy->name) : "", d->name, d->nfields - (hidden_ | n->i), n->n - (hidden_ | n->i));
   if (!d->body && !chooses) fail(F, n->at, "%s has no body%s", d->name, d->outer ? fmt(": write it in %s", tname(core(n->kids[0]->t))) : "");
   Type **pt = need(sizeof *pt * (size_t)(n->n + 1)), **keep_env = env, **mine = 0;
   bool lib = d->f->lib;
@@ -854,6 +857,11 @@ static Type *check_call(Node *n) {
       n->a = 0;
     }
   }
+  if (n->i && core(check(n->kids[0]))->k != T_STRUCT && core(n->kids[0]->t)->k != T_ENUM) {
+    static const char *lists[] = {"map", "select", "Select", "filter", "where", "Where", "for_each", "forEach", "ForEach", "reduce", "fold", 0};
+    if (eq(n->s, "to_string") || eq(n->s, "toString") || eq(n->s, "ToString")) fail(F, n->at, "write $\"{x}\"");
+    for (int i = 0; lists[i]; i++) if (eq(n->s, lists[i])) fail(F, n->at, i < 6 ? "write [f(x) for x in xs if c]" : "write for(x in xs){...}");
+  }
   for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
   n->inst = 0;
   n->slot = 0;
@@ -887,7 +895,8 @@ static Type *check_call(Node *n) {
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
-      char *other = library_name(F, n->s);
+      if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
+      char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
     }
@@ -909,6 +918,7 @@ static Type *check_call(Node *n) {
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
   if (!d && library_name(F, n->s)) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
+  if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);
   if (!d) fail(F, n->at, *names_in(out ? out : "?") ? "%s is not defined. %s has%s" : "%s is not defined", name, out, names_in(out ? out : "?"));
   return call_def(n, d);
 }
@@ -918,7 +928,13 @@ static Type *check_(Node *n) {
   case N_FLOAT: return &t_float;
   case N_BOOL: return &t_bool;
   case N_CHAR: return &t_char;
-  case N_TEXT: return &t_text;
+  case N_TEXT:
+    for (char *s = strchr(n->s, '{'), *e; s; s = strchr(s + 1, '{')) { /* a forgotten $ would go unnoticed */
+      for (e = s + 1; isalnum((unsigned char)*e) || *e == '_' || *e == '.'; e++) {}
+      char *name = slice(s, 1, (int)(e - s));
+      if (*e == '}' && *name && (find_var(name) || (!strncmp(name, "this.", 5) && find_var("this")))) fail(F, n->at, "write $\"...\" to put %s into the text. if it is meant as it stands: $\"{{%s}}\"", name, name);
+    }
+    return &t_text;
   case N_NULL: return &t_null;
   case N_KNOWN: return n->t;
   case N_SOME: { Type *t = check(n->a); return real(t)->k == T_MAYBE ? real(t)->of : t; }
@@ -947,6 +963,8 @@ static Type *check_(Node *n) {
     if (t && t->def && t->def->outer) fail(F, n->at, "write %s.%s", t->def->outer->name, n->s);
     if (t) return t;
     if (written && written->k == D_STRUCT && field_of(written, n->s)) fail(F, n->at, "%s is a field: write this.%s", n->s, n->s);
+    habit(F, n->at, n->s);
+    if (*names_in(n->s)) fail(F, n->at, "%s has%s", n->s, names_in(n->s));
     fail(F, n->at, "%s has no value yet", n->s);
   }
   case N_INTERP:
@@ -955,7 +973,7 @@ static Type *check_(Node *n) {
       if (p->k != N_EXPR) continue;
       Type *t = real(value(&p->a));
       TKind k = t->k;
-      if ((k != T_INT && k != T_FLOAT && k != T_BOOL && k != T_TEXT && k != T_CHAR && k != T_ENUM) || is_ref(t)) fail(F, p->at, "%s has no text of its own: write a function that gives a string", tname(t));
+      if (k == T_FN || k == T_PTR) fail(F, p->at, "%s has no text", tname(t));
       if (p->fmt) {
         char c = p->fmt[0], *e;
         long d = p->fmt[1] ? strtol(p->fmt + 1, &e, 10) : -1;
@@ -982,6 +1000,9 @@ static Type *check_(Node *n) {
     if (eq(n->s, "&&") || eq(n->s, "||")) { only(n->a, &t_bool); only(n->b, &t_bool); return &t_bool; }
     if (strchr("+-*/%", n->s[0])) {
       if (a->k == T_TEXT || b->k == T_TEXT) fail(F, n->at, "build text with $\"{a}{b}\"");
+      if (a->k == T_LIST && b->k == T_LIST && *n->s == '+') fail(F, n->at, "write a.concatenate(b)");
+      if (a->k == T_OPEN && numeric(b)) { a->of = b->k == T_FLOAT ? &t_float : &t_int; a = core(a); } /* the first thing known about the values of a Map */
+      if (b->k == T_OPEN && numeric(a)) { b->of = a->k == T_FLOAT ? &t_float : &t_int; b = core(b); }
       number(n->a);
       number(n->b);
       return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
@@ -994,7 +1015,7 @@ static Type *check_(Node *n) {
       if (c) { mix(c, a->def); mix(c, b->def); return &t_bool; }
     }
     if (!same(a, b)) fail(F, n->at, "cannot compare %s with %s", tname(n->a->t), tname(n->b->t));
-    if (!equal && a->k != T_TEXT && a->k != T_CHAR) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
+    if (!equal && (a = core(a))->k != T_TEXT && a->k != T_CHAR && !numeric(a)) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
     return &t_bool;
   }
   case N_LIST: {
@@ -1027,11 +1048,13 @@ static Type *check_(Node *n) {
   case N_RANGE: value(&n->a); value(&n->b); only(n->a, &t_int); only(n->b, &t_int); return &t_int;
   case N_INDEX: case N_SLICE: {
     Type *t = real(value(&n->a));
+    if (t->k == T_MAP) fail(F, n->at, "write m.get(key), or m.put(key,value);");
+    if (n->k == N_INDEX && t->k == T_LIST && n->b->k == N_INT && n->b->v < 0) fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld]", (long long)-n->b->v);
     value(&n->b);
     only(n->b, &t_int);
     if (n->c) { value(&n->c); only(n->c, &t_int); }
     if (n->k == N_SLICE) { if (t->k != T_LIST && t->k != T_TEXT) fail(F, n->at, "cannot take a part of %s", tname(t)); return t; }
-    if (t->k == T_MAP) fail(F, n->at, "write m.get(key), or m.put(key,value)");
+
     if (t->k == T_TEXT) fail(F, n->at, "a string has no [i]: for(c in s){ or s.chars()[i]");
     if (t->k != T_LIST) fail(F, n->at, "cannot index %s", tname(t));
     return wide(t->of);
@@ -1054,7 +1077,7 @@ static Type *check_(Node *n) {
     if (path && isupper((unsigned char)n->s[0])) return constant(n, path);
     if (path) { Type *t = function_value(n, path); if (t) return t; }
     Type *t = real(check(n->a));
-    if (t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
+    if (t->k != T_STRUCT) fail(F, n->at, eq(n->s, "length") ? "length is a function: write .length()" : "%s has no fields", tname(t));
     Field *f = field_of(t->def, n->s);
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));

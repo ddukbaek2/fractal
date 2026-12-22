@@ -21,6 +21,7 @@ best=animal;
 }
 return best;
 }
+}
 test{
 farm=Farm(animals:[adopt("dog"),adopt("puppy")]);
 farm.animals.push(Cat(name:"Tom",weight:5));
@@ -60,5 +61,4 @@ seen.add(adopt("dog"));
 seen.add(adopt("cat"));
 seen.add(adopt("dog"));
 seen.length()==2&&seen.contains(Cat(name:"Tom",weight:5));
-}
 }

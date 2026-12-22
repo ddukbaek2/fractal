@@ -2,5 +2,5 @@ struct Dragon from Enemy,Winged{
 string show(){
 return $"{base.Enemy.show()}, {base.Winged.show()}";
 }
-test Dragon(name:"d",hp:5,state:State.Run,wings:2).show()=="d 5 Run, wings 2";
 }
+test Dragon(name:"d",hp:5,state:Enemy.State.Run,wings:2).show()=="d 5 Run, wings 2";

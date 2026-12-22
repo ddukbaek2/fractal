@@ -223,7 +223,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
     static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", 0};
     int len = 1;
     for (int k = 0; two[k]; k++) if (!strncmp(s + i, two[k], 2)) len = 2;
-    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, "'%c' is not used in Fractal", c);
+    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, "'%c' is not used in Fractal%s", c, c == '?' ? s[i + 1] == '?' ? ": if(x==null){x=5;}" : ": if(c){x=a;}else{x=b;}" : c == '&' ? ": bits.and(a,b)" : c == '^' ? ": math.power(x,n), or bits.xor(a,b)" : c == '~' ? ": bits.not(a)" : c == '@' ? ": there are no decorators" : c == '`' ? ": text is written \"...\"" : "");
     i += len;
     PUSH(K_SYM, at, i);
     L->t[L->n - 1].s = slice(s, at, i);
@@ -400,9 +400,59 @@ static const char *seen(Lex *L) {
   default: return fmt("'%s'", slice(L->f->text, t->at, t->end));
   }
 }
+/* what other languages have and this one has not: say at once how it is written here */
+static void habit(File *f, int at, const char *w) {
+  static const char *known_[][2] = {
+    {"not", "write !x"}, {"and", "write &&"}, {"or", "write ||"}, {"True", "write true"}, {"False", "write false"},
+    {"None", "write null"}, {"nil", "write null"}, {"NULL", "write null"}, {"nullptr", "write null"}, {"undefined", "write null"},
+    {"do", "there is no do: while(true){... if(c){break;}}"},
+    {"continue", "there is no continue: put the rest of the round into if(...){...}"},
+    {"throw", "there are no exceptions: return Err(e);"}, {"raise", "there are no exceptions: return Err(e);"}, {"catch", "there are no exceptions: match(result){Ok(x){...}Err(e){...}}"}, {"except", "there are no exceptions: match(result){Ok(x){...}Err(e){...}}"},
+    {"new", "write Name(field:value), without new"}, {"delete", "write destroy(x);"}, {"free", "write destroy(x);"}, {"del", "write destroy(x);"},
+    {"switch", "write match(x){PATTERN{...}PATTERN{...}}"}, {"case", "write match(x){PATTERN{...}PATTERN{...}}"}, {"foreach", "write for(x in xs){...}"},
+    {"elif", "write else if(...){...}"}, {"elseif", "write else if(...){...}"}, {"elsif", "write else if(...){...}"}, {"pass", "an empty block is { }"},
+    {"self", "write this"}, {"super", "write base"}, {"class", "write struct"}, {"interface", "write struct: a function without a body has to be written by every copy"}, {"trait", "write struct: a function without a body has to be written by every copy"},
+    {"extends", "write struct Boss from Enemy{...}"}, {"implements", "write struct Boss from Enemy{...}"},
+    {"import", "there are no imports: everything is found by its name"}, {"using", "there are no imports: everything is found by its name"}, {"include", "there are no imports: everything is found by its name"},
+    {"def", "write the type of the result first: int name(int x){...}. no result: void"}, {"fn", "write the type of the result first: int name(int x){...}. no result: void"}, {"func", "write the type of the result first: int name(int x){...}. no result: void"}, {"fun", "write the type of the result first: int name(int x){...}. no result: void"},
+    {"lambda", "no lambdas: write a function and give its name"},
+    {"is", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"instanceof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"typeof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"},
+    {"as", "no casts: mixed numbers compute together. from float to int: math.floor(x) math.round(x)"}, {"int", "no casts: math.floor(x) math.round(x) text.parse_int()"}, {"float", "no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()"}, {"string", "write $\"{x}\""}, {"str", "write $\"{x}\""}, {"bool", "no casts: write x!=0"},
+    {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object has its own file"},
+    {"private", "everything in a project can be seen: leave it out"}, {"protected", "everything in a project can be seen: leave it out"}, {"override", "a function with the same name takes the place of the original's: leave it out"}, {"virtual", "a function with the same name takes the place of the original's: leave it out"}, {"abstract", "a function without a body has to be written by every copy: int area();"},
+    {"async", "leave it out: spawn f(x) runs f at the same time"}, {"await", "write task.join()"}, {"assert", "write test f(x)==y; behind the function, or a where"},
+    {"input", "write io.read_line()"}, {"printf", "write io.print($\"{x}\")"}, {"println", "write io.print(s)"}, {"puts", "write io.print(s)"}, {"echo", "write io.print(s)"}, {"console", "write io.print(s)"}, {"Console", "write io.print(s)"}, {"System", "write io.print(s)"}, {"std", "the library is called by its codespace: io.print(s) math.power(x,2)"},
+    {"dict", "write Map()"}, {"HashMap", "write Map()"}, {"Dictionary", "write Map()"}, {"HashSet", "write Set()"}, {"List", "write []"}, {"Array", "write []"}, {"Vec", "write []"}, {"vector", "write []"}};
+  for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (eq(w, known_[i][0])) fail(f, at, "%s is not a word of Fractal: %s", w, known_[i][1]);
+}
+static bool symbol(Tok *t, const char *s) { return t->k == K_SYM && eq(t->s, s); }
+static void habits(Lex *L) { /* something else was expected here: is it a habit from another language? */
+  Tok *t = cur(L), *p = L->p ? t - 1 : t, *pp = L->p > 1 ? t - 2 : t, *first_ = t;
+  while (first_ > L->t && !(first_[-1].k == K_SYM && strchr(";{}", *first_[-1].s))) first_--;
+  Tok *look_at[] = {t, p, first_};
+  if (symbol(t, ",") && symbol(pp, "<") && L->p > 2 && t[-3].k == K_ID) fail(L->f, t[-3].at, "write m=Map(); what goes in says the types. only fields, parameters and results are written with a type");
+  if (symbol(t, "/") && symbol(t + 1, "*")) fail(L->f, t->at, "no comments in Fractal");
+  if (t->k == K_ID && eq(t->s, "in")) fail(L->f, t->at, "write xs.contains(x)");
+  if (t->k == K_ID && eq(t->s, "if")) fail(L->f, t->at, "if is a statement: if(c){x=a;}else{x=b;}");
+  if (p == first_ && p < t && p->k == K_ID && (eq(p->s, "if") || eq(p->s, "while") || eq(p->s, "match"))) fail(L->f, t->at, "write %s(...){...}", p->s);
+  if (symbol(t, "=") && (eq(first_->s ? first_->s : "", "if") || eq(first_->s ? first_->s : "", "while"))) fail(L->f, t->at, "write == to compare");
+  for (int i = 0; i < 3; i++) if (look_at[i]->k == K_ID && !(look_at[i] < t && (symbol(look_at[i] + 1, "=") || symbol(look_at[i] + 1, ".")))) habit(L->f, look_at[i]->at, look_at[i]->s);
+  if (t->k == K_ID && symbol(p, ")") && (eq(first_->s, "if") || eq(first_->s, "while") || eq(first_->s, "for"))) fail(L->f, t->at, "a block always has { }: %s(...){...}", first_->s);
+  if (first_ < t && first_->k == K_ID && eq(first_->s, "for")) fail(L->f, t->at, "write for(i in 0..n){ or for(x in list){");
+  if (symbol(p, ")") && pp->k == K_ID && L->p > 2 && symbol(t - 3, "(")) habit(L->f, pp->at, pp->s);
+  if (symbol(t, "{") && symbol(p, "=")) fail(L->f, t->at, "write m=Map(); m.put(key,value);");
+  if (symbol(t, "<") && symbol(p, "<")) fail(L->f, p->at, "write bits.shift_left(x,n)");
+  if (symbol(t, ">") && symbol(p, ">")) fail(L->f, p->at, "write bits.shift_right(x,n)");
+  if (symbol(t, "*") && symbol(p, "*")) fail(L->f, p->at, "write math.power(x,n)");
+  if (symbol(t, "=") && symbol(p, "==")) fail(L->f, p->at, "write ==");
+  if (symbol(t, ">") && (symbol(p, "=") || symbol(p, "-"))) fail(L->f, p->at, "no lambdas: write a function and give its name");
+  if (symbol(t, ":") && first_ < t) for (Tok *x = p; x > first_ && x->k != K_END; x--) if (symbol(x, "[")) fail(L->f, t->at, "write xs[a..b]");
+  if (symbol(p, "*") && symbol(pp, "/")) fail(L->f, pp->at, "no comments in Fractal");
+}
 static void want(Lex *L, const char *s) {
   if (got(L, s)) return;
   if (is(L, "where")) fail(L->f, cur(L)->at, "where stands only after a parameter, or after the ( ) of a function, and says which values the caller may give: int half(int x where it>=0){...}. anywhere else: if(...){...}");
+  habits(L);
   fail(L->f, cur(L)->at, "expected '%s' but found %s", s, seen(L));
 }
 static bool word(const char *s) {
@@ -412,6 +462,7 @@ static bool word(const char *s) {
 }
 static char *ident(Lex *L, const char *what) {
   Tok *t = cur(L);
+  if (t->k != K_ID) habits(L);
   if (t->k != K_ID) fail(L->f, t->at, "expected %s but found %s", what, seen(L));
   if (word(t->s)) fail(L->f, t->at, "'%s' is a keyword", t->s);
   L->p++;
@@ -541,6 +592,7 @@ static Node *primary(Lex *L) {
   if (L->p && t->k == K_SYM && *t->s == '=' && L->t[L->p - 1].k == K_SYM && strchr("+-*/%", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s...;", L->t[L->p - 1].s);
   if (L->p && t->k == K_SYM && eq(t->s, ";") && L->t[L->p - 1].k == K_SYM && strchr("+-", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s1;", L->t[L->p - 1].s);
   if (L->p && t->k == K_SYM && eq(t->s, "+") && L->t[L->p - 1].k == K_SYM && eq(L->t[L->p - 1].s, "+")) fail(L->f, L->t[L->p - 1].at, "write x=x+1;");
+  habits(L);
   fail(L->f, t->at, "expected a value but found %s", seen(L));
 }
 static char *path_text(Node *n) { return n->k == N_NAME ? n->s : n->k == N_FIELD && path_text(n->a) ? fmt("%s.%s", path_text(n->a), n->s) : 0; }
@@ -561,6 +613,7 @@ static Node *postfix(Lex *L) {
         Tok *next = &L->t[L->p + 1];
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
         if (n->k == N_BUILD && !plain && !named) { /* User32.MessageBoxW(...) keeps its C name */
+          if (eq(n->s, "Set") || eq(n->s, "Map")) fail(L->f, cur(L)->at, eq(n->s, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : "a Map starts empty: m=Map(); m.put(key,value);");
           if (e->k != N_FIELD || n->a || n->n) fail(L->f, cur(L)->at, "write the field names: %s(name:value)", n->s);
           n->k = N_CALL;
           n->a = e->a;
@@ -708,6 +761,8 @@ static Node *statement(Lex *L) {
   else if (got(L, "return")) { n = node(L, N_RETURN, t->at); if (!is(L, ";")) n->a = expr(L); }
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
+    if (t->k == K_ID && L->t[L->p + 1].k != K_SYM && !eq(t->s, "int") && !eq(t->s, "float") && !eq(t->s, "string") && !eq(t->s, "bool")) habit(L->f, t->at, t->s);
+    if (t->k == K_ID && !word(t->s) && symbol(t + 1, "<") && t[2].k == K_ID && (symbol(t + 3, ",") || symbol(t + 3, ">")) && isupper((unsigned char)*t->s)) fail(L->f, t->at, "a variable is written without a type: x=...;");
     if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
     Tok *o = cur(L);
@@ -757,13 +812,6 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   if (is(L, "from")) fail(f, cur(L)->at, "a function is not a copy by itself: it comes along with its struct or enum");
   if (got(L, "where")) d->where = expr(L);
   if (is(L, "{")) d->body = block(L); else want(L, ";");
-  while (is(L, "test")) {
-    Node *t = node(L, N_EXPR, cur(L)->at);
-    L->p++;
-    if (is(L, "{")) t->b = block(L);
-    else { t->a = expr(L); want(L, ";"); }
-    ADD(d->tests, d->ntests, t);
-  }
 }
 static Def *parse_type(Lex *L, Def *outer);
 static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a constant */
@@ -851,6 +899,7 @@ static Def *parse_type(Lex *L, Def *outer) {
   }
   while (!got(L, "}")) {
     Field p = {.at = cur(L)->at, .by = d};
+    if (is(L, "test")) fail(f, p.at, "tests stand at the end of the file, after the last } of %s", d->name);
     if (d->k == D_STRUCT && got(L, "-")) { p.remove = true; p.name = L->t[L->p].k == K_ID ? L->t[L->p++].s : ident(L, "a name"); want(L, ";"); }
     else {
       Def *m = parse_definition(L, d);
@@ -874,6 +923,13 @@ static void parse_file(File *f) {
   if (got(&L, "public")) {}
   int first = ndefs;
   Def *d = parse_definition(&L, 0);
+  while (is(&L, "test")) {
+    Node *t = node(&L, N_EXPR, cur(&L)->at);
+    L.p++;
+    if (is(&L, "{")) t->b = block(&L);
+    else { t->a = expr(&L); want(&L, ";"); }
+    ADD(d->tests, d->ntests, t);
+  }
   if (cur(&L)->k != K_END) fail(f, cur(&L)->at, "one file holds one definition, with everything that belongs to it inside: found %s after it", seen(&L));
   if (!eq(d->name, f->base)) { ndefs = first; fail(f, d->at, "the file is named %s but defines %s", f->base, d->name); }
 }

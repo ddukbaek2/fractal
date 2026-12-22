@@ -5,8 +5,8 @@ string password;
 PublicUser shown(){
 return PublicUser(..this,age:this.age+1);
 }
+}
 test{
 user=User(name:"kim",age:20,password:"x").shown();
 user.name=="kim"&&user.age==21;
-}
 }

@@ -11,11 +11,6 @@ if(this.hp<80){
 this.state=State.Run;
 }
 }
-test{
-enemy=Enemy(name:"a",hp:100,state:State.Idle);
-enemy.hit(30);
-enemy.hp==70&&enemy.state==State.Run;
-}
 void hit_twice(int damage){
 this.hit(damage);
 this.hit(damage);
@@ -26,4 +21,9 @@ return $"{this.name} {this.hp} {this.state}";
 Enemy stronger(int hp){
 return this.clone(hp:this.hp+hp);
 }
+}
+test{
+enemy=Enemy(name:"a",hp:100,state:Enemy.State.Idle);
+enemy.hit(30);
+enemy.hp==70&&enemy.state==Enemy.State.Run;
 }

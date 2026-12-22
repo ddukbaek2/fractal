@@ -440,8 +440,8 @@ static void put_text(char *v, Type *t, const char *fmt_) { /* the text of a valu
   else if (t->k == T_FLOAT) line("sb_float(%s);", v);
   else if (t->k == T_BOOL) line("sb_bool(%s);", v);
   else if (t->k == T_CHAR) line("sb_char(%s);", v);
-  else if (t->k == T_ENUM) line("%s(%s);", helper(H_NAME, t, 0), v);
-  else line("sb_put(%s.p, %s.n);", v, v);
+  else if (t->k == T_TEXT) line("sb_put(%s.p, %s.n);", v, v);
+  else { line("%s;", show(t, v)); if (is_ref(t)) line("rt_forget_pairs();"); }
 }
 static char *gen_text(Node *n, Slot *onto) { /* onto: s=$"{s}..." makes the text of s longer without copying it each time */
   char **v = need(sizeof *v * (size_t)(n->n + 1)), *s = next_temp();
@@ -1078,6 +1078,69 @@ static void compile_choice(Inst *in) { /* the function of the copy that the obje
   put(&protos, ";\n");
   finish(head.p, &body);
 }
+static int first_at(Node *n, int at) {
+  if (!n) return at;
+  if (n->at < at) at = n->at;
+  for (int i = 0; i < n->n; i++) at = first_at(n->kids[i], at);
+  return first_at(n->c, first_at(n->b, first_at(n->a, at)));
+}
+static char *source_of(File *f, Node *n) { /* a part of a condition, as it is written: up to the next && */
+  int from = first_at(n, n->at), to = from, level_ = 0;
+  for (char q = 0; f->text[to]; to++) {
+    char c = f->text[to];
+    if (q) { if (c == '\\') to++; else if (c == q) q = 0; continue; }
+    if (c == '"' || c == '\'') q = c;
+    if (strchr("([{", c)) level_++;
+    if (strchr(")]}", c) && level_-- == 0) break;
+    if (!level_ && (c == ';' || (c == '&' && f->text[to + 1] == '&'))) break;
+  }
+  while (to > from && f->text[to - 1] == ' ') to--;
+  return slice(f->text, from, to);
+}
+static void gen_tested(Node *n, char *ok, bool part) { /* when it is false, say what was found */
+  if (n->k == N_BIN && eq(n->s, "&&")) {
+    gen_tested(n->a, ok, true);
+    line("if (%s) {", ok);
+    level++;
+    gen_tested(n->b, ok, true);
+    level--;
+    line("}");
+    return;
+  }
+  bool two = n->k == N_BIN && strchr("=!<>", n->s[0]);
+  Node was = *n, **side[2] = {&n->a, &n->b};
+  for (int i = 0; two && i < 2; i++) if ((*side[i])->k != N_NULL) {
+    Node *k = node(0, N_KNOWN, (*side[i])->at);
+    k->t = (*side[i])->t;
+    k->s = temp(k->t, gen(*side[i]));
+    *side[i] = k;
+  }
+  line("%s = %s;", ok, gen(n));
+  line("if (!%s) {", ok);
+  level++;
+  char *from = next_temp(), *place = fmt("FAIL %s:%d", F->path, line_of(F, n->at));
+  line("char *%s = rt_top;", from);
+  line("%s;", put_word(place));
+  if (two) for (int i = 0; i < 2; i++) {
+    char *one = next_temp();
+    line("%s;", put_word(i ? fmt(" %s ", n->s) : ": "));
+    line("char *%s = rt_top;", one);
+    line("%s;", show((*side[i])->t, (*side[i])->s));
+    line("sb_cut(%s, 300);", one);
+    if (i) line("%s;", put_word(" is false"));
+  } else if (part) {
+    char *s = source_of(F, n);
+    line("%s;", put_word(": "));
+    line("sb_put((%s).p, %d);", literal(s, (int64_t)strlen(s)), (int)strlen(s));
+    line("%s;", put_word(" is false"));
+  }
+  line("rt_forget_pairs();");
+  line("rt_print(sb_end(%s));", from);
+  line("rt_top = %s;", from);
+  level--;
+  line("}");
+  *n = was;
+}
 static void compile_test(Def *d, Node *t, int id) {
   static Def test = {.name = "a test", .ends = true, .drops = true, .stores = true};
   static Inst none = {.d = &test, .rt = &t_none};
@@ -1106,7 +1169,9 @@ static void compile_test(Def *d, Node *t, int id) {
   }
   begin_code(&body, t);
   if (t->b) for (int i = 0; i < t->b->n - 1; i++) gen_statement(t->b->kids[i]);
-  char *v = temp(&t_bool, gen(*last));
+  char *v = next_temp();
+  line("_Bool %s;", v);
+  gen_tested(*last, v, false);
   own_line(1, "rt_block_end(own1);");
   line("rt_top = mark0;");
   line("return %s;", v);
@@ -1215,8 +1280,7 @@ static Program write_program(bool test) {
         if (setjmp(give_up)) { compile_met(); continue; }
         Def *d = defs[i];
         compile_test(d, d->tests[j], p.tests);
-        char *name = fmt("FAIL %s:%d", d->f->path, line_of(d->f, d->tests[j]->at));
-        put(&start, fmt("  if (!test%d()) { bad++; rt_print((str){\"%s\", %d}); }\n", p.tests, name, (int)strlen(name)));
+        put(&start, fmt("  bad += !test%d();\n", p.tests));
         p.tests++;
       }
       i++;

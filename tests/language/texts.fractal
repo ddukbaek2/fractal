@@ -1,0 +1,8 @@
+string texts(){
+numbers=Map();
+numbers.put("a",[1,2]);
+marks=Set();
+marks.add('\'');
+return $"{[1.5,2]} {numbers} {marks} {["a\n",null]} {Shape.Circle(radius:2)} {Shape.Empty} {[true]}";
+}
+test texts()=="[1.5,2] {\"a\":[1,2]} {'\\''} [\"a\\n\",null] Circle(radius:2) Empty [true]";

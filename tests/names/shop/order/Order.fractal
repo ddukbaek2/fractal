@@ -20,7 +20,6 @@ sum=sum+line.total();
 }
 return sum;
 }
-test Order(lines:[Line(item:"pen",count:2,price:5),Line(item:"cup",count:1,price:7)]).total()==17;
 bool full(){
 return this.lines.length()>=LIMIT;
 }
@@ -40,10 +39,11 @@ return "sent";
 }
 }
 }
+}
+test Order(lines:[Order.Line(item:"pen",count:2,price:5),Order.Line(item:"cup",count:1,price:7)]).total()==17;
 test{
-order=Order(lines:[],state:State.New);
+order=Order(lines:[],state:Order.State.New);
 before=order.label();
 order.pay(4);
 before=="new"&&order.label()=="paid 4";
-}
 }

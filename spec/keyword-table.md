@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.27
+# Fractal keyword table 0.0.28
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -13,7 +13,7 @@ F2 write it packed: no indentation, a space only between two words, a new line a
    }
    fractal show prints it indented for people. fractal pack turns any layout into this one
 F3 the type comes first: int hp  Enemy boss  string[] names. only for fields, parameters, results and constants
-   a variable has no type in front: x=5;
+   a variable NEVER has a type: x=5; names=[]; counts=Map();   int x=5; is a build error
 F4 name:value  gives a value when building or cloning
 F5 types start with a capital letter, functions and variables are snake_case, constants are UPPER_CASE. never abbreviate
 
@@ -83,7 +83,7 @@ S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
 S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), Chan until closed
 S4 while(c){...}       repeat. while(true){...}: until break or return
 S5 break;   return value;
-S6 test f(args)==value;   or   test{...}  whose last statement is a bool. after the function in the same file
+S6 test f(args)==value;   or   test{x=f(1); x==2;}  whose last statement is a bool. at the end of the file, behind the last } of the function, struct or enum
 
 ## Wrong access and failure
 E1 index out of range, use of null or of an ended object, integer / 0, a false where: the program stops there
@@ -95,7 +95,8 @@ E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as
 E5 ignoring a Result = build error
 
 ## Text
-T1 "s"  plain.  $"{name}: {count}"  the only way to build text from values. {{ }} are literal braces
+T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
+   every value has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. {s,-10} {n,6} pad
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
 

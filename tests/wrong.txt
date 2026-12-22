@@ -1,6 +1,6 @@
 === write x.length()
 int main(){ return list.length([1]); }
-=== string has no function push, but there is list.push
+=== string has no function push: length, chars, bytes
 int main(){ s="a"; s.push("b"); return 0; }
 === hit belongs to Enemy: write x.hit(...)
 int main(){ hit(Enemy(hp:1)); return 0; }
@@ -224,3 +224,181 @@ int main(){ p=foreign.pointer([1]); return 0; }
 int main(){ c=Shape.Circle(5); return 0; }
 --- Shape.fractal
 enum Shape{Circle(int radius)}
+=== a variable is written without a type: x=...;
+int main(){
+m=Map(); m.put("a","x");
+int x=5;
+return 0; }
+=== a variable is written without a type: x=...;
+int main(){
+m=Map(); m.put("a","x");
+Map<string,int> x=Map();
+return 0; }
+=== write m=Map(); what goes in says the types
+int main(){
+m=Map(); m.put("a","x");
+x=Map<string,int>();
+return 0; }
+=== write !x
+int main(){
+m=Map(); m.put("a","x");
+x=not false;
+return 0; }
+=== write &&
+int main(){
+m=Map(); m.put("a","x");
+if(5>3 and 2>1){}
+return 0; }
+=== write null
+int main(){
+m=Map(); m.put("a","x");
+x=None;
+return 0; }
+=== a block always has { }: if(...){...}
+int main(){
+m=Map(); m.put("a","x");
+if(true) io.print("a");
+return 0; }
+=== write if(...){...}
+int main(){
+m=Map(); m.put("a","x");
+if 5>3 {}
+return 0; }
+=== there is no continue
+int main(){
+m=Map(); m.put("a","x");
+while(true){ continue; }
+return 0; }
+=== there is no do
+int main(){
+m=Map(); m.put("a","x");
+do{ }while(true);
+return 0; }
+=== there are no exceptions: return Err(e);
+int main(){
+m=Map(); m.put("a","x");
+throw 5;
+return 0; }
+=== without new
+int main(){
+m=Map(); m.put("a","x");
+x=new Set();
+return 0; }
+=== no casts
+int main(){
+m=Map(); m.put("a","x");
+x=(float)5;
+return 0; }
+=== write match(x)
+int main(){
+m=Map(); m.put("a","x");
+switch(5){ }
+return 0; }
+=== write else if(...){...}
+int main(){
+m=Map(); m.put("a","x");
+x=1; if(x==1){}elif(x==2){}
+return 0; }
+=== write a..b
+int main(){
+m=Map(); m.put("a","x");
+x=[i for i in range(10)];
+return 0; }
+=== write xs[a..b]
+int main(){
+m=Map(); m.put("a","x");
+x=[1,2,3]; y=x[1:2];
+return 0; }
+=== write math.power(x,n)
+int main(){
+m=Map(); m.put("a","x");
+x=5; x=x**2;
+return 0; }
+=== ' is not used in Fractal: bits.and(a,b)
+int main(){
+m=Map(); m.put("a","x");
+x=5; x=x&1;
+return 0; }
+=== write x.length()
+int main(){
+m=Map(); m.put("a","x");
+x=len("abc");
+return 0; }
+=== write xs.contains(x)
+int main(){
+m=Map(); m.put("a","x");
+x="a" in m;
+return 0; }
+=== length is a function: write .length()
+int main(){
+m=Map(); m.put("a","x");
+x="abc".length;
+return 0; }
+=== write [f(x) for x in xs if c]
+int main(){
+m=Map(); m.put("a","x");
+x=[1,2].map(f);
+return 0; }
+=== elements are counted from the front: xs[xs.length()-1]
+int main(){
+m=Map(); m.put("a","x");
+x=[1,2]; y=x[-1];
+return 0; }
+=== write $"..." to put x into the text
+int main(){
+m=Map(); m.put("a","x");
+x=5; io.print("x is {x}");
+return 0; }
+=== write io.print($"{x}")
+int main(){
+m=Map(); m.put("a","x");
+io.print(5);
+return 0; }
+=== write a.concatenate(b)
+int main(){
+m=Map(); m.put("a","x");
+x=[1]+[2];
+return 0; }
+=== this is a Result: match(r)
+int main(){
+m=Map(); m.put("a","x");
+x=io.read_line(); y=x.length();
+return 0; }
+=== split takes 1 values but got 0
+int main(){
+m=Map(); m.put("a","x");
+x="a,b".split();
+return 0; }
+=== nothing says yet what this is
+int main(){
+m=Map(); m.put("a","x");
+x=[]; if(x.length()>0){ y=x[0]*x[0]; }
+return 0; }
+=== tests stand at the end of the file, after the last } of Box
+int main(){ return 0; }
+--- Box.fractal
+struct Box{
+int x;
+test 1==1;
+}
+=== State belongs to Enemy: write Enemy.State.Idle
+int main(){ x=State.Idle; return 0; }
+--- Enemy.fractal
+struct Enemy{ enum State{Idle,Run} State state; }
+==? FAIL main.fractal:2: 2 == 3 is false
+int main(){ return 0; }
+test 1+1==3;
+==? FAIL main.fractal:2: Box(size:1,name:"a\"b") == Box(size:1,name:null) is false
+int main(){ return 0; }
+test Box(size:1,name:"a\"b")==Box(size:1);
+--- Box.fractal
+struct Box{ int size; string name; }
+==? FAIL main.fractal:4: xs.contains(5) is false
+int main(){ return 0; }
+test{
+xs=[1,2];
+xs.length()==2&&xs.contains(5)&&xs[0]==9;
+}
+==? FAIL main.fractal:2: null == {"a":[1]} is false
+int main(){ return 0; }
+test{ m=Map(); m.put("a",[1]); x=m; x=null; x==m; }
