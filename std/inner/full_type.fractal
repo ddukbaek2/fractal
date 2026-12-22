@@ -1,0 +1,12 @@
+string full_type(string type,bool is_text){
+if(type==null){
+if(is_text){
+return "text/plain; charset=utf-8";
+}
+return "application/octet-stream";
+}
+if(is_text&&type.starts("text/")&&!type.contains("charset")){
+return inner.one_line($"{type}; charset=utf-8");
+}
+return inner.one_line(type);
+}

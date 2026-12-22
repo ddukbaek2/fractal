@@ -1,0 +1,29 @@
+u8[] hex(string text){
+bytes="".bytes();
+for(word in text.split(" ")){
+bytes.push(inner.hex_value(word.bytes()[0])*16+inner.hex_value(word.bytes()[1]));
+}
+return bytes;
+}
+test inner.http_date(date.from_unix(784111777))=="Sun, 06 Nov 1994 08:49:37 GMT"&&inner.http_date(date.at(2028,2,29))=="Tue, 29 Feb 2028 00:00:00 GMT";
+test inner.words(" a\tb  c ")==["a","b","c"]&&inner.words("")==[];
+test [inner.chunk_size(line.bytes()) for line in ["0","a","1F;x=y","10 ","","g","1g",";","1234567890123"]]==[0,10,31,16,null,null,null,null,null];
+test{question=hex("61 62 01 00 00 01 00 00 00 00 00 00 01 61 01 62 00 00 01 00 01");
+head="61 62 81 80 00 01 00 03 00 00 00 00 01 61 01 62 00 00 01 00 01";
+alias="c0 0c 00 05 00 01 00 00 00 05 00 04 01 63 c0 0e";
+first="c0 0c 00 01 00 01 00 00 00 05 00 04 0a 00 00 01";
+second="01 61 01 62 00 00 01 00 01 00 00 00 05 00 04 ff fe fd fc";
+six="c0 0c 00 1c 00 01 00 00 00 05 00 10 20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01";
+inner.names_answer(hex($"{head} {alias} {first} {second}"),question,1)==["10.0.0.1","255.254.253.252"]
+&&inner.names_answer(hex($"{head} {six}"),question,28)==["2001:db8:0:0:0:0:0:1"]
+&&inner.names_answer(hex($"{head} {first}")[0..30],question,1)==[]
+&&inner.names_answer(hex($"63 {head[3..]}"),question,1)==null
+&&inner.names_answer(hex(head.replace("81 80","81 83")),question,1)==[]
+&&inner.names_answer(hex(head.replace("81 80","81 82")),question,1)==null;}
+test{text="";
+from_curl="HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nlocation: /b\r\n\r\nHTTP/2 200 \r\nSet-Cookie: a=1\r\nset-cookie: b=2\r\nX-A: 1\r\nx-a: 2\r\ncontent-type: text/html\r\n\r\nHTTP/ is a name";
+match(inner.response_in(from_curl.bytes())){
+Ok(r){text=$"{r}";}
+Err(e){text=$"{e}";}
+}
+text=="Response(status:200,type:\"text/html\",headers:{\"set-cookie\":\"a=1\\nb=2\",\"x-a\":\"1, 2\",\"content-type\":\"text/html\"},body:\"HTTP/ is a name\",bytes:null)";}

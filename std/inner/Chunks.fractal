@@ -1,0 +1,56 @@
+struct Chunks{
+u8[] content;
+int place;
+int read(u8[] source,int limit){
+while(true){
+end=this.line_end(source);
+if(end==null){
+return 100;
+}
+size=inner.chunk_size(source[this.place..end]);
+if(size==null){
+return 400;
+}
+if(size+this.content.length()>limit){
+return 413;
+}
+if(size==0){
+return this.read_end(source,end+2);
+}
+if(source.length()<end+2+size+2){
+return 100;
+}
+for(byte in source[end+2..end+2+size]){
+this.content.push(byte);
+}
+if(source[end+2+size]!=13||source[end+3+size]!=10){
+return 400;
+}
+this.place=end+size+4;
+}
+}
+int line_end(u8[] source){
+for(i in this.place+1..source.length()){
+if(source[i]==10&&source[i-1]==13){
+return i-1;
+}
+}
+return null;
+}
+int read_end(u8[] source,int start){
+before=this.place;
+this.place=start;
+while(true){
+end=this.line_end(source);
+if(end==null){
+this.place=before;
+return 100;
+}
+last=end==this.place;
+this.place=end+2;
+if(last){
+return 200;
+}
+}
+}
+}

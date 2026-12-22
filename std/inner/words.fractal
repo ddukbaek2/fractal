@@ -1,0 +1,3 @@
+string[] words(string line){
+return [word for word in line.replace("\t"," ").split(" ") if word!=""];
+}

@@ -1,0 +1,132 @@
+struct Request{
+string method;
+string url;
+string type;
+Map<string,string> headers;
+string body;
+u8[] bytes;
+Duration timeout;
+Channel<u8> socket;
+bool last;
+string path(){
+return http.decode(this.url.split("?")[0]);
+}
+Map<string,string> query(){
+values=Map();
+mark=this.url.find("?");
+if(mark!=null){
+for(pair in this.url[mark+1..].replace("+"," ").split("&")){
+middle=pair.find("=");
+if(middle!=null){
+values.put(http.decode(pair[0..middle]),http.decode(pair[middle+1..]));
+}else if(pair!=""){
+values.put(http.decode(pair),"");
+}
+}
+}
+return values;
+}
+void answer(Response response){
+status=response.status;
+if(status==null){
+status=200;
+}
+lines=[$"HTTP/1.1 {status} {inner.reason(status)}",$"date: {inner.http_date(date.now().utc())}"];
+size=0;
+if(response.bytes!=null){
+size=response.bytes.length();
+}else if(response.body!=null){
+size=response.body.length();
+}
+if(status>=200&&status!=204&&status!=304){
+lines.push($"content-length: {size}");
+}
+if(response.type!=null||size>0){
+lines.push($"content-type: {inner.full_type(response.type,response.bytes==null)}");
+}
+if(response.headers!=null){
+for(name in response.headers){
+if(!["content-length","content-type","connection","date","transfer-encoding"].contains(name.lower())){
+lines.push(inner.one_line($"{name}: {response.headers.get(name)}"));
+}
+}
+}
+if(this.last){
+lines.push("connection: close");
+}
+head=$"{lines.join("\r\n")}\r\n\r\n";
+if(this.method=="HEAD"||size==0||status==204||status==304){
+inner.reply(this.socket,head);
+}else if(response.bytes!=null){
+inner.reply(this.socket,head);
+inner.reply_bytes(this.socket,response.bytes);
+}else{
+inner.reply(this.socket,$"{head}{response.body}");
+}
+if(this.last){
+inner.finish(this.socket);
+}
+inner.answer(this.socket);
+}
+Result<Response,IoError> send(){
+seconds=300.0;
+if(this.timeout!=null){
+seconds=this.timeout.seconds();
+}
+options=["silent","show-error","include","location","globoff","suppress-connect-headers","connect-timeout = 30",$"max-time = {seconds:F3}","proto = \"=http,https\"",$"url = {inner.quoted(this.url)}"];
+sends=this.body!=null||this.bytes!=null;
+if(this.method=="HEAD"){
+options.push("head");
+}else if(this.method!=null&&!(this.method=="GET"&&!sends)&&!(this.method=="POST"&&sends)){
+options.push($"request = {inner.quoted(this.method)}");
+}
+if(sends||this.type!=null){
+options.push($"header = {inner.quoted($"content-type: {inner.full_type(this.type,this.bytes==null)}")}");
+}
+if(this.headers!=null){
+for(name in this.headers){
+if(name.lower()!="content-type"||this.type==null){
+options.push($"header = {inner.quoted($"{name}: {this.headers.get(name)}")}");
+}
+}
+}
+place=null;
+if(this.bytes!=null||(sends&&this.body.length()>10000)){
+place=inner.temporary();
+if(this.bytes!=null){
+try file.write_bytes(place,this.bytes);
+}else{
+try file.write(place,this.body);
+}
+options.push($"data-binary = {inner.quoted($"@{place}")}");
+}else if(sends){
+options.push($"data-raw = {inner.quoted(this.body)}");
+}
+came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"));
+wrong=null;
+if(came==null){
+wrong=inner.io_error();
+}
+if(place!=null){
+match(file.delete(place)){
+Ok(gone){}
+Err(e){}
+}
+}
+if(wrong!=null){
+if(wrong==IoError.NotFound){
+wrong=IoError.Other(message:"http needs the program curl, and it is not installed");
+}
+return Err(wrong);
+}
+size=came.i64_le(8);
+if(came.i64_le(0)!=0){
+said=came[16+size..].text();
+if(said==null){
+said="curl failed";
+}
+return Err(IoError.Other(message:said.trim()));
+}
+return inner.response_in(came[16..16+size]);
+}
+}

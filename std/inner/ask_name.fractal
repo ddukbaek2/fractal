@@ -1,0 +1,30 @@
+string[] ask_name(string[] servers,string name,int kind){
+question=random.secret(2);
+for(byte in [1,0,0,1,0,0,0,0,0,0]){
+question.push(byte);
+}
+for(part in name.split(".")){
+if(part.length()>63||part.length()==0){
+return [];
+}
+question.push(part.length());
+for(byte in part.bytes()){
+question.push(byte);
+}
+}
+for(byte in [0,0,kind,0,1]){
+question.push(byte);
+}
+for(round in 0..2){
+for(server in servers){
+answer=inner.ask(server,53,question,3000);
+if(answer!=null){
+found=inner.names_answer(answer,question,kind);
+if(found!=null){
+return found;
+}
+}
+}
+}
+return [];
+}

@@ -1,0 +1,188 @@
+struct Client{
+Channel<u8> socket;
+u8[] waiting;
+int looked;
+int needs;
+bool told;
+inner.Chunks chunks;
+int asked;
+bool part;
+bool done;
+bool gone;
+int left;
+Time since;
+bool broken;
+void read(){
+got=inner.receive(this.socket,0);
+if(got==null){
+this.end();
+}else if(got.length()==0){
+this.gone=true;
+}else if(!this.done){
+this.since=time.now();
+this.part=false;
+for(byte in got){
+this.waiting.push(byte);
+}
+}
+}
+void end(){
+this.broken=true;
+inner.shut(this.socket);
+}
+int patience(){
+open=inner.answered(this.socket)<this.asked;
+if(open&&inner.users(this.socket)==1){
+return 0;
+}
+if(!this.gone&&(this.waiting.length()==0||this.part)){
+return 1000;
+}
+if(open){
+return 10;
+}
+return 0;
+}
+Request go_on(int limit){
+if(this.broken){
+return null;
+}
+if(inner.answered(this.socket)<this.asked){
+if(inner.users(this.socket)>1){
+if(this.waiting.length()>limit+65536){
+this.end();
+}
+return null;
+}
+this.refuse(500,"the program did not answer this request");
+}
+rest=inner.left(this.socket);
+if(rest>0){
+if(rest!=this.left){
+this.left=rest;
+this.since=time.now();
+}else if(this.since.elapsed().seconds()>60.0){
+this.end();
+}
+return null;
+}
+if(!this.done&&this.waiting.length()>0){
+request=this.take(limit);
+if(request!=null){
+this.asked=this.asked+1;
+this.done=request.last;
+return request;
+}
+this.part=true;
+}
+most=60.0;
+if(this.done){
+most=2.0;
+}
+if(this.gone||this.since.elapsed().seconds()>most){
+this.end();
+}
+return null;
+}
+void refuse(int status,string why){
+this.asked=inner.answered(this.socket)+1;
+this.done=true;
+this.waiting=[];
+this.since=time.now();
+Request(method:"GET",socket:this.socket,last:true).answer(Response(status:status,body:$"{why}\n"));
+}
+int head_end(){
+for(i in math.maximum(this.looked,3)..this.waiting.length()){
+if(this.waiting[i]==10&&this.waiting[i-1]==13&&this.waiting[i-2]==10&&this.waiting[i-3]==13){
+this.looked=i;
+return i+1;
+}
+}
+this.looked=this.waiting.length();
+return null;
+}
+Request take(int limit){
+if(this.needs!=null&&this.waiting.length()<this.needs){
+return null;
+}
+end=this.head_end();
+if(end==null||end>65536){
+if(this.waiting.length()>65536){
+this.refuse(431,"the headers are too long");
+}
+return null;
+}
+head=this.waiting[0..end-4].text();
+if(head==null){
+this.refuse(400,"the headers are not text");
+return null;
+}
+lines=head.split("\r\n");
+first=lines[0].split(" ");
+fields=inner.header_fields(lines[1..]);
+if(first.length()!=3||!first[2].starts("HTTP/1.")||fields==null){
+this.refuse(400,"this is not HTTP");
+return null;
+}
+stop=end;
+content=null;
+coding=fields.get("transfer-encoding");
+length=fields.get("content-length");
+if(coding!=null){
+if(coding.lower()!="chunked"||length!=null){
+this.refuse(400,"this length is not clear");
+return null;
+}
+if(this.chunks==null){
+this.chunks=inner.Chunks(content:[],place:end);
+}
+state=this.chunks.read(this.waiting,limit);
+if(state!=200){
+if(state!=100){
+this.refuse(state,"this body cannot be read");
+}else{
+this.welcome(fields);
+}
+return null;
+}
+stop=this.chunks.place;
+content=this.chunks.content;
+}else if(length!=null){
+size=length.parse_int();
+if(size==null||size<0||length.starts("+")){
+this.refuse(400,"this length is not clear");
+return null;
+}
+if(size>limit){
+this.refuse(413,"the body is too long");
+return null;
+}
+stop=end+size;
+if(this.waiting.length()<stop){
+this.needs=stop;
+this.welcome(fields);
+return null;
+}
+content=this.waiting[end..stop];
+}
+this.waiting=this.waiting[stop..];
+this.looked=0;
+this.needs=null;
+this.told=null;
+this.chunks=null;
+request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields,socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")));
+if(content!=null){
+request.body=content.text();
+if(request.body==null){
+request.bytes=content;
+}
+}
+return request;
+}
+void welcome(Map<string,string> fields){
+if(this.told==null&&fields.contains("expect")){
+inner.send(this.socket,"HTTP/1.1 100 Continue\r\n\r\n");
+this.told=true;
+}
+}
+}

@@ -1,0 +1,22 @@
+int chunk_size(u8[] line){
+size=0;
+digits=0;
+for(byte in line){
+value=inner.hex_value(byte);
+if(value==null){
+if(digits>0&&(byte==59||byte==32)){
+return size;
+}
+return null;
+}
+digits=digits+1;
+if(digits>12){
+return null;
+}
+size=size*16+value;
+}
+if(digits==0){
+return null;
+}
+return size;
+}

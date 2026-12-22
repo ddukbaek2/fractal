@@ -1,0 +1,12 @@
+int hex_value(int byte){
+if(byte>=48&&byte<=57){
+return byte-48;
+}
+if(byte>=65&&byte<=70){
+return byte-55;
+}
+if(byte>=97&&byte<=102){
+return byte-87;
+}
+return null;
+}

@@ -160,7 +160,7 @@ static char *full_name(Def *d) {
 static char *last_part(char *path) { char *dot = strrchr(path, '.'); return dot ? dot + 1 : path; }
 static Type *type_of(File *f, Node *n);
 static void resolve_type(Def *d);
-static bool hidden(File *from, const char *name) { return !from->lib && !strncmp(name, "inner.", 6); } /* helpers of the library itself */
+static bool hidden(File *from, const char *name) { return !from->lib && !strncmp(name, "inner.", 6) && !getenv("FRACTAL_LIBRARY"); } /* helpers of the library itself */
 static bool is_type(Def *d) { return d->k == D_STRUCT || d->k == D_ENUM; }
 static bool from_foreign(Def *d, const char *name) { /* a copy of foreign.Library or foreign.CStruct */
   for (int i = 0; d && d->origin && i < d->nfrom; i++) if (d->origin[i] && ((d->origin[i]->f->lib && eq(d->origin[i]->name, name)) || from_foreign(d->origin[i], name))) return true;
@@ -582,6 +582,17 @@ static Inst *instance(Def *d, Type **pt, Type **e, bool chooses) { /* write.c gi
   ADD(met, nmet, n);
   return n;
 }
+static bool asks_null(Node *n, const char *name) { /* somewhere in n there is name==null or name!=null */
+  if (!n) return false;
+  if (n->k == N_BIN && n->a && n->b && ((n->a->k == N_NAME && n->b->k == N_NULL && eq(n->a->s, name)) || (n->b->k == N_NAME && n->a->k == N_NULL && eq(n->b->s, name)))) return true;
+  for (int i = 0; i < n->n && n->kids; i++) if (asks_null(n->kids[i], name)) return true;
+  return asks_null(n->a, name) || asks_null(n->b, name) || asks_null(n->c, name) || asks_null(n->d, name);
+}
+static bool takes_null(Def *d, int i) { /* a function of the library takes null only where it looks for it */
+  Field *f = &d->fields[i];
+  if (!f->asks) f->asks = asks_null(d->body, f->name) ? 2 : 1;
+  return f->asks == 2;
+}
 static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   int hidden_ = d->outer ? 1 : 0;
   Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
@@ -595,7 +606,7 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
     Type *w = parameter(d, copy, i);
     env = keep_env;
     Type *t = real(n->kids[i]->t);
-    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE && w->k != T_OPEN) t = real(used(&n->kids[i]));
+    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE && w->k != T_OPEN && !((!hidden_ || i) && takes_null(d, i))) t = real(used(&n->kids[i]));
     pt[i] = w;
     if (real(w)->k != T_OPEN && !equal_type(t, w) && adapts(t, w)) pt[i] = t;
     else keep(n->kids[i], &pt[i], d->fields[i].name);
@@ -845,8 +856,12 @@ static void other_name(Node *n, char *space) { /* functions that other languages
     {"popen", "write process.run(\"git\",[\"status\"])"}, {"Popen", "write process.run(\"git\",[\"status\"])"}, {"system", "write process.run(\"git\",[\"status\"])"}, {"exec", "write process.run(\"git\",[\"status\"])"}, {"execSync", "write process.run(\"git\",[\"status\"])"}, {"check_output", "write process.run(\"git\",[\"status\"])"},
     {"getenv", "write io.environment(name)"}, {"getEnv", "write io.environment(name)"}, {"listdir", "write file.list(folder)"}, {"readdir", "write file.list(folder)"}, {"open", "write file.read(path) or file.write(path,text)"}, {"readFile", "write file.read(path)"}, {"readFileSync", "write file.read(path)"}, {"read_text", "write file.read(path)"}, {"ReadAllText", "write file.read(path)"}, {"writeFile", "write file.write(path,text)"}, {"writeFileSync", "write file.write(path,text)"}, {"write_text", "write file.write(path,text)"}, {"WriteAllText", "write file.write(path,text)"},
     {"mkdir", "file.write makes the folders it needs"}, {"makedirs", "file.write makes the folders it needs"}, {"exit", "return the number from main"},
+    {"post", "write Request(method:\"POST\",url:url,type:\"application/json\",body:x.json()).send()"}, {"put", "write Request(method:\"PUT\",url:url,body:text).send()"}, {"patch", "write Request(method:\"PATCH\",url:url,body:text).send()"}, {"request", "write Request(method:\"POST\",url:url,body:text).send()"}, {"fetch", "write http.get(url), or Request(method:\"POST\",url:url,body:text).send()"}, {"urlopen", "write http.get(url)"}, {"createServer", "write server=try http.listen(8080); and then request=server.next();"}, {"ListenAndServe", "write server=try http.listen(8080); and then request=server.next();"}, {"serve", "write server=try http.listen(8080); and then request=server.next();"},
+    {"urlencode", "write http.encode(text)"}, {"quote", "write http.encode(text)"}, {"encodeURIComponent", "write http.encode(text)"}, {"decodeURIComponent", "write http.decode(text)"}, {"unquote", "write http.decode(text)"}, {"socket", "write net.connect(host,port) or net.listen(port)"}, {"create_connection", "write net.connect(host,port)"},
+    {"slice", "write xs[1..3] or xs[1..]"}, {"substring", "write s[1..3] or s[1..]"}, {"substr", "write s[1..3] or s[1..]"}, {"Substring", "write s[1..3] or s[1..]"}, {"subarray", "write xs[1..3]"}, {"to_float", "an int goes where a float is needed: write x*1.0 if it must be one"}, {"toFloat", "an int goes where a float is needed: write x*1.0 if it must be one"},
     {"today", "write date.now()"}, {"utcnow", "write date.now().utc()"}, {"strftime", "write date.text() or $\"{date.year}-{date.month:D2}\""}, {"strptime", "write date.parse(text)"}, {"isoformat", "write date.text()"}, {"toISOString", "write date.text()"}, {"timestamp", "write date.unix()"}, {"getTime", "write date.unix()"}, {"fromtimestamp", "write date.from_unix(seconds)"}};
   char *last = space ? strrchr(space, '.') ? strrchr(space, '.') + 1 : space : "";
+  if (eq(n->s, "delete") && eq(last, "http")) fail(F, n->at, "write Request(method:\"DELETE\",url:url).send()");
   if (eq(n->s, "parse") && space) {
     if (eq(last, "int") || eq(last, "float")) fail(F, n->at, "write text.parse_%s()", last);
     if (!eq(last, "Date") && !eq(last, "date") && !eq(last, "datetime")) fail(F, n->at, "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known");
@@ -1042,6 +1057,7 @@ static Type *check_(Node *n) {
     if (written && written->k == D_STRUCT && field_of(written, n->s)) fail(F, n->at, "%s is a field: write this.%s", n->s, n->s);
     habit(F, n->at, n->s);
     if (*names_in(n->s)) fail(F, n->at, "%s has%s", n->s, names_in(n->s));
+    for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, n->s)) fail(F, n->at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", n->s, n->s);
     fail(F, n->at, "%s has no value yet", n->s);
   }
   case N_INTERP:

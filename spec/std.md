@@ -1,4 +1,4 @@
-# Fractal std 0.0.31
+# Fractal std 0.0.32
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -53,6 +53,23 @@ Result<Finished,IoError> run_with(program,arguments,folder,input)   folder where
 Finished: int code   string output   string errors
 every argument arrives as it is: never quote. there is no shell: for pipes and * write process.run("sh",["-c",line])
 Platform platform()   enum Platform{Windows,Linux,Mac}
+
+## http   (https too: it uses the program curl of the system)
+Result<Response,IoError> get(url)   for the rest build a Request: Request(method:"POST",url:url,type:"application/json",body:order.json()).send()
+Request: string method url type body   u8[] bytes (instead of body)   Map<string,string> headers   Duration timeout (5 minutes when left out)
+Response: int status   string type   Map<string,string> headers (names in lower case)   string body, or null when it is not text   u8[] bytes, then
+a status like 404 is Ok too: look at status. redirects are followed
+Result<Server,IoError> listen(port) (for this computer) listen_public(port) (for others too)
+Server: Request next() waits for one   int port   int body_limit (64 MB)     a Request that came can: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
+server=try http.listen(8080);
+while(true){request=server.next();
+if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
+Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);   string encode(text) decode(text): %20 in a url
+
+## net   (TCP)
+Result<Connection,IoError> connect(host,port)   Result<Listener,IoError> listen(port) listen_public(port), as in http. port 0: any free one
+Listener: int port   Result<Connection,IoError> accept() waits for one   close()
+Connection: Result<bool,IoError> send(text) send_bytes(bytes)   Result<string,IoError> read_line() (without \n, IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end   string address()   close(), also done when it ends
 
 ## time
 Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)

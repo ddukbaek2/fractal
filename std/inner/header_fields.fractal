@@ -1,0 +1,26 @@
+Map<string,string> header_fields(string[] lines){
+fields=Map();
+for(line in lines){
+middle=line.find(":");
+if(middle==null||middle==0){
+return null;
+}
+name=line[0..middle].lower();
+if(name.contains(" ")||name.contains("\t")){
+return null;
+}
+value=line[middle+1..].trim();
+before=fields.get(name);
+if(before!=null){
+between=", ";
+if(name=="set-cookie"){
+between="\n";
+}else if(name=="cookie"){
+between="; ";
+}
+value=$"{before}{between}{value}";
+}
+fields.put(name,value);
+}
+return fields;
+}

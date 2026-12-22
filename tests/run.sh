@@ -5,6 +5,8 @@ fractal="${1:-bin}/fractal"
 bad=0
 for mode in "" --release; do
   for project in tests/*/; do
+    unset FRACTAL_LIBRARY
+    [ "$project" = tests/inside/ ] && export FRACTAL_LIBRARY=1 # what the library keeps for itself
     case "$project $(uname -s)" in tests/windows/*MINGW*|tests/windows/*MSYS*) ;; tests/windows/*) continue ;; esac
     out=$("$fractal" test "$project" $mode 2>&1) || { bad=1; echo "FAILED $project $mode"; }
     echo "$project $mode: $out"
@@ -14,6 +16,8 @@ done
 clang=.toolchain/llvm/bin/clang
 "$clang" --version > /dev/null 2>&1 || clang=clang
 for project in tests/*/; do
+  unset FRACTAL_LIBRARY
+  [ "$project" = tests/inside/ ] && export FRACTAL_LIBRARY=1
   "$fractal" test "$project" --keep-c > /dev/null 2>&1 || continue
   c="${project}build/$(basename "$project")-test.c"
   for system in x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-linux-gnu aarch64-linux-gnu "x86_64-linux-gnu -DFOREIGN" x86_64-apple-macos13 arm64-apple-macos13; do
@@ -23,6 +27,7 @@ for project in tests/*/; do
   rm -f "$c"
 done
 echo "all systems checked"
+unset FRACTAL_LIBRARY
 # tests/wrong.txt: "=== what is expected in the output" ("==? " when its tests are run), then the files of a small project, each after "--- name"
 dir=$(mktemp -d) && count=0
 check() {

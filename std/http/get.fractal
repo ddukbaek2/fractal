@@ -1,0 +1,3 @@
+Result<Response,IoError> get(string url){
+return Request(url:url).send();
+}

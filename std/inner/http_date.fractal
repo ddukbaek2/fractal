@@ -1,0 +1,5 @@
+string http_date(Date moment){
+day=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][moment.weekday()-1];
+month=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][moment.month-1];
+return $"{day}, {moment.day:D2} {month} {moment.year:D4} {moment.hour:D2}:{moment.minute:D2}:{moment.second:D2} GMT";
+}

@@ -1,0 +1,43 @@
+string[] look_up(string host){
+match(file.read("/etc/hosts")){
+Ok(text){
+for(line in text.lines()){
+words=inner.words(line.split("#")[0]);
+if(words.length()>1&&words[1..].contains(host)){
+return [words[0]];
+}
+}
+}
+Err(e){}
+}
+servers=[];
+names=[];
+match(file.read("/etc/resolv.conf")){
+Ok(text){
+for(line in text.lines()){
+words=inner.words(line);
+if(words.length()>1&&words[0]=="nameserver"){
+servers.push(words[1]);
+}
+if(words.length()>1&&words[0]=="search"&&!host.contains(".")){
+names=[$"{host}.{ending}" for ending in words[1..]];
+}
+}
+}
+Err(e){}
+}
+if(servers.length()==0){
+servers.push("127.0.0.1");
+}
+names.push(host);
+for(name in names){
+found=[];
+for(kind in [1,28]){
+found=found.concatenate(inner.ask_name(servers,name,kind));
+}
+if(found.length()>0){
+return found;
+}
+}
+return [];
+}

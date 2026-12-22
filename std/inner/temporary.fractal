@@ -1,0 +1,11 @@
+string temporary(){
+folder="/tmp";
+for(name in ["TMPDIR","TEMP","TMP"]){
+value=io.environment(name);
+if(value!=null&&value!=""){
+folder=value;
+break;
+}
+}
+return $"{folder}/fractal_{[$"{byte:x2}" for byte in random.secret(12)].join("")}";
+}

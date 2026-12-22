@@ -1,0 +1,42 @@
+Result<Response,IoError> response_in(u8[] all){
+start=0;
+while(true){
+end=null;
+for(i in start+3..all.length()){
+if(all[i]==10&&all[i-1]==13&&all[i-2]==10&&all[i-3]==13){
+end=i+1;
+break;
+}
+}
+if(end==null){
+return Err(IoError.Other(message:"this answer is not HTTP"));
+}
+head=all[start..end-4].text();
+if(head==null){
+return Err(IoError.Other(message:"the headers of this answer are not text"));
+}
+lines=head.split("\r\n");
+words=inner.words(lines[0]);
+status=null;
+if(words.length()>1&&words[0].starts("HTTP/")){
+status=words[1].parse_int();
+}
+if(status==null){
+return Err(IoError.Other(message:"this answer is not HTTP"));
+}
+more=all.length()>=end+5&&all[end..end+5].text()=="HTTP/";
+if(more&&(status<200||(status>=300&&status<400))){
+start=end;
+}else{
+fields=inner.header_fields(lines[1..]);
+if(fields==null){
+fields=Map();
+}
+response=Response(status:status,type:fields.get("content-type"),headers:fields,body:all[end..].text());
+if(response.body==null){
+response.bytes=all[end..];
+}
+return Ok(response);
+}
+}
+}

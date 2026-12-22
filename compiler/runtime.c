@@ -2130,7 +2130,12 @@ static void rt_eprint(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(2, s.p, s.n);
 
 /* ---------- input, files, time ---------- */
 static LOCAL i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else */
-static str rt_error_text(void) { char *s = rt_top; sb_put("system error ", 13); sb_int(rt_error_code, 0, 0); return sb_end(s); }
+#ifdef TASKS
+static str rt_net_text(i64 e);
+#else
+#define rt_net_text(e) ((str){0})
+#endif
+static str rt_error_text(void) { str known = rt_net_text(rt_error_code); if (known.p) return known; char *s = rt_top; sb_put("system error ", 13); sb_int(rt_error_code, 0, 0); return sb_end(s); }
 #if defined(_WIN32)
 typedef unsigned short wide;
 static wide *os_wide(str s) { /* a text for the system, on the text stack, ends with 0 */
@@ -2255,6 +2260,7 @@ static int __stdcall rt_trouble(u32 ***e) {
   static const char m[] = "program: stopped: too many nested calls\n";
   u32 done;
   if (**(u32 **)e != 0xC00000FD) return 0;
+  if (rt_outn && !os_tty(1)) WriteFile(os_stream(1), rt_out, (u32)rt_outn, &done, 0); /* there is little room here for more */
   WriteFile(os_stream(2), m, sizeof m - 1, &done, 0);
   ExitProcess(101);
   return 0;
@@ -2324,7 +2330,14 @@ static void os_quiet(int fd) { os_control(fd, 4, 04000); os_call(SYS_SIGMASK, 0,
 static void os_loud(void) { i64 now[2] = {0}; os_call(SYS_SIGWAIT, (i64)&os_broken, 0, (i64)now, 8, 0, 0); os_call(SYS_SIGMASK, 2, (i64)&os_signals, 0, 8, 0, 0); }
 /* a stack that is as large on every machine */
 char *rt_stack(void) {
-  char *top = os_stack(1ull << 30);
+  u64 about[16] = {0}, most = 1ull << 30; /* a quarter of the memory: the program says that it is used up before the system ends it */
+#if defined(__x86_64__)
+  os_call(99, (i64)about, 0, 0, 0, 0, 0);
+#else
+  os_call(179, (i64)about, 0, 0, 0, 0, 0);
+#endif
+  about[4] = about[4] * (u32)about[13] / 4 & ~0xFFFFull;
+  char *top = os_stack(about[4] > 1 << 24 && about[4] < most ? about[4] : most);
   if (!top) for (;;) os_exit(101);
 #if defined(TASKS) && !defined(FOREIGN)
   char *tls = rt_tls(top);
@@ -2337,7 +2350,7 @@ char *rt_stack(void) {
 #endif
   return top;
 }
-static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; os_write(2, m, sizeof m - 1); os_exit(101); }
+static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; rt_flush_(); os_write(2, m, sizeof m - 1); os_exit(101); }
 static void rt_watch_thread(char *other) { struct { void *p; int flags; u64 n; } alt = {other, 0, 16384}; os_call(SYS_SIGALTSTACK, (i64)&alt, 0, 0, 0, 0, 0); }
 static void rt_watch(void) { /* touching what is below the stack ends the program with a message */
   static char other[16384] __attribute__((aligned(16)));
@@ -2453,9 +2466,20 @@ static int os_pile_more(os_pile *a) { /* room for some more. 0: there is none */
 }
 static str os_other_text(str s);
 static int rt_is_text(str s) { for (i64 i = 0; i < s.n;) { i64 was = i; if (rt_next(s, &i) == 0xFFFD && !(i - was == 3 && (unsigned char)s.p[was] == 0xEF)) return 0; } return 1; }
-static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err) { /* the number it ended with, what it printed and its errors */
+static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err, int raw) { /* the number it ended with, what it printed and its errors. raw: in one list of bytes */
   rt_list *l = rt_list_new();
   char *mark = rt_top;
+  if (raw) {
+    i64 head[2] = {code, out->n};
+    rt_room(l, 1, 16 + out->n + err->n, "program");
+    rt_copy(l->p, (char *)head, 16);
+    rt_copy(l->p + 16, out->p, out->n);
+    rt_copy(l->p + 16 + out->n, err->p, err->n);
+    l->n = (char *)(u64)(16 + out->n + err->n);
+    if (out->p) os_block_end(out->p, out->room);
+    if (err->p) os_block_end(err->p, err->room);
+    return l;
+  }
   sb_int(code, 0, 0);
   str s = rt_store_text(&l->h, sb_end(mark));
   RT_ADD(str, l, s);
@@ -2524,7 +2548,7 @@ static str os_other_text(str s) { /* not UTF-8: the letters that a console of th
   rt_top = (char *)(w + n);
   return os_narrow(w, n);
 }
-static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at) { /* waits for it. null: it did not start */
+static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at, int raw) { /* waits for it. null: it did not start */
   struct { u32 size; void *a, *b, *c; u32 x[7], flags; unsigned short show, n; void *d, *in, *out, *err, *list; } start = {.size = 112, .flags = 0x100};
   struct { void *process, *thread; u32 id, of; } made;
   struct { u32 size; void *safe; int inherit; } open = {24, 0, 1};
@@ -2585,7 +2609,7 @@ static rt_list *rt_program(str program, const rt_list *arguments, str folder, st
   GetExitCodeProcess(made.process, &code);
   CloseHandle(made.process);
   rt_back();
-  return rt_ran((int)code, &out, &err);
+  return rt_ran((int)code, &out, &err, raw);
 }
 #else
 static str os_other_text(str s) { char *t = rt_top; for (i64 i = 0; i < s.n;) sb_char(rt_next(s, &i)); return sb_end(t); } /* not UTF-8: U+FFFD for what is wrong */
@@ -2595,7 +2619,7 @@ static int os_pipe(int *p) { /* neither end is one of the first three, and neith
   return 1;
 }
 static void os_shut(int *fd) { if (*fd >= 0) os_close((void *)((i64)*fd + 1)); *fd = -1; }
-static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at) { /* waits for it. null: it did not start */
+static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at, int raw) { /* waits for it. null: it did not start */
   char *mark = rt_top;
   int path = 0, p[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, *in = p, *out = p + 2, *err = p + 4, *say = p + 6; /* say: why it did not start */
   i64 n = (i64)arguments->n;
@@ -2662,7 +2686,7 @@ static rt_list *rt_program(str program, const rt_list *arguments, str folder, st
   os_shut(&say[0]);
   int how = os_wait(child);
   rt_back();
-  return rt_ran(how & 127 ? 128 + (how & 127) : how >> 8 & 255, &a[0], &a[1]);
+  return rt_ran(how & 127 ? 128 + (how & 127) : how >> 8 & 255, &a[0], &a[1], raw);
 }
 #endif
 static rt_list *rt_random_bytes(i64 n) { rt_need(n); if (!os_random(rt_top, n)) rt_stop("program", "the system gives no random numbers"); return rt_list_from(rt_top, 1, n); }
@@ -2735,7 +2759,7 @@ static int rt_file_write_bytes(str path, const rt_list *l) { return os_save(path
    changes its owner. So nothing but Tasks and Channels is ever seen by two threads, and what they are is only looked at under rt_lock.
    At most as many tasks run as there are processors. One that waits gives its place to the next one in the queue. */
 typedef struct { u32 pieces, handles; } rt_kept; /* what is left of a heap that nobody works with */
-typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Task or a Channel */
+typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Channel (0), a Task (1) or a socket (2) */
 typedef struct { rt_obj h; rt_shared *what; u32 next, prev; } rt_handle; /* the object that stands for it in a heap */
 typedef struct rt_thread {
   os_bell bell;
@@ -2929,9 +2953,11 @@ static rt_handle *rt_handle_copy(rt_handle *a, rt_copies *c, u64 skip) {
   rt_copied(c, a, o);
   return o;
 }
+static void rt_net_end(rt_shared *x);
 static void rt_let(rt_shared *x) { /* one handle less. a task that nobody can join any more is waited for */
   if (__atomic_sub_fetch(&x->count, 1, __ATOMIC_ACQ_REL)) return;
-  if (x->task) {
+  if (x->task == 2) rt_net_end(x);
+  else if (x->task) {
     rt_task *t = (rt_task *)x;
     rt_wait_for(t, t->where, "the end of the task spawned");
     rt_let_all(t->out);
@@ -3055,6 +3081,447 @@ static void rt_close_channel(rt_handle *h) {
   for (rt_thread *w = c->waiting, *next; w; w = next) { next = w->beside; rt_ready(w); }
   c->waiting = 0;
   os_unlock(&rt_lock);
+}
+
+/* ---------- network ---------- */
+/* h.task is 2. door: it waits for connections. answered: how many answers were given. ended: the other side sends nothing more.
+   rest: what the system did not take yet, from..to of it. it goes out in rt_net_ready, which only the thread that made the socket calls. last: nothing comes after it.
+   busy: how many use the number of the system now, and one more while it is open. it is given back at 0, since another connection gets the same number then */
+typedef struct { rt_shared h; i64 fd; int closed, busy, door, answered, ended, last; void *owner; char *rest; i64 from, to; } rt_socket;
+typedef struct { unsigned char b[32]; int n; } os_address; /* what the system calls a sockaddr */
+#if defined(_WIN32)
+typedef struct { i64 fd; short want, is; } os_asked;
+static struct {
+  int (__stdcall *WSAStartup)(u32, void *);
+  i64 (__stdcall *socket)(int, int, int);
+  int (__stdcall *connect)(i64, const void *, int);
+  int (__stdcall *bind)(i64, const void *, int);
+  int (__stdcall *listen)(i64, int);
+  i64 (__stdcall *accept)(i64, void *, int *);
+  int (__stdcall *send)(i64, const char *, int, int);
+  int (__stdcall *recv)(i64, char *, int, int);
+  int (__stdcall *shutdown)(i64, int);
+  int (__stdcall *closesocket)(i64);
+  int (__stdcall *ioctlsocket)(i64, u32, u32 *);
+  int (__stdcall *WSAPoll)(os_asked *, u32, int);
+  int (__stdcall *setsockopt)(i64, int, int, const void *, int);
+  int (__stdcall *getsockopt)(i64, int, int, void *, int *);
+  int (__stdcall *getsockname)(i64, void *, int *);
+  int (__stdcall *getpeername)(i64, void *, int *);
+  int (__stdcall *WSAGetLastError)(void);
+  int (__stdcall *GetAddrInfoW)(const wide *, const wide *, const void *, void **);
+  void (__stdcall *FreeAddrInfoW)(void *);
+} os_ws;
+static int os_ready_net; /* 1: it can be used */
+static void os_net(void) {
+  static const wide file[] = {'w', 's', '2', '_', '3', '2', '.', 'd', 'l', 'l', 0};
+  static const char names[] = "WSAStartup\0socket\0connect\0bind\0listen\0accept\0send\0recv\0shutdown\0closesocket\0ioctlsocket\0WSAPoll\0setsockopt\0getsockopt\0getsockname\0getpeername\0WSAGetLastError\0GetAddrInfoW\0FreeAddrInfoW\0";
+  os_lock(&rt_lock);
+  if (!os_ready_net) {
+    char data[512];
+    void *h = LoadLibraryW(file), **f = (void **)&os_ws;
+    for (const char *n = names; h && *n; n += rt_cstr(n) + 1) if (!(*f++ = GetProcAddress(h, n))) h = 0;
+    if (!h || os_ws.WSAStartup(0x202, data)) rt_stop("program", "this system has no network");
+    os_ready_net = 1;
+  }
+  os_unlock(&rt_lock);
+}
+static int n_error(void) { return os_ws.WSAGetLastError(); }
+static i64 n_socket(int family, int kind) { i64 fd = os_ws.socket(family, kind, 0); u32 yes = 1; if (fd != -1) os_ws.ioctlsocket(fd, 0x8004667E, &yes); return fd; }
+#define n_connect(fd, a) os_ws.connect(fd, (a)->b, (a)->n)
+#define n_bind(fd, a) os_ws.bind(fd, (a)->b, (a)->n)
+#define n_listen(fd) os_ws.listen(fd, 128)
+#define n_send(fd, p, n) os_ws.send(fd, p, (int)(n), 0)
+#define n_recv(fd, p, n) os_ws.recv(fd, p, (int)(n), 0)
+#define n_shutdown(fd, how) os_ws.shutdown(fd, how)
+#define n_close(fd) os_ws.closesocket(fd)
+#define n_poll(f, n, ms) os_ws.WSAPoll(f, (u32)(n), ms)
+#define n_option(fd, level, what, p) os_ws.setsockopt(fd, level, what, p, 4)
+#define n_ask_option(fd, level, what, p, n) os_ws.getsockopt(fd, level, what, p, n)
+#define n_name(fd, a) os_ws.getsockname(fd, (a)->b, &(a)->n)
+#define n_peer(fd, a) os_ws.getpeername(fd, (a)->b, &(a)->n)
+static i64 n_accept(i64 door) { i64 fd = os_ws.accept(door, 0, 0); u32 yes = 1; if (fd != -1) os_ws.ioctlsocket(fd, 0x8004667E, &yes); return fd; }
+enum { N_AGAIN = 10035, N_BEGUN = 10035, N_INTERRUPTED = 10004, N_REFUSED = 10061, N_TIME = 10060, N_USED = 10048, N_RESET = 10054, N_GONE = 10053, N_NO_WAY = 10051, N_NO_HOST = 10065, N_BROKEN = 10058, N_SIX = 23, N_LEVEL = 0xFFFF, N_ONLY_SIX = 27, N_ERROR = 0x1007 };
+#elif defined(__linux__)
+typedef struct { int fd; short want, is; } os_asked;
+#if defined(__x86_64__)
+enum { SYS_SOCKET = 41, SYS_CONNECT = 42, SYS_ACCEPT4 = 288, SYS_SENDTO = 44, SYS_RECVFROM = 45, SYS_SHUTDOWN = 48, SYS_BIND = 49, SYS_LISTEN = 50, SYS_GETSOCKNAME = 51, SYS_GETPEERNAME = 52, SYS_SETSOCKOPT = 54, SYS_GETSOCKOPT = 55 };
+#else
+enum { SYS_SOCKET = 198, SYS_CONNECT = 203, SYS_ACCEPT4 = 242, SYS_SENDTO = 206, SYS_RECVFROM = 207, SYS_SHUTDOWN = 210, SYS_BIND = 200, SYS_LISTEN = 201, SYS_GETSOCKNAME = 204, SYS_GETPEERNAME = 205, SYS_SETSOCKOPT = 208, SYS_GETSOCKOPT = 209 };
+#endif
+#define os_net()
+static LOCAL int os_net_error;
+static i64 n_did(i64 r) { if (r < 0) { os_net_error = (int)-r; return -1; } return r; }
+static int n_error(void) { return os_net_error; }
+#define n_socket(family, kind) n_did(os_call(SYS_SOCKET, family, (kind) | 02004000, 0, 0, 0, 0)) /* it does not wait, and does not go to other programs */
+#define n_connect(fd, a) n_did(os_call(SYS_CONNECT, fd, (i64)(a)->b, (a)->n, 0, 0, 0))
+#define n_bind(fd, a) n_did(os_call(SYS_BIND, fd, (i64)(a)->b, (a)->n, 0, 0, 0))
+#define n_listen(fd) n_did(os_call(SYS_LISTEN, fd, 128, 0, 0, 0, 0))
+#define n_accept(fd) n_did(os_call(SYS_ACCEPT4, fd, 0, 0, 02004000, 0, 0))
+#define n_send(fd, p, n) n_did(os_call(SYS_SENDTO, fd, (i64)(p), n, 0x4000, 0, 0))
+#define n_recv(fd, p, n) n_did(os_call(SYS_RECVFROM, fd, (i64)(p), n, 0, 0, 0))
+#define n_shutdown(fd, how) os_call(SYS_SHUTDOWN, fd, how, 0, 0, 0, 0)
+#define n_close(fd) os_call(SYS_CLOSE, fd, 0, 0, 0, 0, 0)
+static i64 n_poll(os_asked *f, i64 n, i64 ms) { i64 t[2] = {ms / 1000, ms % 1000 * 1000000}; return n_did(os_call(SYS_PPOLL, (i64)f, n, (i64)t, 0, 8, 0)); }
+#define n_option(fd, level, what, p) os_call(SYS_SETSOCKOPT, fd, level, what, (i64)(p), 4, 0)
+#define n_ask_option(fd, level, what, p, n) os_call(SYS_GETSOCKOPT, fd, level, what, (i64)(p), (i64)(n), 0)
+#define n_name(fd, a) os_call(SYS_GETSOCKNAME, fd, (i64)(a)->b, (i64)&(a)->n, 0, 0, 0)
+#define n_peer(fd, a) os_call(SYS_GETPEERNAME, fd, (i64)(a)->b, (i64)&(a)->n, 0, 0, 0)
+enum { N_AGAIN = 11, N_BEGUN = 115, N_INTERRUPTED = 4, N_REFUSED = 111, N_TIME = 110, N_USED = 98, N_RESET = 104, N_GONE = 103, N_NO_WAY = 101, N_NO_HOST = 113, N_BROKEN = 32, N_SIX = 10, N_LEVEL = 1, N_ONLY_SIX = 26, N_ERROR = 4 };
+#else
+typedef struct { int fd; short want, is; } os_asked;
+extern int socket(int, int, int);
+extern int connect(int, const void *, u32);
+extern int bind(int, const void *, u32);
+extern int listen(int, int);
+extern int accept(int, void *, u32 *);
+extern long send(int, const void *, unsigned long, int);
+extern long recv(int, void *, unsigned long, int);
+extern int shutdown(int, int);
+extern int setsockopt(int, int, int, const void *, u32);
+extern int getsockopt(int, int, int, void *, u32 *);
+extern int getsockname(int, void *, u32 *);
+extern int getpeername(int, void *, u32 *);
+extern int getaddrinfo(const char *, const char *, const void *, void **);
+extern void freeaddrinfo(void *);
+#define os_net()
+static int n_error(void) { return *__error(); }
+static i64 n_ours(i64 fd) { int yes = 1; if (fd >= 0) { os_control((int)fd, 4, 4); os_control((int)fd, 2, 1); setsockopt((int)fd, 0xFFFF, 0x1022, &yes, 4); } return fd; } /* it does not wait, does not go to other programs and sends no signal */
+#define n_socket(family, kind) n_ours(socket(family, kind, 0))
+#define n_connect(fd, a) connect((int)(fd), (a)->b, (u32)(a)->n)
+#define n_bind(fd, a) bind((int)(fd), (a)->b, (u32)(a)->n)
+#define n_listen(fd) listen((int)(fd), 128)
+#define n_accept(fd) n_ours(accept((int)(fd), 0, 0))
+#define n_send(fd, p, n) send((int)(fd), p, (unsigned long)(n), 0)
+#define n_recv(fd, p, n) recv((int)(fd), p, (unsigned long)(n), 0)
+#define n_shutdown(fd, how) shutdown((int)(fd), how)
+#define n_close(fd) close((int)(fd))
+#define n_poll(f, n, ms) poll(f, (u32)(n), (int)(ms))
+#define n_option(fd, level, what, p) setsockopt((int)(fd), level, what, p, 4)
+#define n_ask_option(fd, level, what, p, n) getsockopt((int)(fd), level, what, p, (u32 *)(n))
+#define n_name(fd, a) getsockname((int)(fd), (a)->b, (u32 *)&(a)->n)
+#define n_peer(fd, a) getpeername((int)(fd), (a)->b, (u32 *)&(a)->n)
+enum { N_AGAIN = 35, N_BEGUN = 36, N_INTERRUPTED = 4, N_REFUSED = 61, N_TIME = 60, N_USED = 48, N_RESET = 54, N_GONE = 53, N_NO_WAY = 51, N_NO_HOST = 65, N_BROKEN = 32, N_SIX = 30, N_LEVEL = 0xFFFF, N_ONLY_SIX = 27, N_ERROR = 0x1007 };
+#endif
+static void *rt_net_failed(int e) { rt_error = 4; rt_error_code = e; return 0; }
+static str rt_net_text(i64 e) { /* what went wrong, or null */
+  static const struct { int e; str s; } all[] = {{N_REFUSED, {"connection refused", 18}}, {N_TIME, {"timed out", 9}}, {N_USED, {"this port is in use", 19}}, {N_RESET, {"the other side broke off", 24}}, {N_GONE, {"the other side broke off", 24}}, {N_BROKEN, {"the other side does not read any more", 37}}, {N_NO_WAY, {"no network", 10}}, {N_NO_HOST, {"no way to this address", 22}}};
+  for (u64 i = 0; i < sizeof all / sizeof *all; i++) if (all[i].e == e) return all[i].s;
+  return (str){0};
+}
+static int rt_net_address(os_address *a, str s, i64 port) { /* 127.0.0.1 or ::1. 0: it is neither */
+  *a = (os_address){.n = 16};
+  int six = 0, k = 0, digits = 0, gap = -1;
+  u32 v = 0;
+  unsigned char *to = a->b + 4;
+  for (i64 i = 0; i < s.n; i++) six |= s.p[i] == ':';
+  if (six) {
+    a->n = 28;
+    to = a->b + 8;
+    for (i64 i = 0; i <= s.n; i++) {
+      char c = i < s.n ? s.p[i] : ':';
+      u32 d = (u32)(c - '0') < 10 ? (u32)(c - '0') : (u32)((c | 32) - 'a') < 6 ? (u32)((c | 32) - 'a' + 10) : 99;
+      if (d < 99) { if (++digits > 4) return 0; v = v * 16 + d; continue; }
+      if (c != ':') return 0;
+      if (digits) { if (k > 14) return 0; to[k++] = (unsigned char)(v >> 8); to[k++] = (unsigned char)v; v = 0; digits = 0; }
+      if (i + 1 < s.n && s.p[i + 1] == ':') { if (gap >= 0) return 0; gap = k; i++; }
+      else if (i + 1 == s.n && !(gap == k)) return 0;
+    }
+    if (gap < 0 ? k != 16 : k > 14) return 0;
+    if (gap >= 0) { int n = k - gap; for (int i = 1; i <= n; i++) { to[16 - i] = to[k - i]; if (k - i < 16 - n) to[k - i] = 0; } }
+  } else {
+    for (i64 i = 0; i <= s.n; i++) {
+      u32 d = i < s.n ? (u32)(s.p[i] - '0') : 99;
+      if (d < 10) { v = v * 10 + d; if (++digits > 3 || v > 255) return 0; continue; }
+      if (!digits || k > 3 || (i < s.n && s.p[i] != '.')) return 0;
+      to[k++] = (unsigned char)v;
+      v = 0;
+      digits = 0;
+    }
+    if (k != 4) return 0;
+  }
+#if defined(__APPLE__)
+  a->b[0] = (unsigned char)a->n;
+  a->b[1] = six ? N_SIX : 2;
+#else
+  a->b[0] = six ? N_SIX : 2;
+#endif
+  a->b[2] = (unsigned char)(port >> 8);
+  a->b[3] = (unsigned char)port;
+  return 1;
+}
+static str rt_net_written(const unsigned char *b) { /* the text of an address */
+  int six = b[1] == N_SIX || b[0] == N_SIX, mapped = six;
+  char *s = rt_top;
+  for (int i = 0; i < 12 && mapped; i++) mapped = b[8 + i] == (i < 10 ? 0 : 255);
+  if (!six || mapped) for (int i = 0; i < 4; i++) { if (i) sb_c('.'); sb_int(b[(mapped ? 20 : 4) + i], 0, 0); }
+  else for (int i = 0; i < 16; i += 2) { if (i) sb_c(':'); sb_hex((u64)(b[8 + i] << 8 | b[9 + i]), 0, 0); }
+  return sb_end(s);
+}
+static rt_list *rt_net_find(str host) { /* the addresses of a name, as the system finds them. null: it is asked in another way */
+#if defined(__linux__)
+  return 0;
+#else
+  os_net();
+  rt_list *l = rt_list_new();
+  char *mark = rt_top;
+  struct { int flags, family, kind, protocol; u64 n; void *name; unsigned char *address; void *next; } want = {.kind = 1}, *found = 0;
+#if defined(_WIN32)
+  wide *w = os_wide(host);
+  rt_top = (char *)w + host.n * 2 + 2;
+  rt_away();
+  int bad = os_ws.GetAddrInfoW(w, 0, &want, (void **)&found);
+#else
+  char *w = os_path(host);
+  rt_top += host.n + 1;
+  rt_away();
+  int bad = getaddrinfo(w, 0, &want, (void **)&found);
+#endif
+  rt_back();
+  if (bad) found = 0;
+  for (typeof(found) a = found; a; a = a->next) {
+    char *top = rt_top;
+    str s = rt_store_text(&l->h, rt_net_written(a->address));
+    RT_ADD(str, l, s);
+    rt_top = top;
+  }
+#if defined(_WIN32)
+  if (found) os_ws.FreeAddrInfoW(found);
+#else
+  if (found) freeaddrinfo(found);
+#endif
+  rt_top = mark;
+  return l;
+#endif
+}
+static rt_handle *rt_net_new(i64 fd, int door) {
+  rt_socket *s = rt_shared_new(sizeof *s);
+  s->h = (rt_shared){1, 2};
+  s->fd = fd;
+  s->door = door;
+  s->busy = 1;
+  s->owner = &rt_h;
+  int yes = 1;
+  if (!door) n_option(fd, 6, 1, &yes); /* what is sent goes out at once */
+  return rt_handle_new(&s->h);
+}
+#define CLOSED(s) __atomic_load_n(&(s)->closed, __ATOMIC_ACQUIRE)
+static int rt_net_use(rt_socket *s) { /* 0: it is closed */
+  int n = __atomic_load_n(&s->busy, __ATOMIC_ACQUIRE);
+  while (n && !CLOSED(s)) if (__atomic_compare_exchange_n(&s->busy, &n, n + 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 1;
+  return 0;
+}
+static void rt_net_used(rt_socket *s) { if (!__atomic_sub_fetch(&s->busy, 1, __ATOMIC_ACQ_REL)) n_close(s->fd); }
+static void rt_net_shut(rt_socket *s) { if (!__atomic_exchange_n(&s->closed, 1, __ATOMIC_ACQ_REL)) { if (!s->door) n_shutdown(s->fd, 2); rt_net_used(s); } }
+static void rt_net_let(rt_socket *s) { rt_shared_end(s->rest); }
+static void rt_net_rest(rt_socket *s) { /* sends what is left, as much as the system takes now */
+  while (s->from < s->to) {
+    i64 k = CLOSED(s) ? -1 : n_send(s->fd, s->rest + s->from, s->to - s->from > 1 << 24 ? 1 << 24 : s->to - s->from);
+    if (k >= 0) { s->from += k; continue; }
+    int e = CLOSED(s) ? N_BROKEN : n_error();
+    if (e == N_AGAIN) return;
+    if (e != N_INTERRUPTED) { s->from = s->to; rt_net_shut(s); }
+  }
+  if (s->rest) rt_net_let(s);
+  s->rest = 0;
+  s->from = s->to = 0;
+  if (s->last && !CLOSED(s)) n_shutdown(s->fd, 1);
+}
+static void rt_net_later(rt_socket *s, const char *p, i64 n) {
+  i64 old = s->to - s->from;
+  char *b = PIECE_AT(0, rt_piece_take(0, rt_piece_for((u64)(old + n))));
+  rt_copy(b, s->rest + s->from, old);
+  rt_copy(b + old, p, n);
+  if (s->rest) rt_net_let(s);
+  s->rest = b;
+  s->from = 0;
+  s->to = old + n;
+}
+static void rt_net_finish(rt_handle *h) { rt_socket *s = (rt_socket *)h->what; if (s->owner == &rt_h && s->rest) s->last = 1; else if (rt_net_use(s)) { n_shutdown(s->fd, 1); rt_net_used(s); } }
+static int rt_net_wait(rt_socket *s, int want, i64 ms) { /* until it can go on. ms < 0: as long as it takes. 0: the time is over */
+  if (s->closed) return 1;
+  rt_flush();
+  rt_away();
+  int ok = 0;
+  while (!ok) {
+    os_asked f = {s->fd, (short)want, 0};
+    i64 now = s->door ? 200 : 5000; /* another task can close it. the system does not say that for a door */
+    if (ms >= 0 && ms < now) now = ms;
+    ok = n_poll(&f, 1, (int)now) > 0 || CLOSED(s);
+    if (ms >= 0 && (ms -= now) <= 0) break;
+  }
+  rt_back();
+  return ok;
+}
+#if defined(_WIN32)
+enum { N_READ = 0x100, N_WRITE = 0x10 };
+#else
+enum { N_READ = 1, N_WRITE = 4 };
+#endif
+static rt_handle *rt_net_connect(str address, i64 port, i64 ms) {
+  os_address a;
+  os_net();
+  if (!rt_net_address(&a, address, port)) return rt_net_failed(N_NO_HOST);
+  i64 fd = n_socket(a.n == 28 ? N_SIX : 2, 1);
+  if (fd < 0) return rt_net_failed(n_error());
+  int e = n_connect(fd, &a) < 0 ? n_error() : 0;
+  if (e == N_BEGUN || e == N_AGAIN || e == N_INTERRUPTED) {
+    rt_away();
+    for (e = N_TIME; ms > 0; ms -= 200) { /* old Windows does not wake up when it fails */
+      os_asked f = {fd, N_WRITE, 0};
+      int why = 0, n = 4;
+      i64 r = n_poll(&f, 1, 200);
+      n_ask_option(fd, N_LEVEL, N_ERROR, &why, &n);
+      if (r > 0 || why) { e = why; break; }
+    }
+    rt_back();
+  }
+  if (e) { n_close(fd); return rt_net_failed(e); }
+  return rt_net_new(fd, 0);
+}
+static rt_handle *rt_net_listen(i64 port, int open) { /* open: for other computers, too */
+  os_net();
+  for (int six = open; six >= 0; six--) {
+    os_address a;
+    int yes = 1, no = 0;
+    rt_net_address(&a, six ? (str){"::", 2} : open ? (str){"0.0.0.0", 7} : (str){"127.0.0.1", 9}, port);
+    i64 fd = n_socket(six ? N_SIX : 2, 1);
+    if (fd < 0) { rt_net_failed(n_error()); continue; }
+#if defined(_WIN32)
+    n_option(fd, N_LEVEL, ~4, &yes); /* nobody else can take the port */
+#else
+    n_option(fd, N_LEVEL, N_LEVEL == 1 ? 2 : 4, &yes); /* it can be taken again right after the program ended */
+#endif
+    if (six) n_option(fd, 41, N_ONLY_SIX, &no);
+    if (n_bind(fd, &a) >= 0 && n_listen(fd) >= 0) return rt_net_new(fd, 1);
+    int e = n_error();
+    n_close(fd);
+    rt_net_failed(e);
+    if (e == N_USED || e == 13 || e == 10013) { if (e != N_USED) rt_error = 2; break; }
+  }
+  return 0;
+}
+static rt_handle *rt_net_accept(rt_handle *h, int wait) { /* wait: 0 when it is only asked */
+  rt_socket *s = (rt_socket *)h->what;
+  if (!rt_net_use(s)) { rt_error = 3; return 0; }
+  i64 fd = -1;
+  for (;;) {
+    if (CLOSED(s)) { rt_error = 3; break; }
+    fd = n_accept(s->fd);
+    if (fd >= 0) break;
+    int e = n_error();
+    if (e == N_AGAIN && wait) rt_net_wait(s, N_READ, -1);
+    else if (e != N_INTERRUPTED && e != N_RESET && e != N_GONE) { rt_net_failed(e); break; }
+  }
+  rt_net_used(s);
+  return fd >= 0 ? rt_net_new(fd, 0) : 0;
+}
+static rt_list *rt_net_receive(rt_handle *h, i64 ms) { /* what has come. nothing: the other side is done, or it was closed here. null: it failed, or the time is over */
+  rt_socket *s = (rt_socket *)h->what;
+  rt_need(1 << 16);
+  i64 n = 0;
+  int bad = 0;
+  if (rt_net_use(s)) {
+    while (!CLOSED(s) && !bad) {
+      n = n_recv(s->fd, rt_top, 1 << 16);
+      if (n >= 0) break;
+      n = 0;
+      int e = n_error();
+      if (e == N_AGAIN) { if (!rt_net_wait(s, N_READ, ms)) bad = N_TIME; }
+      else if (e != N_INTERRUPTED) bad = e;
+    }
+    rt_net_used(s);
+  }
+  if (bad) return rt_net_failed(bad);
+  if (!n) s->ended = 1;
+  return rt_list_from(rt_top, 1, n);
+}
+static int rt_net_put(rt_handle *h, const char *p, i64 n, int later) { /* later: it does not wait for a slow reader when rt_net_ready will send the rest */
+  rt_socket *s = (rt_socket *)h->what;
+  later = later && s->owner == &rt_h;
+  if (later && s->rest) { rt_net_later(s, p, n); return 1; }
+  if (!rt_net_use(s)) { rt_net_failed(N_BROKEN); return 0; }
+  int bad = 0;
+  while (n > 0 && !bad) {
+    i64 k = CLOSED(s) ? -1 : n_send(s->fd, p, n > 1 << 24 ? 1 << 24 : n);
+    if (k >= 0) { p += k; n -= k; continue; }
+    int e = CLOSED(s) ? N_BROKEN : n_error();
+    if (e == N_AGAIN && later) { rt_net_later(s, p, n); break; }
+    if (e == N_AGAIN) { if (!rt_net_wait(s, N_WRITE, 60000)) bad = N_TIME; }
+    else if (e != N_INTERRUPTED) bad = e;
+  }
+  rt_net_used(s);
+  if (bad) rt_net_failed(bad);
+  return !bad;
+}
+static void rt_net_end(rt_shared *x) { /* nobody has it any more. what is left goes out, if the other side reads it */
+  rt_socket *s = (rt_socket *)x;
+  if (s->rest) {
+    rt_away();
+    for (i64 left = 0; s->rest && left != s->to - s->from; rt_net_rest(s)) {
+      os_asked f = {s->fd, N_WRITE, 0};
+      left = s->to - s->from;
+      n_poll(&f, 1, 10000);
+    }
+    rt_back();
+    if (s->rest) rt_net_let(s);
+  }
+  if (!s->closed) n_close(s->fd);
+}
+static void rt_net_close(rt_handle *h) { rt_net_shut((rt_socket *)h->what); }
+static i64 rt_net_port(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (rt_net_use(s)) { n_name(s->fd, &a); rt_net_used(s); } return a.b[2] << 8 | a.b[3]; }
+static str rt_net_peer(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (!rt_net_use(s)) return (str){"", 0}; n_peer(s->fd, &a); rt_net_used(s); return rt_net_written(a.b); }
+static void rt_net_answer(rt_handle *h) { __atomic_add_fetch(&((rt_socket *)h->what)->answered, 1, __ATOMIC_ACQ_REL); }
+static i64 rt_net_answered(rt_handle *h) { return __atomic_load_n(&((rt_socket *)h->what)->answered, __ATOMIC_ACQUIRE); }
+static i64 rt_net_left(rt_handle *h) { rt_socket *s = (rt_socket *)h->what; return s->to - s->from; }
+static i64 rt_net_users(rt_handle *h) { return __atomic_load_n(&h->what->count, __ATOMIC_ACQUIRE); }
+static rt_list *rt_net_ready(const rt_list *all, i64 ms) { /* sends what is left. gives the places of those that have something to read */
+  i64 n = 0, r = 0;
+  char *mark = rt_top;
+  rt_need(((i64)all->n + 1) * 24);
+  os_asked *f = (os_asked *)(((u64)rt_top + 7) & ~7ull);
+  i64 *place = (i64 *)(f + (i64)all->n);
+#define SOCKET(i) ((rt_socket *)((rt_handle *)AT(((ref *)all->p)[i]))->what)
+  for (i64 i = 0; i < (i64)all->n; i++) {
+    rt_socket *s = SOCKET(i);
+    int want = (s->ended ? 0 : N_READ) | (s->rest ? N_WRITE : 0);
+    if (want && rt_net_use(s)) { f[n] = (os_asked){s->fd, (short)want, 0}; place[n++] = i; }
+  }
+  rt_flush();
+  rt_away();
+  if (n) r = n_poll(f, n, (int)ms); else rt_pause(ms * 1000000);
+  rt_back();
+  rt_list *l = rt_list_new();
+  for (i64 i = 0; i < n; i++) {
+    rt_socket *s = SOCKET(place[i]);
+    if (r > 0 && f[i].is) {
+      if (s->rest) rt_net_rest(s);
+      if (!s->ended && f[i].is & ~N_WRITE) RT_ADD(i64, l, place[i]);
+    }
+    rt_net_used(s);
+  }
+#undef SOCKET
+  rt_top = mark;
+  return l;
+}
+static rt_list *rt_net_ask(str address, i64 port, const rt_list *question, i64 ms) { /* one packet there and one back */
+  os_address a;
+  os_net();
+  if (!rt_net_address(&a, address, port)) return rt_net_failed(N_NO_HOST);
+  i64 fd = n_socket(a.n == 28 ? N_SIX : 2, 2), n = -1;
+  if (fd < 0) return rt_net_failed(n_error());
+  rt_need(1 << 16);
+  if (n_connect(fd, &a) >= 0 && n_send(fd, question->p, (i64)question->n) >= 0) {
+    os_asked f = {fd, N_READ, 0};
+    rt_away();
+    i64 r = n_poll(&f, 1, (int)ms);
+    rt_back();
+    if (r > 0) n = n_recv(fd, rt_top, 1 << 16);
+    else { n_close(fd); return rt_net_failed(N_TIME); }
+  }
+  int e = n < 0 ? n_error() : 0;
+  n_close(fd);
+  return n < 0 ? rt_net_failed(e) : rt_list_from(rt_top, 1, n);
 }
 #endif
 

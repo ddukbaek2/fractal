@@ -1,0 +1,17 @@
+Response reply(Request request){
+if(request.path()=="/hello"){
+return Response(body:$"hello {request.query().get("name")}");
+}
+if(request.path()=="/bytes"){
+return Response(type:"image/png",bytes:[255,0,254]);
+}
+if(request.path()=="/moved"){
+moved=Response(status:302,headers:Map());
+moved.headers.put("location","/hello?name=moved");
+return moved;
+}
+if(request.method=="POST"){
+return Response(status:201,type:"application/json",body:$"{[request.type,request.headers.get("x-token"),request.body]}{[request.bytes]}");
+}
+return Response(status:404,body:request.method);
+}

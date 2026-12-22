@@ -1,0 +1,40 @@
+int echo(Channel<int> ports){
+served=0;
+match(net.listen(0)){
+Ok(door){
+ports.send(door.port);
+match(door.accept()){
+Ok(connection){
+while(true){
+match(connection.read_line()){
+Ok(line){
+served=served+1;
+match(connection.send($"{line.upper()}\n")){Ok(sent){}Err(e){break;}}
+}
+Err(e){break;}
+}
+}
+}
+Err(e){}
+}
+}
+Err(e){ports.send(0);}
+}
+return served;
+}
+test{ports=Channel();
+task=spawn echo(ports);
+said=[];
+match(net.connect("localhost",ports.receive())){
+Ok(connection){
+for(word in ["one","é two","","a\r"]){
+match(connection.send($"{word}\n")){Ok(sent){}Err(e){}}
+match(connection.read_line()){Ok(line){said.push(line);}Err(e){said.push($"{e}");}}
+}
+connection.close();
+}
+Err(e){said.push($"{e}");}
+}
+said==["ONE","É TWO","","A"]&&task.join()==4;}
+test{match(net.listen(0)){Ok(door){port=door.port;door.close();}Err(e){port=0;}}
+true;}

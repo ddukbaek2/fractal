@@ -1,0 +1,20 @@
+struct Server{
+Channel<u8> socket;
+int port;
+int body_limit;
+inner.Client[] clients;
+int turn;
+Request next(){
+while(true){
+while(this.turn<this.clients.length()){
+client=this.clients[this.turn];
+this.turn=this.turn+1;
+request=client.go_on(this.body_limit);
+if(request!=null){
+return request;
+}
+}
+inner.look(this);
+}
+}
+}

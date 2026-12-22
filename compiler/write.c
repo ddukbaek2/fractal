@@ -77,7 +77,7 @@ static char *stype(Type *t) { /* in a field or element */
   }
   return ctype(t);
 }
-static char *where(Node *n) { return F->lib ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at)); }
+static char *where(Node *n) { return F->lib && !getenv("FRACTAL_LIBRARY") ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at)); } /* FRACTAL_LIBRARY: for work on the library itself, and for tests/inside */
 static char *var(Slot *s) { return fmt("v%d_%s", s->id, s->name); }
 static char *next_temp(void) { return fmt("t%d", temps++); }
 static char *temp(Type *t, const char *v) { char *n = next_temp(); line("%s %s = %s;", ctype(t), n, v); return n; }

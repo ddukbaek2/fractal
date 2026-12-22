@@ -1,0 +1,44 @@
+string[] names_answer(u8[] answer,u8[] question,int kind){
+if(answer.length()<question.length()||answer[0]!=question[0]||answer[1]!=question[1]){
+return null;
+}
+code=answer[3]%16;
+if(code==3){
+return [];
+}
+if(code!=0){
+return null;
+}
+found=[];
+place=question.length();
+for(record in 0..answer[6]*256+answer[7]){
+while(place<answer.length()&&answer[place]>0&&answer[place]<192){
+place=place+answer[place]+1;
+}
+if(place>=answer.length()){
+return found;
+}
+if(answer[place]>=192){
+place=place+1;
+}
+place=place+1;
+if(place+10>answer.length()){
+return found;
+}
+size=answer[place+8]*256+answer[place+9];
+start=place+10;
+place=start+size;
+if(place>answer.length()){
+return found;
+}
+if(answer[start-10]==0&&answer[start-9]==kind){
+if(kind==1&&size==4){
+found.push($"{answer[start]}.{answer[start+1]}.{answer[start+2]}.{answer[start+3]}");
+}
+if(kind==28&&size==16){
+found.push([$"{answer[start+i*2]*256+answer[start+i*2+1]:x}" for i in 0..8].join(":"));
+}
+}
+}
+return found;
+}

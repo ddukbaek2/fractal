@@ -1,0 +1,36 @@
+string speak(int port,string[] parts){
+said=[];
+match(net.connect("127.0.0.1",port)){
+Ok(connection){
+for(part in parts){
+match(connection.send(part)){Ok(sent){}Err(e){}}
+}
+while(true){
+match(connection.read_line()){
+Ok(line){
+if(!line.starts("date: ")&&!line.starts("content-type: ")){
+said.push(line);
+}
+}
+Err(e){break;}
+}
+}
+}
+Err(e){return $"{e}";}
+}
+return said.join("|");
+}
+test{ports=Channel();
+task=spawn serve(ports,7);
+port=ports.receive();
+said=[speak(port,["GET /hello?name=1 HTTP/1.1\r\n\r\nGET /hello?name=2 HTTP/1.1\r\nconnection: close\r\n\r\n"])];
+said.push(speak(port,[$"{c}" for c in "GET /hello?name=%33 HTTP/1.0\r\n\r\n"]));
+said.push(speak(port,["POST /b HTTP/1.1\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n3\r\none","\r\nA;x=y\r\n0123456789\r\n0\r\nafter: 1\r\n\r\n"]));
+said.push(speak(port,["HEAD /hello?name=x HTTP/1.1\r\nconnection: close\r\n\r\n"]));
+for(bad in ["nonsense\r\n\r\n","GET / HTTP/1.1\r\nno colon\r\n\r\n","POST / HTTP/1.1\r\ncontent-length: -1\r\n\r\n","POST / HTTP/1.1\r\ncontent-length: 99999999999\r\n\r\n","POST / HTTP/1.1\r\ncontent-length: 1\r\ntransfer-encoding: chunked\r\n\r\n","POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\nxyz\r\n"]){
+said.push(speak(port,[bad]).split("|")[0]);
+}
+said.push(speak(port,["GET /forgotten HTTP/1.1\r\n\r\n"]));
+said.push(speak(port,["GET /hello?name=5 HTTP/1.1\r\nconnection: close\r\n\r\n"]));
+task.join();
+said==["HTTP/1.1 200 OK|content-length: 7||hello 1HTTP/1.1 200 OK|content-length: 7|connection: close||hello 2","HTTP/1.1 200 OK|content-length: 7|connection: close||hello 3","HTTP/1.1 201 Created|content-length: 33|connection: close||[null,null,\"one0123456789\"][null]","HTTP/1.1 200 OK|content-length: 7|connection: close|","HTTP/1.1 400 Bad Request","HTTP/1.1 400 Bad Request","HTTP/1.1 400 Bad Request","HTTP/1.1 413 Content Too Large","HTTP/1.1 400 Bad Request","HTTP/1.1 400 Bad Request","HTTP/1.1 500 Internal Server Error|content-length: 40|connection: close||the program did not answer this request","HTTP/1.1 200 OK|content-length: 7|connection: close||hello 5"];}

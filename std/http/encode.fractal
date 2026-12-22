@@ -1,0 +1,3 @@
+string encode(string text){
+return [inner.encoded(byte) for byte in text.bytes()].join("");
+}

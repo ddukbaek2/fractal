@@ -1,0 +1,3 @@
+string one_line(string text){
+return text.replace("\r"," ").replace("\n"," ");
+}

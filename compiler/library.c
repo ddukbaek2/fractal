@@ -101,7 +101,27 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
   {"inner.wall_clock", B_SIGN, 0, "i:", "os_date()"},
   {"inner.system_offset", B_SIGN, 1, "i?:i", "os_offset($1)"},
-  {"inner.run", B_SIGN, 4, "S?:sSss", "rt_program($1, $2, $3, $4, @)"},
+  {"inner.run", B_SIGN, 4, "S?:sSss", "rt_program($1, $2, $3, $4, @, 0)"},
+  {"inner.run_bytes", B_SIGN, 4, "B?:sSss", "rt_program($1, $2, $3, $4, @, 1)"},
+  {"inner.find_address", B_SIGN, 1, "S?:s", "rt_net_find($1)"},
+  {"inner.connect", B_SIGN, 3, "H?:sii", "rt_net_connect($1, $2, $3)"},
+  {"inner.listen", B_SIGN, 2, "H?:ib", "rt_net_listen($1, $2)"},
+  {"inner.accept", B_SIGN, 2, "H?:Hb", "rt_net_accept($1, $2)"},
+  {"inner.receive", B_SIGN, 2, "B?:Hi", "rt_net_receive($1, $2)"},
+  {"inner.send", B_SIGN, 2, "b:Hs", "rt_net_put($1, ($2).p, ($2).n, 0)"},
+  {"inner.send_bytes", B_SIGN, 2, "b:HB", "rt_net_put($1, ($2)->p, (i64)($2)->n, 0)"},
+  {"inner.reply", B_SIGN, 2, "b:Hs", "rt_net_put($1, ($2).p, ($2).n, 1)"},
+  {"inner.reply_bytes", B_SIGN, 2, "b:HB", "rt_net_put($1, ($2)->p, (i64)($2)->n, 1)"},
+  {"inner.finish", B_SIGN, 1, "n:H", "rt_net_finish($1)"},
+  {"inner.shut", B_SIGN, 1, "n:H", "rt_net_close($1)"},
+  {"inner.port", B_SIGN, 1, "i:H", "rt_net_port($1)"},
+  {"inner.peer", B_SIGN, 1, "s:H", "rt_net_peer($1)"},
+  {"inner.users", B_SIGN, 1, "i:H", "rt_net_users($1)"},
+  {"inner.answer", B_SIGN, 1, "n:H", "rt_net_answer($1)"},
+  {"inner.answered", B_SIGN, 1, "i:H", "rt_net_answered($1)"},
+  {"inner.left", B_SIGN, 1, "i:H", "rt_net_left($1)"},
+  {"inner.ready", B_SIGN, 2, "I:Li", "rt_net_ready($1, $2)"},
+  {"inner.ask", B_SIGN, 4, "B?:siBi", "rt_net_ask($1, $2, $3, $4)"},
   {"inner.platform", B_SIGN, 0, "i:", "OS_PLATFORM"},
   {"inner.random_bytes", B_SIGN, 1, "B:i", "rt_random_bytes($1)"},
   {"foreign.pointer", B_POINTER, 1},
@@ -138,20 +158,22 @@ static void names_from(Def *d, bool functions, Def *top, Buf *b) {
   if (functions) {
     for (int i = 0; i < d->nmembers; i++) if (d->members[i]->k == D_FUNCTION && member_of(top, d->members[i]->name) == d->members[i]) NAME(d->members[i]->name);
     for (int i = 0; i < d->nfrom; i++) if (d->origin && d->origin[i]) names_from(d->origin[i], true, top, b);
-  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove) NAME(d->fields[i].name);
+  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last rest clients turn ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
 }
 #undef NAME
 static char *names_of(Def *d, bool functions) { /* what a struct or enum has instead */
   Buf b = {0};
   names_from(d, functions, d, &b);
+  if (functions && !b.n && d->k == D_STRUCT && d->nfields) return fmt(", only fields%s", names_of(d, false));
   return b.n ? b.p : "";
 }
 
 /* ---------- check ---------- */
 static Type t_u8 = {T_INT, .w = -8}, t_u16 = {T_INT, .w = -16};
-static Type *sign_type(char c, bool null) {
+static Type *sign_type(char c, bool null) { /* H: a socket. it is a Channel for the compiler: a copy is the same one, and it is closed when the last one ends */
+  if (c == 'H' || c == 'L') { Type *h = new_type(T_CHANNEL); h->of = &t_u8; if (c == 'L') h = list_of(h); return null ? maybe(h) : h; }
   Type *t = c == 'n' ? &t_none : c == 'i' ? &t_int : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'c' ? &t_char : c == 's' ? &t_text :
-            list_of(c == 'S' ? &t_text : c == 'C' ? &t_char : c == 'W' ? &t_u16 : &t_u8);
+            list_of(c == 'S' ? &t_text : c == 'C' ? &t_char : c == 'W' ? &t_u16 : c == 'I' ? &t_int : &t_u8);
   return null ? maybe(t) : t;
 }
 static Node *imagined_call(Type *t, Type *w, int at);

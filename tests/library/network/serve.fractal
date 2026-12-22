@@ -1,0 +1,14 @@
+void serve(Channel<int> ports,int count){
+match(http.listen(0)){
+Ok(server){
+ports.send(server.port);
+for(i in 0..count){
+request=server.next();
+if(request.path()!="/forgotten"){
+request.answer(reply(request));
+}
+}
+}
+Err(e){ports.send(0);}
+}
+}

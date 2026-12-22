@@ -1,0 +1,14 @@
+struct Listener{
+Channel<u8> socket;
+int port;
+Result<Connection,IoError> accept(){
+came=inner.accept(this.socket,true);
+if(came==null){
+return Err(inner.io_error());
+}
+return Ok(Connection(socket:came,rest:[]));
+}
+void close(){
+inner.shut(this.socket);
+}
+}

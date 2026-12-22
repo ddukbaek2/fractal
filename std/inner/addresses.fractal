@@ -1,0 +1,13 @@
+string[] addresses(string host){
+if(host=="localhost"){
+return ["127.0.0.1","::1"];
+}
+if(host.contains(":")||host.replace(".","").parse_int()!=null){
+return [host];
+}
+found=inner.find_address(host);
+if(found==null){
+found=inner.look_up(host);
+}
+return [address for address in found if !address.contains(":")].concatenate([address for address in found if address.contains(":")]);
+}

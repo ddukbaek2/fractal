@@ -363,7 +363,7 @@ struct Node {
   Type *hint; int epoch; /* what a later line of the same function told about it */
   int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
 };
-struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; }; /* sub: the values of an enum case. by: the type it was written in */
+struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
 struct Def {
   DKind k;
@@ -620,6 +620,7 @@ static Node *primary(Lex *L) {
   if (L->p && t->k == K_SYM && *t->s == '=' && L->t[L->p - 1].k == K_SYM && strchr("+-*/%", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s...;", L->t[L->p - 1].s);
   if (L->p && t->k == K_SYM && eq(t->s, ";") && L->t[L->p - 1].k == K_SYM && strchr("+-", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s1;", L->t[L->p - 1].s);
   if (L->p && t->k == K_SYM && eq(t->s, "+") && L->t[L->p - 1].k == K_SYM && eq(L->t[L->p - 1].s, "+")) fail(L->f, L->t[L->p - 1].at, "write x=x+1;");
+  if (t->k == K_SYM && eq(t->s, "..")) fail(L->f, t->at, "write 0 in front of ..");
   habits(L);
   fail(L->f, t->at, "expected a value but found %s", seen(L));
 }
@@ -1189,6 +1190,13 @@ int main(int argc, char **argv) {
   fputs(program.code, f);
   fclose(f);
   char *link;
+#if defined(_WIN32)
+  if ((f = fopen(exe, "rb"))) { /* Windows does not let go of a program that runs */
+    fclose(f);
+    if (!(f = fopen(exe, "r+b"))) { if (!keep) remove(c); fprintf(stderr, "fractal: %s still runs: stop it first\n", exe); return 2; }
+    fclose(f);
+  }
+#endif
   if (program.foreign && !win && !mac) fputs("fractal: foreign code on Linux has never been tried yet\n", stderr);
   if (win) {
     char *def = fmt("%s/build/kernel32.def", full), *lib = fmt("%s/build/kernel32.lib", full);

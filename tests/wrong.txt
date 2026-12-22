@@ -611,3 +611,104 @@ int main(){
 process.run("git",["status"]);
 return 0;
 }
+=== write 0 in front of ..
+int main(){
+xs=[1,2,3];
+ys=xs[..2];
+return 0;
+}
+=== x has no value here: it was first set inside a {...} and ends there
+int main(){
+if(io.arguments().length()==0){
+x=1;
+}
+return x;
+}
+=== slice is not a function here: write xs[1..3] or xs[1..]
+int main(){
+io.print("abc".slice(0,1));
+return 0;
+}
+=== an int goes where a float is needed
+int main(){
+return 3.to_float();
+}
+=== write Request(method:"POST",url:url,type:"application/json",body:x.json()).send()
+int main(){
+r=http.post("http://localhost","a");
+return 0;
+}
+=== write Request(method:"DELETE",url:url).send()
+int main(){
+r=http.delete("http://localhost");
+return 0;
+}
+=== Response has no function json_body, only fields: status, type, headers, body, bytes
+int main(){
+r=Response(status:200);
+r.json_body();
+return 0;
+}
+=== write server=try http.listen(8080); and then request=server.next();
+int main(){
+http.createServer(8080);
+return 0;
+}
+=== Server has no function accept: next
+int main(){
+match(http.listen(0)){Ok(server){server.accept();}Err(e){}}
+return 0;
+}
+=== Other(message:"this port is in use")
+int main(){
+match(net.listen(0)){
+Ok(first){match(net.listen(first.port)){Ok(second){io.print("two");}Err(e){io.print($"{e}");}}}
+Err(e){io.print($"{e}");}
+}
+return 0;
+}
+=== Other(message:"connection refused")
+int main(){
+match(net.connect("127.0.0.1",1)){Ok(c){}Err(e){io.print($"{e}");}}
+return 0;
+}
+=== Other(message:"no address for no.such.name.invalid")
+int main(){
+match(net.connect("no.such.name.invalid",80)){Ok(c){}Err(e){io.print($"{e}");}}
+return 0;
+}
+=== end:true
+int main(){
+match(net.listen(0)){
+Ok(door){
+match(net.connect("localhost",door.port)){
+Ok(c){match(door.accept()){Ok(d){d.close();}Err(e){}}match(c.read_line()){Ok(l){}Err(e){io.print($"end:{e==IoError.End}");}}}
+Err(e){io.print($"{e}");}
+}
+}
+Err(e){io.print($"{e}");}
+}
+return 0;
+}
+=== used null
+int main(){
+folder=io.environment("NO_SUCH_NAME");
+match(process.run_with("sh",["-c","echo here"],folder,null)){Ok(x){io.print(x.output);}Err(e){}}
+match(file.read(folder)){Ok(x){}Err(e){}}
+return 0;
+}
+=== here
+int main(){
+folder=io.environment("NO_SUCH_NAME");
+match(process.run_with("sh",["-c","echo here"],folder,null)){Ok(x){io.print(x.output);}Err(e){}}
+return 0;
+}
+=== before
+int main(){
+io.print("before");
+return deeper(1);
+}
+--- deeper.fractal
+int deeper(int n){
+return deeper(n+1)+1;
+}

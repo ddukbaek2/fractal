@@ -1,0 +1,28 @@
+string decode(string text){
+if(!text.contains("%")){
+return text;
+}
+source=text.bytes();
+made="".bytes();
+i=0;
+while(i<source.length()){
+high=null;
+low=null;
+if(source[i]==37&&i+2<source.length()){
+high=inner.hex_value(source[i+1]);
+low=inner.hex_value(source[i+2]);
+}
+if(high!=null&&low!=null){
+made.push(high*16+low);
+i=i+3;
+}else{
+made.push(source[i]);
+i=i+1;
+}
+}
+result=made.text();
+if(result==null){
+return text;
+}
+return result;
+}

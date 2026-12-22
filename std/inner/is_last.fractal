@@ -1,0 +1,6 @@
+bool is_last(string version,string connection){
+if(connection!=null&&connection.lower().contains("close")){
+return true;
+}
+return version=="HTTP/1.0";
+}
