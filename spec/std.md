@@ -1,49 +1,49 @@
-# Fractal std 0.0.20
+# Fractal std 0.0.21
 
 Organised by type codespace. f(x) finds these through the type of x (L2). Never listed in use.
-"or null" = gives null when there is none. IoError = NotFound | Denied | Other(string)
+T, K, V = any type. "or null" = gives null when there is none. IoError = NotFound | Denied | Other(string)
 
 ## every type
-clone(x)   destroy(x)   hash(x): u64
+T clone(x)   void destroy(x)   u64 hash(x)
 
 ## std.ord.Ord  (recipe)
-function compare(a: Ord, b: Ord): Order   enum Order: Less, Equal, Greater
-minimum(a, b) maximum(a, b) clamp(x, lo, hi)   numbers, char and string are copies of Ord
+Order compare(Ord a,Ord b);   enum Order{Less,Equal,Greater}
+minimum(a,b) maximum(a,b) clamp(x,lo,hi)   numbers, char and string are copies of Ord
 
-## std.list  ([T])
-length(xs): int   push(xs, v)   insert(xs, i, v)   pop(xs) or null   remove(xs, i): T   concatenate(a, b)   flatten(xss)
-contains(xs, v): bool   find(xs, v): int or null   reverse(xs)   sum(xs)   join(xs, sep): string
-sort(xs) (in place, stable)   sort_by(xs, key: function(T): K)   minimum(xs) maximum(xs) or null   chunks(xs, n): [[T]]
+## std.list  (T[])
+int length(xs)   push(xs,v)   insert(xs,i,v)   pop(xs) or null   T remove(xs,i)   concatenate(a,b)   flatten(xss)
+bool contains(xs,v)   int find(xs,v) or null   reverse(xs)   sum(xs)   string join(xs,sep)
+sort(xs) (in place, stable)   sort_by(xs,K(T) key)   minimum(xs) maximum(xs) or null   T[][] chunks(xs,n)
 pop and remove hand the element to the calling block (M2): it ends there unless stored
-[u8] only: u16_le(b, at) u32_le i32_le u64_le ...  _be: big endian
+u8[] only: u16_le(b,at) u32_le i32_le u64_le ...  _be: big endian
 
 ## std.string
-length(s): int (bytes)   chars(s): [char]   bytes(s): [u8]   lines(s): [string]   split(s, sep): [string]
-trim(s)   upper(s)   lower(s)   replace(s, from, to)   find(s, sub): int or null   contains(s, sub) starts(s, p) ends(s, p): bool
-from_chars(cs): string   parse_int(s): int or null   parse_float(s): float or null
-utf8(b: [u8]): string or null   utf16(s): [u16]
+int length(s) (bytes)   char[] chars(s)   u8[] bytes(s)   string[] lines(s)   string[] split(s,sep)
+trim(s)   upper(s)   lower(s)   replace(s,from,to)   int find(s,sub) or null   bool contains(s,sub) starts(s,p) ends(s,p)
+string from_chars(cs)   int parse_int(s) or null   float parse_float(s) or null
+string utf8(u8[] b) or null   u16[] utf16(s)
 
 ## std.char
-is_letter(c) is_digit(c) is_space(c): bool (Unicode)   is_ascii(c): bool   upper(c) lower(c)   code(c): int
+bool is_letter(c) is_digit(c) is_space(c) (Unicode)   bool is_ascii(c)   upper(c) lower(c)   int code(c)
 
 ## std.map, std.set  (keep insertion order)
-length(m)   get(m, k) or null   put(m, k, v)   remove(m, k) or null   contains(m, k): bool   keys(m)   values(m)
-length(s)   add(s, v)   remove(s, v)   contains(s, v): bool
+length(m)   get(m,k) or null   put(m,k,v)   remove(m,k) or null   bool contains(m,k)   K[] keys(m)   V[] values(m)
+length(s)   add(s,v)   remove(s,v)   bool contains(s,v)
 
 ## std.num
-absolute(x)   power(x, n)   square_root(x) floor(x) ceiling(x) round(x)   is_nan(x) is_finite(x): bool   PI E
-and(a, b) or(a, b) xor(a, b) not(a) shift_left(a, n) shift_right(a, n)
+absolute(x)   power(x,n)   square_root(x) floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
+and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n)
 
 ## std.io  (effect io)
-print(s) print_error(s) (add \n; print_error: stderr)   read_line(): Result<string, IoError>   arguments(): [string]   environment(k) or null
+print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(k) or null
 
 ## std.fs  (effect fs)   paths use / on every OS
-read(path): Result<string, IoError>   read_bytes(path): Result<[u8], IoError>   write(path, s): Result<bool, IoError>
-list(dir): Result<[string], IoError> (full paths)   exists(path) is_file(path): bool   delete(path): Result<bool, IoError>
+Result<string,IoError> read(path)   Result<u8[],IoError> read_bytes(path)   Result<bool,IoError> write(path,s)
+Result<string[],IoError> list(dir) (full paths)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
 
 ## std.time  (effect time)
-now(): Time   since(t): Duration   sleep(d)   ms(n): Duration
+Time now()   Duration since(t)   sleep(d)   Duration ms(n)
 
 ## std.foreign  (inside raw only)
-Library   CStruct   zeroed(T): T   size(T): int   pointer(x)   load(p)   store(p, v)
-c_string(s): [u8]   wide_string(s): [u16]   (zero-terminated)
+Library   CStruct   T zeroed(T)   int size(T)   pointer(x)   load(p)   store(p,v)
+u8[] c_string(s)   u16[] wide_string(s)   (zero-terminated)

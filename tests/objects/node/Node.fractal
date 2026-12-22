@@ -1,5 +1,6 @@
-struct Node
-  next: Node
-  name: string
-  v: int
-  kids: [Node]
+struct Node{
+Node next;
+string name;
+int v;
+Node[]kids;
+}

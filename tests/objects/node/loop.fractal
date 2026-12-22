@@ -1,15 +1,17 @@
-function loop(): int
-  a = Node(name: "a", v: 1)
-  b = Node(next: a, name: "b", v: 2)
-  a.next = b
-  c = Node(name: "c", v: 4)
-  c.next = c
-  a.next = wrap(a)
-  return a.next.next.v + b.next.v + c.next.v
-
-test loop() == 6
-test
-  sum = 0
-  for i in 0..100000
-    sum = sum + loop()
-  sum == 600000
+int loop(){
+a=Node(name:"a",v:1);
+b=Node(next:a,name:"b",v:2);
+a.next=b;
+c=Node(name:"c",v:4);
+c.next=c;
+a.next=wrap(a);
+return a.next.next.v+b.next.v+c.next.v;
+}
+test loop()==6;
+test{
+sum=0;
+for(i in 0..100000){
+sum=sum+loop();
+}
+sum==600000;
+}

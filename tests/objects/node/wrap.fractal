@@ -1,9 +1,10 @@
-function wrap(node: Node): Node
-  return Node(next: node, name: $"({node.name})", v: node.v + 1)
-
-test wrap(wrap(Node(name: "x", v: 1))).name == "((x))"
-test
-  a = Node(name: "a", v: 1)
-  b = wrap(a)
-  a.v = 9
-  b.next.v == 9
+Node wrap(Node node){
+return Node(next:node,name:$"({node.name})",v:node.v+1);
+}
+test wrap(wrap(Node(name:"x",v:1))).name=="((x))";
+test{
+a=Node(name:"a",v:1);
+b=wrap(a);
+a.v=9;
+b.next.v==9;
+}

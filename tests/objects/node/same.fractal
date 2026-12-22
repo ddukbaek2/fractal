@@ -1,9 +1,10 @@
-function same(node: Node): Node
-  return node
-
-test same(Node(name: "a", v: 7)).v == 7
-test
-  a = Node(name: "a", v: 1)
-  b = same(a)
-  b.v = 5
-  a.v == 5
+Node same(Node node){
+return node;
+}
+test same(Node(name:"a",v:7)).v==7;
+test{
+a=Node(name:"a",v:1);
+b=same(a);
+b.v=5;
+a.v==5;
+}

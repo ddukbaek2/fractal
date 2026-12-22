@@ -1,1 +1,1 @@
-MAX: int = 7
+int MAX=7;

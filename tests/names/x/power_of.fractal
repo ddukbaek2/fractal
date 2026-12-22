@@ -1,2 +1,3 @@
-function power_of(enemy: Enemy): int
-  return enemy.hp
+int power_of(Enemy enemy){
+return enemy.hp;
+}

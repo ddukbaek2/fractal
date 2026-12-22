@@ -1,2 +1,3 @@
-function power_of(boss: Boss): int
-  return boss.hp * boss.phase
+int power_of(Boss boss){
+return boss.hp*boss.phase;
+}

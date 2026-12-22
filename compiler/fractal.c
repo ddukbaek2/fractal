@@ -79,7 +79,7 @@ _Noreturn static void fail(File *f, int pos, const char *m, ...) {
 static int line_of(File *f, int pos) { int n = 1; for (int i = 0; i < pos; i++) n += f->text[i] == '\n'; return n; }
 
 /* ---------- words ---------- */
-typedef enum { K_END, K_NL, K_IN, K_OUT, K_ID, K_INT, K_FLOAT, K_STR, K_INTERP, K_SYM } Kind;
+typedef enum { K_END, K_ID, K_INT, K_FLOAT, K_STR, K_INTERP, K_SYM } Kind;
 typedef struct { Kind k; int at, end; char *s; int64_t i; double f; } Tok;
 typedef struct { File *f; Tok *t; int n, p; } Lex;
 
@@ -117,33 +117,16 @@ static char *unescape(File *f, int a, int b, bool braces, int *len) {
   return r;
 }
 
-static void lex(Lex *L, File *f, int a, int b, bool whole) {
+static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean nothing */
   const char *s = f->text;
-  int depth = 0, level = 0, i = a;
-  bool start = whole;
+  int i = a;
   L->f = f;
   L->t = 0;
   L->n = L->p = 0;
 #define PUSH(K, A, B) do { Tok t = {.k = (K), .at = (A), .end = (B)}; ADD(L->t, L->n, t); } while (0)
   while (i < b) {
-    if (start) {
-      int j = i;
-      while (j < b && s[j] == ' ') j++;
-      if (j >= b) break;
-      if (s[j] == '\n') { i = j + 1; continue; }
-      if (s[j] == '\t') fail(f, j, "indent with two spaces, not tabs");
-      if ((j - i) % 2) fail(f, j, "indent with two spaces per level");
-      int to = (j - i) / 2;
-      if (to > level + 1) fail(f, j, "indented more than one level");
-      if (to > level) { PUSH(K_IN, j, j); level++; }
-      while (level > to) { PUSH(K_OUT, j, j); level--; }
-      i = j;
-      start = false;
-    }
     char c = s[i];
-    if (c == ' ') { i++; continue; }
-    if (c == '\n') { if (!depth) { PUSH(K_NL, i, i + 1); start = whole; } i++; continue; }
-    if (c == '\t') fail(f, i, "tab: use spaces");
+    if (c == ' ' || c == '\n' || c == '\t') { i++; continue; }
     if (c == '#' || (c == '/' && s[i + 1] == '/')) fail(f, i, "no comments in Fractal");
     int at = i;
     if (isalpha((unsigned char)c) || c == '_') {
@@ -198,15 +181,81 @@ static void lex(Lex *L, File *f, int a, int b, bool whole) {
     static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", 0};
     int len = 1;
     for (int k = 0; two[k]; k++) if (!strncmp(s + i, two[k], 2)) len = 2;
-    if (len == 1 && !strchr("+-*/%<>!=|()[],.:_", c)) fail(f, i, "'%c' is not used in Fractal", c);
-    if (c == '(' || c == '[') depth++;
-    if (c == ')' || c == ']') depth--;
+    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, "'%c' is not used in Fractal", c);
     i += len;
     PUSH(K_SYM, at, i);
     L->t[L->n - 1].s = slice(s, at, i);
   }
-  if (whole) { if (L->n && L->t[L->n - 1].k != K_NL) PUSH(K_NL, b, b); while (level-- > 0) PUSH(K_OUT, b, b); }
   PUSH(K_END, b, b);
+}
+
+/* ---------- the two looks of the same code ---------- */
+/* packed: what is stored and what an AI reads. no indentation, a space only between two words, one statement per line.
+   open: what a person reads. both come from the words alone, so nothing else can change. */
+static void look(Buf *b, File *f, int from, int to, bool open, bool part);
+static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"..." */
+  const char *s = f->text;
+  int i = t->at, done = i;
+  while (i < t->end) {
+    if (s[i] == '\\' || ((s[i] == '{' || s[i] == '}') && s[i + 1] == s[i])) { i += 2; continue; }
+    if (s[i] != '{') { i++; continue; }
+    put(b, slice(s, done, ++i));
+    int a = i, depth = 0;
+    for (; depth || (s[i] != '}' && s[i] != ',' && s[i] != ':'); i++) {
+      if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
+      if (s[i] == '(' || s[i] == '[') depth++;
+      if (s[i] == ')' || s[i] == ']') depth--;
+    }
+    look(b, f, a, i, open, true);
+    done = i;
+    while (s[i] != '}') i++;
+  }
+  put(b, slice(s, done, t->end));
+}
+static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
+  Lex L;
+  lex(&L, f, from, to);
+  int level = 0, round = 0, tests = 0;
+  bool line = true, names = false, first = true;
+  for (int i = 0; L.t[i].k != K_END; i++) {
+    Tok *t = &L.t[i], *p = i ? t - 1 : 0, *n = t + 1;
+    bool sym = t->k == K_SYM, after = p && p->k == K_SYM;
+#define S(T, X) ((T) && (T)->k == K_SYM && eq((T)->s, X))
+    bool wordy = !sym, before = p && !after;
+    if (S(t, "}")) level--;
+    if (!part && !level && t->k == K_ID && eq(t->s, "test") && open && !tests++) put(b, "\n");
+    if (line && open && !part) for (int k = 0; k < level; k++) put(b, "  ");
+    bool space = wordy && before;
+    if (open && p && !line) {
+      static const char *both[] = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "=", "|", 0};
+      bool sign = S(p, "-") && (i < 2 || (L.t[i - 2].k == K_SYM && !S(&L.t[i - 2], ")") && !S(&L.t[i - 2], "]")) || (L.t[i - 2].k == K_ID && eq(L.t[i - 2].s, "return")));
+      for (int k = 0; both[k]; k++) space |= S(t, both[k]) || (S(p, both[k]) && !sign);
+      if (S(t, "-") && after && (S(p, "(") || S(p, "["))) space = false;
+      space |= S(p, ",") || S(p, ":") || S(t, "{");
+      if (p->k == K_ID && (S(t, "(") || S(t, "!") || S(t, "["))) {
+        static const char *w[] = {"if", "while", "for", "match", "return", "in", "test", "where", 0};
+        for (int k = 0; w[k]; k++) space |= eq(p->s, w[k]);
+      }
+      space |= wordy && (S(p, "]") || S(p, ")"));
+    }
+    if (S(t, "-") && S(p, "-")) space = true;
+    if (space && !line) put(b, " ");
+    line = false;
+    if (t->k == K_INTERP) { put(b, "$\""); look_text(b, f, t, open); put(b, "\""); }
+    else if (t->k == K_STR) { put(b, "\""); put(b, slice(f->text, t->at, t->end)); put(b, "\""); }
+    else put(b, slice(f->text, t->at, t->end));
+    if (first && t->k == K_ID && eq(t->s, "enum")) names = true;
+    first = false;
+    if (S(t, "(") || S(t, "[")) round++;
+    if (S(t, ")") || S(t, "]")) round--;
+    if (S(t, "{")) level++;
+    if (part || round || n->k == K_END) continue;
+    if (S(t, "}") && n->k == K_ID && eq(n->s, "else")) { if (open) put(b, " "); continue; }
+    if (S(t, "{") && S(n, "}")) continue;
+    if (S(t, ";") || S(t, "{") || S(t, "}") || (names && open && (S(t, ",") || S(n, "}")))) { put(b, "\n"); line = true; }
+    else if (names && S(n, "}")) { put(b, "\n"); line = true; }
+  }
+  if (!part) put(b, "\n");
 }
 
 /* ---------- tree ---------- */
@@ -268,16 +317,12 @@ static const char *seen(Lex *L) {
   Tok *t = cur(L);
   switch (t->k) {
   case K_END: return "the end";
-  case K_NL: return "the end of the line";
-  case K_IN: return "an indented line";
-  case K_OUT: return "the end of the block";
   default: return fmt("'%s'", slice(L->f->text, t->at, t->end));
   }
 }
 static void want(Lex *L, const char *s) { if (!got(L, s)) fail(L->f, cur(L)->at, "expected '%s' but found %s", s, seen(L)); }
-static void want_kind(Lex *L, Kind k, const char *what) { if (cur(L)->k != k) fail(L->f, cur(L)->at, "expected %s but found %s", what, seen(L)); L->p++; }
 static bool word(const char *s) {
-  static const char *w[] = {"function", "struct", "enum", "public", "from", "if", "else", "match", "for", "in", "while", "break", "return", "try", "as", "test", "where", "raw", "spawn", "true", "false", "null", 0};
+  static const char *w[] = {"void", "function", "struct", "enum", "public", "from", "if", "else", "match", "for", "in", "while", "break", "return", "try", "as", "test", "where", "raw", "spawn", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -300,16 +345,15 @@ static char *path_name(Lex *L, const char *what) { /* Name, or codespace.Name */
 /* a type: N_NAME, or N_LIST with a */
 static Node *type_expr(Lex *L) {
   int at = cur(L)->at;
-  if (got(L, "[")) {
-    Node *n = node(L, N_LIST, at);
-    n->a = type_expr(L);
-    want(L, "]");
-    return n;
-  }
-  if (is(L, "function")) fail(L->f, at, "function types are not implemented yet");
   Node *n = node(L, N_NAME, at);
   n->s = path_name(L, "a type");
   if (is(L, "<")) fail(L->f, at, "%s<...> is not implemented yet", n->s);
+  while (got(L, "[")) {
+    want(L, "]");
+    Node *l = node(L, N_LIST, at);
+    l->a = n;
+    n = l;
+  }
   return n;
 }
 static Node *interp(Lex *L, Tok *t) {
@@ -340,7 +384,7 @@ static Node *interp(Lex *L, Tok *t) {
     }
     int stop = cut >= 0 ? cut : colon >= 0 ? colon : i;
     Lex in;
-    lex(&in, f, a, stop, false);
+    lex(&in, f, a, stop);
     Node *p = expr(&in);
     if (cur(&in)->k != K_END) fail(f, cur(&in)->at, "expected } but found %s", seen(&in));
     Node *w = node(L, N_EXPR, a);
@@ -391,6 +435,9 @@ static Node *primary(Lex *L) {
     n->s = ident(L, "a value");
     return n;
   }
+  if (L->p && t->k == K_SYM && *t->s == '=' && L->t[L->p - 1].k == K_SYM && strchr("+-*/%", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s...;", L->t[L->p - 1].s);
+  if (L->p && t->k == K_SYM && eq(t->s, ";") && L->t[L->p - 1].k == K_SYM && strchr("+-", *L->t[L->p - 1].s)) fail(L->f, L->t[L->p - 1].at, "write x=x%s1;", L->t[L->p - 1].s);
+  if (L->p && t->k == K_SYM && eq(t->s, "+") && L->t[L->p - 1].k == K_SYM && eq(L->t[L->p - 1].s, "+")) fail(L->f, L->t[L->p - 1].at, "write x=x+1;");
   fail(L->f, t->at, "expected a value but found %s", seen(L));
 }
 static char *path_text(Node *n) { return n->k == N_NAME ? n->s : n->k == N_FIELD && path_text(n->a) ? fmt("%s.%s", path_text(n->a), n->s) : 0; }
@@ -473,12 +520,13 @@ static Node *range_or_expr(Lex *L) {
   return n;
 }
 static Node *block(Lex *L);
+static Node *condition(Lex *L) { want(L, "("); Node *n = expr(L); want(L, ")"); return n; }
 static Node *statement(Lex *L) {
   Tok *t = cur(L);
   Node *n;
   if (got(L, "if")) {
     n = node(L, N_IF, t->at);
-    n->a = expr(L);
+    n->a = condition(L);
     n->b = block(L);
     if (is(L, "else")) {
       L->p++;
@@ -486,34 +534,39 @@ static Node *statement(Lex *L) {
     }
     return n;
   }
-  if (got(L, "while")) { n = node(L, N_WHILE, t->at); n->a = expr(L); n->b = block(L); return n; }
+  if (got(L, "while")) { n = node(L, N_WHILE, t->at); n->a = condition(L); n->b = block(L); return n; }
   if (got(L, "for")) {
     n = node(L, N_FOR, t->at);
+    want(L, "(");
+    if (L->t[L->p + 1].k == K_ID && !eq(L->t[L->p + 1].s, "in")) fail(L->f, cur(L)->at, "write for(i in 0..n){ or for(x in list){");
     n->s = got(L, "_") ? "_" : ident(L, "a name");
     want(L, "in");
     n->a = range_or_expr(L);
+    want(L, ")");
     n->b = block(L);
     return n;
   }
   if (got(L, "match")) {
     n = node(L, N_MATCH, t->at);
-    n->a = expr(L);
-    want_kind(L, K_NL, "the end of the line");
-    want_kind(L, K_IN, "an indented pattern");
-    while (cur(L)->k != K_OUT) {
+    n->a = condition(L);
+    want(L, "{");
+    while (!got(L, "}")) {
       Node *arm = node(L, N_ARM, cur(L)->at);
       if (!got(L, "_")) do { Node *p = postfix(L); ADD(arm->kids, arm->n, p); } while (got(L, "|"));
       arm->b = block(L);
       ADD(n->kids, n->n, arm);
     }
-    L->p++;
     return n;
   }
   if (is(L, "raw") || is(L, "destroy")) fail(L->f, t->at, "%s is not implemented yet", t->s);
   if (got(L, "break")) n = node(L, N_BREAK, t->at);
-  else if (got(L, "return")) { n = node(L, N_RETURN, t->at); if (cur(L)->k != K_NL) n->a = expr(L); }
+  else if (got(L, "return")) { n = node(L, N_RETURN, t->at); if (!is(L, ";")) n->a = expr(L); }
   else {
+    bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
+    if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
+    Tok *o = cur(L);
+    if (o->k == K_SYM && strchr("+-*/%", *o->s) && L->t[L->p + 1].k == K_SYM) fail(L->f, o->at, "write x=x%s...;", o->s);
     if (is(L, "=")) {
       n = node(L, N_SET, cur(L)->at);
       L->p++;
@@ -522,50 +575,22 @@ static Node *statement(Lex *L) {
       n->b = expr(L);
     } else { n = node(L, N_EXPR, t->at); n->a = e; }
   }
-  want_kind(L, K_NL, "the end of the line");
+  want(L, ";");
   return n;
 }
 static Node *block(Lex *L) {
   Node *n = node(L, N_BLOCK, cur(L)->at);
-  want_kind(L, K_NL, "the end of the line");
-  want_kind(L, K_IN, "an indented block");
-  while (cur(L)->k != K_OUT) { Node *s = statement(L); ADD(n->kids, n->n, s); }
-  L->p++;
+  want(L, "{");
+  while (!got(L, "}")) { Node *s = statement(L); ADD(n->kids, n->n, s); }
   return n;
 }
 static void parse_file(File *f) {
   Lex L;
-  lex(&L, f, 0, (int)strlen(f->text), true);
+  lex(&L, f, 0, (int)strlen(f->text));
   Def *d = need(sizeof *d);
   d->f = f;
   if (got(&L, "public")) {}
-  d->at = cur(&L)->at;
-  if (got(&L, "function")) {
-    d->k = D_FUNCTION;
-    d->at = cur(&L)->at;
-    d->name = ident(&L, "a function name");
-    want(&L, "(");
-    while (!is(&L, ")")) {
-      Field p = {.at = cur(&L)->at};
-      p.name = ident(&L, "a parameter");
-      want(&L, ":");
-      p.te = type_expr(&L);
-      if (got(&L, "where")) p.where = expr(&L);
-      ADD(d->fields, d->nfields, p);
-      if (!got(&L, ",")) break;
-    }
-    want(&L, ")");
-    if (got(&L, ":")) d->ret = type_expr(&L);
-    if (got(&L, "where")) d->where = expr(&L);
-    if (L.t[L.p + 1].k == K_IN) d->body = block(&L); else want_kind(&L, K_NL, "the end of the line");
-    while (is(&L, "test")) {
-      Node *t = node(&L, N_EXPR, cur(&L)->at);
-      L.p++;
-      if (cur(&L)->k == K_NL) t->b = block(&L);
-      else { t->a = expr(&L); want_kind(&L, K_NL, "the end of the line"); }
-      ADD(d->tests, d->ntests, t);
-    }
-  } else if (is(&L, "struct") || is(&L, "enum")) {
+  if (is(&L, "struct") || is(&L, "enum")) {
     d->k = is(&L, "enum") ? D_ENUM : D_STRUCT;
     L.p++;
     d->at = cur(&L)->at;
@@ -573,33 +598,56 @@ static void parse_file(File *f) {
     if (is(&L, ":")) fail(f, cur(&L)->at, "an enum with a number type is not implemented yet");
     if (d->k == D_STRUCT && got(&L, "from")) do { char *s = path_name(&L, "a struct"); ADD(d->from, d->nfrom, s); } while (got(&L, ","));
     if (is(&L, "where")) fail(f, cur(&L)->at, "a struct with a condition is not implemented yet");
-    want_kind(&L, K_NL, "the end of the line");
-    if (cur(&L)->k == K_IN) {
-      L.p++;
-      int64_t next = 0;
-      while (cur(&L)->k != K_OUT) {
-        Field p = {.at = cur(&L)->at};
-        if (d->k == D_STRUCT && got(&L, "-")) p.remove = true;
+    want(&L, "{");
+    int64_t next = 0;
+    while (!got(&L, "}")) {
+      Field p = {.at = cur(&L)->at};
+      if (d->k == D_ENUM) {
         p.name = ident(&L, "a name");
-        if (d->k == D_ENUM) {
-          if (is(&L, "(")) fail(f, cur(&L)->at, "enum cases with data are not implemented yet");
-          if (got(&L, "=")) { Node *v = unary(&L); if (v->k != N_INT) fail(f, v->at, "expected a number"); next = v->v; }
-          p.where = node(&L, N_INT, p.at);
-          p.where->v = next++;
-        } else if (!p.remove) { want(&L, ":"); p.te = type_expr(&L); }
-        want_kind(&L, K_NL, "the end of the line");
-        ADD(d->fields, d->nfields, p);
+        if (is(&L, "(")) fail(f, cur(&L)->at, "enum cases with data are not implemented yet");
+        if (got(&L, "=")) { Node *v = unary(&L); if (v->k != N_INT) fail(f, v->at, "expected a number"); next = v->v; }
+        p.where = node(&L, N_INT, p.at);
+        p.where->v = next++;
+        if (!is(&L, "}")) want(&L, ",");
+      } else {
+        if (got(&L, "-")) p.remove = true; else p.te = type_expr(&L);
+        p.name = ident(&L, "a name");
+        want(&L, ";");
       }
-      L.p++;
+      ADD(d->fields, d->nfields, p);
     }
   } else {
-    d->k = D_CONST;
-    d->name = ident(&L, "function, struct, enum or a constant");
-    want(&L, ":");
-    d->ret = type_expr(&L);
-    want(&L, "=");
-    d->body = expr(&L);
-    want_kind(&L, K_NL, "the end of the line");
+    if (is(&L, "function")) fail(f, cur(&L)->at, "write the type of the result first: int name(int x){...}. no result: void");
+    if (!got(&L, "void")) d->ret = type_expr(&L);
+    d->at = cur(&L)->at;
+    d->name = ident(&L, "a name");
+    if (d->ret && got(&L, "=")) {
+      d->k = D_CONST;
+      d->body = expr(&L);
+      want(&L, ";");
+    } else {
+      d->k = D_FUNCTION;
+      want(&L, "(");
+      while (!is(&L, ")")) {
+        Field p = {0};
+        p.te = type_expr(&L);
+        p.at = cur(&L)->at;
+        p.name = ident(&L, "a parameter");
+        if (got(&L, "where")) p.where = expr(&L);
+        ADD(d->fields, d->nfields, p);
+        if (!got(&L, ",")) break;
+      }
+      want(&L, ")");
+      if (got(&L, "where")) d->where = expr(&L);
+      if (is(&L, "{")) d->body = block(&L); else want(&L, ";");
+      while (is(&L, "test")) {
+        Node *t = node(&L, N_EXPR, cur(&L)->at);
+        L.p++;
+        if (is(&L, "{")) t->b = block(&L);
+        else { t->a = expr(&L); want(&L, ";"); }
+        ADD(d->tests, d->ntests, t);
+      }
+    }
   }
   if (cur(&L)->k != K_END) fail(f, cur(&L)->at, "one definition per file: found %s after it", seen(&L));
   if (!eq(d->name, f->base)) fail(f, d->at, "the file is named %s but defines %s", f->base, d->name);
@@ -1814,16 +1862,44 @@ int main(int argc, char **argv) {
     else if (!strncmp(argv[i], "--target=", 9)) target = argv[i] + 9;
     else root = argv[i];
   }
-  bool test = eq(what, "test"), go = eq(what, "run") || test;
-  if (!root || !(go || eq(what, "build") || eq(what, "check"))) {
-    fputs("fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n", stderr);
+  bool test = eq(what, "test"), go = eq(what, "run") || test, show = eq(what, "show"), pack = eq(what, "pack");
+  if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check"))) {
+    fputs("fractal show <file or project folder>   prints the code for people to read\n"
+          "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
+          "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n", stderr);
     return 2;
   }
-  walk(root, "");
+  size_t rn = strlen(root);
+  bool single = (show || pack) && rn > 8 && eq(root + rn - 8, ".fractal");
+  if (single) {
+    char *path = fmt("%s", root);
+    for (char *c = path; *c; c++) if (*c == '\\') *c = '/';
+    char *cut = strrchr(path, '/');
+    if (cut) *cut = 0;
+    root = cut ? path : ".";
+    add_file(root, cut ? cut + 1 : path);
+  } else walk(root, "");
   if (!nfiles) { fprintf(stderr, "fractal: no .fractal files in %s\n", root); return 2; }
   qsort(files, (size_t)nfiles, sizeof *files, by_path);
   for (int i = 0; i < nfiles; i++) if (!setjmp(give_up)) parse_file(files[i]);
   if (nerrors) return 1;
+  if (show || pack) {
+#if defined(_WIN32)
+    SetConsoleOutputCP(65001);
+#endif
+    for (int i = 0; i < nfiles; i++) {
+      Buf b = {0};
+      look(&b, files[i], 0, (int)strlen(files[i]->text), show, false);
+      if (show) {
+        if (!single) printf("%s%s\n", i ? "\n" : "", files[i]->path);
+        fputs(b.p, stdout);
+      } else if (!eq(b.p, files[i]->text)) {
+        FILE *f = fopen(fmt("%s/%s", root, files[i]->path), "wb");
+        if (!f || fputs(b.p, f) < 0 || fclose(f)) { fprintf(stderr, "fractal: cannot write %s\n", files[i]->path); return 2; }
+      }
+    }
+    return 0;
+  }
   for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_STRUCT && !setjmp(give_up)) resolve_struct(defs[i]);
   if (nerrors) return 1;
   for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_STRUCT) gen_struct(defs[i]);
@@ -1837,7 +1913,7 @@ int main(int argc, char **argv) {
     for (int j = 0; j < d->nfields; j++) pt[j] = type_of(d->f, d->fields[j].te);
     Inst *in = instance(d, pt, 0);
     if (eq(d->name, "main") && !*d->f->dir) {
-      if (d->nfields || real(in->rt)->k != T_INT) fail(d->f, d->at, "write function main(): int");
+      if (d->nfields || real(in->rt)->k != T_INT) fail(d->f, d->at, "write int main()");
       entry = in;
     }
   }

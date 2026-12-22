@@ -1,8 +1,11 @@
-function pick(limit: other.Limit): int
-  match limit
-    other.Limit.High
-      return other.MAX
-    other.Limit.Low
-      return enemy.MAX
-
-test pick(other.Limit.High) == 5 && pick(other.Limit.Low) == 7
+int pick(other.Limit limit){
+match(limit){
+other.Limit.High{
+return other.MAX;
+}
+other.Limit.Low{
+return enemy.MAX;
+}
+}
+}
+test pick(other.Limit.High)==5&&pick(other.Limit.Low)==7;

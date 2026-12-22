@@ -1,2 +1,3 @@
-struct Boss from Enemy
-  phase: int
+struct Boss from Enemy{
+int phase;
+}
