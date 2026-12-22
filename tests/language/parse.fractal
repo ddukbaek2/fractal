@@ -1,0 +1,11 @@
+Result<int,ParseError>parse(string text){
+value=text.parse_int();
+if(value==null){
+return Err(NotNumber(text:text));
+}
+if(value>100){
+return Err(ParseError.TooLarge);
+}
+return Ok(value);
+}
+test parse("7")==Ok(7)&&parse("x")==Err(NotNumber(text:"x"))&&parse("101")==Err(ParseError.TooLarge);

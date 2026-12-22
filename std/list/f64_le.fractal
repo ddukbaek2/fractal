@@ -1,0 +1,3 @@
+float f64_le(u8[] bytes,int at){
+return inner.bits_to_float(inner.bytes_to_int(bytes,at,8,false),8);
+}

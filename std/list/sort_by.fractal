@@ -1,0 +1,3 @@
+void sort_by(T[] list,K(T) key){
+inner.arrange(list,inner.order([key(item) for item in list]));
+}

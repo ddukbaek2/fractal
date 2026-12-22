@@ -1,0 +1,35 @@
+string nothing(Player player){
+if(player.name==null){
+return "nobody";
+}
+if(player.score==null){
+return $"{player.name} without a score";
+}
+return $"{player.name} {player.score}";
+}
+test nothing(Player())=="nobody"&&nothing(Player(name:"kim"))=="kim without a score"&&nothing(Player(name:"kim",score:0))=="kim 0";
+test{
+player=Player(name:"a",score:1);
+player.score=null;
+player.rival=Player(name:"b");
+player.rival.name=="b"&&player.score==null&&player.speed==null;
+}
+test{
+x=5;
+x=null;
+x==null;
+}
+test{
+x=null;
+for(i in 0..3){
+x=i;
+}
+x==2;
+}
+test{
+x=5;
+if(x==5){
+x=null;
+}
+x==null;
+}

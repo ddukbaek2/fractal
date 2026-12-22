@@ -1,0 +1,18 @@
+enum Shape{
+Circle(float radius),Box(float width,float height),Empty;
+float area(){
+match(this){
+Circle(radius){
+return 3.0*radius*radius;
+}
+Box(width,height){
+return width*height;
+}
+Shape.Empty{
+return 0.0;
+}
+}
+}
+test Circle(radius:2.0).area()==12.0&&Box(width:2.0,height:3.0).area()==6.0&&Shape.Empty.area()==0.0;
+test Circle(radius:1.0)==Circle(radius:1.0)&&Circle(radius:1.0)!=Circle(radius:2.0)&&Shape.Empty==Shape.Empty&&Shape.Empty!=Circle(radius:1.0);
+}

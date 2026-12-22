@@ -1,0 +1,6 @@
+struct Time{
+int nanoseconds;
+Duration elapsed(){
+return Duration(nanoseconds:inner.clock()-this.nanoseconds);
+}
+}

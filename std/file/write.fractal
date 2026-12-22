@@ -1,0 +1,6 @@
+Result<bool,IoError> write(string path,string text){
+if(inner.file_write(path,text)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}

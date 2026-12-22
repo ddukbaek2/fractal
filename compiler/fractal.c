@@ -3,6 +3,7 @@
    Everything it cannot do yet is reported as "not implemented yet", never guessed. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <ctype.h>
+#include <errno.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -78,14 +79,28 @@ static void report(File *f, int pos, const char *msg) {
 }
 static File *lib_file; /* inside a library function a mistake belongs to who called it */
 static int lib_at;
+static bool unsure; /* a variable of this function has only been null so far: mistakes wait in doubt */
+static char *doubt;
+static File *doubt_f;
+static int doubt_at;
+static void complain(File *f, int pos, char *m) {
+  if (f->lib && lib_file && !lib_file->lib) report(lib_file, lib_at, fmt("%s (in %s:%d)", m, f->path, 1));
+  else report(f, pos, m);
+}
 _Noreturn static void fail(File *f, int pos, const char *m, ...) {
   va_list a;
   char buf[2048];
   va_start(a, m);
   vsnprintf(buf, sizeof buf, m, a);
   va_end(a);
-  if (f->lib && lib_file && !lib_file->lib) report(lib_file, lib_at, fmt("%s (in %s:%d)", buf, f->path, 1));
-  else report(f, pos, buf);
+  if (!unsure) complain(f, pos, buf);
+  else if (!doubt) { doubt = fmt("%s", buf); doubt_f = f; doubt_at = pos; }
+  longjmp(give_up, 1);
+}
+static void no_doubt(void) { /* nothing new was learned: the mistake is real */
+  unsure = false;
+  if (!doubt) return;
+  complain(doubt_f, doubt_at, doubt);
   longjmp(give_up, 1);
 }
 static int line_of(File *f, int pos) { int n = 1; for (int i = 0; i < pos; i++) n += f->text[i] == '\n'; return n; }
@@ -159,13 +174,16 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
         else if (base == 10 && !real && s[i] == '.' && isdigit((unsigned char)s[i + 1])) { real = true; d[n++] = s[i++]; }
         else break;
       }
-      if (base == 10 && (s[i] == 'e' || s[i] == 'E') && real) {
+      if (base == 10 && (s[i] == 'e' || s[i] == 'E') && (isdigit((unsigned char)s[i + 1]) || ((s[i + 1] == '-' || s[i + 1] == '+') && isdigit((unsigned char)s[i + 2])))) {
+        real = true;
         d[n++] = s[i++];
         if (s[i] == '+' || s[i] == '-') d[n++] = s[i++];
         while (i < b && n < 78 && isdigit((unsigned char)s[i])) d[n++] = s[i++];
       }
       d[n] = 0;
       if (!n || isalpha((unsigned char)s[i])) fail(f, at, "not a number");
+      errno = 0;
+      if (!real && (strtoull(d, 0, base) > (base == 10 ? 1ull << 63 : ~0ull) || errno)) fail(f, at, "this number does not fit in 64 bits");
       PUSH(real ? K_FLOAT : K_INT, at, i);
       if (real) L->t[L->n - 1].f = strtod(d, 0); else L->t[L->n - 1].i = (int64_t)strtoull(d, 0, base);
       continue;

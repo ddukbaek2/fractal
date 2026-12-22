@@ -1,0 +1,5 @@
+struct Header{
+int width;
+int height;
+float scale;
+}

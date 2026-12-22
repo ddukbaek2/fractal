@@ -599,6 +599,122 @@ static i64 rt_exponent_of(double x) { /* x = m * 2^n with m from 1 up to 2 */
   if (!e) { v.d = x * 0x1p54; return (i64)(v.u >> 52 & 2047) - 1023 - 54; }
   return e - 1023;
 }
+/* ---------- sine and the others: the same result on every machine ---------- */
+static double rt_nan(void) { union { u64 u; double d; } v = {0x7FF8000000000000ull}; return v.d; }
+/* x as q quarter turns and a rest between -pi/4 and pi/4, kept in two parts. only the part of 2/pi that matters for x is used */
+static int rt_turns(double x, double *rest, double *more) {
+  static const u64 two_over_pi[] = {0x0000000000000000ull, 0xA2F9836E4E441529ull, 0xFC2757D1F534DDC0ull, 0xDB6295993C439041ull, 0xFE5163ABDEBBC561ull, 0xB7246E3A424DD2E0ull, 0x06492EEA09D1921Cull, 0xFE1DEB1CB129A73Eull, 0xE88235F52EBB4484ull, 0xE99C7026B45F7E41ull, 0x3991D639835339F4ull, 0x9C845F8BBDF9283Bull, 0x1FF897FFDE05980Full, 0xEF2F118B5A0A6D1Full, 0x6D367ECF27CB09B7ull, 0x4F463F669E5FEA2Dull, 0x7527BAC7EBE5F17Bull, 0x3D0739F78A5292EAull, 0x6BFB5FB11F8D5D08ull, 0x56033046FC7B6BABull, 0xF0CFBC209AF4361Dull, 0xA9E391615EE61B08ull};
+  union { double d; u64 u; } v = {x < 0 ? -x : x};
+  *rest = x;
+  *more = 0;
+  if (v.d <= 0.7853981633974483) return 0;
+  int e = (int)(v.u >> 52) - 1075, at = e - 2 + 64, w = at >> 6, k = at & 63;
+  u64 m = (v.u & 0xFFFFFFFFFFFFFull) | 1ull << 52, part[3];
+  for (int i = 0; i < 3; i++) part[i] = k ? two_over_pi[w + i] << k | two_over_pi[w + i + 1] >> (64 - k) : two_over_pi[w + i];
+  unsigned __int128 low = (unsigned __int128)m * part[2], middle = (unsigned __int128)m * part[1] + (u64)(low >> 64);
+  u64 a = m * part[0] + (u64)(middle >> 64), b = (u64)middle, c = (u64)low; /* x * 2/pi: two bits for the turns, then the rest */
+  int q = (int)(a >> 62);
+  a = a << 2 | b >> 62;
+  b = b << 2 | c >> 62;
+  c <<= 2;
+  int minus = (int)(a >> 63);
+  if (minus) { q++; c = 0 - c; b = ~b + !c; a = ~a + (!c && !b); }
+  int z = 0;
+  if (!a) { a = b; b = c; c = 0; z = 64; }
+  k = __builtin_clzll(a | 1);
+  if (k) { a = a << k | b >> (64 - k); b = b << k | c >> (64 - k); }
+  double h = rt_scale((double)(a & ~0x7FFull), -64 - z - k), l = rt_scale((double)((a & 0x7FF) << 53 | b >> 11), -117 - z - k);
+  const double P = 0x1.921fb54442d18p+0, p = 0x1.1a62633145c07p-54; /* pi/2 in two parts */
+  double r = h * P, t = h * 134217729.0, h1 = t - (t - h), h2 = h - h1, P1, P2;
+  t = P * 134217729.0;
+  P1 = t - (t - P);
+  P2 = P - P1;
+  l = ((h1 * P1 - r) + h1 * P2 + h2 * P1) + h2 * P2 + h * p + l * P;
+  h = r + l;
+  l = r - h + l;
+  if (minus ^ (x < 0)) { h = -h; l = -l; }
+  *rest = h;
+  *more = l;
+  return (x < 0 ? -q : q) & 3;
+}
+static double rt_sine_of(double r, double l) {
+  double z = r * r;
+  return r + (r * z * (-1.0 / 6 + z * (1.0 / 120 + z * (-1.0 / 5040 + z * (1.0 / 362880 + z * (-1.0 / 39916800 + z * (1.0 / 6227020800 + z * (-1.0 / 1307674368000 + z / 355687428096000))))))) + l * (1 - 0.5 * z));
+}
+static double rt_cosine_of(double r, double l) {
+  double z = r * r, half = 0.5 * z, w = 1 - half;
+  return w + (((1 - w) - half) + (z * z * (1.0 / 24 + z * (-1.0 / 720 + z * (1.0 / 40320 + z * (-1.0 / 3628800 + z * (1.0 / 479001600 + z * (-1.0 / 87178291200 + z / 20922789888000)))))) - r * l));
+}
+static double rt_sine(double x) {
+  double r, l;
+  if (x - x != 0) return rt_nan();
+  int q = rt_turns(x, &r, &l);
+  if (!q && r * r == 0) return x;
+  double v = q & 1 ? rt_cosine_of(r, l) : rt_sine_of(r, l);
+  return q & 2 ? -v : v;
+}
+static double rt_cosine(double x) {
+  double r, l;
+  if (x - x != 0) return rt_nan();
+  int q = rt_turns(x, &r, &l);
+  double v = q & 1 ? rt_sine_of(r, l) : rt_cosine_of(r, l);
+  return q == 1 || q == 2 ? -v : v;
+}
+static double rt_tangent(double x) {
+  double r, l;
+  if (x - x != 0) return rt_nan();
+  int q = rt_turns(x, &r, &l);
+  if (!q && r * r == 0) return x;
+  double s = rt_sine_of(r, l), c = rt_cosine_of(r, l);
+  return q & 1 ? -c / s : s / c;
+}
+static double rt_arc_tangent(double y, double x) { /* the angle of the point x, y */
+  static const double known[9][2] = {{0x0.0p+0, 0x0.0p+0}, {0x1.fd5ba9aac2f6ep-4, -0x1.cd37686760c17p-59}, {0x1.f5b75f92c80ddp-3, 0x1.8ab6e3cf7afbdp-57}, {0x1.6f61941e4def1p-2, -0x1.c63aae6f6e918p-56}, {0x1.dac670561bb4fp-2, 0x1.a2b7f222f65e2p-56}, {0x1.1e00babdefeb4p-1, -0x1.928df287a668fp-58}, {0x1.4978fa3269ee1p-1, 0x1.2419a87f2a458p-56}, {0x1.700a7c5784634p-1, -0x1.8c34d25aadef6p-56}, {0x1.921fb54442d18p-1, 0x1.1a62633145c07p-55}}; /* of 0/8 to 8/8 */
+  if (x != x || y != y) return rt_nan();
+  double p = __builtin_fabs(y), q = __builtin_fabs(x), a, l;
+  int turned = p > q;
+  if (turned) { double t = p; p = q; q = t; }
+  if (p == q && p - p != 0) { a = known[8][0]; l = known[8][1]; }
+  else if (p == 0 || q - q != 0) a = l = 0;
+  else {
+    if (q > 0x1p1000) { p *= 0x1p-60; q *= 0x1p-60; } else if (q < 0x1p-900) { p *= 0x1p120; q *= 0x1p120; }
+    int i = (int)(8 * (p / q) + 0.5);
+    double c = i / 8.0, t = i ? (p - c * q) / (q + c * p) : p / q, z = t * t;
+    double s = t * z * (-1.0 / 3 + z * (1.0 / 5 + z * (-1.0 / 7 + z * (1.0 / 9 + z * (-1.0 / 11 + z * (1.0 / 13 - z / 15)))))) + known[i][1];
+    a = known[i][0] + (t + s);
+    l = known[i][0] - a + t + s;
+  }
+  const double P = 0x1.921fb54442d18p+0, r = 0x1.1a62633145c07p-54;
+  if (turned) { double t = P - a; l = P - t - a + (r - l); a = t; }
+  if (__builtin_signbit(x)) { double t = 2 * P - a; l = 2 * P - t - a + (2 * r - l); a = t; }
+  a += l;
+  return __builtin_signbit(y) ? -a : a;
+}
+static double rt_exponential(double x) {
+  if (x != x) return x;
+  if (x > 709.79) return 1 / 0.0;
+  if (x < -745.2) return 0;
+  double n = (double)rt_floor(x * 0x1.71547652b82fep+0 + 0.5), h = x - n * 0x1.62e4200000000p-1, l = n * 0x1.fdf473de6af28p-22, r = h - l;
+  l = h - r - l;
+  double s = r * r * (0.5 + r * (1.0 / 6 + r * (1.0 / 24 + r * (1.0 / 120 + r * (1.0 / 720 + r * (1.0 / 5040 + r * (1.0 / 40320 + r * (1.0 / 362880 + r * (1.0 / 3628800 + r * (1.0 / 39916800 + r * (1.0 / 479001600 + r / 6227020800)))))))))));
+  return rt_scale(1 + (r + (s + (l + l * r))), (i64)n);
+}
+static double rt_logarithm(double x) {
+  if (x != x || x < 0) return rt_nan();
+  if (x == 0) return -1 / 0.0;
+  if (x - x != 0) return x;
+  i64 n = rt_exponent_of(x);
+  double m = rt_scale(x, -n);
+  if (m > 1.4142135623730951) { m *= 0.5; n++; }
+  double f = m - 1, s = f / (2 + f), z = s * s, half = 0.5 * f * f;
+  double r = z * (2.0 / 3 + z * (2.0 / 5 + z * (2.0 / 7 + z * (2.0 / 9 + z * (2.0 / 11 + z * (2.0 / 13 + z * (2.0 / 15 + z * (2.0 / 17 + z * (2.0 / 19 + z * 2.0 / 21)))))))));
+  return (double)n * 0x1.62e4200000000p-1 - ((half - (s * (half + r) + (double)n * 0x1.fdf473de6af28p-22)) - f);
+}
+static double rt_bits_to_float(i64 bits, i64 size) {
+  union { u64 u; double d; } a = {(u64)bits};
+  union { u32 u; float f; } b = {(u32)bits};
+  return size == 4 ? (double)b.f : a.d;
+}
 static i64 rt_ipow(i64 a, i64 n, const char *w) {
   if (n < 0) rt_stop(w, "power of an int needs an exponent >= 0");
   u64 r = 1, b = (u64)a;

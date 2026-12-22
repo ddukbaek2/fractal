@@ -1,0 +1,7 @@
+Result<string,IoError> read_line(){
+line=inner.read_line();
+if(line==null){
+return Err(inner.io_error());
+}
+return Ok(line);
+}

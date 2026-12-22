@@ -1,0 +1,6 @@
+Result<bool,IoError> delete(string path){
+if(inner.file_delete(path)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}

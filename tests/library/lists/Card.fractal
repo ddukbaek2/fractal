@@ -1,0 +1,7 @@
+struct Card{
+string name;
+int price;
+bool rare;
+int cost(){return this.price;}
+string title(){return this.name;}
+}

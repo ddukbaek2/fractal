@@ -1,0 +1,45 @@
+Map<string,int> count_words(string text){
+counts=Map();
+for(word in text.split(" ")){
+count=counts.get(word);
+if(count==null){
+counts.put(word,1);
+}else{
+counts.put(word,count+1);
+}
+}
+return counts;
+}
+test{
+counts=count_words("b a b c a b");
+counts.get("b")==3&&counts.get("a")==2&&counts.get("z")==null&&counts.length()==3&&counts.keys()==["b","a","c"]&&counts.values()==[3,2,1];
+}
+test{
+counts=count_words("b a b c a b");
+taken=counts.remove("a");
+counts.put("a",9);
+taken==2&&counts.keys()==["b","c","a"]&&counts.remove("zz")==null&&!counts.contains("zz");
+}
+test count_words("a b")==count_words("a b")&&count_words("a b")!=count_words("a c");
+test{
+squares=Map();
+for(i in 0..3000){
+squares.put(i,i*i);
+}
+for(i in 0..3000){
+if(i%3!=0){
+squares.remove(i);
+}
+}
+sum=0;
+for(key in squares){
+sum=sum+squares.get(key)-key*key;
+}
+squares.length()==1000&&sum==0&&squares.get(2997)==2997*2997;
+}
+test{
+owners=Map();
+card=Card(name:"x",price:1);
+owners.put(card,"kim");
+owners.get(Card(name:"x",price:1))=="kim"&&owners.get(Card(name:"y",price:1))==null;
+}

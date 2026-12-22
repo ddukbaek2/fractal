@@ -1,0 +1,7 @@
+struct Button{
+string label;
+void(Player)pressed;
+void press(Player player){
+this.pressed(player);
+}
+}

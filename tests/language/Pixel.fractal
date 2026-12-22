@@ -1,0 +1,8 @@
+struct Pixel{
+u8 red;
+u8 green;
+u8 blue;
+i16 depth;
+u32 id;
+f32 alpha;
+}

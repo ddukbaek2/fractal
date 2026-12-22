@@ -1,0 +1,26 @@
+int[] sorted(int count){
+numbers=[(i*7919+13)%1009 for i in 0..count];
+numbers.sort();
+return numbers;
+}
+test{
+numbers=sorted(5000);
+good=numbers.length()==5000;
+for(i in 1..numbers.length()){
+if(numbers[i-1]>numbers[i]){
+good=false;
+}
+}
+good;
+}
+test sorted(0).length()==0&&sorted(1)==[13];
+test{
+words=["나","b","a","가",""];
+words.sort();
+words==["","a","b","가","나"];
+}
+test{
+numbers=[2.5,-1.0,0.0];
+numbers.sort();
+numbers==[-1.0,0.0,2.5];
+}

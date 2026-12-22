@@ -1,0 +1,7 @@
+string[] words(string text){return [word.trim() for word in text.split(",") if word.trim()!=""];}
+test words("a, b ,,c")==["a","b","c"];
+test "a,b,".split(",")==["a","b",""]&&"abc".split(",")==["abc"]&&"".split(",")==[""];
+test "a\r\nb\n\nc".lines()==["a","b","","c"]&&"a\n".lines()==["a"]&&"".lines().length()==0;
+test "가나".chars()==['가','나']&&"가나".length()==6&&['h','i'].text()=="hi";
+test{bytes="é".bytes();whole=bytes.text();bytes.pop();whole=="é"&&bytes.length()==1&&bytes.text()==null;}
+test "😀a".utf16()==[55357,56832,97];

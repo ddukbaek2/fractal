@@ -1,0 +1,14 @@
+Result<string,IoError> read(string path){
+bytes=inner.file_read(path);
+if(bytes==null){
+return Err(inner.io_error());
+}
+text=bytes.text();
+if(text==null){
+return Err(IoError.Other(message:"this file is not UTF-8 text"));
+}
+if(text.starts("\u{FEFF}")){
+return Ok(text[3..]);
+}
+return Ok(text);
+}

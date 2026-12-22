@@ -1,0 +1,3 @@
+bool exists(string path){
+return inner.file_kind(path)!=0;
+}

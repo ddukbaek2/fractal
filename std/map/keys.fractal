@@ -1,0 +1,3 @@
+K[] keys(Map<K,V> map){
+return [key for key in map];
+}

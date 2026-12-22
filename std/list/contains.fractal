@@ -1,0 +1,8 @@
+bool contains(T[] list,T value){
+for(item in list){
+if(item==value){
+return true;
+}
+}
+return false;
+}

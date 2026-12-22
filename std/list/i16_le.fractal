@@ -1,0 +1,7 @@
+int i16_le(u8[] bytes,int at){
+value=inner.bytes_to_int(bytes,at,2,false);
+if(value>=32768){
+return value-65536;
+}
+return value;
+}

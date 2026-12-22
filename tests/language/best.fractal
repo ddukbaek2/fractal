@@ -1,0 +1,10 @@
+Player best(Player[]players){
+found=null;
+for(player in players){
+if(found==null||player.score>found.score){
+found=player;
+}
+}
+return found;
+}
+test best([Player(name:"a",score:1),Player(name:"b",score:3),Player(name:"c",score:2)]).name=="b"&&best([])==null;

@@ -1,0 +1,19 @@
+int[]apply(int[]numbers,int(int)change){
+return[change(number)for number in numbers];
+}
+test apply([1,2],twice)==[2,4]&&apply([1,2],plus_one)==[2,3];
+test{
+changes=[twice,plus_one];
+x=5;
+for(change in changes){
+x=change(x);
+}
+x==11;
+}
+test{
+names=Map();
+names.put("twice",twice);
+names.put("plus",plus_one);
+change=names.get("twice");
+change(4)==8;
+}

@@ -1,0 +1,9 @@
+T[] flatten(T[][] lists){
+all=[];
+for(list in lists){
+for(item in list){
+all.push(item);
+}
+}
+return all;
+}

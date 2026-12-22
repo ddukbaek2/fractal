@@ -1,4 +1,1 @@
-int main(){
-io.print("run the tests: fractal test tests/library");
-return 0;
-}
+int main(){io.print("run the tests: fractal test tests/library");return 0;}

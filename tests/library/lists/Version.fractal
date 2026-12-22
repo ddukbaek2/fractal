@@ -1,0 +1,17 @@
+struct Version{
+int major;
+int minor;
+Comparison compare(Version other){
+if(this.major!=other.major){
+return this.major.compare(other.major);
+}
+return this.minor.compare(other.minor);
+}
+test{
+versions=[Version(major:2,minor:0),Version(major:1,minor:9),Version(major:1,minor:2)];
+versions.sort();
+best=versions.maximum();
+[$"{v.major}.{v.minor}" for v in versions].join(" ")=="1.2 1.9 2.0"&&best.major==2&&versions.minimum().minor==2;
+}
+test Version(major:1,minor:2).compare(Version(major:1,minor:3))==Comparison.Less;
+}

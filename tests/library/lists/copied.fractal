@@ -1,0 +1,11 @@
+bool copied(Card[] cards){
+other=cards.clone();
+other[0].price=99;
+other.push(Card(name:"new"));
+return cards[0].price!=99&&other.length()==cards.length()+1;
+}
+test copied([Card(name:"x",price:1)]);
+test{card=Card(name:"x",price:1,rare:true);other=card.clone(price:2);card.price==1&&other.price==2&&other.name=="x"&&other.rare;}
+test{cards=[Card(name:"x",price:1)];same=cards;same[0].price=5;cards[0].price==5;}
+test Card(name:"x",price:1)==Card(name:"x",price:1)&&Card(name:"x",price:1)!=Card(name:"x",price:2);
+test Card(name:"x",price:1).hash()==Card(name:"x",price:1).hash()&&"a".hash()!="b".hash();

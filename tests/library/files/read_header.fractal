@@ -1,0 +1,36 @@
+Result<Header,IoError> read_header(string path){
+bytes=try file.read_bytes(path);
+return Ok(Header(width:bytes.u16_le(0),height:bytes.i32_be(2),scale:bytes.f32_le(6)));
+}
+test{
+folder="build/test-files/deep";
+written=file.write_bytes($"{folder}/header.bin",[1,2,255,255,255,254,0,0,192,63]);
+found=read_header($"{folder}/header.bin");
+good=false;
+match(found){
+Ok(header){
+good=header.width==513&&header.height==-2&&header.scale==1.5;
+}
+Err(error){
+good=false;
+}
+}
+good&&written==Ok(true);
+}
+test{
+missing=false;
+match(read_header("build/none")){
+Ok(_){
+}
+Err(error){
+missing=error==IoError.NotFound;
+}
+}
+missing;
+}
+test{
+file.write("build/test-files/a.txt","가\nb")==Ok(true)&&file.read("build/test-files/a.txt")==Ok("가\nb")&&file.exists("build/test-files")&&!file.is_file("build/test-files")&&file.is_file("build/test-files/a.txt");
+}
+test{
+file.write("build/test-files/b.txt","")==Ok(true)&&file.list("build/test-files")==Ok(["build/test-files/a.txt","build/test-files/b.txt","build/test-files/deep"])&&file.delete("build/test-files/b.txt")==Ok(true)&&!file.exists("build/test-files/b.txt")&&file.delete("build/test-files/b.txt")==Err(IoError.NotFound);
+}

@@ -1,0 +1,10 @@
+void score_up(Player player){
+player.score=player.score+1;
+}
+test{
+player=Player(name:"a",score:1);
+button=Button(label:"+",pressed:score_up);
+button.press(player);
+button.press(player);
+player.score==3;
+}

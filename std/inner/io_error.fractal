@@ -1,0 +1,16 @@
+IoError io_error(){
+match(inner.error()){
+1{
+return IoError.NotFound;
+}
+2{
+return IoError.Denied;
+}
+3{
+return IoError.End;
+}
+_{
+return IoError.Other(message:inner.error_text());
+}
+}
+}

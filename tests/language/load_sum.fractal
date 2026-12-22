@@ -1,0 +1,5 @@
+Result<int,ParseError>load_sum(string path){
+text=try file.read(path)as File;
+return Ok(try sum_of(text));
+}
+test load_sum("build/nothing-here")==Err(File(error:IoError.NotFound));

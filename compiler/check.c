@@ -302,6 +302,7 @@ static int nsoft, nfirst;
 static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
 static Slot *slot_for(char *name, Type *t) {
   if (real(t)->k == T_NULL) for (int i = 0; i < nfirst; i++) if (eq(first[i].name, name)) { t = first[i].t; break; }
+  if (real(t)->k == T_NULL) unsure = true;
   if (plain(t)) for (int i = 0; i < nsoft; i++) if (eq(soft[i].name, name) && equal_type(soft[i].t, t)) { t = maybe(t); break; }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name) && equal_type(slots[i]->type, t)) return slots[i];
   Slot *s = need(sizeof *s);
@@ -336,6 +337,7 @@ static void new_var(char *name, Slot *s, int at) { /* a parameter may have the n
 /* ---------- values ---------- */
 static Type *check(Node *n);
 static void check_block(Node *n);
+static void check_statement(Node *n);
 /* n is used, not only passed on: from here on it is not null. the program stops if it was */
 static Type *used(Node **p) {
   Node *n = *p;
@@ -627,7 +629,7 @@ static Type *check_call(Node *n) {
     for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
     return call_def(n, original(n));
   }
-  if (n->a && !n->i) { /* object.f(...) or codespace.f(...) */
+  if (n->a && !n->i && !n->fmt) { /* object.f(...) or codespace.f(...) */
     out = outside(n->a);
     Def *owner;
     if (out && isupper((unsigned char)last_part(out)[0]) && (find_def(F, n->at, out, D_CONST, D_CONST) || (strchr(out, '.') && !find_def(F, n->at, out, D_STRUCT, D_ENUM) && find_case(F, n->at, out, &owner)))) out = 0; /* State.Idle.f(...), LIMIT.f(...) */
@@ -665,7 +667,7 @@ static Type *check_call(Node *n) {
       char *name = eq(n->s, "clone") || eq(n->s, "hash") || eq(n->s, "compare") ? n->s : fmt("%s.%s", space ? space : "?", n->s);
       if (t->k == T_NULL) fail(F, n->at, "null is used here");
       int b = built(F, name);
-      if (b >= 0 && space && eq(space, "math")) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
+      if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
@@ -1022,7 +1024,7 @@ static void check_match(Node *n) {
   else if (t->k == T_RESULT) { if (!covered[0] || !covered[1]) fail(F, n->at, "%s is not covered", covered[0] ? "Ok(value)" : "Err(error)"); }
   else if (t->k != T_BOOL || !covered[0] || !covered[1]) fail(F, n->at, "add _ for everything else");
 }
-static void check_statement(Node *n) {
+static void check_statement_(Node *n) {
   switch (n->k) {
   case N_BLOCK: check_block(n); break;
   case N_EXPR:
@@ -1072,6 +1074,32 @@ static void check_statement(Node *n) {
     break;
   default: fail(F, n->at, "not a statement");
   }
+}
+/* best=null; for(x in xs){if(best==null||x<best){best=x;}}: while a variable has only been null, a mistake may come from that alone.
+   go on, the code behind it may tell what the variable is for. if it does, everything is checked again, if not the mistake is real */
+static void check_statement(Node *n) {
+  if (!unsure) { check_statement_(n); return; }
+  jmp_buf keep;
+  memcpy(keep, give_up, sizeof keep);
+  File *keep_f = F;
+  Type **keep_env = env;
+  Def *keep_w = written, *keep_h = home;
+  int keep_vars = nvars, keep_loops = loops, keep_from = outer_from;
+  bool keep_heavy = outer_heavy;
+  if (!setjmp(give_up)) check_statement_(n);
+  else {
+    F = keep_f;
+    env = keep_env;
+    written = keep_w;
+    home = keep_h;
+    nvars = keep_vars;
+    loops = keep_loops;
+    outer_from = keep_from;
+    outer_heavy = keep_heavy;
+    if (n->k == N_IF) { check_block(n->b); if (n->c) check_statement(n->c); }
+    if (n->k == N_WHILE) { loops++; check_block(n->b); loops--; }
+  }
+  memcpy(give_up, keep, sizeof keep);
 }
 static void check_block(Node *n) {
   int keep_vars = nvars;

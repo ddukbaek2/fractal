@@ -1,0 +1,21 @@
+int[] stack(){
+numbers=[1,2,3];
+numbers.push(4);
+numbers.insert(0,9);
+return numbers;
+}
+test stack()==[9,1,2,3,4];
+test{numbers=stack();last=numbers.pop();first=numbers.remove(0);last==4&&first==9&&numbers==[1,2,3];}
+test{empty=[1];empty.pop();empty.pop()==null&&empty.length()==0;}
+test{words=["a","b"];word=words.pop();words.push($"{word}!");words==["a","b!"];}
+test{cards=[Card(name:"x"),Card(name:"y")];card=cards.pop();card.name=="y"&&cards.length()==1;}
+test{numbers=stack();numbers.reverse();numbers==[4,3,2,1,9];}
+test stack().sum()==19&&[0.5,0.25].sum()==0.75;
+test stack().contains(3)&&!stack().contains(8)&&["a"].contains("a");
+test stack().find(3)==3&&stack().find(8)==null;
+test [Card(name:"x",price:1)].contains(Card(name:"x",price:1));
+test stack().concatenate([7,7])==[9,1,2,3,4,7,7];
+test [[1,2],[],[3]].flatten()==[1,2,3];
+test [3,1,2].minimum()==1&&[3,1,2].maximum()==3&&["b","a"].minimum()=="a";
+test{empty=[1];empty.pop();empty.minimum()==null;}
+test [1,2,3,4,5].chunks(2)==[[1,2],[3,4],[5]]&&stack()[1..3]==[1,2]&&stack()[3..]==[3,4];

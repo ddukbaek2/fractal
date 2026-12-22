@@ -1,0 +1,13 @@
+string names(Card[] cards){return [card.name for card in cards].join(" ");}
+test{
+cards=[Card(name:"c",price:3),Card(name:"a",price:1),Card(name:"b",price:3),Card(name:"d",price:2)];
+cards.sort_by(Card.cost);
+by_price=names(cards);
+cards.sort_by(Card.title);
+by_price=="a d c b"&&names(cards)=="a b c d";
+}
+test{
+words=["pear","fig","apple","kiwi"];
+words.sort_by(string.length);
+words.join(" ")=="fig pear kiwi apple";
+}

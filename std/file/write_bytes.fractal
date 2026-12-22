@@ -1,0 +1,6 @@
+Result<bool,IoError> write_bytes(string path,u8[] bytes){
+if(inner.file_write_bytes(path,bytes)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}

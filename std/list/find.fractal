@@ -1,0 +1,8 @@
+int find(T[] list,T value){
+for(i in 0..list.length()){
+if(list[i]==value){
+return i;
+}
+}
+return null;
+}

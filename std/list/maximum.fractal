@@ -1,0 +1,9 @@
+T maximum(T[] list){
+best=null;
+for(item in list){
+if(best==null||item.compare(best)==Comparison.Greater){
+best=item;
+}
+}
+return best;
+}

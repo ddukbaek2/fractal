@@ -1,0 +1,7 @@
+Result<u8[],IoError> read_bytes(string path){
+bytes=inner.file_read(path);
+if(bytes==null){
+return Err(inner.io_error());
+}
+return Ok(bytes);
+}

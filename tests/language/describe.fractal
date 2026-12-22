@@ -1,0 +1,21 @@
+string describe(Result<int,ParseError>result){
+match(result){
+Ok(value){
+return $"{value}";
+}
+Err(error){
+match(error){
+NotNumber(text){
+return $"{text} is not a number";
+}
+ParseError.TooLarge{
+return "too large";
+}
+File(_){
+return "file";
+}
+}
+}
+}
+}
+test describe(sum_of("4+5"))=="9"&&describe(parse("q"))=="q is not a number"&&describe(load_sum("build/nothing-here"))=="file";

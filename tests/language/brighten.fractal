@@ -1,0 +1,14 @@
+void brighten(Pixel pixel){
+pixel.red=pixel.red+200;
+}
+test{
+pixel=Pixel(red:100,green:0,blue:0,depth:-5,id:4294967295,alpha:0.5);
+brighten(pixel);
+pixel.red==44&&pixel.depth==-5&&pixel.id==4294967295&&pixel.alpha==0.5;
+}
+test{
+big=bits.shift_left(1,62);
+big*2==-9223372036854775807-1&&big*4==0;
+}
+test-7/2==-3&&-7%2==-1&&7.0/2==3.5&&7%2.5==2.0;
+test 0xFF==255&&0b101==5&&1_000==1000&&1e3==1000.0&&2.5e-1==0.25;

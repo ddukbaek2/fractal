@@ -1,0 +1,10 @@
+T[][] chunks(T[] list,int count where it>0){
+all=[];
+start=0;
+while(start<list.length()){
+end=math.minimum(start+count,list.length());
+all.push(list[start..end]);
+start=end;
+}
+return all;
+}

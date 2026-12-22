@@ -1,0 +1,7 @@
+bool waited(int count){
+start=time.now();
+time.sleep(time.milliseconds(count));
+return start.elapsed().milliseconds()>=count;
+}
+test waited(20);
+test time.seconds(1.5).milliseconds()==1500&&time.milliseconds(250).seconds()==0.25&&time.seconds(1).compare(time.milliseconds(999))==Comparison.Greater;

@@ -5,7 +5,7 @@ typedef enum {
   B_LENGTH, B_TEXT, B_PUSH, B_POP, B_REMOVE, B_INSERT, B_REVERSE, B_SORT, B_SUM, B_ORDER, B_ARRANGE,
   B_GET, B_PUT, B_TAKE, B_HAS, B_ADD,
   B_CLONE, B_HASH, B_COMPARE,
-  B_ABS, B_MIN, B_MAX, B_POWER, B_BITS2, B_BITSNOT
+  B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT
 } Built;
 /* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
    c: $1 $2 are the values, @ is the place for a message */
@@ -63,6 +63,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"math.absolute", B_ABS, 1},
   {"math.minimum", B_MIN, 2},
   {"math.maximum", B_MAX, 2},
+  {"math.clamp", B_CLAMP, 3},
   {"math.power", B_POWER, 2},
   {"math.square_root", B_SIGN, 1, "f:f", "__builtin_sqrt($1)"},
   {"math.floor", B_SIGN, 1, "i:f", "rt_floor($1)"},
@@ -70,8 +71,13 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"math.round", B_SIGN, 1, "i:f", "rt_round($1)"},
   {"math.is_nan", B_SIGN, 1, "b:f", "($1 != $1)"},
   {"math.is_finite", B_SIGN, 1, "b:f", "($1 - $1 == 0)"},
-  {"inner.scale", B_SIGN, 2, "f:fi", "rt_scale($1, $2)"},
-  {"inner.exponent_of", B_SIGN, 1, "i:f", "rt_exponent_of($1)"},
+  {"math.sine", B_SIGN, 1, "f:f", "rt_sine($1)"},
+  {"math.cosine", B_SIGN, 1, "f:f", "rt_cosine($1)"},
+  {"math.tangent", B_SIGN, 1, "f:f", "rt_tangent($1)"},
+  {"math.arc_tangent", B_SIGN, 2, "f:ff", "rt_arc_tangent($1, $2)"},
+  {"math.exponential", B_SIGN, 1, "f:f", "rt_exponential($1)"},
+  {"math.logarithm", B_SIGN, 1, "f:f", "rt_logarithm($1)"},
+  {"inner.bits_to_float", B_SIGN, 2, "f:ii", "rt_bits_to_float($1, $2)"},
   {"bits.and", B_BITS2, 2, "", "$1 & $2"},
   {"bits.or", B_BITS2, 2, "", "$1 | $2"},
   {"bits.xor", B_BITS2, 2, "", "$1 ^ $2"},
@@ -192,6 +198,11 @@ static Type *check_built(Node *n, int at) {
   case B_ABS: number(n->kids[0]); return t;
   case B_POWER: number(n->kids[0]); only(k1, &t_int); return t;
   case B_MIN: case B_MAX: number(n->kids[0]); number(k1); return t->k == T_FLOAT || core(k1->t)->k == T_FLOAT ? &t_float : t;
+  case B_CLAMP: {
+    bool real_ = false;
+    for (int i = 0; i < 3; i++) { number(n->kids[i]); real_ |= core(n->kids[i]->t)->k == T_FLOAT; }
+    return real_ ? &t_float : t;
+  }
   default: for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int); return t;
   }
 }
@@ -472,7 +483,7 @@ static char *gen_built(Node *n) {
   char *v[4] = {0};
   bool later[4] = {0};
   for (int i = n->n - 1; i > 0 && i < 4; i--) later[i - 1] = later[i] || calls(n->kids[i]);
-  if (b == B_SIGN || b == B_ABS || b == B_MIN || b == B_MAX || b == B_POWER || b == B_BITS2 || b == B_BITSNOT) {
+  if (b == B_SIGN || b == B_ABS || b == B_MIN || b == B_MAX || b == B_CLAMP || b == B_POWER || b == B_BITS2 || b == B_BITSNOT) {
     const char *in = b == B_SIGN ? strchr(library[n->v - 1].sign, ':') + 1 : 0;
     Type *w[4];
     for (int i = 0; i < n->n; i++) {
@@ -483,6 +494,7 @@ static char *gen_built(Node *n) {
     if (b == B_ABS) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("__builtin_fabs(%s)", v[0]) : fmt("%s < 0 ? (i64)(0 - (u64)%s) : %s", v[0], v[0], v[0]));
     if (b == B_MIN) return temp(n->t, fmt("%s < %s ? %s : %s", v[1], v[0], v[1], v[0]));
     if (b == B_MAX) return temp(n->t, fmt("%s > %s ? %s : %s", v[1], v[0], v[1], v[0]));
+    if (b == B_CLAMP) return temp(n->t, fmt("%s < %s ? %s : %s > %s ? %s : %s", v[0], v[1], v[1], v[0], v[2], v[2], v[0]));
     if (b == B_POWER) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("rt_fpow(%s, %s)", v[0], v[1]) : fmt("rt_ipow(%s, %s, %s)", v[0], v[1], where(n)));
     Buf c = {0};
     for (const char *s = text; *s; s++) {

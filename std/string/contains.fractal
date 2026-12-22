@@ -1,0 +1,3 @@
+bool contains(string text,string part){
+return text.find(part)!=null;
+}

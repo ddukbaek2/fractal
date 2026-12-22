@@ -799,6 +799,8 @@ static void begin(void) { /* one round of checking */
   vars = 0;
   slots = 0;
   nvars = nslots = loops = outer_from = 0;
+  unsure = false;
+  doubt = 0;
   outer_heavy = false;
 }
 static void begin_code(Buf *body, Node *code) {
@@ -861,8 +863,10 @@ static void compile_function(Inst *in) {
     }
     check_block(d->body);
     done = ends(d->body);
+    if (again) continue;
+    no_doubt();
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
-    if (!again) break;
+    break;
   }
   begin_code(&body, d->body);
   put(&head, fmt("static %s f%d_%s(%s", ctype(in->rt), in->id, d->name, told(d) ? d->nfields ? "const char *at, " : "const char *at" : d->nfields ? "" : "void"));
@@ -906,6 +910,8 @@ static void compile_test(Def *d, Node *t, int id) {
     again = false;
     begin();
     if (t->b) for (int i = 0; i < t->b->n - 1; i++) check_statement(t->b->kids[i]);
+    if (again) continue;
+    no_doubt();
     value(last);
     only(*last, &t_bool);
     if (!again) break;
@@ -1003,6 +1009,8 @@ static Program write_program(bool test) {
     entry = 0;
     p.tests = 0;
     lib_file = 0;
+    unsure = false;
+    doubt = 0;
     I = 0;
     for (i = 0; i < ndefs; i++) {
       Def *d = defs[i];

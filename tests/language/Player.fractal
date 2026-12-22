@@ -1,0 +1,6 @@
+struct Player{
+string name;
+int score;
+Player rival;
+float speed;
+}

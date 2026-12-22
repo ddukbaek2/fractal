@@ -1,0 +1,9 @@
+string shout(string text){return $"{text.upper()}!";}
+test shout("straße é я")=="STRASSE É Я!"||shout("straße é я")=="STRAßE É Я!";
+test "ÀB".lower()=="àb"&&"  a b\t\n".trim()=="a b"&&"   ".trim()=="";
+test "a-b-c".replace("-","+")=="a+b+c"&&"aaa".replace("a","")==""&&"abc".replace("x","y")=="abc";
+test "hello".find("l")==2&&"hello".find("z")==null&&"hello".contains("ell")&&!"hello".contains("elp");
+test "hello".starts("he")&&"hello".ends("lo")&&!"hello".starts("hello!")&&"a".starts("");
+test{total=0;for(c in "a1 가9"){if(c.is_digit()){total=total+c.code()-'0'.code();}}total==10;}
+test 'a'.is_letter()&&'가'.is_letter()&&!'1'.is_letter()&&' '.is_space()&&'\u{3000}'.is_space()&&'a'.is_ascii()&&!'가'.is_ascii();
+test 'a'.upper()=='A'&&'Ω'.lower()=='ω'&&char.from_code(44032)=='가'&&'가'.code()==44032;

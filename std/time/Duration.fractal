@@ -1,0 +1,12 @@
+struct Duration{
+int nanoseconds;
+float seconds(){
+return this.nanoseconds/1000000000.0;
+}
+int milliseconds(){
+return this.nanoseconds/1000000;
+}
+Comparison compare(Duration other){
+return this.nanoseconds.compare(other.nanoseconds);
+}
+}

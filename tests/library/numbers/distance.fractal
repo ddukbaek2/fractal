@@ -1,0 +1,10 @@
+float distance(float x,float y){return math.square_root(x*x+y*y);}
+test distance(3,4)==5.0;
+test math.absolute(-3)==3&&math.absolute(-2.5)==2.5&&math.power(2,10)==1024&&math.power(2.0,-1)==0.5;
+test math.floor(-1.5)==-2&&math.ceiling(1.2)==2&&math.round(2.5)==3&&math.round(-2.5)==-3&&math.round(0.49999999999999994)==0;
+test math.minimum(1,2)==1&&math.maximum(1.5,2)==2.0&&math.clamp(5,0,3)==3&&math.clamp(-0.5,0.0,1.0)==0.0;
+test math.sine(0.0)==0.0&&math.cosine(math.PI)==-1.0&&math.absolute(math.sine(math.PI/6.0)-0.5)<1e-15;
+test math.arc_tangent(1.0,1.0)*4.0==math.PI&&math.exponential(1.0)==math.E&&math.logarithm(math.E)==1.0;
+test math.sine(1e22)==-0.8522008497671888&&math.absolute(math.tangent(1.0)-1.5574077246549023)<1e-15;
+test math.is_nan(math.logarithm(-1.0))&&!math.is_finite(1.0/0.0)&&math.is_finite(1.0);
+test bits.and(12,10)==8&&bits.or(12,10)==14&&bits.xor(12,10)==6&&bits.not(0)==-1&&bits.shift_left(1,10)==1024&&bits.shift_right(1024,3)==128;

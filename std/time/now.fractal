@@ -1,0 +1,3 @@
+Time now(){
+return Time(nanoseconds:inner.clock());
+}

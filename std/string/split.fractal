@@ -1,0 +1,13 @@
+string[] split(string text,string between where it.length()>0){
+parts=[];
+start=0;
+while(true){
+end=inner.find_from(text,between,start);
+if(end==null){
+parts.push(text[start..]);
+return parts;
+}
+parts.push(text[start..end]);
+start=end+between.length();
+}
+}

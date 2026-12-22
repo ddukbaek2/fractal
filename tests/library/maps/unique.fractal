@@ -1,0 +1,9 @@
+int unique(int[] numbers){
+seen=Set();
+for(number in numbers){
+seen.add(number);
+}
+return seen.length();
+}
+test unique([1,2,2,3,1])==3&&unique([])==0;
+test{seen=Set();seen.add("a");seen.add("b");seen.remove("a");!seen.contains("a")&&seen.contains("b")&&[word for word in seen]==["b"];}

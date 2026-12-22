@@ -1,0 +1,10 @@
+T[] concatenate(T[] list,T[] other){
+all=[];
+for(item in list){
+all.push(item);
+}
+for(item in other){
+all.push(item);
+}
+return all;
+}

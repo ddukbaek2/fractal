@@ -1,0 +1,3 @@
+enum IoError{
+NotFound,Denied,End,Other(string message)
+}
