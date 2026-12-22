@@ -52,7 +52,7 @@ static char *ctype(Type *t) { /* in a variable */
   case T_RESULT: return fmt("struct R%d *", place_of(&results, &nresults, t));
   case T_STRUCT: return fmt("%s *", struct_name(t->def));
   case T_ENUM: return t->def->data ? fmt("%s *", struct_name(t->def)) : "i64";
-  case T_FN: case T_NULL: return "void *";
+  case T_FN: case T_NULL: case T_PTR: return "void *";
   case T_MAYBE: {
     Type *c = core(t);
     return c->k == T_TEXT ? "str" : c->k == T_FN ? "void *" : c->k == T_FLOAT ? "mf" : c->k == T_BOOL ? "mb" : c->k == T_CHAR ? "mc" : c->k == T_INT && c->w == -64 ? "mu" : "mi";
@@ -97,14 +97,14 @@ static char *owner_block(void);
 static void dropping(void), storing(void);
 static bool relocates(Node *n);
 static char *gen_try(Node *n);
-static char *pointer(Type *from, Type *to, Node *n);
+static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *empty(Type *t) { /* null */
   t = real(t);
   if (t->k != T_MAYBE) return "0";
   return core(t)->k == T_FN ? "0" : fmt("(%s){0}", ctype(t));
 }
 static bool boxed(Type *t) { t = real(t); return t->k == T_MAYBE && core(t)->k != T_TEXT && core(t)->k != T_FN; }
-static char *is_null(char *v, Type *t) { t = real(t); return boxed(t) ? fmt("!%s.some", v) : core(t)->k == T_TEXT ? fmt("!%s.p", v) : is_ref(t) || t->k == T_NULL || core(t)->k == T_FN ? fmt("!%s", v) : "0"; }
+static char *is_null(char *v, Type *t) { t = real(t); return boxed(t) ? fmt("!%s.some", v) : core(t)->k == T_TEXT ? fmt("!%s.p", v) : is_ref(t) || t->k == T_NULL || t->k == T_PTR || core(t)->k == T_FN ? fmt("!%s", v) : "0"; }
 static Inst *registered(Inst *in);
 static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type of the place it goes to */
   from = real(from);
@@ -139,7 +139,7 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
     if (eq(ctype(from), ctype(to)) && !small(b)) return v;
     return fmt("(%s){%s, %s.some}", ctype(to), convert(fmt("%s.v", v), a, b, n), v);
   }
-  if (from->k == T_FN && to->k == T_FN && (from->def || from->lib)) return to->def || to->lib ? "0" : pointer(from, to, n);
+  if (from->k == T_FN && to->k == T_FN && (from->def || from->lib)) return to->def || to->lib ? "0" : pointer(from, to, n, false);
   if (from->k == T_STRUCT && to->k == T_STRUCT && from->def != to->def) return fmt("((%s)%s)", ctype(to), v);
   if (from->k == T_FLOAT && to->k == T_INT) v = fmt("rt_f2i(%s)", v);
   if (from->k == T_INT && to->k == T_FLOAT) v = fmt("(double)%s", v);
@@ -333,18 +333,18 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
 }
 
 /* ---------- functions kept in variables ---------- */
-typedef struct { Type *from, *to; File *f; int at, id; } Thunk;
+typedef struct { Type *from, *to; File *f; int at, id; bool c; } Thunk; /* c: C code calls it */
 static Thunk *thunks;
 static int nthunks;
-static char *pointer(Type *from, Type *to, Node *n) { /* a C function that gives and takes just what `to` says */
+static char *pointer(Type *from, Type *to, Node *n, bool c) { /* a C function that gives and takes just what `to` says */
   int i = 0;
-  while (i < nthunks && !(equal_type(thunks[i].from, from) && equal_type(thunks[i].to, to))) i++;
+  while (i < nthunks && !(thunks[i].c == c && equal_type(thunks[i].from, from) && equal_type(thunks[i].to, to))) i++;
   if (i == nthunks) {
-    Thunk t = {from, to, F, n->at, i};
+    Thunk t = {from, to, F, n->at, i, c};
     ADD(thunks, nthunks, t);
     Buf b = {0};
-    put(&b, fmt("static %s p%d(", ctype(to->of), i));
-    for (int j = 0; j < to->nin; j++) put(&b, fmt("%s%s", j ? ", " : "", ctype(to->in[j])));
+    put(&b, fmt("static %s p%d(", c ? stype(to->of) : ctype(to->of), i));
+    for (int j = 0; j < to->nin; j++) put(&b, fmt("%s%s", j ? ", " : "", c ? stype(to->in[j]) : ctype(to->in[j])));
     put(&protos, fmt("%s%s);\n", b.p, to->nin ? "" : "void"));
   }
   return fmt("((void *)p%d)", i);
@@ -384,7 +384,28 @@ static char *gen_inst(Node *n) {
   put(&b, ")");
   return finish_call(n, b.p, in->rt);
 }
+static bool foreign_code; /* the program calls C */
+static char *gen_foreign(Node *n) { /* found by name when it is called for the first time */
+  Def *d = n->foreign, *file = member_of(d->outer, "FILE");
+  if (!file || file->k != D_CONST || file->body->k != N_TEXT) fail(d->outer->f, d->outer->at, "a foreign library says where it is: string FILE=\"user32\";");
+  Type *of = d->ret ? type_in(d->f, d->outer, d->outer, d->ret) : &t_none;
+  Buf in = {0}, v = {0};
+  foreign_code = true;
+  if (anywhere_ends) ending();
+  if (anywhere_drops) dropping();
+  if (anywhere_stores) storing();
+  for (int i = 0; i < n->n; i++) {
+    Type *w = type_in(d->f, d->outer, d->outer, d->fields[i + 1].te);
+    put(&in, fmt("%s%s", i ? ", " : "", stype(w)));
+    put(&v, fmt("%s%s", i ? ", " : "", temp(w, as(n->kids[i], w))));
+  }
+  char *c = fmt("c%d_%s", d->id, d->name), *head = fmt("static void *%s;\n", c), *what = file->body->s;
+  if (!protos.n || !strstr(protos.p, head)) put(&protos, head);
+  line("if (RARE(!%s)) %s = rt_foreign(%s, \"%s\", %s, \"%s has no function %s\", \"cannot open %s\");", c, c, literal(what, file->body->v), d->name, where(n), what, d->name, what);
+  return finish_call(n, fmt("((%s (*)(%s))%s)(%s)", stype(of), n->n ? in.p : "void", c, n->n ? v.p : ""), of);
+}
 static char *gen_call(Node *n) {
+  if (n->foreign) return gen_foreign(n);
   if (n->inst) return gen_inst(n);
   if (n->v) return gen_built(n);
   Type *t = core(n->slot ? n->slot->type : n->a->t);
@@ -504,7 +525,7 @@ static char *gen_build(Node *n) {
   if (t->k == T_RESULT) {
     bool ok = eq(name, "Ok");
     Type *held_ = ok ? t->of : t->key;
-    if (real(n->kids[0]->t)->k == T_NULL && !is_ref(held_) && real(held_)->k != T_MAYBE) fail(F, n->kids[0]->at, "null in an Err of %s is not implemented yet", tname(held_));
+
     char *v = temp(held_, as_new(n->kids[0], held_)), *o = temp(t, fmt("rt_new(sizeof(struct R%d), %d)", place_of(&results, &nresults, t), walked(t)));
     line("%s->ok = %d;", o, ok);
     line("%s->%s = %s;", o, ok ? "v" : "e", stored(v, held_, o, true));
@@ -913,6 +934,7 @@ static void begin(void) { /* one round of checking */
   vars = 0;
   slots = 0;
   nvars = nslots = loops = broken_n = 0;
+  in_raw = false;
   broken = 0;
   unsure = false;
   doubt = 0;
@@ -1105,8 +1127,8 @@ static void compile_thunk(Thunk t) {
   begin();
   Node *c = imagined_call(t.from, t.to, t.at);
   begin_code(&body, c);
-  put(&head, fmt("static %s p%d(", ctype(t.to->of), t.id));
-  for (int i = 0; i < t.to->nin; i++) { c->kids[i]->s = fmt("a%d", i); put(&head, fmt("%s%s a%d", i ? ", " : "", ctype(t.to->in[i]), i)); }
+  put(&head, fmt("static %s p%d(", t.c ? stype(t.to->of) : ctype(t.to->of), t.id));
+  for (int i = 0; i < t.to->nin; i++) { c->kids[i]->s = fmt("a%d", i); put(&head, fmt("%s%s a%d", i ? ", " : "", t.c ? stype(t.to->in[i]) : ctype(t.to->in[i]), i)); }
   put(&head, t.to->nin ? ")" : "void)");
   if (F->lib) line("const char *at = \"program\";");
   char *v = as_new(c, t.to->of);
@@ -1117,7 +1139,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code; bool entry; int tests; } Program;
+typedef struct { char *code; bool entry, foreign; int tests; } Program;
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1211,5 +1233,6 @@ static Program write_program(bool test) {
   for (int k = 0; k < 6; k++) if (parts[k]->p) put(&all, parts[k]->p);
   p.code = all.p ? all.p : "";
   p.entry = entry != 0;
+  p.foreign = foreign_code;
   return p;
 }

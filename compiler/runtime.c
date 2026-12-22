@@ -45,6 +45,8 @@ OS(u32) GetLastError(void);
 OS(int) QueryPerformanceCounter(i64 *);
 OS(int) QueryPerformanceFrequency(i64 *);
 OS(void) Sleep(u32);
+OS(void *) LoadLibraryW(const unsigned short *);
+OS(void *) GetProcAddress(void *, const char *);
 OS(unsigned short *) GetCommandLineW(void);
 OS(u32) GetEnvironmentVariableW(const unsigned short *, unsigned short *, u32);
 OS(void *) AddVectoredExceptionHandler(u32, void *);
@@ -1877,4 +1879,48 @@ void rt_start(void) {
   rt_exit((int)fractal_main());
 #endif
 }
+/* ---------- foreign code ---------- */
+#if defined(_WIN32)
+static void *rt_foreign(str file, const char *name, const char *at, const char *no_name, const char *no_file) {
+  void *h = LoadLibraryW(os_wide(file)), *f = h ? GetProcAddress(h, name) : 0;
+  if (!f) rt_stop(at, h ? no_name : no_file);
+  return f;
+}
+#elif defined(__APPLE__) || defined(FOREIGN)
+void *dlopen(const char *, int);
+void *dlsym(void *, const char *);
+static void *rt_foreign(str file, const char *name, const char *at, const char *no_name, const char *no_file) {
+  char path[1024], *p = path;
+  void *h = 0, *f;
+  for (int i = 0; !h && i < 3 && file.n < 1000; i++) { /* as it is written, libX.so, libX.dylib */
+    p = path;
+    if (i) { memcpy(p, "lib", 3); p += 3; }
+    memcpy(p, file.p, (u64)file.n);
+    p += file.n;
+    memcpy(p, i == 1 ? ".so" : i == 2 ? ".dylib" : "", i == 1 ? 4 : i == 2 ? 7 : 1);
+    h = dlopen(path, 1);
+  }
+  f = h ? dlsym(h, name) : 0;
+  if (!f) rt_stop(at, h ? no_name : no_file);
+  return f;
+}
+#endif
+static str rt_c_text(const char *p) { /* up to the 0. null when it is not UTF-8 */
+  if (!p) return (str){0};
+  u64 n = 0;
+  while (p[n]) n++;
+  return rt_utf8(&(rt_list){.p = (char *)p, .n = (char *)n});
+}
+static str rt_c_wide(const unsigned short *p) {
+  char *s = rt_top;
+  if (!p) return (str){0};
+  for (; *p; p++) {
+    u32 c = *p;
+    if (c >> 10 == 0x36 && p[1] >> 10 == 0x37) c = 0x10000 + ((c & 1023) << 10 | (*++p & 1023));
+    else if (c >> 11 == 0x1B) { rt_top = s; return (str){0}; }
+    sb_char(c);
+  }
+  return sb_end(s);
+}
+
 /* ---------- program ---------- */

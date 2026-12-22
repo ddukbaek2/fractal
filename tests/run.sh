@@ -5,6 +5,7 @@ fractal="${1:-bin}/fractal"
 bad=0
 for mode in "" --release; do
   for project in tests/*/; do
+    case "$project $(uname -s)" in tests/windows/*MINGW*|tests/windows/*MSYS*) ;; tests/windows/*) continue ;; esac
     out=$("$fractal" test "$project" $mode 2>&1) || { bad=1; echo "FAILED $project $mode"; }
     echo "$project $mode: $out"
   done

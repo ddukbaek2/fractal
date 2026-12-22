@@ -1,0 +1,6 @@
+struct Kernel32 from foreign.Library{
+string FILE="kernel32";
+u32 GetCurrentProcessId();
+i32 SystemTimeToFileTime(Ptr<SystemTime>time,Ptr<i64>out);
+i32 lstrcmpiW(Ptr<u16>a,Ptr<u16>b);
+}

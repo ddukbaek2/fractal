@@ -1,0 +1,10 @@
+struct SystemTime from foreign.CStruct{
+u16 year;
+u16 month;
+u16 weekday;
+u16 day;
+u16 hour;
+u16 minute;
+u16 second;
+u16 millisecond;
+}

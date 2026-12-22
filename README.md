@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.26. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, Result, lists, Map, Set, text, files, time and tests, with the standard library for them. Coroutines and foreign code are not there yet. There is no release yet, but you can [build it yourself](#build).
+> **Status: in development.** The specification is at 0.0.27. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, Result, lists, Map, Set, text, files, time and tests, with the standard library for them, and C functions, pointers and callbacks (tried on Windows only). Coroutines are not there yet. There is no release yet, but you can [build it yourself](#build).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 

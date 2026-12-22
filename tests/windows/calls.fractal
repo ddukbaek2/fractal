@@ -1,0 +1,6 @@
+bool calls(){
+raw{
+return Kernel32.GetCurrentProcessId()>0&&Msvcrt.pow(2.0,10)==1024.0&&Kernel32.lstrcmpiW(foreign.pointer(foreign.wide_string("Ab")),foreign.pointer(foreign.wide_string("aB")))==0;
+}
+}
+test calls();

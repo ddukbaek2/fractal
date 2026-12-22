@@ -1,0 +1,4 @@
+struct Point from foreign.CStruct{
+i32 x;
+i32 y;
+}

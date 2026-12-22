@@ -1,0 +1,5 @@
+u8[]c_string(string text){
+bytes=text.bytes();
+bytes.push(0);
+return bytes;
+}

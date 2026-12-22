@@ -1,0 +1,13 @@
+int file_time(int year,int month,int day){
+time=SystemTime(year:year,month:month,day:day);
+out=[0];
+raw{
+if(Kernel32.SystemTimeToFileTime(foreign.pointer(time),foreign.pointer(out))==0){
+return 0;
+}
+}
+return out[0];
+}
+test file_time(1601,1,2)==864000000000;
+test file_time(1601,13,2)==0;
+test foreign.size(SystemTime())==16;

@@ -315,13 +315,14 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
 }
 
 /* ---------- tree ---------- */
-typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_RESULT, T_FN, T_MAYBE, T_NULL, T_OPEN } TKind;
+typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_RESULT, T_FN, T_PTR, T_MAYBE, T_NULL, T_OPEN } TKind;
 typedef struct Type Type;
 typedef struct Def Def;
 typedef struct Node Node;
 /* T_INT and T_FLOAT: w = bits in a field or an element, negative when unsigned, 0 = the usual 64.
    of: the element, the value of a Map, the Ok of a Result, the result of a function, what a T_MAYBE is when it is not null.
    key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it.
+   T_PTR: of = what it points to, 0 when nobody said. always can be null.
    from: the code that made the list, Map or Result, or, if written, the type in a definition: that is where it says that it holds null. */
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
@@ -350,6 +351,7 @@ struct Node {
   Type *t;
   Slot *slot;
   Inst *inst;
+  Def *foreign; /* a call of this C function */
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint; int epoch; /* what a later line of the same function told about it */
@@ -558,7 +560,13 @@ static Node *postfix(Lex *L) {
         char *name = 0;
         Tok *next = &L->t[L->p + 1];
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
-        if (n->k == N_BUILD && !plain && !named) fail(L->f, cur(L)->at, "write the field names: %s(name:value)", n->s);
+        if (n->k == N_BUILD && !plain && !named) { /* User32.MessageBoxW(...) keeps its C name */
+          if (e->k != N_FIELD || n->a || n->n) fail(L->f, cur(L)->at, "write the field names: %s(name:value)", n->s);
+          n->k = N_CALL;
+          n->a = e->a;
+          n->s = e->s;
+          n->at = e->at;
+        }
         if (named) {
           if (n->k == N_CALL && !copies) fail(L->f, cur(L)->at, "values are given in order, without names: %s(a,b)", n->s);
           name = ident(L, "a field name");
@@ -690,7 +698,7 @@ static Node *statement(Lex *L) {
     }
     return n;
   }
-  if (is(L, "raw")) fail(L->f, t->at, "%s is not implemented yet", t->s);
+  if (got(L, "raw")) { n = block(L); n->v = 1; return n; }
   if (is(L, "destroy")) {
     L->p++;
     n = node(L, N_DESTROY, t->at);
@@ -722,11 +730,13 @@ static Node *block(Lex *L) {
   return n;
 }
 static void not_taken(File *f) { /* the codespaces of the standard library */
-  static const char *taken[] = {"io", "list", "string", "char", "map", "set", "math", "bits", "file", "time", "foreign", 0};
+  static const char *taken[] = {"io", "list", "string", "char", "map", "set", "math", "bits", "file", "time", "foreign", "pointer", 0};
   for (int i = 0; taken[i]; i++) if (eq(f->dir, taken[i]) || !strncmp(f->dir, fmt("%s/", taken[i]), strlen(taken[i]) + 1)) fail(f, 0, "the codespace %s belongs to the standard library: give this folder another name", taken[i]);
 }
+static char *last_part(char *path);
 static void check_name(File *f, Def *d) {
   bool small = d->k == D_FUNCTION;
+  if (small && d->outer && d->outer->nfrom && !d->body && eq(last_part(d->outer->from[0]), "Library")) return; /* C has its own names */
   if (small ? !islower((unsigned char)d->name[0]) : !isupper((unsigned char)d->name[0])) fail(f, d->at, small ? "functions start with a small letter" : "types and constants start with a capital letter");
 }
 static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) where ... {body} tests */
@@ -1073,18 +1083,19 @@ int main(int argc, char **argv) {
   fputs(program.code, f);
   fclose(f);
   char *link;
+  if (program.foreign && !win && !mac) fputs("fractal: foreign code on Linux has never been tried yet\n", stderr);
   if (win) {
     char *def = fmt("%s/build/kernel32.def", full), *lib = fmt("%s/build/kernel32.lib", full);
     if ((f = fopen(def, "wb"))) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
             "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
-            "Sleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n", f);
+            "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n", f);
       fclose(f);
     }
     if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;
     link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console -Wl,-stack:1073741824 \"%s\"", arm ? "aarch64" : "x86_64", lib);
   } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
-  else link = fmt("--target=%s-linux-gnu -fuse-ld=lld -static", arm ? "aarch64" : "x86_64");
+  else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static");
   int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O2" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
   if (win) { remove(fmt("%s/build/kernel32.def", full)); remove(fmt("%s/build/kernel32.lib", full)); }
   if (r) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }

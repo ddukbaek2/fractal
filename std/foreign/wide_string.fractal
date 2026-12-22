@@ -1,0 +1,5 @@
+u16[]wide_string(string text){
+units=text.utf16();
+units.push(0);
+return units;
+}

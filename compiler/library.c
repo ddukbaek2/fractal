@@ -5,7 +5,8 @@ typedef enum {
   B_LENGTH, B_TEXT, B_PUSH, B_POP, B_REMOVE, B_INSERT, B_REVERSE, B_SORT, B_SUM, B_ORDER, B_ARRANGE,
   B_GET, B_PUT, B_TAKE, B_HAS, B_ADD,
   B_CLONE, B_HASH, B_COMPARE,
-  B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT
+  B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT,
+  B_POINTER, B_SIZE, B_LOAD, B_STORE, B_OFFSET, B_COPY, B_STRING
 } Built;
 /* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
    c: $1 $2 are the values, @ is the place for a message */
@@ -93,6 +94,13 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.file_kind", B_SIGN, 1, "i:s", "rt_file_kind($1)"},
   {"inner.clock", B_SIGN, 0, "i:", "os_clock()"},
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
+  {"foreign.pointer", B_POINTER, 1},
+  {"foreign.size", B_SIZE, 1},
+  {"pointer.load", B_LOAD, 1},
+  {"pointer.store", B_STORE, 2},
+  {"pointer.offset", B_OFFSET, 2},
+  {"pointer.list", B_COPY, 2},
+  {"pointer.text", B_STRING, 1},
   {"clone", B_CLONE, 1}, {"hash", B_HASH, 1}, {"compare", B_COMPARE, 2}};
 #define LIBRARY (int)(sizeof library / sizeof *library)
 static int built(File *from, const char *s) { /* its place in the library, or -1 */
@@ -103,7 +111,7 @@ static char *library_name(File *from, const char *s) { /* where the library has 
   Buf b = {0};
   const char *last = last_part((char *)s);
 #define SUGGEST(x) do { if (!hidden(from, x)) put(&b, fmt("%s%s", b.n ? " or " : "", x)); } while (0)
-  for (int i = 0; i < LIBRARY; i++) if (eq(last_part((char *)library[i].name), last)) SUGGEST(library[i].name);
+  for (int i = 0; i < LIBRARY; i++) if (eq(last_part((char *)library[i].name), last) && !strstr(library[i].name, "pointer") && strncmp(library[i].name, "foreign.", 8)) SUGGEST(library[i].name);
   for (int i = 0; i < ndefs; i++) if (defs[i]->f->lib && !defs[i]->outer && !is_type(defs[i]) && eq(defs[i]->name, last)) SUGGEST(full_name(defs[i]));
   return b.n ? b.p : 0;
 }
@@ -173,7 +181,32 @@ static Type *check_built(Node *n, int at) {
   if (!strncmp(name, "map.", 4) && t->k != T_MAP) fail(F, n->kids[0]->at, "%s needs a Map but this is %s", name, tname(t));
   if (!strncmp(name, "set.", 4) && t->k != T_SET) fail(F, n->kids[0]->at, "%s needs a Set but this is %s", name, tname(t));
   Node *k1 = n->n > 1 ? n->kids[1] : 0, *k2 = n->n > 2 ? n->kids[2] : 0;
+  if (b >= B_POINTER && b != B_SIZE && !in_raw) fail(F, n->at, "%s belongs in raw{...}", b == B_POINTER ? name : fmt("x.%s", n->s));
+  if (b > B_LOAD && b != B_OFFSET && b != B_STRING && !t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr<...> where it is declared");
   switch (b) {
+  case B_POINTER: {
+    Type *p = new_type(T_PTR);
+    if (t->k == T_FN && t->def) {
+      Def *d = t->def;
+      if (d->outer) fail(F, n->at, "%s belongs to %s: C can only call a function of its own file", d->name, d->outer->name);
+      for (int i = 0; i < d->nfields; i++) for_c(d->f, d->fields[i].at, d->fields[i].te, parameter(d, 0, i));
+      if (d->ret && !eq(d->ret->s ? d->ret->s : "", "void")) for_c(d->f, d->at, d->ret, type_in(d->f, 0, 0, d->ret));
+      return p;
+    }
+    if (c_struct(t)) { p->of = t; return p; }
+    if (t->k == T_LIST && real(t->of)->k == T_MAYBE) fail(F, n->at, "C has no null in numbers: make a list without it");
+    if (t->k != T_LIST || !(c_type(t->of) || real(t->of)->k == T_OPEN)) fail(F, n->at, "foreign.pointer takes a list of numbers, a struct from foreign.CStruct or the name of a function, not %s%s", tname(t), t->k == T_TEXT ? ": write foreign.pointer(foreign.c_string(s)), or wide_string(s)" : "");
+    p->of = t->of;
+    return p;
+  }
+  case B_SIZE: if (!c_struct(t)) fail(F, n->at, "foreign.size takes a struct from foreign.CStruct, not %s", tname(t)); return &t_int;
+  case B_LOAD: if (!t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr<...> where it is declared"); return wide(t->of);
+  case B_STORE: if (real(k1->t)->k == T_NULL && real(t->of)->k != T_PTR) fail(F, k1->at, "null cannot stand there"); fits(k1, t->of, "what this points to"); return &t_none;
+  case B_OFFSET: only(k1, &t_int); return n->kids[0]->t;
+  case B_COPY: only(k1, &t_int); if (!c_type(t->of)) fail(F, n->at, "list(n) is for numbers: use p.offset(i).load()"); return list_of(t->of);
+  case B_STRING:
+    if (!t->of || real(t->of)->k != T_INT || (real(t->of)->w != -8 && real(t->of)->w != -16)) fail(F, n->at, "text() is for Ptr<u8> and Ptr<u16> but this is %s", tname(t));
+    return maybe(&t_text);
   case B_LENGTH: return &t_int;
   case B_TEXT:
     if (real(t->of)->k == T_CHAR) return &t_text;
@@ -583,6 +616,37 @@ static void let_go(char *was, Type *t, char *owner) {
   else return;
   dropping();
 }
+static char *pointer(Type *from, Type *to, Node *n, bool c);
+static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) - sizeof(rt_obj))", struct_name(real(t)->def)) : fmt("sizeof(%s)", stype(t)); }
+static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and what a Ptr can do. a C struct stands behind the rt_obj of its object */
+  if (b == B_POINTER) {
+    if (t->k == T_FN) {
+      Type *to = function_type(t->def);
+      return temp(n->t, pointer(t, to, n, true));
+    }
+    char *o = object(n->kids[0]);
+    return temp(n->t, t->k == T_LIST ? fmt("%s->p", o) : fmt("(char *)%s + sizeof(rt_obj)", o));
+  }
+  if (b == B_SIZE) { gen(n->kids[0]); return temp(n->t, fmt("(i64)%s", c_size(t))); }
+  char *p = temp(t, gen(n->kids[0])), *v = 0;
+  if (b == B_STORE) v = c_struct(t->of) ? object(n->kids[1]) : temp(t->of, as(n->kids[1], t->of));
+  else if (n->n > 1) v = temp(&t_int, as(n->kids[1], &t_int));
+  if (b == B_OFFSET) return temp(n->t, fmt("(char *)%s + %s * (i64)%s", p, v, c_size(t->of)));
+  if (b == B_STRING) return temp(n->t, fmt("rt_c_%s(%s)", real(t->of)->w == -8 ? "text" : "wide", p));
+  line("rt_some(%s, %s);", p, where(n));
+  if (b == B_COPY) { line("if (%s < 0) rt_stop(%s, \"a list cannot be shorter than 0\");", v, where(n)); return temp(n->t, fmt("rt_list_from(%s, %s, %s)", p, c_size(t->of), v)); }
+  if (c_struct(t->of)) {
+    if (b == B_STORE) { line("memcpy(%s, (char *)%s + sizeof(rt_obj), %s);", p, v, c_size(t->of)); return ""; }
+    char *o = temp(t->of, fmt("rt_new(sizeof(%s), %d)", struct_name(real(t->of)->def), walked(t->of)));
+    line("memcpy((char *)%s + sizeof(rt_obj), %s, %s);", o, p, c_size(t->of));
+    return o;
+  }
+  char *x = next_temp();
+  line("%s %s%s;", stype(t->of), x, b == B_STORE ? fmt(" = %s", v) : "");
+  if (b == B_STORE) { line("memcpy(%s, &%s, sizeof %s);", p, x, x); return ""; }
+  line("memcpy(&%s, %s, sizeof %s);", x, p, x);
+  return temp(n->t, x);
+}
 static char *gen_built(Node *n) {
   Built b = library[n->v - 1].b;
   const char *text = library[n->v - 1].c;
@@ -612,6 +676,7 @@ static char *gen_built(Node *n) {
     return temp(n->t, c.p);
   }
   Type *t = core(n->kids[0]->t);
+  if (b >= B_POINTER) return gen_pointer(n, b, t);
   if (b == B_CLONE) {
     if (!is_ref(t)) return gen(n->kids[0]);
     char *o = temp(t, gen(n->kids[0])), *skip = "0";

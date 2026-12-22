@@ -1,0 +1,7 @@
+int[]sorted(int[]numbers){
+raw{
+Msvcrt.qsort(foreign.pointer(numbers),numbers.length(),8,foreign.pointer(by_size));
+}
+return numbers;
+}
+test sorted([5,3,9,1])==[1,3,5,9];

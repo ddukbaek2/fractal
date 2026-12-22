@@ -5,6 +5,7 @@ static File *F;            /* the file being compiled */
 static Type **env;         /* inside a library function: what T, K, V stand for */
 static bool dirty;         /* a field or a result turned out to hold null: compile everything once more */
 static bool again;         /* a variable or an empty list turned out different: check this function once more */
+static bool in_raw;        /* in raw{...} */
 static int epoch;          /* counts functions, so that hints of another function are not used */
 static Def *written, *home; /* the struct or enum the code stands in, and the copy of it that is being compiled */
 
@@ -22,7 +23,7 @@ static bool heavy(Type *t) { t = core(t); return is_ref(t) || t->k == T_TEXT || 
 static bool numeric(Type *t) { TKind k = real(t)->k; return k == T_INT || k == T_FLOAT; }
 static Type *maybe(Type *t) {
   Type *r = real(t);
-  if (r->k == T_MAYBE || r->k == T_NULL || r->k == T_NONE || is_ref(r)) return t;
+  if (r->k == T_MAYBE || r->k == T_NULL || r->k == T_NONE || r->k == T_PTR || is_ref(r)) return t;
   Type *m = new_type(T_MAYBE);
   m->of = t;
   return m;
@@ -76,6 +77,7 @@ static char *tname(Type *t) {
   case T_TEXT: return "string";
   case T_NULL: return "null";
   case T_OPEN: return "?";
+  case T_PTR: return t->of ? fmt("Ptr<%s>", tname(t->of)) : "Ptr";
   case T_MAYBE: return fmt("%s or null", tname(t->of));
   case T_LIST: return fmt(real(t->of)->k == T_MAYBE ? "(%s)[]" : "%s[]", tname(t->of));
   case T_MAP: return fmt("Map<%s,%s>", tname(t->key), tname(t->of));
@@ -99,6 +101,7 @@ static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
   if (a == b) return true;
   if (a->k != b->k || a->k == T_OPEN || a->w != b->w || a->def != b->def || a->lib != b->lib || a->nin != b->nin) return false;
   if (a->k == T_FN && (a->def || a->lib)) return true;
+  if (a->k == T_PTR && !(a->of && b->of)) return !a->of && !b->of;
   for (int i = 0; i < a->nin; i++) if (!equal_type(a->in[i], b->in[i])) return false;
   return (!a->of || equal_type(a->of, b->of)) && (!a->key || equal_type(a->key, b->key));
 }
@@ -136,6 +139,7 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if ((numeric(x) && numeric(y)) || (x->k == y->k && (limited(x) || limited(y)))) return (x->k == y->k && x->w == y->w && x->def == y->def) || loosen(a, y) || loosen(b, x);
   if (x->k != y->k || x->def != y->def || x->nin != y->nin || x->lib != y->lib) return false;
   if (x->k == T_FN && (x->def || x->lib)) return true;
+  if (x->k == T_PTR) return !x->of || !y->of || same(x->of, y->of);
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
   if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT) return same_held(x, y) && (!x->key || same(x->key, y->key));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
@@ -156,6 +160,12 @@ static Type *type_of(File *f, Node *n);
 static void resolve_type(Def *d);
 static bool hidden(File *from, const char *name) { return !from->lib && !strncmp(name, "inner.", 6); } /* helpers of the library itself */
 static bool is_type(Def *d) { return d->k == D_STRUCT || d->k == D_ENUM; }
+static bool from_foreign(Def *d, const char *name) { /* a copy of foreign.Library or foreign.CStruct */
+  for (int i = 0; d && d->origin && i < d->nfrom; i++) if (d->origin[i] && ((d->origin[i]->f->lib && eq(d->origin[i]->name, name)) || from_foreign(d->origin[i], name))) return true;
+  return false;
+}
+static bool c_struct(Type *t) { t = real(t); return t->k == T_STRUCT && from_foreign(t->def, "CStruct"); }
+static bool c_type(Type *t) { t = real(t); return t->k == T_INT || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_PTR; }
 static Def *only_one(File *from, int at, const char *name, Def **hit, int n) {
   if (n < 2) return n ? hit[0] : 0;
   Buf b = {0};
@@ -279,6 +289,13 @@ static Type *type_of(File *f, Node *n) {
     for (int i = 0; i < n->n; i++) { Type *k = type_of(f, n->kids[i]); ADD(t->in, t->nin, k); }
     return t;
   }
+  if (eq(n->s, "Ptr") && n->n < 2) {
+    Type *t = new_type(T_PTR);
+    if (n->n) t->of = type_of(f, n->kids[0]);
+    if (n->n && !c_type(t->of) && !c_struct(t->of) && t->of->k != T_OPEN) fail(f, n->at, real(t->of)->k == T_CHAR ? "C's char is u8, a wide one is u16: Ptr<u8>" : "C knows numbers, bool, Ptr and structs from foreign.CStruct, not %s", tname(t->of));
+    if (n->n && eq(n->kids[0]->s ? n->kids[0]->s : "", "int")) fail(f, n->at, "C has an int of 32 bits: write i32, or i64");
+    return t;
+  }
   int takes = eq(n->s, "Map") || eq(n->s, "Result") ? 2 : eq(n->s, "Set") ? 1 : 0;
   if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? (eq(n->s, "Map") ? "K,V" : "T,E") : takes ? "T" : "...");
   if (takes) {
@@ -297,7 +314,7 @@ static Type *type_of(File *f, Node *n) {
   if (eq(n->s, "bool")) return &t_bool;
   if (eq(n->s, "char")) return &t_char;
   if (eq(n->s, "string")) return &t_text;
-  if (eq(n->s, "Chan") || eq(n->s, "Ptr")) fail(f, n->at, "%s is not implemented yet", n->s);
+  if (eq(n->s, "Chan")) fail(f, n->at, "%s is not implemented yet", n->s);
   return &lookup(f, n->at, n->s, D_STRUCT, D_ENUM)->type;
 }
 static Type *type_in(File *f, Def *w, Def *h, Node *te) { /* a type written in w, seen from its copy h */
@@ -367,6 +384,10 @@ static void resolve_type(Def *d) { /* the fields or cases of d, with those of it
   for (int i = 0; i < d->nmembers; i++) for (int j = 0; j < n; j++) if (eq(d->members[i]->name, all[j].name)) fail(d->f, d->members[i]->at, "%s is already in %s", all[j].name, d->name);
   d->state = 2;
 }
+static void for_c(File *f, int at, Node *te, Type *t) { /* a type in foreign code */
+  if (te && te->s && eq(te->s, "int")) fail(f, at, "C has an int of 32 bits: write i32, or i64");
+  if (!c_type(t)) fail(f, at, "C knows numbers, bool and Ptr, not %s%s", tname(t), c_struct(t) ? ": write its fields here one by one" : real(t)->k == T_TEXT ? ": make it a Ptr and give foreign.pointer(foreign.c_string(s)) or wide_string(s)" : "");
+}
 static void field_types(Def *d) { /* after every type is resolved */
   for (int i = 0; i < d->nfields; i++) {
     Field *f = &d->fields[i];
@@ -375,6 +396,7 @@ static void field_types(Def *d) { /* after every type is resolved */
     for (int j = 0; j < f->nsub; j++) f->sub[j].t = type_in(f->by->f, f->by, d, f->sub[j].te);
   }
   if (d->k == D_ENUM && d->ret) d->type.w = real(type_in(d->f, d->outer, d->outer, d->ret))->w;
+  if (from_foreign(d, "CStruct")) for (int i = 0; i < d->nfields; i++) for_c(d->fields[i].by->f, d->fields[i].at, d->fields[i].te, d->fields[i].t);
 }
 static Type *parameter(Def *d, Def *copy, int i) { /* as written. a member function of a copy sees the names of the copy */
   return d->outer && !i ? &d->outer->type : type_in(d->f, d->outer, copy, d->fields[i].te);
@@ -393,7 +415,7 @@ static int loops;
 static Known *soft, *first, *wider; /* of this function: variables that also hold null, what a variable that starts as null becomes, and Enemy for one that is a Boss on some path */
 static int nsoft, nfirst, nwider;
 
-static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
+static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_PTR && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
 static Slot *slot_for(char *name, Type *t) {
   if (real(t)->k == T_NULL) for (int i = 0; i < nfirst; i++) if (eq(first[i].name, name)) { t = first[i].t; break; }
   if (real(t)->k == T_NULL) unsure = true;
@@ -471,8 +493,8 @@ static bool fits_function(Node *n, Type *w);
 static void fits(Node *n, Type *want, const char *where) {
   Type *t = real(n->t), *w = real(want), *t0 = n->t;
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
-  if (t->k == T_NULL && (is_ref(w) || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
-  if (t->k == T_NULL) fail(F, n->at, "null in %s is not implemented yet", where);
+  if (t->k == T_NULL && (is_ref(w) || w->k == T_PTR || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
+  if (t->k == T_NULL) fail(F, n->at, "%s cannot be null", where);
   if (w->k == T_MAYBE) { want = w->of; w = real(want); }
   if (t->k == T_MAYBE) t0 = t = real(t->of);
   if (limited(w)) w = real(want = bare(want)); /* the condition is looked at when the value goes there */
@@ -494,6 +516,12 @@ static bool keep(Node *n, Type **place, const char *where) {
   if (more) *place = maybe(*place);
   fits(n, *place, where);
   return more;
+}
+static bool keep_field(Node *n, Field *f) {
+  if (!from_foreign(f->by, "CStruct")) return keep(n, &f->t, f->name);
+  if (real(n->t)->k == T_NULL && real(f->t)->k != T_PTR) fail(F, n->at, "%s is a number of C and cannot be null", f->name);
+  fits(n, f->t, f->name);
+  return false;
 }
 /* a value goes into a list, a Map or a Result. null makes it one that holds null */
 static void keep_in(Node *n, Type *list, const char *where) {
@@ -679,15 +707,40 @@ static void give(Node *n, Field *all, int count, const char *what, Type *from) {
       fail(F, n->kids[i]->at, "%s has no field %s%s", what, n->names[i], has.n ? has.p : "");
     }
     for (int j = 0; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
-    if (keep(n->kids[i], &f->t, f->name)) dirty = true;
+    if (keep_field(n->kids[i], f)) dirty = true;
   }
   for (int i = 0; i < count; i++) {
     bool there = !plain(all[i].t);
     for (int j = 0; j < n->n; j++) there |= eq(n->names[j], all[i].name);
-    if (!there) { all[i].t = maybe(all[i].t); dirty = true; }
+    if (!there && !from_foreign(all[i].by, "CStruct")) { all[i].t = maybe(all[i].t); dirty = true; } /* in C: 0 */
   }
 }
+static Type *check_foreign(Node *n, Def *d) { /* a call of a C function */
+  if (!in_raw) fail(F, n->at, "%s.%s is a C function: call it in raw{...}", d->outer->name, d->name);
+  if (n->n != d->nfields - 1) fail(F, n->at, "%s takes %d values but got %d", d->name, d->nfields - 1, n->n);
+  for (int i = 0; i < n->n; i++) {
+    Field *f = &d->fields[i + 1];
+    Type *t = check(n->kids[i]), *w = type_in(d->f, d->outer, d->outer, f->te);
+    for_c(d->f, f->at, f->te, w);
+    if (real(t)->k == T_MAYBE) used(&n->kids[i]);
+    if (real(t)->k == T_NULL && real(w)->k != T_PTR) fail(F, n->kids[i]->at, "%s cannot be null", f->name);
+    if (real(w)->k == T_PTR && core(t)->k != T_PTR && core(t)->k != T_NULL) fail(F, n->kids[i]->at, "%s needs %s: write foreign.pointer(%s)", f->name, tname(w), core(t)->k == T_TEXT ? (real(w)->of && real(real(w)->of)->w == -16 ? "foreign.wide_string(s)" : "foreign.c_string(s)") : "x");
+    fits(n->kids[i], w, f->name);
+  }
+  n->foreign = d;
+  if (!d->ret) return &t_none;
+  Type *r = type_in(d->f, d->outer, d->outer, d->ret);
+  if (real(r)->k != T_NONE) for_c(d->f, d->at, d->ret, r);
+  return wide(r);
+}
+static Def *c_function(Node *n, char *name) {
+  if (n->foreign) return n->foreign;
+  Def *d = name && strchr(name, '.') ? find_def(F, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
+  return d && d->outer && from_foreign(d->outer, "Library") ? d : 0;
+}
 static Type *check_build(Node *n) {
+  Def *c_ = n->n ? 0 : c_function(n, n->s);
+  if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
   if (eq(name, "Map") || eq(name, "Set")) {
     if (n->n) fail(F, n->at, "%s() starts empty", name);
@@ -701,7 +754,8 @@ static Type *check_build(Node *n) {
     if (n->n != 1) fail(F, n->at, "%s(value) holds one value", name);
     check(n->kids[0]);
     bool ok = eq(name, "Ok");
-    if (!ok && real(n->kids[0]->t)->k != T_NULL) used(&n->kids[0]);
+    if (!ok && real(n->kids[0]->t)->k == T_NULL) fail(F, n->kids[0]->at, "an Err says what went wrong: null says nothing");
+    if (!ok) used(&n->kids[0]);
     Type *t = new_type(T_RESULT), *held = open_type(n), *a = real(n->kids[0]->t);
     t->of = ok ? held : new_type(T_OPEN);
     t->key = ok ? new_type(T_OPEN) : held;
@@ -743,6 +797,7 @@ static const char *space_of(Type *t) { /* where the library keeps the functions 
   case T_MAP: return "map";
   case T_SET: return "set";
   case T_INT: case T_FLOAT: return "math";
+  case T_PTR: return "pointer";
   default: return 0;
   }
 }
@@ -769,13 +824,18 @@ static void put_first(Node *n, Node *object) { /* x.f(a) is kept as f with the v
   n->i = 1;
 }
 static bool on_objects(const char *name) { /* library functions that belong to a value: x.f(...) */
-  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", 0};
+  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "pointer.", 0};
   if (eq(name, "char.from_code")) return false;
   for (int i = 0; spaces[i]; i++) if (!strncmp(name, spaces[i], strlen(spaces[i]))) return true;
   return eq(name, "clone") || eq(name, "hash") || eq(name, "compare");
 }
 static Type *check_call(Node *n) {
   char *out = 0, *from = n->a && !n->fmt ? path_text(n->a) : 0;
+  if (n->foreign || (from && !n->i)) {
+    Def *c_ = c_function(n, from ? fmt("%s.%s", from, n->s) : 0);
+    if (c_) return check_foreign(n, c_);
+    if (isupper((unsigned char)n->s[0])) fail(F, n->at, "write the field names: %s.%s(name:value)", from, n->s);
+  }
   if (from && (eq(from, "base") || !strncmp(from, "base.", 5))) {
     if (!n->i) {
       Node *me = node(0, N_NAME, n->at);
@@ -1094,7 +1154,7 @@ static void check_set(Node *n) {
   if (n->a->k == N_FIELD) {
     check(n->a);
     if (n->a->value || !n->a->field || n->a->v) fail(F, n->a->at, "cannot change this");
-    if (keep(n->b, &n->a->field->t, n->a->s)) dirty = true;
+    if (keep_field(n->b, n->a->field)) dirty = true;
     n->a->t = wide(n->a->field->t);
     return;
   }
@@ -1208,7 +1268,13 @@ static void check_match(Node *n) {
 }
 static void check_statement_(Node *n) {
   switch (n->k) {
-  case N_BLOCK: check_block(n); break;
+  case N_BLOCK: {
+    bool keep = in_raw;
+    in_raw |= n->v;
+    check_block(n);
+    in_raw = keep;
+    break;
+  }
   case N_EXPR:
     check(n->a);
     if (n->a->k != N_CALL && n->a->k != N_TRY) fail(F, n->a->at, "this value is not used");
@@ -1277,9 +1343,11 @@ static void check_statement(Node *n) {
   Type **keep_env = env;
   Def *keep_w = written, *keep_h = home;
   int keep_vars = nvars, keep_loops = loops, keep_n = broken_n;
+  bool keep_raw = in_raw;
   Var *keep_broken = broken;
   if (!setjmp(give_up)) check_statement_(n);
   else {
+    in_raw = keep_raw;
     F = keep_f;
     env = keep_env;
     written = keep_w;

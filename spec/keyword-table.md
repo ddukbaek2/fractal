@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.26
+# Fractal keyword table 0.0.27
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -90,7 +90,7 @@ E1 index out of range, use of null or of an ended object, integer / 0, a false w
    and reports file and line. certain at build time = build error. never write a check only to avoid this
 E2 where c   which values the caller may give. only after a parameter: T p where it>0, or after all: R f(int a,int b)where a<b{...}
    the program stops at the caller. nowhere else: use if
-E3 Result<T,E> = Ok(T) or Err(E)   for the outside world only: files, network, input
+E3 Result<T,E> = Ok(T) or Err(E)   for the outside world only: files, network, input. an Err is never null
 E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as Case   returns Err(Case(e))
 E5 ignoring a Result = build error
 
@@ -105,7 +105,7 @@ V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice
 V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
-V5 == !=  compare contents, for every type, circles too. every type can be a Map key. floats: IEEE
+V5 == !=  compare contents, for every type, circles too. every type can be a Map key, null cannot. floats: IEEE
 
 ## Calls
 L1 x.f(y)  a function of x.   f(y)  a function of its own.   no default arguments
@@ -121,15 +121,21 @@ K2 Chan<T>  Chan(), send(c,v), receive(c) (null when closed and empty), close(c)
 K3 no locks. two tasks changing one object = build error: clone it or send it
 
 ## System code
-X1 raw{...}   the only place for pointers, foreign calls and atomics
-X2 struct User32 from foreign.Library where it.name=="user32"{...}   the functions without a body in it are its C functions
-X3 struct Msg from foreign.CStruct{...}   C layout. sized types only, no null in numbers
-X4 a function given to foreign code, directly or in a CStruct, becomes a C function pointer
-X5 Ptr<T>: pointer(x), load(p), store(p, v), null
+X1 raw{...}   the only place for C functions and pointers. a block like any other: hand results out with return
+X2 struct User32 from foreign.Library{   the C functions of a dll, so or dylib, with their C names
+   string FILE="user32";
+   i32 MessageBoxW(Ptr window,Ptr<u16> text,Ptr<u16> title,u32 type);
+   }
+   raw{User32.MessageBoxW(null,foreign.pointer(foreign.wide_string("hi")),null,0);}
+X3 struct Point from foreign.CStruct{i32 x;i32 y;}   C layout. numbers, bool and Ptr. left out = 0, never null
+   a struct inside: write its fields one by one. an array inside: take a u8[] for the whole struct
+X4 types of C: i32 for int, never int. f32 for float, float for double, Ptr<u8> for char*, Ptr<u16> for wchar_t* on Windows, Ptr for void*
+X5 foreign.pointer(x)   x: a list of numbers, a CStruct, or a function that C calls back. good while x exists and the list does not grow
+   Ptr<T> can be null. a Ptr goes where any Ptr<T> is asked, and the other way round
 
 ## Types
 int float (64-bit; use these) bool char string  T[] Map<K,V> Set<T> R(A)
-i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists
+i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists. Ptr<T> Ptr  only for foreign code
 
 ## Operators
 + - * / %  == != < <= > >=  && || !  .. = | _   ( ) groups. integer / truncates toward zero

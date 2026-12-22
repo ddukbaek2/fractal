@@ -1,0 +1,11 @@
+Point moved(Point point){
+raw{
+place=foreign.pointer(point);
+copy=place.load();
+copy.x=copy.x+1;
+place.store(copy);
+copy.y=100;
+}
+return point;
+}
+test moved(Point(x:4))==Point(x:5,y:0);

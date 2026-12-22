@@ -1,0 +1,6 @@
+struct Msvcrt from foreign.Library{
+string FILE="msvcrt";
+void qsort(Ptr list,u64 count,u64 size,Ptr compare);
+float pow(float x,float y);
+Ptr<u8>strchr(Ptr<u8>text,i32 letter);
+}

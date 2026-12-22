@@ -1,0 +1,11 @@
+string after_letter(string text,char letter){
+raw{
+found=Msvcrt.strchr(foreign.pointer(foreign.c_string(text)),letter.code());
+if(found==null){
+return null;
+}
+return found.offset(1).text();
+}
+}
+test after_letter("name=한글",'=')=="한글";
+test after_letter("name",'=')==null;

@@ -1,4 +1,4 @@
-# Fractal std 0.0.26
+# Fractal std 0.0.27
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -48,6 +48,7 @@ enum IoError{NotFound,Denied,End (no more input),Other(string message)}
 Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)
 Time: Duration elapsed()     Duration: float seconds()   int milliseconds()
 
-## foreign  (inside raw only)
-Library   CStruct   T zeroed(T)   int size(T)   pointer(x)   load(p)   store(p,v)
-u8[] c_string(s)   u16[] wide_string(s)   (zero-terminated)
+## foreign  (in raw{...}, see X1)
+foreign.Library   foreign.CStruct   Ptr foreign.pointer(x)   int foreign.size(x) (of a CStruct)
+u8[] foreign.c_string(s)   u16[] foreign.wide_string(s)   (with the 0 at the end)
+Ptr<T>: T load() (of a CStruct: a copy)   store(v)   Ptr<T> offset(n) (n elements on)   T[] list(n) (a copy)   string text() or null (up to the 0)
