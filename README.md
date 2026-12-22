@@ -26,7 +26,7 @@ int main() {
 ```
 
 - **One way to do each thing.** Nothing to choose between, so small and cheap models can use it too.
-- **The whole language is two tables**, about 5,800 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
+- **The whole language is two tables**, about 5,900 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
 - **High-level surface, low-level inside.** Memory layout, freeing and checks are the compiler's work and never appear in the code.
 - **Template effect without templates.** Copy a struct, change a field, and the original's functions work on the copy: `struct SpecificCache from Cache{SpecificData data;}`.
 - **Nothing hidden.** No decorators, no attributes, no operator tricks. What a line does can be read in that line.
