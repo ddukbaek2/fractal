@@ -1,0 +1,19 @@
+Node some_pair(int v){
+for(i in v..v+9){
+p=pair(i);
+if(i%3==2){
+return p;
+}
+}
+return null;
+}
+test{
+sum=0;
+for(i in 0..100){
+p=some_pair(i);
+if(p.next!=null){
+sum=sum+p.v-p.next.v;
+}
+}
+sum==88;
+}

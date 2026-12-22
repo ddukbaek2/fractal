@@ -3,15 +3,18 @@
 cd "$(dirname "$0")/.." || exit 1
 fractal="${1:-bin}/fractal"
 bad=0
-for mode in "" --release; do
+for mode in "" --release --dirty; do
+  unset FRACTAL_DIRTY
+  [ "$mode" = --dirty ] && export FRACTAL_DIRTY=1 # what has ended is overwritten, so that nobody can use it unnoticed
   for project in tests/*/; do
     unset FRACTAL_LIBRARY
     [ "$project" = tests/inside/ ] && export FRACTAL_LIBRARY=1 # what the library keeps for itself
     case "$project $(uname -s)" in tests/windows/*MINGW*|tests/windows/*MSYS*) ;; tests/windows/*) continue ;; esac
-    out=$("$fractal" test "$project" $mode 2>&1) || { bad=1; echo "FAILED $project $mode"; }
+    out=$("$fractal" test "$project" ${mode#--dirty} 2>&1) || { bad=1; echo "FAILED $project $mode"; }
     echo "$project $mode: $out"
   done
 done
+unset FRACTAL_DIRTY
 # the C of the tests must be right for every system, also for those that are not here
 clang=.toolchain/llvm/bin/clang
 "$clang" --version > /dev/null 2>&1 || clang=clang

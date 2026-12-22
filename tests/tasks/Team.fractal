@@ -2,7 +2,7 @@ struct Team{
 Channel<string> messages;
 Task<void>[] members;
 void start(int count){
-this.messages=Channel().clone(this);
+this.messages=Channel(this);
 this.members=[spawn say(this.messages,i) for i in 0..count].clone(this);
 }
 string[] finish(){

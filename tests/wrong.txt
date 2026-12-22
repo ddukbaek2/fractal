@@ -790,3 +790,67 @@ int main(){ io.println("a"); return 0; }
 int main(){ if(1==1){xs=[1];} n=xs.length(); return 0; }
 === command has no value here: it was first set inside a {...} and ends there
 int main(){ if(1==1){command=Command(program:"git");} match(command.run()){Ok(x){} Err(e){}} return 0; }
+=== Item(...) is gone when this function ends, but this.items is not. write its owner where it is made: Item(this,...)
+--- Shop.fractal
+struct Shop{Item[] items;void add(string name){this.items.push(Item(name:name));}}
+--- Item.fractal
+struct Item{string name;}
+--- main.fractal
+int main(){ shop=Shop(items:[]); shop.add("sword"); return 0; }
+=== [] is gone when this function ends, but this is not. write its owner where it is made: [].clone(this)
+--- Shop.fractal
+struct Shop{int[] prices;void clear(){this.prices=[];}}
+--- main.fractal
+int main(){ shop=Shop(prices:[1]); shop.clear(); return 0; }
+=== enemy is gone when this function ends, but team is not. write its owner where it is made: Enemy(team,...)
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- join.fractal
+void join(Enemy[] team,int hp){enemy=Enemy(hp:hp);if(hp>0){team.push(enemy);}}
+--- main.fractal
+int main(){ team=[]; join(team,1); return 0; }
+=== Enemy(...) is gone when this function ends, but join puts it into team, which is not. write its owner where it is made: Enemy(team,...)
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- join.fractal
+void join(Enemy[] team,Enemy enemy){team.push(enemy);}
+--- add.fractal
+void add(Enemy[] team,int hp){join(team,Enemy(hp:hp));}
+--- main.fractal
+int main(){ team=[]; add(team,1); return 0; }
+=== this Enemy belongs to something that is gone when this function ends: return x.clone()
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- first.fractal
+Enemy first(Enemy[] team){return team[0];}
+--- start.fractal
+Enemy start(){team=[Enemy(hp:1)];return first(team);}
+--- main.fractal
+int main(){ io.print($"{start().hp}"); return 0; }
+=== team.fractal:1: stopped: what is put here ends before the object it is put into
+--- Enemy.fractal
+struct Enemy{int hp;Enemy target;}
+--- team.fractal
+void team(Enemy a,Enemy b){a.target=b.target;}
+--- meet.fractal
+void meet(Enemy a){b=Enemy(hp:1);b.target=Enemy(b,hp:2);team(a,b);}
+--- main.fractal
+int main(){ a=Enemy(hp:0); meet(a); return 0; }
+=== used an object that has ended
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- main.fractal
+int main(){ world=[]; enemy=Enemy(world,hp:1); destroy(world); io.print($"{enemy.hp}"); return 0; }
+=== a Set starts empty: s=Set(); s.add(v);
+int main(){ numbers=[1,2]; s=Set(numbers); return 0; }
+=== a Map starts empty: m=Map(); m.put(key,value);
+int main(){ m=Map("a",1); return 0; }
+=== coin is gone when this function ends, but the Paid it is put into is not. put a copy into it: coin.clone(). or give this function an owner for both: Coin(owner,...)
+--- State.fractal
+enum State{Idle,Paid(Coin coin)}
+--- Coin.fractal
+struct Coin{int value;}
+--- pay.fractal
+State pay(){coin=Coin(value:1);return Paid(coin);}
+--- main.fractal
+int main(){ io.print($"{pay()}"); return 0; }

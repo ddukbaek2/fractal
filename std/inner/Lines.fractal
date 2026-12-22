@@ -15,7 +15,9 @@ this.looked=this.bytes.length();
 return null;
 }
 void add(u8[] more){
-this.bytes=this.rest().concatenate(more).clone(this);
+all=this.rest().concatenate(more).clone(this);
+destroy(this.bytes);
+this.bytes=all;
 this.looked=this.looked-this.used;
 this.used=0;
 }
@@ -23,6 +25,7 @@ u8[] rest(){
 return this.bytes[this.used..];
 }
 void clear(){
+destroy(this.bytes);
 this.bytes=[].clone(this);
 this.used=0;
 this.looked=0;

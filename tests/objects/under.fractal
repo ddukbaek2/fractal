@@ -1,0 +1,15 @@
+Node under(Node owner,int v){
+n=Node(v:v);
+if(v%2==0){
+return n;
+}
+return Node(owner,v:v+1,next:n);
+}
+test{
+owner=Node(kids:[]);
+last=null;
+for(i in 0..100){
+last=under(owner,i);
+}
+last.v==100&&last.next.v==99;
+}

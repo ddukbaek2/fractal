@@ -1,0 +1,25 @@
+Enemy alone(World world,int hp){
+enemy=Enemy(null,name:"alone",hp:hp);
+world.enemies.push(enemy);
+return enemy;
+}
+test{
+world=new_world(0);
+one=alone(world,5);
+destroy(world);
+one.hp==5;
+}
+test{
+world=new_world(0);
+for(i in 0..1000){
+one=alone(world,i);
+destroy(one);
+world.enemies.pop();
+}
+world.enemies.push(null);
+world.enemies.pop();
+last=alone(world,7);
+two=last;
+destroy(last);
+two==null&&world.enemies[0]==null&&world.enemies.length()==1;
+}

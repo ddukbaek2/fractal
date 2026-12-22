@@ -10,7 +10,7 @@ bool part;
 bool done;
 bool gone;
 int left;
-Time since;
+int since;
 bool broken;
 void read(){
 got=inner.receive(this.socket,0);
@@ -19,7 +19,7 @@ this.end();
 }else if(got.length()==0){
 this.gone=true;
 }else if(!this.done){
-this.since=time.now().clone(this);
+this.since=inner.clock();
 this.part=false;
 for(byte in got){
 this.waiting.push(byte);
@@ -60,8 +60,8 @@ rest=inner.left(this.socket);
 if(rest>0){
 if(rest!=this.left){
 this.left=rest;
-this.since=time.now().clone(this);
-}else if(this.since.elapsed().seconds()>60.0){
+this.since=inner.clock();
+}else if(inner.clock()-this.since>60000000000){
 this.end();
 }
 return null;
@@ -75,11 +75,11 @@ return request;
 }
 this.part=true;
 }
-most=60.0;
+most=60000000000;
 if(this.done){
-most=2.0;
+most=2000000000;
 }
-if(this.gone||this.since.elapsed().seconds()>most){
+if(this.gone||inner.clock()-this.since>most){
 this.end();
 }
 return null;
@@ -87,8 +87,9 @@ return null;
 void refuse(int status,string why){
 this.asked=inner.answered(this.socket)+1;
 this.done=true;
+destroy(this.waiting);
 this.waiting=[].clone(this);
-this.since=time.now().clone(this);
+this.since=inner.clock();
 Request(method:"GET",socket:this.socket,last:true).answer(Response(status:status,body:$"{why}\n"));
 }
 int head_end(){
@@ -165,11 +166,12 @@ return null;
 }
 content=this.waiting[end..stop];
 }
-this.waiting=this.waiting[stop..].clone(this);
+rest=this.waiting[stop..].clone(this);
+destroy(this.waiting);
+this.waiting=rest;
 this.looked=0;
 this.needs=null;
 this.told=null;
-this.chunks=null;
 request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields.clone(),socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")),old:first[2]=="HTTP/1.0");
 if(content!=null){
 request.body=content.text();
@@ -177,6 +179,7 @@ if(request.body==null){
 request.bytes=content.clone(request);
 }
 }
+destroy(this.chunks);
 return request;
 }
 void welcome(Map<string,string> fields){

@@ -31,7 +31,7 @@ start=end;
 response=Response(status:status,body:all[end..].text());
 response.headers=inner.header_fields(lines[1..]).clone(response);
 if(response.headers==null){
-response.headers=Map().clone(response);
+response.headers=Map(response);
 }
 response.type=response.headers.get("content-type");
 if(response.body==null){

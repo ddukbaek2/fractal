@@ -171,7 +171,17 @@ static char *hold_of(Slot *s) { /* C: the block for the new objects of a variabl
   return fmt("hold%d_%d", id, i);
 }
 static bool holding(Slot *s) { return s && s->again && s->loop <= depth_now && loop_scopes[s->loop] >= 0; }
-static char *owner_of(Node *n) { return n->into ? n->into : holding(n->carried) ? hold_of(n->carried) : block_at(n->level); }
+static char *owner_of(Node *n) { return n->into ? n->into : holding(n->carried) && !is_result(n) ? hold_of(n->carried) : block_at(n->level); }
+static void held_too(char *v, Type *t, const char *how) { /* what is true for a Result has to be true for the value in it */
+  Type *c = core(t);
+  if (c->k == T_RESULT) for (int ok = 0; ok < 2; ok++) if (is_ref(ok ? c->of : c->key)) line("if (%s && %s->ok == %d) %s", v, v, ok, fmt(how, fmt("rt_load(%s->%s)", v, ok ? "v" : "e")));
+}
+static void hand_over(char *v, Type *t, int level_) { /* return v; in a loop */
+  if (!holding(&giving) || level_ < giving.loop) return;
+  char *how = fmt("rt_hand(to, %s, %%s);", hold_of(&giving));
+  line("%s", fmt(how, v));
+  held_too(v, t, how);
+}
 static char *owner_written(Node *n) { return real(n->owner->t)->k == T_NULL ? "rt_forever" : fmt("(rt_obj *)%s", temp(n->owner->t, object(n->owner))); }
 static char *gen_into(Node *n, Type *want, char *o) { /* a value of the new object o: what is made for it belongs to it */
   Node *m = maker(n);
@@ -179,6 +189,7 @@ static char *gen_into(Node *n, Type *want, char *o) { /* a value of the new obje
   return as(n, want);
 }
 static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at) { /* C: what a field or an element of owner holds then */
+  if (is_ref(t) && !fits && core(t)->k == T_RESULT) { v = temp(t, v); held_too(v, t, fmt("rt_store(%s, %%s, %s);", owner, where(at))); }
   if (is_ref(t)) return fits ? fmt("rt_ref(%s)", v) : fmt("rt_store(%s, %s, %s)", owner, v, where(at));
   if (core(t)->k == T_TEXT) return fmt("rt_store_text(%s, %s)", owner, v);
   return v;
@@ -343,7 +354,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     level++;
     if (careful) line("rt_alive(%s, %s);", c, where(at));
     Type *of = maybe(wide(t->of));
-    char *v = temp(of, fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(of) ? fmt("%s, ", block_at(least(rounds ? at->level + 1 : at->level, s->need))) : "", c, where(src)));
+    char *v = temp(of, fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(of) ? fmt("%s, ", rounds && holding(s->feeds) ? hold_of(s->feeds) : block_at(least(rounds ? at->level + 1 : at->level, s->need))) : "", c, where(src)));
     line("if (%s) break;", is_null(v, of));
     line("%s = %s;", var(s), boxed(of) ? fmt("%s.v", v) : v);
     return c;
@@ -607,6 +618,8 @@ static bool begins(Node *n, char *o) { /* its values come next. if one of them i
   if (stays) ADD(building, nbuilding, o);
   return stays;
 }
+static Def **empty_of; /* the cases without values that the program uses, of enums that also have others */
+static int *empty_tags, nempty;
 static char *gen_build(Node *n) {
   Type *t = real(n->t);
   char *name = last_part(n->s), *to = n->owner ? owner_written(n) : owner_of(n);
@@ -620,6 +633,7 @@ static char *gen_build(Node *n) {
     char *v = temp(held_, as(n->kids[0], held_));
     if (n->instead) v = temp(held_, fmt("rt_clone(%s, %s, (rt_cloner *)%s, 0, %s)", to, v, helper(H_CLONE, held_, 0), where(n)));
     else if (is_ref(held_) && !n->sound && n->level < 0) { owns[1] = true; line("rt_stays(%s, own1, %s);", v, where(n->kids[0])); }
+    if (n->carried && is_ref(held_)) hand_over(v, held_, depth_now);
     char *o = temp(t, fmt("rt_new(%s, sizeof(struct R%d), 0)", to, place_of(&results, &nresults, t)));
     line("%s->ok = %d;", o, ok);
     line("%s->%s = %s;", o, ok ? "v" : "e", stored(v, held_, o, n->sound || n->instead || n->level < 0, n->kids[0]));
@@ -668,9 +682,10 @@ static char *gen(Node *n) {
     if (real(n->t)->k == T_FN && !n->field) return "0";
     if (n->v) {
       Def *d = real(n->t)->def;
-      char *o = temp(n->t, fmt("rt_new(%s, sizeof(%s), %d)", owner_of(n), struct_name(d), walked(n->t)));
-      line("%s->tag = %d;", o, (int)(n->field - d->fields));
-      return o;
+      int i = 0, tag = (int)(n->field - d->fields);
+      while (i < nempty && (empty_of[i] != d || empty_tags[i] != tag)) i++;
+      if (i == nempty) { int m = nempty; ADD(empty_of, nempty, d); ADD(empty_tags, m, tag); }
+      return fmt("((%s *)CASE(%d))", struct_name(d), i);
     }
     return temp(n->t, loaded(place(n), n->t));
   case N_INDEX: return temp(n->t, loaded(place(n), n->t));
@@ -850,7 +865,7 @@ static void gen_return(char *v, Type *t, bool fits, Node *at) { /* v leaves the 
     line("%s = rt_keep_copy(mark0, %s);", v, v);
     for (int i = nscopes - 1; i >= 0; i--) end_block(scopes[i].objects, true);
   } else {
-    if (is_ref(t) && !fits) { owns[1] = true; line("rt_stays(%s, own1, %s);", v, where(at)); }
+    if (is_ref(t) && !fits) { owns[1] = true; line("rt_stays(%s, own1, %s);", v, where(at)); held_too(v, t, fmt("rt_stays(%%s, own1, %s);", where(at))); }
     close_scopes(0);
   }
   line("return %s;", v);
@@ -993,6 +1008,7 @@ static void gen_statement(Node *n) {
     Type *t = real(I->rt);
     if (!n->a) { close_scopes(0); line("return;"); break; }
     char *v = temp(t, as(n->a, t));
+    if (is_ref(t) && !is_result(n->a)) hand_over(v, t, n->level);
     gen_return(v, t, n->fits || is_result(n->a), n->a);
     break;
   }
@@ -1327,7 +1343,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code; bool entry, foreign, tasks, ends; int tests; } Program;
+typedef struct { char *code; bool entry, foreign, tasks, ends; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1373,6 +1389,7 @@ static Program write_program(bool test) {
     nerrors = 0;
     errors = types = protos = helpers = bodies = start = (Buf){0};
     nconstants = 0;
+    nempty = 0;
     ninsts = nmade = nresults = nmaps = nthunks = nfamily = nspawned = 0;
     insts = spawned = 0; made = 0; results = maps = family = 0; thunks = 0;
     entry = 0;
@@ -1424,5 +1441,7 @@ static Program write_program(bool test) {
   p.foreign = foreign_code;
   p.tasks = has_tasks;
   p.ends = anywhere_ends;
+  p.cases = empty_tags;
+  p.ncases = nempty;
   return p;
 }

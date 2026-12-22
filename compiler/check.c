@@ -776,7 +776,9 @@ static Type *check_build(Node *n) {
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
   if (eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) {
-    if (n->n) fail(F, n->at, "%s() starts empty", name);
+    if (n->owner) check(n->owner);
+    else if (n->n == 1 && !n->names[0] && (real(check(n->kids[0]))->k == T_STRUCT || real(n->kids[0]->t)->k == T_NULL)) take_owner(n, 0); /* a list here is meant as its content */
+    if (n->n) fail(F, n->at, eq(name, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : eq(name, "Map") ? "a Map starts empty: m=Map(); m.put(key,value);" : "a Channel starts empty: c=Channel(); c.send(value);");
     Type *t = new_type(eq(name, "Map") ? T_MAP : eq(name, "Set") ? T_SET : T_CHANNEL);
     if (t->k == T_MAP) t->key = open_type(0);
     t->of = open_type(n);
@@ -805,7 +807,7 @@ static Type *check_build(Node *n) {
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
   if (n->owner) check(n->owner);
-  else if (d && n->n && !n->names[0] && can_own(n->kids[0])) take_owner(n, 0);
+  else if (n->n && !n->names[0] && (d || n->n == c->nsub + 1) && can_own(n->kids[0])) take_owner(n, 0);
   if (n->a) {
     Type *t = real(check(n->a));
     if (!d || t->k != T_STRUCT) fail(F, n->a->at, "..x takes fields from a struct but this is %s", tname(t));

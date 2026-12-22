@@ -400,6 +400,12 @@ typedef struct {
    birth of a text, born of an object: how many loops had begun
    type: which struct it is, where that can be one of several */
 enum { LIST = 1, BLOCK = 2, ENDED = 3, TEXT = 4 }; /* kind */
+#ifndef CASES /* State.Idle of an enum with cases that hold values: the program has one of each. they stand before the first block, and belong to nobody */
+#define CASES 0
+static const int rt_tags[1];
+#endif
+#define FIRST_BLOCK (1 + 2 * CASES)
+#define CASE(i) AT(NTH(1 + 2 * (i)))
 #ifndef AGES /* the tests try smaller limits */
 #define AGES 0xFFFFFFFFu /* the last number for a loop */
 #endif
@@ -564,7 +570,12 @@ static inline void *hp_alloc(int obj, int c) {
   hp_free[obj][c] = obj ? (((rt_obj *)r)->next ? (void *)AT(((rt_obj *)r)->next) : 0) : *(anyptr *)r;
   return r;
 }
+#ifdef DIRTY
+static void hp_dirty(void *p, u64 n) { for (u64 i = 0; i < n; i++) ((unsigned char *)p)[i] = 0xDB; }
+static void hp_raw_free(void *p, int c) { hp_dirty(p, hp_size(c)); }
+#else
 static void hp_raw_free(void *p, int c) { *(anyptr *)p = hp_free[0][c]; hp_free[0][c] = p; }
+#endif
 static void *rt_raw(u64 n) { int c = hp_class(n + 16); char *p = hp_alloc(0, c); *(any64 *)p = (u64)c; return p + 16; }
 static void rt_raw_end(void *p) { char *b = (char *)p - 16; hp_raw_free(b, (int)*(any64 *)b); }
 static inline u64 rt_mix(u64 h) { h ^= h >> 32; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; return h ^ h >> 32; }
@@ -633,6 +644,10 @@ static inline void rt_give_back(rt_obj *o) { /* its place */
   void **list = &hp_free[1][o->cls];
   o->kind = ENDED;
   o->parent = o->child = 0;
+#ifdef DIRTY
+  hp_dirty(o + 1, hp_size(o->cls) - sizeof *o);
+  if (list) return;
+#endif
   o->next = *list ? NO(*list) : 0;
   *list = o;
 }
@@ -704,6 +719,8 @@ static inline void rt_renew(rt_obj *keep, rt_obj *hold, _Bool *mine, void *was, 
   if (*mine) rt_put(keep, o);
 }
 
+static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { if (v && ((rt_obj *)v)->parent == NO(hold)) rt_put(to, v); } /* return v; in a loop: only this one of all that it made goes to the caller */
+
 /* text of an object */
 #ifdef TASKS
 static LOCAL int rt_abroad; /* a copy for another task, or of what another one gave: everything that can be reached is copied */
@@ -738,7 +755,7 @@ static void rt_drop_text(str s) { if (IN_HEAP(s.p)) { rt_obj *o = (rt_obj *)s.p 
 #ifdef ENDS
 static void rt_destroy(void *v) {
   rt_obj *top = v;
-  if (!top || top->kind == ENDED) return;
+  if (!top || top->kind == ENDED || !top->parent) return;
   rt_put(rt_way_out(top, top->born), top);
   EACH(x, top) {
     if (x->kind == TEXT) continue;
@@ -2974,7 +2991,7 @@ static void rt_tasks_begin(u64 blocks) { /* the first thread */
   rt_base = rt_top = rt_end = os_reserve(RT_REGION);
   rt_text_room = RT_REGION;
   if (!rt_pieces[0] || !rt_pieces[1] || !rt_base) rt_stop("program", "out of memory");
-  rt_blocks = 1;
+  rt_blocks = FIRST_BLOCK;
   rt_blocks_end = BLOCKS;
 #ifdef PROCESSORS /* the tests try fewer */
   rt_limit = PROCESSORS;
@@ -3769,6 +3786,7 @@ void rt_start(void) {
   hp_base = os_reserve(HP_REGION);
   if (!hp_base || !bf_base || !os_commit(hp_base, blocks)) rt_stop("program", "out of memory");
   AT(0)->kind = ENDED;
+  for (int i = 0; i < CASES; i++) *(any64 *)(CASE(i) + 1) = (u64)rt_tags[i];
 #ifdef ENDS
   AT(0)->gen = 1; /* no reference says that */
 #endif
@@ -3779,7 +3797,7 @@ void rt_start(void) {
   if (!rt_base) rt_stop("program", "out of memory");
   rt_h.top[0] = rt_h.end[0] = bf_base;
   rt_h.top[1] = rt_h.end[1] = hp_base + blocks;
-  rt_blocks = 1;
+  rt_blocks = FIRST_BLOCK;
 #endif
   rt_forever = rt_block();
   rt_forever->depth = 0;

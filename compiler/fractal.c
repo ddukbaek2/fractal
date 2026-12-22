@@ -408,7 +408,7 @@ struct Def {
   bool ends;  /* a function that can destroy something */
   bool drops; /* a function that can do that, or take a text out of its place */
   Life gives; /* what its result has to do with its parameters */
-  uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put */
+  uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put. 64 further on: only it, not something of it. the last of each stands for what the function gives */
   bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
@@ -666,7 +666,6 @@ static Node *postfix(Lex *L) {
         Tok *next = &L->t[L->p + 1];
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
         if (n->k == N_BUILD && !plain && !named) { /* User32.MessageBoxW(...) keeps its C name */
-          if (eq(n->s, "Set") || eq(n->s, "Map")) fail(L->f, cur(L)->at, eq(n->s, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : "a Map starts empty: m=Map(); m.put(key,value);");
           if (e->k == N_FIELD && !n->a && !n->n) {
             n->k = N_CALL;
             n->a = e->a;
@@ -1258,6 +1257,12 @@ int main(int argc, char **argv) {
   const char *cut = strstr(runtime_c, "@UNICODE@");
   if (program.tasks) fputs("#define TASKS\n", f);
   if (program.ends) fputs("#define ENDS\n", f);
+  if (program.ncases) {
+    fprintf(f, "#define CASES %d\nstatic const int rt_tags[] = {", program.ncases);
+    for (int i = 0; i < program.ncases; i++) fprintf(f, "%d,", program.cases[i]);
+    fputs("};\n", f);
+  }
+  if (getenv("FRACTAL_DIRTY")) fputs("#define DIRTY\n", f); /* for tests: what has ended is overwritten, and its place is not used again */
   fwrite(runtime_c, 1, (size_t)(cut - runtime_c), f);
   fputs(unicode_c, f);
   fputs(cut + 9, f);

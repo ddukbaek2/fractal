@@ -1,0 +1,13 @@
+Node keep_all(Node[] seen,int v){
+n=Node(name:$"n{v}",v:v);
+seen.push(n);
+return n;
+}
+test{
+seen=[];
+sum=0;
+for(i in 0..100){
+sum=sum+keep_all(seen,i).v;
+}
+sum==4950&&seen.length()==100&&seen[3].name=="n3"&&seen[99].v==99;
+}

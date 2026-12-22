@@ -1,0 +1,7 @@
+Node pair(int v){
+n=Node(v:v);
+if(v%7==6){
+return n;
+}
+return Node(v:v+1,next:n);
+}

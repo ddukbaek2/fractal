@@ -1,0 +1,33 @@
+Enemy add_enemy(World world,string name,int hp){
+enemy=Enemy(world,name:name,hp:hp);
+world.enemies.push(enemy);
+return enemy;
+}
+test{
+world=new_world(0);
+for(i in 0..100){
+add_enemy(world,$"n{i}",i).target=add_enemy(world,"other",i);
+}
+world.enemies.length()==200&&world.enemies[199].name=="n99"&&world.enemies[199].target.hp==99;
+}
+test{
+bag=[];
+world=new_world(0);
+bag.push(add_enemy(world,"sword",3));
+world.enemies.pop();
+bag[0].name=="sword"&&world.enemies.length()==0;
+}
+test{
+world=new_world(0);
+one=add_enemy(world,"one",1);
+other=Enemy(name:"other",target:one);
+destroy(world);
+one==null&&other.target==null&&other.name=="other";
+}
+test{
+world=new_world(0);
+one=Enemy(name:"one",hp:1);
+two=one.clone(world,hp:2);
+destroy(world);
+two==null&&one.hp==1;
+}

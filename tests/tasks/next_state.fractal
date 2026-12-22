@@ -1,0 +1,11 @@
+Shape next_state(Shape shape){
+if(shape==Shape.Point){
+return Circle(1);
+}
+return Shape.Point;
+}
+test{
+task=spawn next_state(Shape.Point);
+other=spawn next_state(task.join());
+other.join()==Shape.Point&&task.join()==Circle(1);
+}

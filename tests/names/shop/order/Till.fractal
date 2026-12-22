@@ -1,0 +1,41 @@
+struct Till{
+enum State{
+Closed,Open(string by),Counting(int[] coins)
+}
+State state;
+Map<string,int> sales;
+Set<string> names;
+void open(string by){
+this.state=Open(this,by);
+this.sales=Map(this);
+this.names=Set(this);
+this.names.add(by);
+}
+void count(int[] coins){
+this.state=Counting(this,coins.clone(this));
+}
+void close(){
+this.state=State.Closed;
+}
+}
+test{
+till=Till(state:Till.State.Closed);
+for(i in 0..100){
+till.open($"n{i}");
+till.sales.put("cup",i);
+if(i%3==1){
+till.count([i,i+1]);
+}
+if(i%3==2){
+till.close();
+}
+}
+till.state==Till.State.Open("n99")&&till.sales.get("cup")==99&&till.names.contains("n99");
+}
+test{
+till=Till(state:Till.State.Closed);
+till.count([1,2]);
+other=till.clone();
+till.close();
+till.state==Till.State.Closed&&other.state==Till.State.Counting([1,2]);
+}

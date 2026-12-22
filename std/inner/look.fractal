@@ -1,6 +1,13 @@
 void look(Server server){
 server.turn=0;
-server.clients=[client for client in server.clients if !client.broken].clone(server);
+i=server.clients.length()-1;
+while(i>=0){
+if(server.clients[i].broken){
+destroy(server.clients[i]);
+server.clients.remove(i);
+}
+i=i-1;
+}
 sockets=[server.socket];
 wait=1000;
 for(client in server.clients){
@@ -8,11 +15,11 @@ sockets.push(client.socket);
 wait=math.minimum(wait,client.patience());
 }
 came=false;
-for(i in inner.ready(sockets,wait)){
-if(i==0){
+for(k in inner.ready(sockets,wait)){
+if(k==0){
 came=true;
 }else{
-server.clients[i-1].read();
+server.clients[k-1].read();
 }
 }
 while(came){
@@ -20,6 +27,6 @@ door=inner.accept(server.socket,false);
 if(door==null){
 break;
 }
-server.clients.push(inner.Client(server,socket:door.clone(),waiting:[],looked:0,asked:0,part:false,done:false,gone:false,left:0,since:time.now(),broken:false));
+server.clients.push(inner.Client(server,socket:door.clone(),waiting:[],looked:0,asked:0,part:false,done:false,gone:false,left:0,since:inner.clock(),broken:false));
 }
 }

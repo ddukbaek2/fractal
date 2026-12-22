@@ -1,0 +1,20 @@
+Result<Node,string> first_over(int limit){
+for(i in 0..100000){
+n=Node(name:$"n{i}",v:i,kids:[]);
+n.kids.push(Node(n,v:i*2,next:n));
+if(n.v>limit){
+return Ok(n);
+}
+}
+return Err($"nothing over {limit}");
+}
+test{
+text="";
+for(i in 1..4){
+match(first_over(i*1000)){
+Ok(n){text=$"{text}{n.name} {n.kids[0].v} {n.kids[0].next.name};";}
+Err(e){text=e;}
+}
+}
+text=="n1001 2002 n1001;n2001 4002 n2001;n3001 6002 n3001;";
+}

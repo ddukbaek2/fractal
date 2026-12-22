@@ -10,7 +10,11 @@
 
    What cannot be right is an error here. What only might be wrong is looked at while the program runs: see rt_store and rt_stays. */
 enum { OUTER = -2, CALLER = -1, NEVER = 99 }; /* more levels: older than this function, its caller, nobody needs it */
-#define ANYTHING (1ull << 63) /* is, part and holds have a bit for each parameter, and this one */
+#define ANYTHING (1ull << 63) /* is, part and holds have a bit for each parameter, and these two */
+#define RESULT 62
+#define MINE (1ull << RESULT) /* what the function makes for its caller */
+#define GIVEN (MINE - 1)
+#define IT 64
 static const Life nothing = {NEVER, -NEVER, NEVER, NEVER, 0, 0, 0};
 static int around; /* loops around the statement that is looked at */
 static Node *nest[256];
@@ -18,11 +22,12 @@ static bool moved; /* something new was found */
 static bool telling; /* everything is known: write it down, and say what is wrong */
 static bool pulling; /* the second time: who else needs the values of the variables that a loop gives new ones */
 static Slot *spoiled;
+static Slot giving; /* stands for what the function returns: a loop makes many, and one of them goes to the caller */
 
 static int least(int a, int b) { return a < b ? a : b; }
 static void lower(int *x, int level) { if (level < *x) { *x = level; moved = true; } }
 static uint64_t every(Life a) { return a.is | a.part | a.holds; }
-static uint64_t bit_of(int i) { return 1ull << (i < 62 ? i : 62); }
+static uint64_t bit_of(int i) { return 1ull << (i < RESULT - 1 ? i : RESULT - 1); }
 static Life either(Life a, Life b) { return (Life){least(a.lo, b.lo), a.hi > b.hi ? a.hi : b.hi, least(a.in, b.in), least(a.need, b.need), a.is | b.is, a.part | b.part, a.holds | b.holds}; }
 static void join(Life *a, Life b) { /* a variable can be this too */
   Life c = either(*a, b);
@@ -30,12 +35,12 @@ static void join(Life *a, Life b) { /* a variable can be this too */
   *a = c;
 }
 static Life part_of(Life a) { return a.lo == NEVER ? a : (Life){least(a.lo, a.in), a.hi, least(a.lo, a.in), a.need, 0, every(a), a.holds}; }
-static Life made_at(int level) { return (Life){level, level, NEVER, NEVER, 0, 0, 0}; }
+static Life made_at(int level) { return (Life){level, level, NEVER, NEVER, level == CALLER ? MINE : 0, 0, 0}; }
 static int within(int level) { return level < 0 ? 0 : level; } /* the parts of what outlives the function do not follow it: an owner has to be written */
 static bool of_text(Node *n) { return n->t && core(n->t)->k == T_TEXT; }
 static Built which(Node *n) { return library[n->v - 1].b; }
 static bool of_library(Node *n) { return n->k == N_CALL && n->v && !n->inst && !n->foreign && !n->te; }
-static bool new_one(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /* State.Empty of an enum whose cases hold values */
+static bool new_one(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /* State.Idle of an enum with cases that hold values: there is one for the whole program */
 static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
 static bool is_result(Node *n) { return n->k == N_BUILD && !n->value && real(n->t)->k == T_RESULT; } /* Ok(x) is x, with a word about it: who holds the one holds the other */
 static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it existed before */
@@ -43,14 +48,16 @@ static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it ex
   if (!is_ref(n->t)) return 0;
   if (n->value) return n;
   if (n->k == N_CALL) return gives_part(n) ? 0 : n;
-  return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SPAWN || n->k == N_SLICE || new_one(n) ? n : 0;
+  return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SPAWN || n->k == N_SLICE ? n : 0;
 }
+static bool copies(Node *n) { return is_result(n) && n->level < 0 && eq(last_part(n->s), "Err") && !maker(n->kids[0]); } /* return Err(e); gives a copy, so that what came with e can go */
 static bool only_new(Node *m) { /* nobody else can have what it gives */
   if (m->owner || m->value || is_result(m)) return false;
-  return m->k != N_CALL || m->te || m->foreign || of_library(m) || (m->inst && !(m->inst->d->gives.is | m->inst->d->gives.part));
+  return m->k != N_CALL || m->te || m->foreign || of_library(m) || (m->inst && !(m->inst->d->gives.is & ~MINE || m->inst->d->gives.part));
 }
 
 /* ---------- how long is it needed? ---------- */
+static bool late; /* FRACTAL_LATE, for tests: nothing ends before its function does */
 static void stands(Node *n, int level, int in) { if (!pulling) { lower(&n->level, level); lower(&n->inner, in); } }
 static void demand(Node *n, int level, int in) { /* the value of n lasts to this level, what is in it to that one */
   if (!n || (level == NEVER && in == NEVER) || (!is_ref(n->t) && !(pulling && of_text(n)))) return;
@@ -63,12 +70,12 @@ static void demand(Node *n, int level, int in) { /* the value of n lasts to this
     else { lower(&n->slot->need, level); lower(&n->slot->inner, in); }
     return;
   case N_SOME: case N_TRY: demand(n->a, level, in); return;
-  case N_FIELD: if (new_one(n)) stands(n, level, in); else demand(n->a, below, below); return;
+  case N_FIELD: if (!new_one(n)) demand(n->a, below, below); return;
   case N_INDEX: demand(n->a, below, below); return;
   case N_SLICE: if (of_text(n)) demand(n->a, level, in); else stands(n, level, in); return;
   case N_BUILD:
     stands(n, level, in);
-    if (is_result(n)) demand(n->kids[0], level, in);
+    if (is_result(n) && !copies(n)) demand(n->kids[0], level, in);
     if (n->owner) demand(n->owner, below, below);
     return;
   case N_LIST: case N_COMP: case N_SPAWN: stands(n, level, in); return;
@@ -111,12 +118,15 @@ static void takes(Slot *s, Life v, Node *from) { /* the variable can be v from n
   join(&s->life, v);
   if (s->life.in != NEVER) absorb(from, (Life){NEVER, -NEVER, s->life.in, NEVER, 0, 0, s->life.holds});
 }
-static void keeps(Life h, uint64_t v) { /* a function puts something of the parameters v into those of h */
+static void keeps(Life h, uint64_t v, uint64_t it) { /* a function puts something of the parameters v into those of h, or `it`, the parameter itself */
   Def *d = I->d;
-  uint64_t to = (h.is | h.part) & ~ANYTHING;
+  uint64_t to = (h.is | h.part) & GIVEN;
   if (!to || !(v & ~ANYTHING)) return;
-  if (!d->keeps) d->keeps = need(64 * sizeof *d->keeps);
-  for (int i = 0; i < 63; i++) if (v >> i & 1 && (d->keeps[i] | to) != d->keeps[i]) { d->keeps[i] |= to; dirty = true; }
+  if (!d->keeps) d->keeps = need(2 * IT * sizeof *d->keeps);
+  for (int i = 0; i < 63; i++) {
+    if (v >> i & 1 && (d->keeps[i] | to) != d->keeps[i]) { d->keeps[i] |= to; dirty = true; }
+    if (it >> i & 1 && (d->keeps[IT + i] | to) != d->keeps[IT + i]) { d->keeps[IT + i] |= to; dirty = true; }
+  }
 }
 static void same_owners(Def *d, Def *m) { /* calling d can call m */
   Life was = d->gives, all = was;
@@ -127,8 +137,8 @@ static void same_owners(Def *d, Def *m) { /* calling d can call m */
   if (was.is != all.is || was.part != all.part || was.holds != all.holds) dirty = true;
   if (m->old_result && !d->old_result) d->old_result = dirty = true;
   if (!m->keeps) return;
-  if (!d->keeps) d->keeps = need(64 * sizeof *d->keeps);
-  for (int i = 0; i < 63; i++) if ((d->keeps[i] | m->keeps[i]) != d->keeps[i]) { d->keeps[i] |= m->keeps[i]; dirty = true; }
+  if (!d->keeps) d->keeps = need(2 * IT * sizeof *d->keeps);
+  for (int i = 0; i < 2 * IT; i++) if ((d->keeps[i] | m->keeps[i]) != d->keeps[i]) { d->keeps[i] |= m->keeps[i]; dirty = true; }
 }
 static char *said(Node *n) { /* a value, as a message names it */
   while (n->k == N_SOME || n->k == N_TRY) n = n->a;
@@ -138,27 +148,46 @@ static char *said(Node *n) { /* a value, as a message names it */
   if (n->k == N_LIST) return n->n ? "[...]" : "[]";
   return fmt("this %s", tname(n->t));
 }
-static char *with_owner(Node *v, char *owner) { /* how it is made with one */
+static char *with_owner(Node *v, Node *h) { /* how it is made with one: the struct h, or the one that has the list h as a field, or the list */
   Type *t = core(v->t);
   while (v->k == N_SOME || v->k == N_TRY) v = v->a;
-  return t->k == T_STRUCT ? fmt("%s(%s,...)", t->def->name, owner) : fmt("%s.clone(%s)", t->k == T_LIST ? v->k == N_LIST && v->n ? "[...]" : "[]" : t->k == T_MAP ? "Map()" : t->k == T_SET ? "Set()" : v->k == N_BUILD ? said(v) : "x", owner);
+  if (h && h->k == N_FIELD && path_text(h)) h = h->a;
+  char *owner = h ? path_text(h) : 0;
+  bool list = owner && core(h->t)->k != T_STRUCT;
+  if (!owner) owner = "owner";
+  if (t->k == T_STRUCT) return fmt("%s(%s,...)", t->def->name, owner);
+  if (v->k == N_BUILD && v->field) return fmt("%s(%s,...)", last_part(v->s), owner);
+  if (t->k == T_MAP || t->k == T_SET || t->k == T_CHANNEL) return fmt(list ? "%s().clone(%s)" : "%s(%s)", t->k == T_MAP ? "Map" : t->k == T_SET ? "Set" : "Channel", owner);
+  return fmt("%s.clone(%s)", t->k != T_LIST ? "x" : v->k == N_LIST && v->n ? "[...]" : "[]", owner);
 }
 static bool gone_early(Life v) { return v.lo >= 0 && v.lo != NEVER; } /* whatever it is: it is gone when this function ends */
 static Life of_owner(Node *n) { /* an object lives as long as the owner that was written */
   Life o = visit(n->owner);
   return real(n->owner->t)->k == T_NULL ? (Life){OUTER, OUTER, NEVER, NEVER, 0, ANYTHING, 0} : (Life){o.lo, o.hi, NEVER, NEVER, 0, o.is | o.part, 0};
 }
+static Slot *stem(Node *n) { /* the variable that n is a part of */
+  while (n && (n->k == N_SOME || n->k == N_TRY || (n->k == N_FIELD && !new_one(n)) || n->k == N_INDEX || (n->k == N_CALL && gives_part(n)))) n = n->k == N_CALL ? n->kids[0] : n->a;
+  return n && n->k == N_NAME ? n->slot : 0;
+}
+static bool belongs(Node *v, Life vl, Slot *s) { /* all that is in s belongs to s, and v does too: it lasts as long as s, and s is not needed longer because of it */
+  if (!s || s->life.lo == NEVER || s->life.in != NEVER || s->life.holds) return false;
+  if (stem(v) == s) return true;
+  Node *m = maker(v);
+  return m && m->owner && stem(m->owner) == s && vl.in == NEVER && !vl.holds;
+}
 static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes into the object h. mark->fits: it is known to live long enough */
   if (!is_ref(v->t)) return;
   int d = within(least(hl.lo, hl.need));
-  if (hl.lo != NEVER) demand(v, d, d);
-  absorb(h, vl);
-  keeps(hl, every(vl));
+  if (!belongs(v, vl, stem(h))) {
+    if (hl.lo != NEVER) demand(v, d, d);
+    absorb(h, vl);
+    keeps(hl, every(vl), vl.is);
+  }
   if (!telling) return;
   mark->fits = vl.lo == NEVER || (hl.lo >= 0 && hl.lo != NEVER && vl.hi <= hl.lo);
   if (hl.lo == NEVER || hl.hi >= 0 || !gone_early(vl)) return;
   char *path = path_text(h);
-  fail(F, v->at, "%s is gone when this function ends, but %s is not. write its owner where it is made: %s", said(v), path ? path : "what it is put into", with_owner(v, path ? path : "owner"));
+  fail(F, v->at, "%s is gone when this function ends, but %s is not. write its owner where it is made: %s", said(v), path ? path : "what it is put into", with_owner(v, h));
 }
 static void put_in(Node *whole, Life *w, Node *v) { /* v is a value of the new object `whole`. what is made right there belongs to it */
   bool taken = whole->k == N_BUILD && whole->a && v->k == N_FIELD && v->a == whole->d; /* Boss(..enemy): a field of enemy */
@@ -167,15 +196,19 @@ static void put_in(Node *whole, Life *w, Node *v) { /* v is a value of the new o
   int d = least(w->lo, whole->inner);
   bool own = m && !m->owner;
   if (own) { m->inside = true; stands(m, d, d); }
-  demand(taken ? whole->a : v, within(d), within(d));
   Life l = taken ? part_of(visit(whole->a)) : visit(v);
-  w->in = least(w->in, least(l.lo, l.in));
-  w->holds |= every(l);
+  if (taken || own || !whole->owner || !belongs(v, l, stem(whole->owner))) {
+    demand(taken ? whole->a : v, within(d), within(d));
+    w->in = least(w->in, own && only_new(m) ? l.in : least(l.lo, l.in));
+    w->holds |= own && only_new(m) ? l.holds : every(l);
+    keeps(*w, own && only_new(m) ? l.holds : every(l), own ? 0 : l.is);
+  }
   if (!telling) return;
   v->fits = l.lo == NEVER || (own && only_new(m)) || (w->lo >= 0 && l.hi <= w->lo);
   if (w->hi >= 0 || own || !gone_early(l)) return;
+  if (whole->k == N_BUILD && whole->field) fail(F, v->at, "%s is gone when this function ends, but the %s it is put into is not. put a copy into it: %s.clone(). or give this function an owner for both: %s", said(v), last_part(whole->s), path_text(v) ? path_text(v) : "x", with_owner(v, 0));
   char *t = real(whole->t)->def ? real(whole->t)->def->name : tname(whole->t);
-  fail(F, v->at, "%s is gone when this function ends, but the %s it is put into is not. make the %s first, then what belongs to it, with it as the owner: %s", said(v), t, t, with_owner(v, "owner"));
+  fail(F, v->at, "%s is gone when this function ends, but the %s it is put into is not. make the %s first, then what belongs to it, with it as the owner: %s", said(v), t, t, with_owner(v, 0));
 }
 static Life visit_clone(Node *n, Life of) { /* it copies what the object owns. what that refers to stays the same */
   Node *m = maker(n->kids[0]);
@@ -188,7 +221,8 @@ static Life visit_clone(Node *n, Life of) { /* it copies what the object owns. w
     if (!pulling) demand(n->kids[0], NEVER, within(least(r.lo, n->inner)));
   }
   r.in = of.in;
-  r.holds |= of.holds;
+  r.holds |= of.holds | (every(of) & ~MINE);
+  keeps(r, r.holds, 0);
   for (int i = 1; i < n->n; i++) put_in(n, &r, n->kids[i]);
   return r;
 }
@@ -209,13 +243,19 @@ static Life visit_call(Node *n) {
   Life *g = n->inst ? &n->inst->d->gives : 0;
   uint64_t *k = n->inst ? n->inst->d->keeps : 0;
   for (int i = 0; i < count; i++) if (is_ref(n->kids[i]->t)) for (int j = 0; j < count; j++) {
-    if (i == j || !is_ref(n->kids[j]->t) || (n->inst && !(k && k[i < 62 ? i : 62] & bit_of(j)))) continue;
+    if (i == j || !is_ref(n->kids[j]->t) || (n->inst && !(k && k[i < RESULT - 1 ? i : RESULT - 1] & bit_of(j)))) continue;
     int d = within(least(least(a[j].lo, a[j].in), a[j].need));
     if (a[j].lo != NEVER) demand(n->kids[i], d, d);
     absorb(n->kids[j], a[i]);
-    keeps(part_of(a[j]), every(a[i]));
+    bool itself = k && k[IT + (i < RESULT - 1 ? i : RESULT - 1)] & bit_of(j);
+    keeps(part_of(a[j]), every(a[i]), itself ? a[i].is : 0);
+    if (!telling || !itself || !gone_early(a[i]) || a[j].lo == NEVER || a[j].hi >= 0) continue;
+    char *path = path_text(n->kids[j]);
+    if (!path) path = "owner";
+    fail(F, n->kids[i]->at, "%s is gone when this function ends, but %s puts it into %s, which is not. write its owner where it is made: %s", said(n->kids[i]), last_part(n->inst->d->name), path, with_owner(n->kids[i], n->kids[j]));
   }
   if (!gives) return nothing;
+  if (g && !(g->is & MINE) && (g->is | g->part) & GIVEN) r = nothing; /* it never makes a new one: what it gives was there before */
   for (int i = 0; i < count; i++) {
     if (!is_ref(n->kids[i]->t) || a[i].lo == NEVER) continue;
     if (!g || g->is & bit_of(i)) r = either(r, a[i]);
@@ -224,6 +264,13 @@ static Life visit_call(Node *n) {
   }
   if (!g || g->part & ANYTHING) { r.lo = OUTER; r.part |= ANYTHING; }
   if (!g || every(*g) & ANYTHING) { r.in = OUTER; r.holds |= ANYTHING; }
+  if (g && (g->part | g->holds) & MINE) { r.in = least(r.in, n->level); r.holds |= n->level == CALLER ? MINE : 0; } /* more than one new object, and the one does not belong to the other */
+  if (k && k[RESULT]) for (int j = 0; j < count; j++) if (k[RESULT] & bit_of(j) && is_ref(n->kids[j]->t) && a[j].lo != NEVER) { /* what it gives, or something of that, is in this one too */
+    int d = within(least(least(a[j].lo, a[j].in), a[j].need));
+    demand(n, d, d);
+    absorb(n->kids[j], r);
+    keeps(part_of(a[j]), every(r), 0);
+  }
   return r;
 }
 static Life visit(Node *n) {
@@ -234,8 +281,7 @@ static Life visit(Node *n) {
   case N_NAME: if (!n->slot) return nothing; l = n->slot->life; l.need = n->slot->inner; return l;
   case N_SOME: case N_TRY: l = visit(n->a); return is_ref(n->t) ? l : nothing;
   case N_FIELD:
-    if (new_one(n)) return r;
-    if (!n->a || !n->field) return nothing;
+    if (new_one(n) || !n->a || !n->field) return nothing;
     l = visit(n->a);
     return is_ref(n->t) ? part_of(l) : nothing;
   case N_INDEX: visit(n->b); l = visit(n->a); return is_ref(n->t) ? part_of(l) : nothing;
@@ -254,9 +300,9 @@ static Life visit(Node *n) {
     if (is_result(n)) {
       Node *v = n->kids[0], *m = maker(v);
       if (!is_ref(v->t)) { visit(v); return r; }
-      n->instead = !m && n->level < 0 && eq(last_part(n->s), "Err") && visit(v).hi >= 0; /* return Err(e): a copy, so that what came with e can go */
+      n->instead = copies(n) && visit(v).hi >= 0;
       if (m && !m->owner) m->inside = true;
-      if (!n->instead) demand(v, n->level, n->inner);
+      if (!n->instead && !(pulling && n->carried)) demand(v, n->level, n->inner);
       l = visit(v);
       if (n->instead) return r;
       if (telling) {
@@ -303,7 +349,7 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
   }
   Node *m = maker(n);
   if (!m) { demand(n, v->need, v->inner); return; }
-  if (is_result(m)) { spoiled = v; return; }
+  if (is_result(m) || (m->k == N_CALL && m->inst && (m->inst->d->gives.part | m->inst->d->gives.holds) & MINE)) { spoiled = v; return; }
   m->carried = v;
   if (m->owner) demand(m->owner, within(v->need), within(v->need));
   if (m->k != N_CALL || m->te || m->foreign || of_library(m)) return;
@@ -312,6 +358,15 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
     if (g && g->is & bit_of(i)) feeds(m->kids[i], v);
     if (!g || (g->part | g->holds) & bit_of(i)) demand(m->kids[i], within(v->need), within(v->need));
   }
+}
+static void hands(Node *n) { /* return n; in a loop */
+  while (n->k == N_SOME || is_result(n)) {
+    if (n->k == N_SOME) { n = n->a; continue; }
+    if (copies(n) || !is_ref(n->kids[0]->t)) return;
+    n->carried = &giving;
+    n = n->kids[0];
+  }
+  if (n->k != N_NAME || !n->slot || !n->slot->again) feeds(n, &giving); /* else it is in the right place already */
 }
 static Slot *returned(Node *n) { while (n->k == N_SOME || is_result(n)) n = n->k == N_SOME ? n->a : n->kids[0]; return n->k == N_NAME ? n->slot : 0; }
 static void follow(Node *n) {
@@ -362,6 +417,7 @@ static void follow(Node *n) {
         if (pulling && core(s->type)->k == T_TEXT) demand(n->a, n->level, NEVER);
         if (!is_ref(s->type)) continue;
         int d = pulling ? s->pull : s->need;
+        if (pulling && whole && s->feeds) feeds(n->a, s->feeds);
         if (whole) demand(n->a, d, s->inner); else demand(n->a, within(d), within(s->inner));
         takes(s, whole ? l : part_of(l), n->a);
       }
@@ -371,10 +427,12 @@ static void follow(Node *n) {
   }
   case N_RETURN: {
     if (!n->a) return;
+    bool one = pulling && giving.again && n->level > 0 && is_ref(n->a->t);
+    if (one) hands(n->a);
     l = visit(n->a);
     if (!is_ref(n->a->t)) return;
     Slot *s = returned(n->a);
-    if (!pulling || !s || !s->again) demand(n->a, CALLER, CALLER);
+    if (!one && (!pulling || !s || !s->again)) demand(n->a, CALLER, CALLER);
     Life *g = &I->d->gives, was = *g;
     g->is |= l.is;
     g->part |= l.part;
@@ -391,7 +449,7 @@ static void follow(Node *n) {
 }
 static void prepare(Node *n) { /* before the first look: nothing is known */
   if (!n) return;
-  n->level = around;
+  n->level = late ? 0 : around;
   n->inner = NEVER;
   n->fits = n->sound = n->inside = n->instead = false;
   n->into = 0;
@@ -407,6 +465,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
     around--;
     return;
   }
+  if (n->k == N_RETURN && n->a && is_ref(n->a->t) && around) giving.site = least(giving.site, around);
   if (n->k == N_COMP && n->slot) n->slot->home = least(n->slot->home, around);
   if (n->k == N_CASE) for (int i = 0; i < n->n; i++) if (n->kids[i]->slot) n->kids[i]->slot->home = least(n->kids[i]->slot->home, around);
   if (n->k == N_SET && n->a->k == N_NAME) {
@@ -445,6 +504,7 @@ static void given_lives(void) { /* only the parameters are there */
 }
 static void find_owners(Node **code, int n) { /* the statements of a function, and its conditions */
   around = 0;
+  late = getenv("FRACTAL_LATE");
   telling = pulling = false;
   spoiled = 0;
   for (int i = 0; i < nslots; i++) {
@@ -453,22 +513,24 @@ static void find_owners(Node **code, int n) { /* the statements of a function, a
     s->feeds = 0;
     s->again = s->mine = false;
   }
+  giving = (Slot){.type = I->rt, .need = CALLER, .inner = CALLER, .site = NEVER};
   for (int i = 0; i < n; i++) prepare(code[i]);
   given_lives();
   for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name)) { slots[j]->home = 0; break; }
   for (int i = 0; i < nslots; i++) { slots[i]->home = slots[i]->home == NEVER ? 0 : slots[i]->home; slots[i]->need = slots[i]->home; slots[i]->inner = NEVER; }
   settle(code, n);
   /* state=step(state); in a loop. when nothing else can hold an old value, it goes with the round that replaced it */
-  bool any = false;
-  for (int i = 0; i < nslots; i++) any |= slots[i]->again = is_ref(slots[i]->type) && slots[i]->site != NEVER && slots[i]->need < 30;
+  bool any = giving.again = giving.site != NEVER && !late;
+  for (int i = 0; i < nslots; i++) any |= slots[i]->again = is_ref(slots[i]->type) && real(slots[i]->type)->k != T_RESULT && slots[i]->site != NEVER && slots[i]->need < 30 && !late;
   for (pulling = true; any;) {
     spoiled = 0;
     for (int i = 0; i < nslots; i++) { slots[i]->feeds = 0; slots[i]->pull = slots[i]->again ? NEVER : slots[i]->home; }
+    giving.pull = NEVER;
     for (int i = 0; i < n; i++) forget(code[i]);
     settle(code, n);
-    any = false;
-    for (int i = 0; i < nslots && !spoiled; i++) if (slots[i]->again) {
-      Slot *s = slots[i];
+    for (int i = -1; i < nslots && !spoiled; i++) {
+      Slot *s = i < 0 ? &giving : slots[i];
+      if (!s->again) continue;
       int to = least(s->pull, s->site);
       for (int j = 0; j < nslots; j++) if (slots[j]->feeds == s) to = least(to, slots[j]->pull);
       s->loop = to;
@@ -476,6 +538,7 @@ static void find_owners(Node **code, int n) { /* the statements of a function, a
     }
     if (!spoiled) break;
     spoiled->again = false;
+    any = giving.again;
     for (int i = 0; i < nslots; i++) any |= slots[i]->again;
   }
   pulling = false;
