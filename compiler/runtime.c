@@ -50,6 +50,7 @@ OS(int) GetFileAttributesExW(const unsigned short *, int, void *);
 OS(int) MoveFileExW(const unsigned short *, const unsigned short *, u32);
 OS(int) CopyFileW(const unsigned short *, const unsigned short *, int);
 OS(int) DeleteFileW(const unsigned short *);
+OS(int) SetFileAttributesW(const unsigned short *, u32);
 OS(int) RemoveDirectoryW(const unsigned short *);
 OS(int) CreateDirectoryW(const unsigned short *, void *);
 OS(void *) FindFirstFileW(const unsigned short *, void *);
@@ -77,6 +78,8 @@ OS(void) DeleteProcThreadAttributeList(void *);
 OS(int) CreateProcessW(const unsigned short *, unsigned short *, void *, void *, int, u32, void *, const unsigned short *, void *, void *);
 OS(int) GetExitCodeProcess(void *, u32 *);
 OS(u32) WaitForSingleObject(void *, u32);
+OS(void *) CreateWaitableTimerExW(void *, const unsigned short *, u32, u32);
+OS(int) SetWaitableTimer(void *, const i64 *, int, void *, void *, int);
 OS(void *) CreateJobObjectW(void *, const unsigned short *);
 OS(int) SetInformationJobObject(void *, int, void *, u32);
 OS(int) AssignProcessToJobObject(void *, void *);
@@ -1991,13 +1994,13 @@ static str rt_case(str s, int up) {
 }
 static u32 rt_scalar(i64 n, const char *w) { if (n < 0 || n > 0x10FFFF || (n >= 0xD800 && n < 0xE000)) rt_stop(w, "not a Unicode character"); return (u32)n; }
 static mi rt_parse_int(str s) { /* digits with a sign in front, that fit */
-  i64 i = s.n && (s.p[0] == '-' || s.p[0] == '+');
+  i64 i = s.n && (s.p[0] == '-' || s.p[0] == '+'), safe = i + 18; /* so many digits always fit */
   int minus = s.n && s.p[0] == '-';
   u64 v = 0, top = 0x7FFFFFFFFFFFFFFFull + (u64)minus;
   if (i == s.n) return (mi){0};
   for (; i < s.n; i++) {
     u64 d = (u64)(unsigned char)s.p[i] - '0';
-    if (d > 9 || v > (top - d) / 10) return (mi){0};
+    if (d > 9 || (i >= safe && v > (top - d) / 10)) return (mi){0};
     v = v * 10 + d;
   }
   return (mi){minus ? (i64)(0 - v) : (i64)v, 1};
@@ -2178,7 +2181,7 @@ static int rt_json_digits(rt_json *j, str *to, int *whole, const char *want) { /
   j->p = p;
   return 1;
 }
-static int rt_json_float(rt_json *j, double *to) { str s; int whole; if (!rt_json_digits(j, &s, &whole, "a number")) return 0; *to = rt_parse_float(s).v; return 1; }
+static int rt_json_float(rt_json *j, double *to) { str s; int whole; if (!rt_json_digits(j, &s, &whole, "a number")) return 0; *to = rt_parse_float(s).v; return *to - *to == 0 || rt_json_fail(j, s.p, "a number that fits"); }
 static int rt_json_int(rt_json *j, i64 *to, i64 least, i64 most) {
   str s;
   int whole;
@@ -2320,7 +2323,18 @@ static int os_two(str from, str to, int copy) {
   rt_top = mark;
   return ok ? 1 : os_failed();
 }
-static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; wide *w = os_wide(path); return (folder ? RemoveDirectoryW(w) : DeleteFileW(w)) ? 1 : os_failed(); }
+static int rt_file_delete(str path) { /* one that may only be read goes too, as on the other systems */
+  int folder = rt_file_kind(path) == 2;
+  wide *w = os_wide(path);
+  u32 a = GetFileAttributesW(w);
+  if (folder ? RemoveDirectoryW(w) : DeleteFileW(w)) return 1;
+  int why = os_failed();
+  if (a == (u32)-1 || !(a & 1) || !SetFileAttributesW(w, a & ~1u)) return why;
+  if (folder ? RemoveDirectoryW(w) : DeleteFileW(w)) return 1;
+  why = os_failed();
+  SetFileAttributesW(w, a);
+  return why;
+}
 static rt_list *rt_file_list(str path) {
   u32 found[160]; /* the name starts after 44 bytes */
   char *mark = rt_top;
@@ -2410,7 +2424,13 @@ static int os_random(char *p, i64 n) {
   for (i64 k; f && n > 0; p += k, n -= k) if (k = n > 1 << 30 ? 1 << 30 : n, !f(p, (u32)k)) return 0;
   return f != 0;
 }
-static void rt_pause(i64 ns) { if (ns > 0) for (u64 ms = ((u64)ns + 999999) / 1000000; ms;) { u32 k = ms > 1000000000 ? 1000000000 : (u32)ms; Sleep(k); ms -= k; } }
+static void rt_pause(i64 ns) { /* Sleep alone wakes up only every 15.6 ms */
+  void *timer = ns > 0 && ns < 1000000000 ? CreateWaitableTimerExW(0, 0, 2, 0x1F0003) : 0; /* 2: a precise one, since Windows 10 */
+  i64 due = -((ns + 99) / 100);
+  int done = timer && SetWaitableTimer(timer, &due, 0, 0, 0, 0) && !WaitForSingleObject(timer, ~0u);
+  if (timer) CloseHandle(timer);
+  if (ns > 0 && !done) for (u64 ms = ((u64)ns + 999999) / 1000000; ms;) { u32 k = ms > 1000000000 ? 1000000000 : (u32)ms; Sleep(k); ms -= k; }
+}
 /* the stack is used up: say it instead of just disappearing */
 static int __stdcall rt_trouble(u32 ***e) {
   static const char m[] = "program: stopped: too many nested calls\n";

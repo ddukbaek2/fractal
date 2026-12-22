@@ -786,3 +786,7 @@ int main(){ n=max(1,2); return 0; }
 int main(){ xs=[1];n=xs.sum; return 0; }
 === println is not a function here: write io.print(s)
 int main(){ io.println("a"); return 0; }
+=== xs has no value here: it was first set inside a {...} and ends there
+int main(){ if(1==1){xs=[1];} n=xs.length(); return 0; }
+=== command has no value here: it was first set inside a {...} and ends there
+int main(){ if(1==1){command=Command(program:"git");} match(command.run()){Ok(x){} Err(e){}} return 0; }

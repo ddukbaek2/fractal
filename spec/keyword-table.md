@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.34
+# Fractal keyword table 0.0.35
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -156,4 +156,4 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 
 ## Keywords
 void struct enum public from if else match for in while break return try as test where it this base raw spawn true false null
-[c] use
+from where as test raw base may be names of variables too   [c] use

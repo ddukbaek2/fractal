@@ -867,6 +867,9 @@ static bool on_objects(const char *name) { /* library functions that belong to a
   return eq(name, "clone") || eq(name, "hash") || eq(name, "compare") || eq(name, "json") || eq(name, "pretty_json");
 }
 static bool one_of(const char *words, const char *w) { return strstr(words, fmt(" %s ", w)) != 0; }
+static void ended(int at, const char *name) { /* a variable of a block that is over */
+  for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name)) fail(F, at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", name, name);
+}
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
   static const char *known_[][3] = {
     {"list", " append add push_back Add Push enqueue ", "xs.push(x)"},
@@ -1141,6 +1144,7 @@ static Type *check_call(Node *n) {
   if (b >= 0) return check_built(n, b);
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
+  if (!d && out) ended(n->at, strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out);
   if (!d) other_form(n, out ? last_part(out) : "-");
   if (!d) other_name(n, out);
   if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
@@ -1192,7 +1196,7 @@ static Type *check_(Node *n) {
     if (written && written->k == D_STRUCT && field_of(written, n->s)) fail(F, n->at, "%s is a field: write this.%s", n->s, n->s);
     habit(F, n->at, n->s);
     if (*names_in(n->s)) fail(F, n->at, "%s has%s", n->s, names_in(n->s));
-    for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, n->s)) fail(F, n->at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", n->s, n->s);
+    ended(n->at, n->s);
     fail(F, n->at, "%s has no value yet", n->s);
   }
   case N_INTERP:

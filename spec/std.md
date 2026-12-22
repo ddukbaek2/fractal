@@ -1,4 +1,4 @@
-# Fractal std 0.0.34
+# Fractal std 0.0.35
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -11,13 +11,13 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 ## T[]
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
-sort() (in place, stable)   sort_by(K(T) key)     string[]: string join(between)
+sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     string[]: string join(between)
 pop and remove hand the element to the calling block (M2): it ends there unless stored
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
 
 ## string
-int length() (bytes)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
+int length() (bytes)   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
 trim()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
@@ -37,7 +37,7 @@ minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
 ## bits  (int)
-and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n)
+and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n) (0 comes in from the left, also when a<0)
 
 ## io
 print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(name) or null
@@ -45,9 +45,9 @@ print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> r
 ## file   paths use / on every OS
 Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)
 Result<bool,IoError> write(path,s) write_bytes(path,b) append(path,s) (they make the folders they need)
-Result<string[],IoError> list(folder) (full paths, sorted) list_all(folder) (every file in it and in the folders below)
+Result<string[],IoError> list(folder) (full paths, sorted)   the same type: list_all(folder) (every file in it and in the folders below)
 bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null
-Result<bool,IoError> copy(path,to) move(path,to) (a file. move also takes a folder)   delete(path) (a file or an empty folder) delete_all(folder) (with everything in it)
+Result<bool,IoError> copy(path,to) move(path,to) (a file. move also takes a folder) delete(path) (a file or an empty folder) delete_all(folder) (with everything in it): all four give a Result
 string temporary()   a path that is free, for a file or folder of your own. delete it at the end
 enum IoError{NotFound,Denied,End (no more input),Other(string message)}
 

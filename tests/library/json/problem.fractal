@@ -16,3 +16,4 @@ test problem("[{\"figure\":\"Circle\"}]").contains("Circle")&&problem("[{\"figur
 test problem("{}")=="line 1: expected [ but found {"&&problem("[null]")=="line 1: [0]: expected Hero in { } but found null";
 test problem("[{\"grid\":[[1,null]]}]")=="line 1: [0].grid[0][1]: expected a whole number but found null";
 test problem("[{}]]")=="line 1: expected the end but found ]"&&problem("")=="line 1: expected [ but found the end";
+test problem("[{\"figure\":{\"Circle\":{\"radius\":1e400}}}]")=="line 1: [0].figure.radius: expected a number that fits but found 1e400";

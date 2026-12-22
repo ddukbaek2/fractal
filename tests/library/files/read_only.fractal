@@ -1,0 +1,16 @@
+string read_only(){
+command=null;
+home=file.temporary();
+note=$"{home}/a/note.txt";
+said="";
+match(file.write(note,"x")){Ok(x){}Err(e){said=$"{said} {e}";}}
+if(process.platform()==Platform.Windows){
+command=Command(program:"attrib",arguments:["+R",note.replace("/","\\")]);
+}else{
+command=Command(program:"chmod",arguments:["444",note]);
+}
+match(command.run()){Ok(x){said=$"{said} {x.code}";}Err(e){said=$"{said} {e}";}}
+match(file.delete_all(home)){Ok(x){said=$"{said} deleted";}Err(e){said=$"{said} {e}";}}
+return $"{said} {file.exists(home)}";
+}
+test read_only()==" 0 deleted false";

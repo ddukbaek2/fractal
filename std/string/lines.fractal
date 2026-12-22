@@ -4,7 +4,8 @@ start=0;
 while(start<text.length()){
 end=inner.find_from(text,"\n",start);
 if(end==null){
-end=text.length();
+parts.push(text[start..]);
+return parts;
 }
 line=text[start..end];
 if(line.ends("\r")){
