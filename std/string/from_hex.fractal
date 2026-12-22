@@ -1,0 +1,16 @@
+u8[] from_hex(string text){
+source=text.bytes();
+if(source.length()%2==1){
+return null;
+}
+made=[];
+for(i in 0..source.length()/2){
+high=inner.hex_value(source[i*2]);
+low=inner.hex_value(source[i*2+1]);
+if(high==null||low==null){
+return null;
+}
+made.push(high*16+low);
+}
+return made;
+}

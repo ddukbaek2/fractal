@@ -1,0 +1,15 @@
+string sha(string text){
+return text.bytes().sha256().hex();
+}
+test sha("")=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+test sha("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+test sha("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")=="248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+test sha(["a" for i in 0..1000000].join(""))=="cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+test "what do ya want for nothing?".bytes().hmac_sha256("Jefe".bytes()).hex()=="5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+test "Test Using Larger Than Block-Size Key - Hash Key First".bytes().hmac_sha256(["aa" for i in 0..131].join("").from_hex()).hex()=="60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54";
+test ["","f","fo","foo","foob","fooba","foobar"].length()==7&&[x.bytes().base64() for x in ["","f","fo","foo","foob","fooba","foobar"]]==["","Zg==","Zm8=","Zm9v","Zm9vYg==","Zm9vYmE=","Zm9vYmFy"];
+test [x.from_base64().text() for x in ["","Zg==","Zm8","Zm9v","Zm9v\r\nYg==","Zm9vYmE=","Zm9vYmFy"]]==["","f","fo","foo","foob","fooba","foobar"];
+test "-_8=".from_base64()==[251,255]&&"+/8=".from_base64()==[251,255];
+test "a".from_base64()==null&&"ab=c".from_base64()==null&&"ab!c".from_base64()==null;
+test "00fF10".from_hex()==[0,255,16]&&"0".from_hex()==null&&"0g".from_hex()==null;
+test{all=[i for i in 0..256];all.base64().from_base64()==all&&all.hex().from_hex()==all;}

@@ -1,0 +1,6 @@
+string shown(u8[] line){
+if(line.length()>0&&line[line.length()-1]==13){
+line.pop();
+}
+return inner.any_text(line);
+}

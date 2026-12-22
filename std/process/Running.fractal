@@ -1,0 +1,40 @@
+struct Running{
+Channel<u8> handle;
+inner.Lines rest;
+Result<string,IoError> read_line(){
+while(true){
+line=this.rest.next();
+if(line!=null){
+return Ok(inner.shown(line));
+}
+got=inner.child_receive(this.handle);
+if(got.length()==0){
+line=this.rest.rest();
+this.rest.clear();
+if(line.length()==0){
+return Err(IoError.End);
+}
+return Ok(inner.shown(line));
+}
+this.rest.add(got);
+}
+}
+Result<bool,IoError> send(string text){
+if(inner.child_send(this.handle,text)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}
+void end_input(){
+inner.child_last(this.handle);
+}
+int wait(){
+inner.child_last(this.handle);
+while(inner.child_receive(this.handle).length()>0){
+}
+return inner.child_wait(this.handle);
+}
+void stop(){
+inner.child_stop(this.handle);
+}
+}

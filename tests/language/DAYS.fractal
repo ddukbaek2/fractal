@@ -1,0 +1,4 @@
+string[] DAYS=["mon","t\"ue",""];
+test{own=DAYS;own.push("a");own.sort();own==["","a","mon","t\"ue"]&&DAYS==["mon","t\"ue",""];}
+test DAYS[1]=="t\"ue"&&DAYS.length()==3&&DAYS[1..].join("-")=="t\"ue-"&&DAYS.contains("mon")&&DAYS.find("")==2;
+test{all="";for(day in DAYS){all=$"{all}{day}.";}all=="mon.t\"ue..";}

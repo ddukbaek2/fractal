@@ -1,0 +1,18 @@
+int base64_value(int byte){
+if(byte>=65&&byte<=90){
+return byte-65;
+}
+if(byte>=97&&byte<=122){
+return byte-71;
+}
+if(byte>=48&&byte<=57){
+return byte+4;
+}
+if(byte==43||byte==45){
+return 62;
+}
+if(byte==47||byte==95){
+return 63;
+}
+return null;
+}

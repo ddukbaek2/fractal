@@ -1,0 +1,7 @@
+Date changed(string path){
+facts=inner.file_facts(path);
+if(facts==null){
+return null;
+}
+return inner.date_from(facts[1],facts[2],inner.local_offset(facts[1]));
+}

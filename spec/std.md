@@ -1,6 +1,6 @@
-# Fractal std 0.0.32
+# Fractal std 0.0.33
 
-Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
+Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
 
 ## every type
@@ -14,11 +14,12 @@ bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum()
 sort() (in place, stable)   sort_by(K(T) key)     string[]: string join(between)
 pop and remove hand the element to the calling block (M2): it ends there unless stored
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
+   string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
 
 ## string
 int length() (bytes)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
 trim()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
-int parse_int() or null   float parse_float() or null
+int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
 ## char
 bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)
@@ -31,7 +32,7 @@ Set: int length()   add(v)   remove(v)   bool contains(v)
 Task: R join()     Channel: send(v)   T receive() or null (closed and empty)   close()
 
 ## math
-absolute(x)   power(x,n) (n: int)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
+absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
 minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
@@ -43,15 +44,22 @@ print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> r
 
 ## file   paths use / on every OS
 Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)
-Result<bool,IoError> write(path,s) write_bytes(path,b) (make the folders they need)
-Result<string[],IoError> list(folder) (full paths, sorted)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
+Result<bool,IoError> write(path,s) write_bytes(path,b) append(path,s) (they make the folders they need)
+Result<string[],IoError> list(folder) (full paths, sorted) list_all(folder) (every file in it and in the folders below)
+bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null
+Result<bool,IoError> copy(path,to) move(path,to) (a file. move also takes a folder)   delete(path) (a file or an empty folder) delete_all(folder) (with everything in it)
+string temporary()   a path that is free, for a file or folder of your own. delete it at the end
 enum IoError{NotFound,Denied,End (no more input),Other(string message)}
 
 ## process
-Result<Finished,IoError> run(program,arguments)   process.run("git",["status","--short"]): waits for it. a program that ends with an error is Ok too: see code
-Result<Finished,IoError> run_with(program,arguments,folder,input)   folder where it runs, input what it reads. null: here, nothing
+Result<Finished,IoError> run(program,arguments)   process.run("git",["status","--short"]) waits for it. a program that ends with an error is Ok too: see code
+Command(program:"git",arguments:["log"],folder:"../x",timeout:time.seconds(60)).run()   the same with more to say:
+Command: string program   string[] arguments   string folder (where it runs)   string input (what it reads)   Map<string,string> environment (more variables)   Duration timeout (then it is stopped: Err)
 Finished: int code   string output   string errors
 every argument arrives as it is: never quote. there is no shell: for pipes and * write process.run("sh",["-c",line])
+Result<Running,IoError> start()   of a Command, instead of run(): goes on at once
+Running: Result<string,IoError> read_line() (output and errors as they come, IoError.End at the end)   Result<bool,IoError> send(text) (to its input)   end_input()
+   int wait() (its code)   stop()   a Running that ends (M1) is stopped
 Platform platform()   enum Platform{Windows,Linux,Mac}
 
 ## http   (https too: it uses the program curl of the system)
@@ -60,7 +68,8 @@ Request: string method url type body   u8[] bytes (instead of body)   Map<string
 Response: int status   string type   Map<string,string> headers (names in lower case)   string body, or null when it is not text   u8[] bytes, then
 a status like 404 is Ok too: look at status. redirects are followed
 Result<Server,IoError> listen(port) (for this computer) listen_public(port) (for others too)
-Server: Request next() waits for one   int port   int body_limit (64 MB)     a Request that came can: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
+Server: Request next() waits for one   int port (after listen(0): the free one it took)   int body_limit (64 MB)   it runs until it ends (M1)
+a Request that came has its method, url, headers, body and bytes, and: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
 server=try http.listen(8080);
 while(true){request=server.next();
 if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
@@ -78,7 +87,7 @@ Time: Duration elapsed()     Duration: float seconds()   int milliseconds()
 ## date
 Date now() (local time)   Date at(year,month,day) (0:00 UTC)   Date from_unix(seconds)   Date parse(text) or null (ISO 8601)   int days_in_month(year,month)
 Date: int year month day hour minute second nanosecond offset (minutes from UTC)   a.compare(b), dates.sort(): by the moment
-string text() (2026-12-31T23:59:59+09:00, also $"{date}")   int unix()   Date utc()   int weekday() (1 Monday..7 Sunday) day_of_year()
+string text() (2026-12-31T23:59:59+09:00, also $"{date}". 23:59:59.25 when there is a part of a second)   int unix()   Date utc()   int weekday() (1 Monday..7 Sunday) day_of_year()
 Date add(duration) add_days(n) add_months(n) (31 January + 1 month = 28 February)   Duration since(other)
 
 ## random

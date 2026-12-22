@@ -1,9 +1,9 @@
 Result<Connection,IoError> connect(string host,int port){
-wrong=IoError.Other(message:$"no address for {host}");
+wrong=IoError.Other($"no address for {host}");
 for(address in inner.addresses(host)){
 socket=inner.connect(address,port,30000);
 if(socket!=null){
-return Ok(Connection(socket:socket,rest:[]));
+return Ok(Connection(socket:socket,rest:inner.Lines(bytes:[],used:0,looked:0)));
 }
 wrong=inner.io_error();
 }

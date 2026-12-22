@@ -463,8 +463,10 @@ static void want(Lex *L, const char *s) {
   habits(L);
   fail(L->f, cur(L)->at, "expected '%s' but found %s", s, seen(L));
 }
-static bool word(const char *s) {
-  static const char *w[] = {"void", "function", "struct", "enum", "public", "from", "if", "else", "match", "for", "in", "while", "break", "return", "try", "as", "test", "where", "this", "base", "raw", "spawn", "true", "false", "null", 0};
+static bool symbol(Tok *t, const char *s);
+static bool copying; /* inside a struct or enum that is a copy: base is the original there */
+static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
+  static const char *w[] = {"void", "function", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "return", "try", "this", "spawn", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -472,7 +474,8 @@ static char *ident(Lex *L, const char *what) {
   Tok *t = cur(L);
   if (t->k != K_ID) habits(L);
   if (t->k != K_ID) fail(L->f, t->at, "expected %s but found %s", what, seen(L));
-  if (word(t->s)) fail(L->f, t->at, "'%s' is a keyword", t->s);
+  if (word(t->s)) fail(L->f, t->at, eq(t->s, "spawn") && L->p && symbol(t - 1, ".") ? "write Command(program:\"git\",arguments:[\"log\"]).start()" : "'%s' is a keyword", t->s);
+  if (copying && eq(t->s, "base")) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
   L->p++;
   return t->s;
 }
@@ -606,8 +609,7 @@ static Node *primary(Lex *L) {
     if (got(L, "true") || got(L, "false")) { n = node(L, N_BOOL, t->at); n->v = eq(t->s, "true"); return n; }
     if (got(L, "null")) return node(L, N_NULL, t->at);
 
-    if (is(L, "this") || is(L, "base")) {
-      if (is(L, "base") && !(L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "."))) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
+    if (is(L, "this") || (is(L, "base") && symbol(t + 1, "."))) {
       L->p++;
       n = node(L, N_NAME, t->at);
       n->s = t->s;
@@ -643,11 +645,12 @@ static Node *postfix(Lex *L) {
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
         if (n->k == N_BUILD && !plain && !named) { /* User32.MessageBoxW(...) keeps its C name */
           if (eq(n->s, "Set") || eq(n->s, "Map")) fail(L->f, cur(L)->at, eq(n->s, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : "a Map starts empty: m=Map(); m.put(key,value);");
-          if (e->k != N_FIELD || n->a || n->n) fail(L->f, cur(L)->at, "write the field names: %s(name:value)", n->s);
-          n->k = N_CALL;
-          n->a = e->a;
-          n->s = e->s;
-          n->at = e->at;
+          if (e->k == N_FIELD && !n->a && !n->n) {
+            n->k = N_CALL;
+            n->a = e->a;
+            n->s = e->s;
+            n->at = e->at;
+          }
         }
         if (named) {
           if (n->k == N_CALL && !copies) fail(L->f, cur(L)->at, "values are given in order, without names: %s(a,b)", n->s);
@@ -795,7 +798,7 @@ static Node *statement(Lex *L) {
     }
     return n;
   }
-  if (got(L, "raw")) { n = block(L); n->v = 1; return n; }
+  if (is(L, "raw") && symbol(t + 1, "{")) { L->p++; n = block(L); n->v = 1; return n; }
   if (is(L, "destroy")) {
     L->p++;
     n = node(L, N_DESTROY, t->at);
@@ -915,6 +918,8 @@ static Def *parse_type(Lex *L, Def *outer) {
     return d;
   }
   want(L, "{");
+  bool keep_copying = copying;
+  copying = d->nfrom > 0;
   int64_t next = 0;
   bool cases = d->k == D_ENUM;
   while (cases && !is(L, "}") && !got(L, ";")) {
@@ -959,9 +964,11 @@ static Def *parse_type(Lex *L, Def *outer) {
     for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, p.name)) fail(f, p.at, "%s is already in %s", p.name, d->name);
     ADD(d->fields, d->nfields, p);
   }
+  copying = keep_copying;
   return d;
 }
 static void parse_file(File *f) {
+  copying = false;
   Lex L;
   lex(&L, f, 0, (int)strlen(f->text));
   if (!f->lib) not_taken(f);
@@ -1060,6 +1067,44 @@ static int run(const char *cmd) {
   return WIFEXITED(r) ? WEXITSTATUS(r) : 255;
 #endif
 }
+static int run_with(const char *exe, char **arguments) { /* the program with what stands behind -- */
+#if defined(_WIN32)
+  wchar_t *c = GetCommandLineW(), w[4096];
+  for (bool found = false; !found;) { /* as the system takes the line apart: word by word */
+    wchar_t *from = c;
+    int back = 0;
+    for (bool in = false; *c && (in || (*c != ' ' && *c != '\t')); c++) { if (*c == '"' && back % 2 == 0) in = !in; back = *c == '\\' ? back + 1 : 0; }
+    found = c - from == 2 && from[0] == '-' && from[1] == '-';
+    if (!*c) break;
+    while (*c == ' ' || *c == '\t') c++;
+  }
+  w[0] = '"';
+  int n = MultiByteToWideChar(CP_ACP, 0, exe, -1, w + 1, 4090);
+  w[n] = '"';
+  w[n + 1] = 0;
+  for (wchar_t *x = w; *x; x++) if (*x == '/') *x = '\\';
+  size_t all = wcslen(w) + wcslen(c) + 2;
+  wchar_t *line = need(all * sizeof *line);
+  wcscat(wcscat(wcscpy(line, w), L" "), c);
+  STARTUPINFOW start = {.cb = sizeof start};
+  PROCESS_INFORMATION made;
+  DWORD code = 255;
+  if (!CreateProcessW(0, line, 0, 0, TRUE, 0, 0, 0, &start, &made)) { fprintf(stderr, "fractal: cannot start %s\n", exe); return 2; }
+  WaitForSingleObject(made.hProcess, INFINITE);
+  GetExitCodeProcess(made.hProcess, &code);
+  (void)arguments;
+  return (int)code;
+#else
+  Buf b = {0};
+  put(&b, fmt("\"%s\"", exe));
+  for (char **a = arguments; *a; a++) {
+    put(&b, " '");
+    for (char *c = *a; *c; c++) if (*c == '\'') put(&b, "'\\''"); else put(&b, (char[]){*c, 0});
+    put(&b, "'");
+  }
+  return run(b.p);
+#endif
+}
 static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself, or "" for the clang that is installed */
   char p[4096] = {0};
 #if defined(_WIN32)
@@ -1104,17 +1149,22 @@ static int failed(void) { fputs(errors.p, stderr); return 1; }
 int main(int argc, char **argv) {
   const char *what = argc > 1 ? argv[1] : "", *root = 0, *target = HOST "-" CPU;
   bool release = false, keep = false;
-  for (int i = 2; i < argc; i++) {
-    if (eq(argv[i], "--release")) release = true;
+  char **given = 0;
+  for (int i = 2; i < argc && !given; i++) {
+    if (eq(argv[i], "--")) given = argv + i + 1;
+    else if (eq(argv[i], "--release")) release = true;
     else if (eq(argv[i], "--keep-c")) keep = true;
     else if (!strncmp(argv[i], "--target=", 9)) target = argv[i] + 9;
+    else if (!strncmp(argv[i], "--", 2)) { fprintf(stderr, "fractal: there is no %s. what the program itself is given comes last, behind --: fractal run <project folder> -- %s\n", argv[i], argv[i]); return 2; }
+    else if (root) { fprintf(stderr, "fractal: one project folder. what the program itself is given comes last, behind --: fractal run %s -- %s\n", root, argv[i]); return 2; }
     else root = argv[i];
   }
   bool test = eq(what, "test"), go = eq(what, "run") || test, show = eq(what, "show"), pack = eq(what, "pack");
   if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check"))) {
     fputs("fractal show <file or project folder>   prints the code for people to read\n"
           "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
-          "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n", stderr);
+          "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n"
+          "fractal run <project folder> -- <what the program is given>\n", stderr);
     return 2;
   }
   static const char *const targets[] = {"windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"};
@@ -1202,10 +1252,10 @@ int main(int argc, char **argv) {
     char *def = fmt("%s/build/kernel32.def", full), *lib = fmt("%s/build/kernel32.lib", full);
     if ((f = fopen(def, "wb"))) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
-            "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
+            "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
             "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
             "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n"
-            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\n", f);
+            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n", f);
       fclose(f);
     }
     if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;
@@ -1218,7 +1268,7 @@ int main(int argc, char **argv) {
   if (!keep) remove(c);
   if (!go) return 0;
   if (!here) { printf("%s: %d tests for %s, not run: run this file there\n", exe, program.tests, target); return 0; }
-  r = run(fmt("\"%s\"", exe));
+  r = given && *given ? run_with(exe, given) : run(fmt("\"%s\"", exe));
   if (test && !r) printf("%d tests passed\n", program.tests);
   return r;
 }

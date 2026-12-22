@@ -1,3 +1,3 @@
 Result<Finished,IoError> run(string program,string[] arguments){
-return process.run_with(program,arguments,null,null);
+return Command(program:program,arguments:arguments).run();
 }

@@ -1,0 +1,11 @@
+u8[] hmac_sha256(u8[] bytes,u8[] key){
+short=key.clone();
+if(short.length()>64){
+short=short.sha256();
+}
+while(short.length()<64){
+short.push(0);
+}
+inside=[bits.xor(byte,54) for byte in short].concatenate(bytes).sha256();
+return [bits.xor(byte,92) for byte in short].concatenate(inside).sha256();
+}

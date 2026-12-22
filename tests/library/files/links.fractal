@@ -1,0 +1,19 @@
+bool links(){
+home=file.temporary();
+match(file.write($"{home}/kept/a.txt","a")){Ok(x){}Err(e){return false;}}
+match(file.write($"{home}/gone/b.txt","b")){Ok(x){}Err(e){return false;}}
+made=null;
+if(process.platform()==Platform.Windows){
+made=process.run("cmd",["/c","mklink","/J",$"{home}/gone/link".replace("/","\\"),$"{home}/kept".replace("/","\\")]);
+}else{
+made=process.run("ln",["-s",$"{home}/kept",$"{home}/gone/link"]);
+}
+match(made){Ok(x){if(x.code!=0){io.print(x.errors);return false;}}Err(e){return false;}}
+seen=file.exists($"{home}/gone/link/a.txt");
+match(file.list_all($"{home}/gone")){Ok(names){seen=seen&&names.length()==1;}Err(e){return false;}}
+match(file.delete_all($"{home}/gone")){Ok(x){}Err(e){io.print($"{e}");return false;}}
+safe=file.exists($"{home}/kept/a.txt")&&!file.exists($"{home}/gone");
+match(file.delete_all(home)){Ok(x){}Err(e){return false;}}
+return seen&&safe;
+}
+test links();

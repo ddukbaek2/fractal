@@ -1,0 +1,6 @@
+string or_empty(string text){
+if(text==null){
+return "";
+}
+return text;
+}

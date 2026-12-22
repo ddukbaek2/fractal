@@ -1,0 +1,33 @@
+struct Command{
+string program;
+string[] arguments;
+string folder;
+string input;
+Map<string,string> environment;
+Duration timeout;
+Result<Finished,IoError> run(){
+wait=0;
+if(this.timeout!=null){
+wait=math.maximum(this.timeout.milliseconds(),1);
+}
+ran=inner.run(this.program,inner.or_none(this.arguments),inner.or_empty(this.folder),inner.or_empty(this.input),inner.variables(this.environment),wait);
+if(ran==null){
+return Err(inner.io_error());
+}
+code=ran[0].parse_int();
+if(code==1099511627776){
+return Err(IoError.Other($"{this.program} was stopped after {this.timeout.seconds()} seconds"));
+}
+return Ok(Finished(code:code,output:ran[1],errors:ran[2]));
+}
+Result<Running,IoError> start(){
+handle=inner.child(this.program,inner.or_none(this.arguments),inner.or_empty(this.folder),inner.variables(this.environment));
+if(handle==null){
+return Err(inner.io_error());
+}
+if(this.input!=null){
+inner.child_feed(handle,this.input);
+}
+return Ok(Running(handle:handle,rest:inner.Lines(bytes:[],used:0,looked:0)));
+}
+}

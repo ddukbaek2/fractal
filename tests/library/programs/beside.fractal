@@ -1,0 +1,77 @@
+string beside(string line,string input){
+seen="";
+match(Command(program:"sh",arguments:["-c",line],input:input).start()){
+Err(e){return $"{e}";}
+Ok(running){
+open=true;
+while(open){
+match(running.read_line()){
+Ok(text){seen=$"{seen}{text}|";}
+Err(e){open=false;seen=$"{seen}{e==IoError.End}|";}
+}
+}
+return $"{seen}{running.wait()}|{running.wait()}";
+}
+}
+}
+test beside("echo a;echo b >&2;printf c;exit 4","")=="a|b|c|true|4|4";
+test beside("cat","x\r\ny\n")=="x|y|true|0|0";
+test beside("exit 0",null)=="true|0|0";
+test{told=[];
+match(Command(program:"sh",arguments:["-c","while read line;do echo \"got $line\";done;echo over"]).start()){
+Err(e){}
+Ok(running){
+for(word in ["one","two","three"]){
+match(running.send($"{word}\n")){Ok(x){}Err(e){}}
+match(running.read_line()){Ok(line){told.push(line);}Err(e){}}
+}
+running.end_input();
+match(running.read_line()){Ok(line){told.push(line);}Err(e){}}
+told.push($"{running.wait()}");
+}
+}
+told==["got one","got two","got three","over","0"];}
+test{start=time.now();
+code=0;
+match(Command(program:"sh",arguments:["-c","sleep 20"]).start()){Err(e){}Ok(running){running.stop();code=running.wait();}}
+code!=0&&start.elapsed().seconds()<10;}
+test{start=time.now();
+said="";
+match(Command(program:"sh",arguments:["-c","echo x;sleep 20"],timeout:time.milliseconds(300)).run()){Err(e){said=$"{e}";}Ok(ran){}}
+said.contains("was stopped after 0.3 seconds")&&start.elapsed().seconds()<10;}
+test{fine=false;
+more=Map();
+more.put("FRUIT","사과 = apple");
+more.put("EMPTY","");
+match(Command(program:"sh",arguments:["-c","echo $FRUIT-$EMPTY-;test -n \"$PATH\"&&echo path"],environment:more,timeout:time.seconds(20)).run()){Err(e){}Ok(ran){fine=ran.output=="사과 = apple--\npath\n";}}
+fine;}
+test{missing=false;match(Command(program:"no_such_program_here").start()){Ok(running){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{big=["0123456789abcdef" for i in 0..50000].join("\n");
+lines=0;
+match(Command(program:"cat").start()){
+Err(e){}
+Ok(running){
+sender=spawn send_all(running,big);
+open=true;
+while(open){match(running.read_line()){Ok(line){lines=lines+1;}Err(e){open=false;}}}
+sender.join();
+}
+}
+lines==50000;}
+test{big=["0123456789abcdef" for i in 0..50000].join("\n");
+lines=0;
+match(Command(program:"cat",input:big).start()){
+Err(e){}
+Ok(running){
+open=true;
+while(open){match(running.read_line()){Ok(line){lines=lines+1;}Err(e){open=false;}}}
+}
+}
+lines==50000;}
+test{big=["0123456789abcdef" for i in 0..50000].join("\n");
+code=0;
+match(Command(program:"sh",arguments:["-c","exit 3"],input:big).start()){Err(e){}Ok(running){code=running.wait();}}
+code==3;}
+test{code=-1;
+match(Command(program:"cat").start()){Err(e){}Ok(running){code=running.wait();}}
+code==0;}

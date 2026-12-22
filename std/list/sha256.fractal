@@ -1,0 +1,22 @@
+u8[] sha256(u8[] bytes){
+state=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+words=[0 for i in 0..64];
+whole=bytes.length()-bytes.length()%64;
+at=0;
+while(at<whole){
+inner.sha256_block(state,words,bytes,at);
+at=at+64;
+}
+rest=bytes[whole..];
+rest.push(128);
+while(rest.length()%64!=56){
+rest.push(0);
+}
+for(i in 0..8){
+rest.push(bits.shift_right(bytes.length()*8,56-8*i));
+}
+for(i in 0..rest.length()/64){
+inner.sha256_block(state,words,rest,i*64);
+}
+return [bits.and(bits.shift_right(state[i/4],24-i%4*8),255) for i in 0..32];
+}

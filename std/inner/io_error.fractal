@@ -10,7 +10,7 @@ return IoError.Denied;
 return IoError.End;
 }
 _{
-return IoError.Other(message:inner.error_text());
+return IoError.Other(inner.error_text());
 }
 }
 }

@@ -46,6 +46,9 @@ OS(int) WideCharToMultiByte(u32, u32, const unsigned short *, int, char *, int, 
 OS(void *) CreateFileW(const unsigned short *, u32, u32, void *, u32, u32, void *);
 OS(int) CloseHandle(void *);
 OS(u32) GetFileAttributesW(const unsigned short *);
+OS(int) GetFileAttributesExW(const unsigned short *, int, void *);
+OS(int) MoveFileExW(const unsigned short *, const unsigned short *, u32);
+OS(int) CopyFileW(const unsigned short *, const unsigned short *, int);
 OS(int) DeleteFileW(const unsigned short *);
 OS(int) RemoveDirectoryW(const unsigned short *);
 OS(int) CreateDirectoryW(const unsigned short *, void *);
@@ -74,6 +77,13 @@ OS(void) DeleteProcThreadAttributeList(void *);
 OS(int) CreateProcessW(const unsigned short *, unsigned short *, void *, void *, int, u32, void *, const unsigned short *, void *, void *);
 OS(int) GetExitCodeProcess(void *, u32 *);
 OS(u32) WaitForSingleObject(void *, u32);
+OS(void *) CreateJobObjectW(void *, const unsigned short *);
+OS(int) SetInformationJobObject(void *, int, void *, u32);
+OS(int) AssignProcessToJobObject(void *, void *);
+OS(int) TerminateJobObject(void *, u32);
+OS(u32) ResumeThread(void *);
+OS(unsigned short *) GetEnvironmentStringsW(void);
+OS(int) FreeEnvironmentStringsW(unsigned short *);
 OS(u32) GetConsoleCP(void);
 OS(u32) GetSystemDirectoryW(unsigned short *, u32);
 OS(u32) GetFullPathNameW(const unsigned short *, u32, unsigned short *, void *);
@@ -151,10 +161,10 @@ static i64 os_call(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
 #endif
 }
 #if defined(__x86_64__)
-enum { SYS_PIPE2 = 293, SYS_DUP3 = 292, SYS_EXECVE = 59, SYS_WAIT4 = 61, SYS_PPOLL = 271, SYS_CHDIR = 80, SYS_GETCWD = 79, SYS_FCNTL = 72, SYS_MUNMAP = 11, SYS_SIGMASK = 14, SYS_SIGWAIT = 128, SYS_GETRANDOM = 318, SYS_CLONE = 56, SYS_FUTEX = 202, SYS_MPROTECT = 10, SYS_AFFINITY = 204, SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
+enum { SYS_KILL = 62, SYS_GROUP = 109, SYS_READLINKAT = 267, SYS_RENAMEAT = 264, SYS_FCHMODAT = 268, SYS_PIPE2 = 293, SYS_DUP3 = 292, SYS_EXECVE = 59, SYS_WAIT4 = 61, SYS_PPOLL = 271, SYS_CHDIR = 80, SYS_GETCWD = 79, SYS_FCNTL = 72, SYS_MUNMAP = 11, SYS_SIGMASK = 14, SYS_SIGWAIT = 128, SYS_GETRANDOM = 318, SYS_CLONE = 56, SYS_FUTEX = 202, SYS_MPROTECT = 10, SYS_AFFINITY = 204, SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
 __asm__(".globl _start\n_start:\n xor %ebp,%ebp\n mov %rsp,rt_args(%rip)\n and $-16,%rsp\n call rt_stack\n mov %rax,%rsp\n call rt_start\n");
 #else
-enum { SYS_PIPE2 = 59, SYS_DUP3 = 24, SYS_EXECVE = 221, SYS_WAIT4 = 260, SYS_PPOLL = 73, SYS_CHDIR = 49, SYS_GETCWD = 17, SYS_FCNTL = 25, SYS_MUNMAP = 215, SYS_SIGMASK = 135, SYS_SIGWAIT = 137, SYS_GETRANDOM = 278, SYS_CLONE = 220, SYS_FUTEX = 98, SYS_MPROTECT = 226, SYS_AFFINITY = 123, SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
+enum { SYS_KILL = 129, SYS_GROUP = 154, SYS_READLINKAT = 78, SYS_RENAMEAT = 38, SYS_FCHMODAT = 53, SYS_PIPE2 = 59, SYS_DUP3 = 24, SYS_EXECVE = 221, SYS_WAIT4 = 260, SYS_PPOLL = 73, SYS_CHDIR = 49, SYS_GETCWD = 17, SYS_FCNTL = 25, SYS_MUNMAP = 215, SYS_SIGMASK = 135, SYS_SIGWAIT = 137, SYS_GETRANDOM = 278, SYS_CLONE = 220, SYS_FUTEX = 98, SYS_MPROTECT = 226, SYS_AFFINITY = 123, SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
 __asm__(".globl _start\n_start:\n mov x29,#0\n mov x9,sp\n adrp x10,rt_args\n str x9,[x10,:lo12:rt_args]\n bl rt_stack\n mov sp,x0\n bl rt_start\n");
 #endif
 void *rt_args; /* where the system put the arguments: how many, their texts, 0, the environment */
@@ -168,7 +178,11 @@ static void os_write(int fd, const char *p, i64 n) {
   }
 }
 static int os_tty(int fd) { char t[256]; return os_call(SYS_IOCTL, fd, 0x5401, (i64)t, 0, 0, 0) == 0; }
-static void os_exit(int code) { for (;;) os_call(SYS_EXIT, code, 0, 0, 0, 0, 0); }
+static void os_kill(i64 child) { os_call(SYS_KILL, -child, 9, 0, 0, 0, 0); } /* and all that it started */
+static int os_beside[256]; /* programs that run beside this one: each is a group with all that it started. they end with this one */
+static void os_beside_end(void) { for (int i = 0; i < 256; i++) { int p = __atomic_exchange_n(&os_beside[i], 0, __ATOMIC_ACQ_REL); if (p) os_kill(p); } }
+static void os_beside_put(i64 was, i64 now) { for (int i = 0; i < 256; i++) { int old = (int)was; if (__atomic_compare_exchange_n(&os_beside[i], &old, (int)now, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return; } }
+static void os_exit(int code) { os_beside_end(); for (;;) os_call(SYS_EXIT, code, 0, 0, 0, 0, 0); }
 static char *os_reserve(u64 n) {
   i64 r = os_call(SYS_MMAP, 0, n, 3, 0x4022, -1, 0);
   return r < 0 && r > -4096 ? 0 : (char *)r;
@@ -247,7 +261,12 @@ static void os_write(int fd, const char *p, i64 n) {
   }
 }
 static int os_tty(int fd) { return isatty(fd); }
-static void os_exit(int code) { _exit(code); }
+extern int kill(int, int);
+static void os_kill(i64 child) { kill((int)-child, 9); } /* and all that it started */
+static int os_beside[256]; /* programs that run beside this one: each is a group with all that it started. they end with this one */
+static void os_beside_end(void) { for (int i = 0; i < 256; i++) { int p = __atomic_exchange_n(&os_beside[i], 0, __ATOMIC_ACQ_REL); if (p) os_kill(p); } }
+static void os_beside_put(i64 was, i64 now) { for (int i = 0; i < 256; i++) { int old = (int)was; if (__atomic_compare_exchange_n(&os_beside[i], &old, (int)now, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return; } }
+static void os_exit(int code) { os_beside_end(); _exit(code); }
 static char *os_reserve(u64 n) {
   void *r = mmap(0, n, 3, 0x1042, -1, 0);
   return r == (void *)-1 ? 0 : r;
@@ -1470,6 +1489,49 @@ static double rt_fpow(double a, i64 n) {
   for (; k; k >>= 1, a *= a) if (k & 1) r *= a;
   return n < 0 ? 1 / r : r;
 }
+typedef struct { double h, l; } rt_two; /* one number in two: h rounded, and l, what is missing from it */
+static rt_two two_add(rt_two a, rt_two b) { double s = a.h + b.h, k = s - a.h, l = (a.h - (s - k)) + (b.h - k) + (a.l + b.l), h = s + l; return (rt_two){h, l - (h - s)}; }
+static rt_two two_times(rt_two a, rt_two b) {
+  double p = a.h * b.h, x = a.h * 134217729, y = b.h * 134217729, ah = x - (x - a.h), bh = y - (y - b.h), al = a.h - ah, bl = b.h - bh;
+  double l = ((ah * bh - p) + ah * bl + al * bh) + al * bl + (a.h * b.l + a.l * b.h), h = p + l;
+  return (rt_two){h, l - (h - p)};
+}
+static double rt_power(double x, double y) {
+  if (y == 0 || x == 1) return 1;
+  if (x != x || y != y) return x + y;
+  double a = x < 0 ? -x : x, whole = y < 0 ? -y : y;
+  int even = whole >= 0x1p53 || (double)(i64)whole != whole || !((i64)whole & 1);
+  int minus = __builtin_signbit(x) && !even;
+  if (whole - whole != 0) return a == 1 ? 1 : (a > 1) == (y > 0) ? 1 / 0.0 : 0;
+  if (a == 0 || a - a != 0) { double r = (a == 0) == (y > 0) ? 0 : 1 / 0.0; return minus ? -r : r; }
+  if (x < 0 && whole < 0x1p53 && (double)(i64)whole != whole) return rt_nan();
+  if (a == 1) return minus ? -1 : 1;
+  i64 n = rt_exponent_of(a);
+  double m = rt_scale(a, -n);
+  if (m > 1.4142135623730951) { m *= 0.5; n++; }
+  rt_two k = two_add((rt_two){m, 0}, (rt_two){1, 0}); /* the logarithm of m from s=(m-1)/(m+1) */
+  double f = m - 1, s = f / k.h;
+  rt_two t = two_times((rt_two){s, 0}, k), S = {s, ((f - t.h) - t.l) / k.h}, z = two_times(S, S);
+  double u = z.h, last = 1.0 / 9 + u * (1.0 / 11 + u * (1.0 / 13 + u * (1.0 / 15 + u * (1.0 / 17 + u * (1.0 / 19 + u * (1.0 / 21 + u * (1.0 / 23 + u * (1.0 / 25 + u / 27))))))));
+  rt_two q = two_add((rt_two){0x1.2492492492492p-3, 0x1.2492492492492p-57}, (rt_two){u * last, 0});
+  q = two_add((rt_two){0x1.999999999999ap-3, -0x1.999999999999ap-57}, two_times(z, q));
+  q = two_add((rt_two){0x1.5555555555555p-2, 0x1.5555555555555p-56}, two_times(z, q));
+  q = two_times(S, two_add((rt_two){1, 0}, two_times(z, q)));
+  q = two_add(two_times((rt_two){(double)n, 0}, (rt_two){0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56}), (rt_two){2 * q.h, 2 * q.l});
+  double r = y * q.h;
+  if (r > 800) r = 1 / 0.0;
+  else if (r < -800) r = 0;
+  else {
+    n = rt_floor(r * 0x1.71547652b82fep+0 + 0.5);
+    t = two_add(two_times((rt_two){y, 0}, q), two_times((rt_two){-(double)n, 0}, (rt_two){0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56}));
+    double e = t.h;
+    e = e * e * e * (1.0 / 6 + e * (1.0 / 24 + e * (1.0 / 120 + e * (1.0 / 720 + e * (1.0 / 5040 + e * (1.0 / 40320 + e * (1.0 / 362880 + e * (1.0 / 3628800 + e * (1.0 / 39916800 + e * (1.0 / 479001600 + e / 6227020800))))))))));
+    z = two_times(t, t);
+    t = two_add((rt_two){1, 0}, two_add(t, two_add((rt_two){z.h / 2, z.l / 2}, (rt_two){e, 0})));
+    r = rt_scale(t.h, n);
+  }
+  return minus ? -r : r;
+}
 static i64 rt_shl(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a << n); }
 static i64 rt_shr(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a >> n); }
 
@@ -2147,8 +2209,8 @@ static wide *os_wide(str s) { /* a text for the system, on the text stack, ends 
 }
 static str os_narrow(const wide *w, i64 n) { rt_need(n * 3 + 1); char *s = rt_top; int k = n ? WideCharToMultiByte(65001, 0, w, (int)n, s, (int)n * 3, 0, 0) : 0; rt_top += k; return (str){s, k}; }
 static int os_failed(void) { u32 e = GetLastError(); rt_error_code = e; rt_error = e == 2 || e == 3 || e == 123 || e == 161 || e == 267 ? 1 : e == 5 || e == 19 || e == 32 || e == 33 ? 2 : 4; return 0; }
-static void *os_open(str path, int write) {
-  void *h = CreateFileW(os_wide(path), write ? 0x40000000u : 0x80000000u, write ? 0 : 7, 0, write ? 2 : 3, 0x80, 0);
+static void *os_open(str path, int write) { /* write: 1 anew, 2 at the end */
+  void *h = CreateFileW(os_wide(path), write == 2 ? 4 : write ? 0x40000000u : 0x80000000u, write == 2 ? 3 : write ? 0 : 7, 0, write == 2 ? 4 : write ? 2 : 3, 0x80, 0);
   if (h == (void *)-1) { os_failed(); return 0; }
   return h;
 }
@@ -2164,6 +2226,30 @@ static int os_put(void *h, const char *p, i64 n) { u32 done; for (; n > 0; p += 
 static void os_close(void *h) { CloseHandle(h); }
 static int os_make_folder(str path) { return CreateDirectoryW(os_wide(path), 0) != 0; }
 static i64 rt_file_kind(str path) { u32 a = GetFileAttributesW(os_wide(path)); return a == (u32)-1 ? 0 : a & 16 ? 2 : 1; }
+static int rt_file_link(str path) { /* it only points to another place */
+  u32 found[160];
+  void *h = FindFirstFileW(os_wide(path), found);
+  if (h != (void *)-1) FindClose(h);
+  return h != (void *)-1 && found[0] & 0x400 && (found[9] == 0xA000000C || found[9] == 0xA0000003);
+}
+static int os_facts(str path, i64 *to) { /* bytes, and when it was changed: seconds since 1970 and nanoseconds */
+  u32 a[9];
+  if (!GetFileAttributesExW(os_wide(path), 0, a)) return os_failed();
+  i64 t = (i64)((u64)a[6] << 32 | a[5]) - 116444736000000000;
+  to[0] = (i64)((u64)a[7] << 32 | a[8]);
+  to[1] = (t - (t % 10000000 + 10000000) % 10000000) / 10000000;
+  to[2] = (t % 10000000 + 10000000) % 10000000 * 100;
+  return 1;
+}
+static int os_two(str from, str to, int copy) {
+  char *mark = rt_top;
+  wide *a = os_wide(from);
+  rt_top = (char *)a + from.n * 2 + 2;
+  wide *b = os_wide(to);
+  int ok = copy ? CopyFileW(a, b, 0) : MoveFileExW(a, b, 3);
+  rt_top = mark;
+  return ok ? 1 : os_failed();
+}
 static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; wide *w = os_wide(path); return (folder ? RemoveDirectoryW(w) : DeleteFileW(w)) ? 1 : os_failed(); }
 static rt_list *rt_file_list(str path) {
   u32 found[160]; /* the name starts after 44 bytes */
@@ -2284,7 +2370,19 @@ static i64 os_some(i64 fd, char *p, i64 n, int write) { i64 r; while ((r = os_ca
 static void os_close(void *h) { os_call(SYS_CLOSE, (i64)h - 1, 0, 0, 0, 0, 0); }
 static int os_make_folder(str path) { return os_call(SYS_MKDIRAT, HERE, (i64)os_path(path), 0777, 0, 0, 0) == 0; }
 static i64 rt_file_kind(str path) { unsigned short st[128]; return os_call(SYS_STATX, HERE, (i64)os_path(path), 0, 1, (i64)st, 0) < 0 ? 0 : (st[14] & 0xF000) == 0x4000 ? 2 : 1; }
-static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; return os_try(os_call(SYS_UNLINKAT, HERE, (i64)os_path(path), folder ? 0x200 : 0, 0, 0, 0)) >= 0; }
+static int rt_file_link(str path) { char b[8]; return os_call(SYS_READLINKAT, HERE, (i64)os_path(path), (i64)b, sizeof b, 0, 0) >= 0; }
+static int os_facts(str path, i64 *to) { /* bytes, and when it was changed: seconds since 1970 and nanoseconds */
+  i64 st[32];
+  if (os_try(os_call(SYS_STATX, HERE, (i64)os_path(path), 0, 0x7ff, (i64)st, 0)) < 0) return 0;
+  to[0] = st[5];
+  to[1] = st[14];
+  to[2] = (u32)st[15];
+  return 1;
+}
+static i64 os_rename(const char *from, const char *to) { return os_call(SYS_RENAMEAT, HERE, (i64)from, HERE, (i64)to, 0, 0); }
+static void os_same_rights(const char *from, const char *to) { unsigned short st[128]; if (os_call(SYS_STATX, HERE, (i64)from, 0, 2, (i64)st, 0) >= 0) os_call(SYS_FCHMODAT, HERE, (i64)to, st[14] & 0777, 0, 0, 0); }
+#define OS_APPEND_FLAGS (1 | 0100 | 02000)
+static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2 && !rt_file_link(path); return os_try(os_call(SYS_UNLINKAT, HERE, (i64)os_path(path), folder ? 0x200 : 0, 0, 0, 0)) >= 0; }
 static i64 os_clock(void) { i64 t[2]; os_call(SYS_CLOCK, 1, (i64)t, 0, 0, 0, 0); return t[0] * 1000000000 + t[1]; }
 static mi os_offset(i64 second) { return (mi){0, 0}; }
 static i64 os_date(void) { i64 t[2]; os_call(SYS_CLOCK, 0, (i64)t, 0, 0, 0, 0); return t[0] * 1000000000 + t[1]; }
@@ -2323,7 +2421,20 @@ static int os_enter(const char *folder) { return (int)-os_call(SYS_CHDIR, (i64)f
 static int os_become(const char *file, char **argv, char **env) { return (int)-os_call(SYS_EXECVE, (i64)file, (i64)argv, (i64)env, 0, 0, 0); }
 static int os_wait(i64 child) { int how = 0; while (os_call(SYS_WAIT4, child, (i64)&how, 0, 0, 0, 0) == -4) {} return how; }
 static void os_why(int code) { os_try(-code); }
-static i64 os_poll(void *f, i64 n) { return os_call(SYS_PPOLL, (i64)f, n, 0, 0, 8, 0); }
+static i64 os_poll(void *f, i64 n, i64 ms) { i64 t[2] = {ms / 1000, ms % 1000 * 1000000}; return os_call(SYS_PPOLL, (i64)f, n, ms < 0 ? 0 : (i64)t, 0, 8, 0); } /* ms < 0: as long as it takes */
+static void os_group(void) { os_call(SYS_GROUP, 0, 0, 0, 0, 0, 0); }
+static void os_end_asked(int n) { os_exit(128 + n); }
+static void os_careful(void) { /* asked to end, this program ends the others first */
+  static const int asked[3] = {1, 2, 15};
+  for (int i = 0; i < 3; i++) {
+#if defined(__x86_64__)
+    struct { void *f; u64 flags; void *back; u64 mask; } was = {0}, act = {(void *)os_end_asked, 0x04000000, (void *)os_end_asked, 0};
+#else
+    struct { void *f; u64 flags; u64 mask; } was = {0}, act = {(void *)os_end_asked, 0, 0};
+#endif
+    if (!os_call(SYS_SIGACTION, asked[i], 0, (i64)&was, 8, 0, 0) && !was.f) os_call(SYS_SIGACTION, asked[i], (i64)&act, 0, 8, 0, 0);
+  }
+}
 static LOCAL u64 os_signals;
 static const u64 os_broken = 1 << 12; /* writing to a program that does not read any more is no reason to end */
 static void os_quiet(int fd) { os_control(fd, 4, 04000); os_call(SYS_SIGMASK, 0, (i64)&os_broken, (i64)&os_signals, 8, 0, 0); }
@@ -2370,6 +2481,14 @@ extern int mkdir(const char *, unsigned short);
 extern int unlink(const char *);
 extern int rmdir(const char *);
 extern int access(const char *, int);
+extern long readlink(const char *, char *, unsigned long);
+extern int rename(const char *, const char *);
+extern int chmod(const char *, unsigned short);
+#if defined(__x86_64__)
+extern int os_stat(const char *, void *) __asm__("_stat$INODE64");
+#else
+extern int os_stat(const char *, void *) __asm__("_stat");
+#endif
 extern int *__error(void);
 extern char ***_NSGetEnviron(void);
 extern u64 clock_gettime_nsec_np(int);
@@ -2392,7 +2511,19 @@ static i64 os_some(i64 fd, char *p, i64 n, int out) { if (n > 1 << 30) n = 1 << 
 static void os_close(void *h) { close((int)((i64)h - 1)); }
 static int os_make_folder(str path) { return mkdir(os_path(path), 0777) == 0; }
 static i64 rt_file_kind(str path) { char *p = os_path(path); if (access(p, 0)) return 0; void *d = opendir(p); if (d) closedir(d); return d ? 2 : 1; }
-static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; char *p = os_path(path); return os_try(folder ? rmdir(p) : unlink(p)) >= 0; }
+static int rt_file_link(str path) { char b[8]; return readlink(os_path(path), b, sizeof b) >= 0; }
+static int os_facts(str path, i64 *to) { /* bytes, and when it was changed: seconds since 1970 and nanoseconds */
+  i64 st[32];
+  if (os_try(os_stat(os_path(path), st)) < 0) return 0;
+  to[0] = st[12];
+  to[1] = st[6];
+  to[2] = st[7];
+  return 1;
+}
+static i64 os_rename(const char *from, const char *to) { return rename(from, to); }
+static void os_same_rights(const char *from, const char *to) { i64 st[32]; if (os_stat(from, st) >= 0) chmod(to, ((unsigned short *)st)[2] & 0777); }
+#define OS_APPEND_FLAGS (1 | 0x200 | 8)
+static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2 && !rt_file_link(path); char *p = os_path(path); return os_try(folder ? rmdir(p) : unlink(p)) >= 0; }
 static i64 os_clock(void) { return (i64)clock_gettime_nsec_np(8); }
 static i64 os_date(void) { return (i64)clock_gettime_nsec_np(0); }
 static mi os_offset(i64 second) { i64 parts[8] = {0}; localtime_r(&second, parts); return (mi){parts[5] / 60, 1}; } /* after nine numbers: the seconds between here and UTC */
@@ -2430,13 +2561,18 @@ static int os_enter(const char *folder) { return chdir(folder) ? *__error() : 0;
 static int os_become(const char *file, char **argv, char **env) { execve(file, argv, env); return *__error(); }
 static int os_wait(i64 child) { int how = 0; while (waitpid((int)child, &how, 0) < 0 && *__error() == 4) {} return how; }
 static void os_why(int code) { *__error() = code; os_try(-1); }
-static i64 os_poll(void *f, i64 n) { return poll(f, (u32)n, -1); }
+static i64 os_poll(void *f, i64 n, i64 ms) { return poll(f, (u32)n, (int)ms); } /* ms < 0: as long as it takes */
+extern int setpgid(int, int);
+extern void *signal(int, void *);
+static void os_group(void) { setpgid(0, 0); }
+static void os_end_asked(int n) { os_exit(128 + n); }
+static void os_careful(void) { static const int asked[3] = {1, 2, 15}; for (int i = 0; i < 3; i++) { void *was = signal(asked[i], (void *)os_end_asked); if (was) signal(asked[i], was); } } /* asked to end, this program ends the others first */
 static void os_quiet(int fd) { os_control(fd, 4, 4); os_control(fd, 73, 1); } /* writing to a program that does not read any more is no reason to end */
 static void os_loud(void) {}
 static void rt_watch(void) {}
 #endif
 static i64 os_read(void *h, char *p, i64 n) { return os_some((i64)h - 1, p, n, 0); }
-static void *os_open(str path, int write) { i64 fd = os_openat(path, write ? OS_WRITE_FLAGS : 0); return fd < 0 ? 0 : (void *)(fd + 1); }
+static void *os_open(str path, int write) { i64 fd = os_openat(path, write == 2 ? OS_APPEND_FLAGS : write ? OS_WRITE_FLAGS : 0); return fd < 0 ? 0 : (void *)(fd + 1); } /* write: 1 anew, 2 at the end */
 static int os_put(void *h, const char *p, i64 n) { while (n > 0) { i64 k = os_some((i64)h - 1, (char *)p, n, 1); if (k < 0) return 0; p += k; n -= k; } return 1; }
 static rt_list *rt_arguments(void) { rt_list *l = rt_list_new(); for (int i = 1; i < os_argc(); i++) { str s = {os_argv()[i], rt_cstr(os_argv()[i])}; RT_ADD(str, l, s); } return l; }
 static str rt_environment(str name) { /* or null */
@@ -2464,6 +2600,7 @@ static int os_pile_more(os_pile *a) { /* room for some more. 0: there is none */
   a->room = room;
   return 1;
 }
+#define RT_LATE (1ll << 40) /* it was stopped because its time was over */
 static str os_other_text(str s);
 static int rt_is_text(str s) { for (i64 i = 0; i < s.n;) { i64 was = i; if (rt_next(s, &i) == 0xFFFD && !(i - was == 3 && (unsigned char)s.p[was] == 0xEF)) return 0; } return 1; }
 static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err, int raw) { /* the number it ended with, what it printed and its errors. raw: in one list of bytes */
@@ -2548,7 +2685,40 @@ static str os_other_text(str s) { /* not UTF-8: the letters that a console of th
   rt_top = (char *)(w + n);
   return os_narrow(w, n);
 }
-static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at, int raw) { /* waits for it. null: it did not start */
+static wide *os_variables(const rt_list *more) { /* those of this program, and more: NAME=value. 0: only those of this program */
+  if (!more->n) return 0;
+  wide *all = GetEnvironmentStringsW(), *w;
+  i64 n = 0, room = 0;
+  while (all[n] || all[n + 1]) n++;
+  for (i64 i = 0; i < (i64)more->n; i++) room += ((str *)more->p)[i].n + 1;
+  rt_need((n + 2 * room + 8) * 2);
+  wide *add = (wide *)(((u64)rt_top + 1) & ~1ull), *to = add + room + 1;
+  w = add;
+  for (i64 i = 0; i < (i64)more->n; i++) { str v = ((str *)more->p)[i]; w += v.n ? MultiByteToWideChar(65001, 0, v.p, (int)v.n, w, (int)v.n) : 0; *w++ = 0; }
+  *w = 0;
+  w = to;
+  for (const wide *v = all; *v;) {
+    int known = 0;
+    i64 k = 0;
+    for (const wide *m = add; *m; ) { /* names are the same in capital letters and small ones */
+      for (k = 0; m[k] && m[k] != '=' && (m[k] == v[k] || ((m[k] | 32) == (v[k] | 32) && (m[k] | 32) >= 'a' && (m[k] | 32) <= 'z')); k++) {}
+      known |= m[k] == '=' && v[k] == '=';
+      while (*m) m++;
+      m++;
+    }
+    for (k = 0; v[k]; k++) if (!known) *w++ = v[k];
+    if (!known) *w++ = 0;
+    v += k + 1;
+  }
+  for (const wide *m = add; *m || m[1]; m++) *w++ = *m;
+  *w++ = 0;
+  *w++ = 0;
+  FreeEnvironmentStringsW(all);
+  rt_top = (char *)w;
+  return to;
+}
+typedef struct { void *process, *job, *in, *out, *err; } os_child;
+static int os_launch(os_child *c, str program, const rt_list *arguments, str folder, const rt_list *more, const char *at, int beside, int limited) { /* 0: it did not start. beside: it ends with this program, and its errors come with its output */
   struct { u32 size; void *a, *b, *c; u32 x[7], flags; unsigned short show, n; void *d, *in, *out, *err, *list; } start = {.size = 112, .flags = 0x100};
   struct { void *process, *thread; u32 id, of; } made;
   struct { u32 size; void *safe; int inherit; } open = {24, 0, 1};
@@ -2581,35 +2751,55 @@ static rt_list *rt_program(str program, const rt_list *arguments, str folder, st
   rt_top = (char *)wfile + file.n * 2 + 2;
   wide *wfolder = folder.n ? os_wide(folder) : 0;
   if (wfolder) rt_top = (char *)wfolder + folder.n * 2 + 2;
-  void *ends[6] = {0}, *threads[2] = {0}; /* in, out, err: first what the program gets, then what stays here */
+  wide *variables = os_variables(more);
+  void *ends[6] = {0}, *job = 0; /* in, out, err: first what the program gets, then what stays here */
   u64 list[16], room = sizeof list;
-  int good = CreatePipe(&ends[0], &ends[3], &open, 1 << 16) && CreatePipe(&ends[4], &ends[1], &open, 1 << 16) && CreatePipe(&ends[5], &ends[2], &open, 1 << 16);
-  for (int i = 3; i < 6 && good; i++) good = SetHandleInformation(ends[i], 1, 0);
+  int good = CreatePipe(&ends[0], &ends[3], &open, 1 << 16) && CreatePipe(&ends[4], &ends[1], &open, 1 << 16) && (beside || CreatePipe(&ends[5], &ends[2], &open, 1 << 16));
+  for (int i = 3; i < 6 - beside && good; i++) good = SetHandleInformation(ends[i], 1, 0);
   good = good && InitializeProcThreadAttributeList(list, 1, 0, &room); /* only these three go over, not those of another task */
+  if (good && (beside || limited)) { /* what it starts itself ends with it, too */
+    u32 about[36] = {0};
+    about[4] = beside ? 0x2000 : 0;
+    job = CreateJobObjectW(0, 0);
+    if (job) SetInformationJobObject(job, 9, about, sizeof about);
+  }
   if (good) {
-    start.in = ends[0], start.out = ends[1], start.err = ends[2], start.list = list;
-    good = UpdateProcThreadAttribute(list, 0, 0x20002, ends, 3 * sizeof *ends, 0, 0) && CreateProcessW(wfile, wline, 0, 0, 1, 0x80000 | (GetConsoleCP() ? 0 : 0x08000000), 0, wfolder, &start, &made);
+    start.in = ends[0], start.out = ends[1], start.err = beside ? ends[1] : ends[2], start.list = list;
+    good = UpdateProcThreadAttribute(list, 0, 0x20002, ends, (beside ? 2 : 3) * sizeof *ends, 0, 0) && CreateProcessW(wfile, wline, 0, 0, 1, 0x80404 | (GetConsoleCP() ? 0 : 0x08000000), variables, wfolder, &start, &made);
     if (!good) os_failed();
     DeleteProcThreadAttributeList(list);
   } else os_failed();
   for (int i = 0; i < 6; i++) if (ends[i] && (i < 3 || !good)) CloseHandle(ends[i]);
   rt_top = mark;
-  if (!good) return 0;
+  if (!good) { if (job) CloseHandle(job); return 0; }
+  if (job) AssignProcessToJobObject(job, made.process);
+  ResumeThread(made.thread);
   CloseHandle(made.thread);
+  *c = (os_child){made.process, job, ends[3], ends[4], ends[5]};
+  return 1;
+}
+static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const rt_list *more, i64 ms, const char *at, int raw) { /* waits for it. null: it did not start. ms: 0 as long as it takes */
+  os_child c;
+  if (!os_launch(&c, program, arguments, folder, more, at, 0, ms > 0)) return 0;
   rt_away();
-  os_feed feed = {ends[3], input.p, input.n};
-  os_pile out = {ends[4]}, err = {ends[5]};
+  os_feed feed = {c.in, input.p, input.n};
+  os_pile out = {c.out}, err = {c.err};
   u32 code = 0;
-  if (input.n) threads[0] = CreateThread(0, 1 << 16, os_feeds, &feed, 0x10000, 0);
-  else CloseHandle(ends[3]);
-  threads[1] = CreateThread(0, 1 << 16, os_fills, &err, 0x10000, 0);
-  os_fills(&out);
-  for (int i = 0; i < 2; i++) if (threads[i]) { WaitForSingleObject(threads[i], ~0u); CloseHandle(threads[i]); }
-  WaitForSingleObject(made.process, ~0u);
-  GetExitCodeProcess(made.process, &code);
-  CloseHandle(made.process);
+  int late = 0;
+  i64 end = os_clock() + ms * 1000000;
+  void *wait[4] = {c.process, CreateThread(0, 1 << 16, os_fills, &out, 0x10000, 0), CreateThread(0, 1 << 16, os_fills, &err, 0x10000, 0)};
+  if (input.n) wait[3] = CreateThread(0, 1 << 16, os_feeds, &feed, 0x10000, 0);
+  else CloseHandle(c.in);
+  for (int i = 0; i < 4; i++) if (wait[i]) {
+    i64 left = (end - os_clock() + 999999) / 1000000;
+    if (ms > 0 && !late && WaitForSingleObject(wait[i], left > 0 ? (u32)left : 0) == 258) { late = 1; TerminateJobObject(c.job, 1); }
+    WaitForSingleObject(wait[i], ~0u);
+    if (!i) GetExitCodeProcess(c.process, &code);
+    CloseHandle(wait[i]);
+  }
+  if (c.job) CloseHandle(c.job);
   rt_back();
-  return rt_ran((int)code, &out, &err, raw);
+  return rt_ran(late ? RT_LATE : (int)code, &out, &err, raw);
 }
 #else
 static str os_other_text(str s) { char *t = rt_top; for (i64 i = 0; i < s.n;) sb_char(rt_next(s, &i)); return sb_end(t); } /* not UTF-8: U+FFFD for what is wrong */
@@ -2619,7 +2809,25 @@ static int os_pipe(int *p) { /* neither end is one of the first three, and neith
   return 1;
 }
 static void os_shut(int *fd) { if (*fd >= 0) os_close((void *)((i64)*fd + 1)); *fd = -1; }
-static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const char *at, int raw) { /* waits for it. null: it did not start */
+static char **os_variables(const rt_list *more) { /* those of this program, and more: NAME=value */
+  i64 n = 0, k = 0;
+  char **all = os_env();
+  if (!more->n) return all;
+  while (all[n]) n++;
+  rt_need((n + (i64)more->n + 2) * 8);
+  char **to = (char **)(((u64)rt_top + 7) & ~7ull);
+  rt_top = (char *)(to + n + (i64)more->n + 1);
+  for (i64 i = 0; i < n; i++) {
+    int known = 0;
+    for (i64 j = 0; j < (i64)more->n; j++) { str m = ((str *)more->p)[j]; i64 e = 0; while (e < m.n && m.p[e] == all[i][e] && m.p[e] != '=') e++; known |= e < m.n && m.p[e] == '=' && all[i][e] == '='; }
+    if (!known) to[k++] = all[i];
+  }
+  for (i64 j = 0; j < (i64)more->n; j++) { str m = ((str *)more->p)[j]; to[k++] = os_path(m); rt_top += m.n + 1; }
+  to[k] = 0;
+  return to;
+}
+typedef struct { i64 process; int in, out, err; } os_child;
+static int os_launch(os_child *c, str program, const rt_list *arguments, str folder, const rt_list *more, const char *at, int beside, int limited) { /* 0: it did not start. beside: its errors come with its output */
   char *mark = rt_top;
   int path = 0, p[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, *in = p, *out = p + 2, *err = p + 4, *say = p + 6; /* say: why it did not start */
   i64 n = (i64)arguments->n;
@@ -2647,13 +2855,18 @@ static rt_list *rt_program(str program, const rt_list *arguments, str folder, st
   }
   files[k] = 0;
   char *to = folder.n ? os_path(folder) : 0;
+  if (to) rt_top += folder.n + 1;
+  char **variables = os_variables(more);
   i64 child = -1;
-  if (os_pipe(in) && os_pipe(out) && os_pipe(err) && os_pipe(say) && !(child = os_try(os_fork()))) { /* the new process. it only calls the system */
+  if (beside || limited) os_careful();
+  if (os_pipe(in) && os_pipe(out) && (beside || os_pipe(err)) && os_pipe(say) && !(child = os_try(os_fork()))) { /* the new process. it only calls the system */
     int why = 2;
-    for (int i = 0; i < 3; i++) os_place(i ? p[i * 2 + 1] : in[0], i);
+    for (int i = 0; i < 256; i++) os_beside[i] = 0;
+    if (beside || limited) os_group();
+    for (int i = 0; i < 3; i++) os_place(i ? beside ? out[1] : p[i * 2 + 1] : in[0], i);
     for (int fd = 3; fd < 256; fd++) if (fd != say[1]) os_close((void *)((i64)fd + 1));
     if (to && (path = os_enter(to))) why = path;
-    else for (char **f = files; *f; f++) { int e = os_become(*f, argv, os_env()); if (e != 2 && e != 20) why = e; }
+    else for (char **f = files; *f; f++) { int e = os_become(*f, argv, variables); if (e != 2 && e != 20) why = e; }
     os_write(say[1], (char *)&why, 4);
     os_exit(127);
   }
@@ -2661,34 +2874,54 @@ static rt_list *rt_program(str program, const rt_list *arguments, str folder, st
   int why = 0;
   if (child > 0) { while (os_some(say[0], (char *)&why, 4, 0) < 0 && rt_error_code == 4) {} if (why) { os_wait(child); os_why(why); } }
   if (child < 0 || why) { for (int i = 0; i < 8; i++) os_shut(&p[i]); rt_top = mark; return 0; }
+  os_shut(&say[0]);
+  if (beside || limited) os_beside_put(0, child);
   rt_top = mark;
+  *c = (os_child){child, in[1], out[0], err[0]};
+  return 1;
+}
+static rt_list *rt_program(str program, const rt_list *arguments, str folder, str input, const rt_list *more, i64 ms, const char *at, int raw) { /* waits for it. null: it did not start. ms: 0 as long as it takes */
+  os_child c;
+  if (!os_launch(&c, program, arguments, folder, more, at, 0, ms > 0)) return 0;
+  int late = 0;
+  i64 end = os_clock() + ms * 1000000;
   rt_away();
   os_pile a[2] = {{0}, {0}};
   int full = !input.n;
-  os_quiet(in[1]);
-  if (full) os_shut(&in[1]);
-  while (in[1] >= 0 || out[0] >= 0 || err[0] >= 0) {
-    struct { int fd; short want, is; } f[3] = {{in[1], 4, 0}, {out[0], 1, 0}, {err[0], 1, 0}};
-    if (os_poll(f, 3) < 0) continue;
+  os_quiet(c.in);
+  if (full) os_shut(&c.in);
+  while (c.in >= 0 || c.out >= 0 || c.err >= 0) {
+    i64 left = ms > 0 ? (end - os_clock() + 999999) / 1000000 : -1;
+    if (ms > 0 && left <= 0) { late = 1; os_kill(c.process); break; }
+    struct { int fd; short want, is; } f[3] = {{c.in, 4, 0}, {c.out, 1, 0}, {c.err, 1, 0}};
+    if (os_poll(f, 3, left) <= 0) continue;
     if (f[0].is) {
-      i64 done = os_some(in[1], (char *)input.p, input.n, 1);
+      i64 done = os_some(c.in, (char *)input.p, input.n, 1);
       if (done > 0) input.p += done, input.n -= done;
-      if ((done < 0 && rt_error_code != OS_AGAIN && rt_error_code != 4) || !input.n) os_shut(&in[1]);
+      if ((done < 0 && rt_error_code != OS_AGAIN && rt_error_code != 4) || !input.n) os_shut(&c.in);
     }
     for (int i = 0; i < 2; i++) if (f[i + 1].is) {
-      int *fd = i ? &err[0] : &out[0];
+      int *fd = i ? &c.err : &c.out;
       i64 done = os_pile_more(&a[i]) ? os_some(*fd, a[i].p + a[i].n, a[i].room - a[i].n, 0) : 0;
       if (done > 0) a[i].n += done;
       else if (!done || rt_error_code != 4) os_shut(fd);
     }
   }
   os_loud();
-  os_shut(&say[0]);
-  int how = os_wait(child);
+  os_shut(&c.in), os_shut(&c.out), os_shut(&c.err);
+  int how = os_wait(c.process);
+  if (ms > 0) os_beside_put(c.process, 0);
   rt_back();
-  return rt_ran(how & 127 ? 128 + (how & 127) : how >> 8 & 255, &a[0], &a[1], raw);
+  return rt_ran(late ? RT_LATE : how & 127 ? 128 + (how & 127) : how >> 8 & 255, &a[0], &a[1], raw);
 }
 #endif
+static str rt_any_text(const rt_list *l) { /* what a program wrote, as text: UTF-8, or what a console of this system shows */
+  char *s = rt_top;
+  str t = {l->n ? l->p : "", (i64)l->n};
+  if (!rt_is_text(t)) return os_other_text(t);
+  sb_put(t.p, t.n);
+  return sb_end(s);
+}
 static rt_list *rt_random_bytes(i64 n) { rt_need(n); if (!os_random(rt_top, n)) rt_stop("program", "the system gives no random numbers"); return rt_list_from(rt_top, 1, n); }
 static void rt_sleep(i64 ns) { rt_flush(); rt_away(); rt_pause(ns); rt_back(); }
 static str rt_next_line(void) { /* without the line end. null at the end of the input, with rt_error set */
@@ -2739,19 +2972,43 @@ static rt_list *rt_file_read(str path) {
   os_close(h);
   return l;
 }
-static int os_save(str path, const char *p, i64 n) { /* makes the folders it needs */
-  void *h = os_open(path, 1);
-  if (!h && rt_error == 1) {
-    for (i64 i = 1; i < path.n; i++) if (path.p[i] == '/' && path.p[i - 1] != ':') os_make_folder((str){path.p, i});
-    h = os_open(path, 1);
-  }
+static void os_folders(str path) { for (i64 i = 1; i < path.n; i++) if (path.p[i] == '/' && path.p[i - 1] != ':') os_make_folder((str){path.p, i}); }
+static int os_save(str path, const char *p, i64 n, int how) { /* makes the folders it needs. how: 1 anew, 2 at the end */
+  void *h = os_open(path, how);
+  if (!h && rt_error == 1) { os_folders(path); h = os_open(path, how); }
   if (!h) return 0;
   int ok = os_put(h, p, n);
   os_close(h);
   return ok;
 }
-static int rt_file_write(str path, str s) { return os_save(path, s.p, s.n); }
-static int rt_file_write_bytes(str path, const rt_list *l) { return os_save(path, l->p, (i64)l->n); }
+static int rt_file_write(str path, str s, int how) { return os_save(path, s.p, s.n, how); }
+static int rt_file_write_bytes(str path, const rt_list *l) { return os_save(path, l->p, (i64)l->n, 1); }
+static rt_list *rt_file_facts(str path) { i64 a[3]; return os_facts(path, a) ? rt_list_from((char *)a, 8, 3) : 0; }
+#if !defined(_WIN32)
+static int os_two(str from, str to, int copy) {
+  char *mark = rt_top, *a = os_path(from);
+  rt_top = a + from.n + 1;
+  char *b = os_path(to);
+  int ok = !copy && os_try(os_rename(a, b)) >= 0;
+  if (copy || (!ok && rt_error_code == 18)) { /* to another disk */
+    rt_top = b + to.n + 1;
+    rt_list *l = rt_file_read(from);
+    ok = l && os_save(to, l->p, (i64)l->n, 1);
+    if (l) rt_destroy(l);
+    if (ok) os_same_rights(a, b);
+    if (ok && !copy) ok = rt_file_delete(from);
+  }
+  rt_top = mark;
+  return ok;
+}
+#endif
+static int rt_file_two(str from, str to, int copy) { /* it is copied or moved, onto what was there. makes the folders it needs */
+  if (os_two(from, to, copy)) return 1;
+  i64 kind = rt_file_kind(from);
+  if (rt_error != 1 || !kind) return 0;
+  os_folders(to);
+  return os_two(from, to, copy);
+}
 
 /* ---------- tasks ---------- */
 #ifdef TASKS
@@ -2759,7 +3016,7 @@ static int rt_file_write_bytes(str path, const rt_list *l) { return os_save(path
    changes its owner. So nothing but Tasks and Channels is ever seen by two threads, and what they are is only looked at under rt_lock.
    At most as many tasks run as there are processors. One that waits gives its place to the next one in the queue. */
 typedef struct { u32 pieces, handles; } rt_kept; /* what is left of a heap that nobody works with */
-typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Channel (0), a Task (1) or a socket (2) */
+typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Channel (0), a Task (1), a socket (2) or a program (3) */
 typedef struct { rt_obj h; rt_shared *what; u32 next, prev; } rt_handle; /* the object that stands for it in a heap */
 typedef struct rt_thread {
   os_bell bell;
@@ -2953,10 +3210,11 @@ static rt_handle *rt_handle_copy(rt_handle *a, rt_copies *c, u64 skip) {
   rt_copied(c, a, o);
   return o;
 }
-static void rt_net_end(rt_shared *x);
+static void rt_net_end(rt_shared *x), rt_child_end(rt_shared *x);
 static void rt_let(rt_shared *x) { /* one handle less. a task that nobody can join any more is waited for */
   if (__atomic_sub_fetch(&x->count, 1, __ATOMIC_ACQ_REL)) return;
   if (x->task == 2) rt_net_end(x);
+  else if (x->task == 3) rt_child_end(x);
   else if (x->task) {
     rt_task *t = (rt_task *)x;
     rt_wait_for(t, t->where, "the end of the task spawned");
@@ -3523,6 +3781,135 @@ static rt_list *rt_net_ask(str address, i64 port, const rt_list *question, i64 m
   n_close(fd);
   return n < 0 ? rt_net_failed(e) : rt_list_from(rt_top, 1, n);
 }
+
+/* ---------- a program that runs beside this one ---------- */
+typedef struct { rt_shared h; os_child c; int stopped, waited, busy; i64 code; char *input; i64 left, room; } rt_child; /* h.task is 3. waited: 1 somebody waits for its end, 2 it ended with code. input: what it still gets */
+static rt_handle *rt_child_start(str program, const rt_list *arguments, str folder, const rt_list *more, const char *at) {
+  os_child c;
+  rt_flush();
+  if (!os_launch(&c, program, arguments, folder, more, at, 1, 0)) return 0;
+  rt_child *x = rt_shared_new(sizeof *x);
+  x->h = (rt_shared){1, 3};
+  x->c = c;
+  return rt_handle_new(&x->h);
+}
+static i64 rt_child_wait(rt_handle *h) {
+  rt_child *x = (rt_child *)h->what;
+  int none = 0;
+  rt_flush();
+  rt_away();
+  if (__atomic_compare_exchange_n(&x->waited, &none, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+#if defined(_WIN32)
+    u32 code = 0;
+    WaitForSingleObject(x->c.process, ~0u);
+    GetExitCodeProcess(x->c.process, &code);
+    x->code = (int)code;
+#else
+    int how = os_wait(x->c.process);
+    os_beside_put(x->c.process, 0);
+    x->code = how & 127 ? 128 + (how & 127) : how >> 8 & 255;
+#endif
+    __atomic_store_n(&x->waited, 2, __ATOMIC_RELEASE);
+  } else while (__atomic_load_n(&x->waited, __ATOMIC_ACQUIRE) != 2) rt_pause(5000000);
+  rt_back();
+  return x->code;
+}
+#if defined(_WIN32)
+static void rt_child_stop(rt_handle *h) { rt_child *x = (rt_child *)h->what; __atomic_store_n(&x->stopped, 1, __ATOMIC_RELEASE); TerminateJobObject(x->c.job, 1); }
+static void rt_child_last(rt_handle *h) { void *in = __atomic_exchange_n(&((rt_child *)h->what)->c.in, 0, __ATOMIC_ACQ_REL); if (in) CloseHandle(in); } /* it gets no more input */
+static rt_list *rt_child_receive(rt_handle *h) { /* what it wrote. nothing: it writes no more */
+  u32 done = 0;
+  rt_need(1 << 16);
+  rt_flush();
+  rt_away();
+  int ok = ReadFile(((rt_child *)h->what)->c.out, rt_top, 1 << 16, &done, 0);
+  rt_back();
+  return rt_list_from(rt_top, 1, ok ? done : 0);
+}
+static int rt_child_send(rt_handle *h, str s) {
+  rt_child *x = (rt_child *)h->what;
+  if (!x->c.in) return rt_refuse(4, 232);
+  rt_away();
+  int ok = os_put(x->c.in, s.p, s.n);
+  rt_back();
+  return ok;
+}
+static u32 __stdcall rt_child_feeds(void *with) { os_feed f = *(os_feed *)with; i64 all = f.n + (i64)sizeof f; os_feeds(&f); os_block_end(with, all); return 0; }
+static void rt_child_feed(rt_handle *h, str s) { /* all its input, while this program goes on */
+  void *in = __atomic_exchange_n(&((rt_child *)h->what)->c.in, 0, __ATOMIC_ACQ_REL), *thread = 0;
+  os_feed *f = s.n ? (os_feed *)os_block(s.n + (i64)sizeof *f) : 0;
+  if (f) {
+    *f = (os_feed){in, (char *)(f + 1), s.n};
+    rt_copy((char *)(f + 1), s.p, s.n);
+    if ((thread = CreateThread(0, 1 << 16, rt_child_feeds, f, 0x10000, 0))) CloseHandle(thread);
+  } else if (s.n) rt_stop("program", "out of memory");
+  if (!thread) CloseHandle(in);
+}
+static void rt_child_end(rt_shared *h) {
+  rt_child *x = (rt_child *)h;
+  if (x->c.in) CloseHandle(x->c.in);
+  if (x->c.job) { TerminateJobObject(x->c.job, 1); CloseHandle(x->c.job); }
+  CloseHandle(x->c.out);
+  CloseHandle(x->c.process);
+}
+#else
+static void rt_child_stop(rt_handle *h) { rt_child *x = (rt_child *)h->what; __atomic_store_n(&x->stopped, 1, __ATOMIC_RELEASE); if (__atomic_load_n(&x->waited, __ATOMIC_ACQUIRE) != 2) os_kill(x->c.process); }
+static void rt_child_last(rt_handle *h) { if (((rt_child *)h->what)->input) return; int in = __atomic_exchange_n(&((rt_child *)h->what)->c.in, -1, __ATOMIC_ACQ_REL); os_shut(&in); } /* it gets no more input */
+static rt_list *rt_child_receive(rt_handle *h) { /* what it wrote. nothing: it writes no more */
+  rt_child *x = (rt_child *)h->what;
+  i64 n = -1;
+  int feeds = x->input && !__atomic_exchange_n(&x->busy, 1, __ATOMIC_ACQ_REL);
+  rt_need(1 << 16);
+  rt_flush();
+  rt_away();
+  if (feeds) os_quiet(x->c.in);
+  while (n < 0) {
+    struct { int fd; short want, is; } f[2] = {{x->c.out, 1, 0}, {feeds && x->left ? x->c.in : -1, 4, 0}};
+    int stopped = __atomic_load_n(&x->stopped, __ATOMIC_ACQUIRE);
+    i64 any = os_poll(f, 2, stopped ? 0 : 200);
+    if (any > 0 && f[1].is) {
+      i64 k = os_some(x->c.in, x->input + (x->room - x->left), x->left, 1);
+      if (k > 0) x->left -= k;
+      else if (k < 0 && rt_error_code != OS_AGAIN && rt_error_code != 4) x->left = 0;
+      if (!x->left) os_shut(&x->c.in);
+    }
+    if (any > 0 && f[0].is) { n = os_some(x->c.out, rt_top, 1 << 16, 0); if (n < 0 && rt_error_code != 4) n = 0; }
+    else if (any <= 0 && stopped) n = 0; /* something that it started itself may still have the other end */
+  }
+  if (feeds) { os_loud(); __atomic_store_n(&x->busy, 0, __ATOMIC_RELEASE); }
+  rt_back();
+  return rt_list_from(rt_top, 1, n);
+}
+static int rt_child_send(rt_handle *h, str s) {
+  rt_child *x = (rt_child *)h->what;
+  int fd = x->c.in, ok = 1;
+  if (fd < 0 || x->input) return rt_refuse(4, 32);
+  rt_away();
+  os_quiet(fd);
+  while (s.n > 0 && ok) {
+    i64 k = os_some(fd, (char *)s.p, s.n, 1);
+    if (k > 0) s.p += k, s.n -= k;
+    else if (k < 0 && rt_error_code == OS_AGAIN) { struct { int fd; short want, is; } f = {fd, 4, 0}; os_poll(&f, 1, 200); }
+    else if (k < 0 && rt_error_code != 4) ok = 0;
+  }
+  os_loud();
+  rt_back();
+  return ok;
+}
+static void rt_child_feed(rt_handle *h, str s) { /* all its input: it goes over while its output is read */
+  rt_child *x = (rt_child *)h->what;
+  if (!s.n) { rt_child_last(h); return; }
+  if (!(x->input = os_block(s.n))) rt_stop("program", "out of memory");
+  rt_copy(x->input, s.p, s.n);
+  x->left = x->room = s.n;
+}
+static void rt_child_end(rt_shared *h) {
+  rt_child *x = (rt_child *)h;
+  if (x->input) os_block_end(x->input, x->room);
+  os_shut(&x->c.in), os_shut(&x->c.out);
+  if (x->waited != 2) { os_kill(x->c.process); os_wait(x->c.process); os_beside_put(x->c.process, 0); }
+}
+#endif
 #endif
 
 /* ---------- start ---------- */

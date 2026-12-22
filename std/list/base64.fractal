@@ -1,0 +1,28 @@
+string base64(u8[] bytes){
+letters=inner.BASE64.bytes();
+made=bytes[0..0];
+whole=bytes.length()/3*3;
+at=0;
+while(at<whole){
+all=bytes[at]*65536+bytes[at+1]*256+bytes[at+2];
+made.push(letters[bits.shift_right(all,18)]);
+made.push(letters[bits.and(bits.shift_right(all,12),63)]);
+made.push(letters[bits.and(bits.shift_right(all,6),63)]);
+made.push(letters[bits.and(all,63)]);
+at=at+3;
+}
+if(bytes.length()-at==1){
+made.push(letters[bytes[at]/4]);
+made.push(letters[bytes[at]%4*16]);
+made.push(61);
+made.push(61);
+}
+if(bytes.length()-at==2){
+all=bytes[at]*256+bytes[at+1];
+made.push(letters[bits.shift_right(all,10)]);
+made.push(letters[bits.and(bits.shift_right(all,4),63)]);
+made.push(letters[bits.and(all,15)*4]);
+made.push(61);
+}
+return made.text();
+}

@@ -92,7 +92,11 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"bits.not", B_BITSNOT, 1, "", "~$1"},
   {"inner.bytes_to_int", B_SIGN, 4, "i:Biib", "rt_bytes_to_int($1, $2, $3, $4, @)"},
   {"inner.file_read", B_SIGN, 1, "B?:s", "rt_file_read($1)"},
-  {"inner.file_write", B_SIGN, 2, "b:ss", "rt_file_write($1, $2)"},
+  {"inner.file_write", B_SIGN, 2, "b:ss", "rt_file_write($1, $2, 1)"},
+  {"inner.file_append", B_SIGN, 2, "b:ss", "rt_file_write($1, $2, 2)"},
+  {"inner.file_two", B_SIGN, 3, "b:ssb", "rt_file_two($1, $2, $3)"},
+  {"inner.file_facts", B_SIGN, 1, "I?:s", "rt_file_facts($1)"},
+  {"inner.file_link", B_SIGN, 1, "b:s", "rt_file_link($1)"},
   {"inner.file_write_bytes", B_SIGN, 2, "b:sB", "rt_file_write_bytes($1, $2)"},
   {"inner.file_list", B_SIGN, 1, "S?:s", "rt_file_list($1)"},
   {"inner.file_delete", B_SIGN, 1, "b:s", "rt_file_delete($1)"},
@@ -101,8 +105,16 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
   {"inner.wall_clock", B_SIGN, 0, "i:", "os_date()"},
   {"inner.system_offset", B_SIGN, 1, "i?:i", "os_offset($1)"},
-  {"inner.run", B_SIGN, 4, "S?:sSss", "rt_program($1, $2, $3, $4, @, 0)"},
-  {"inner.run_bytes", B_SIGN, 4, "B?:sSss", "rt_program($1, $2, $3, $4, @, 1)"},
+  {"inner.run", B_SIGN, 6, "S?:sSssSi", "rt_program($1, $2, $3, $4, $5, $6, @, 0)"},
+  {"inner.run_bytes", B_SIGN, 6, "B?:sSssSi", "rt_program($1, $2, $3, $4, $5, $6, @, 1)"},
+  {"inner.any_text", B_SIGN, 1, "s:B", "rt_any_text($1)"},
+  {"inner.child", B_SIGN, 4, "H?:sSsS", "rt_child_start($1, $2, $3, $4, @)"},
+  {"inner.child_receive", B_SIGN, 1, "B:H", "rt_child_receive($1)"},
+  {"inner.child_send", B_SIGN, 2, "b:Hs", "rt_child_send($1, $2)"},
+  {"inner.child_feed", B_SIGN, 2, "n:Hs", "rt_child_feed($1, $2)"},
+  {"inner.child_last", B_SIGN, 1, "n:H", "rt_child_last($1)"},
+  {"inner.child_wait", B_SIGN, 1, "i:H", "rt_child_wait($1)"},
+  {"inner.child_stop", B_SIGN, 1, "n:H", "rt_child_stop($1)"},
   {"inner.find_address", B_SIGN, 1, "S?:s", "rt_net_find($1)"},
   {"inner.connect", B_SIGN, 3, "H?:sii", "rt_net_connect($1, $2, $3)"},
   {"inner.listen", B_SIGN, 2, "H?:ib", "rt_net_listen($1, $2)"},
@@ -158,7 +170,7 @@ static void names_from(Def *d, bool functions, Def *top, Buf *b) {
   if (functions) {
     for (int i = 0; i < d->nmembers; i++) if (d->members[i]->k == D_FUNCTION && member_of(top, d->members[i]->name) == d->members[i]) NAME(d->members[i]->name);
     for (int i = 0; i < d->nfrom; i++) if (d->origin && d->origin[i]) names_from(d->origin[i], true, top, b);
-  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last rest clients turn ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
+  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last rest clients turn handle more ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
 }
 #undef NAME
 static char *names_of(Def *d, bool functions) { /* what a struct or enum has instead */
@@ -201,6 +213,7 @@ static Type *check_built(Node *n, int at) {
   const char *name = library[at].name;
   if (n->n != library[at].args && b != B_CLONE) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
   n->v = at + 1;
+  if (library[at].changes && n->n) not_constant(n->kids[0]);
   if (b == B_SIGN) {
     const char *s = library[at].sign, *in = strchr(s, ':') + 1;
     for (int i = 0; i < n->n; i++) {
@@ -300,7 +313,7 @@ static Type *check_built(Node *n, int at) {
     needs_order(n, t, k1->t);
     return order_type(n);
   case B_ABS: number(n->kids[0]); return t;
-  case B_POWER: number(n->kids[0]); only(k1, &t_int); return t;
+  case B_POWER: number(n->kids[0]); number(k1); return core(k1->t)->k == T_FLOAT ? &t_float : t;
   case B_MIN: case B_MAX: number(n->kids[0]); number(k1); return t->k == T_FLOAT || core(k1->t)->k == T_FLOAT ? &t_float : t;
   case B_CLAMP: {
     bool real_ = false;
@@ -501,8 +514,8 @@ static char *show(Type *t, char *v) { /* C: writes a value as it would stand in 
   }
 }
 static char *show_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a)", helper((HKind)(H_ONLY + H_SHOW), &d->type, 0), struct_name(d)); }
-static void show_parts(Buf *b, Field *f, int n, char *prefix) {
-  for (int i = 0; i < n; i++) put(b, fmt("  %s;\n  %s;\n", put_word(fmt("%s%s:", i ? "," : "", f[i].name)), show(f[i].t, load_in(fmt("a->%sf_%s", prefix, f[i].name), f[i].t))));
+static void show_parts(Buf *b, Field *f, int n, char *prefix) { /* the values of a case (with a prefix) stand without names */
+  for (int i = 0; i < n; i++) put(b, fmt("  %s;\n  %s;\n", *prefix ? i ? "sb_c(',')" : "" : put_word(fmt("%s%s:", i ? "," : "", f[i].name)), show(f[i].t, load_in(fmt("a->%sf_%s", prefix, f[i].name), f[i].t))));
 }
 static char *put_raw(char *s) { /* put_word for a text with " in it */
   Buf b = {0};
@@ -991,17 +1004,18 @@ static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and
   line("memcpy(&%s, %s, sizeof %s);", x, p, x);
   return temp(n->t, x);
 }
-static char *gen_built(Node *n) {
+static char *gen_built_(Node *n) {
   Built b = library[n->v - 1].b;
   const char *text = library[n->v - 1].c;
-  char *v[4] = {0};
-  bool later[4] = {0};
-  for (int i = n->n - 1; i > 0 && i < 4; i--) later[i - 1] = later[i] || calls(n->kids[i]);
+  enum { MOST = 8 }; /* values in one call: no signature in the table has more */
+  char *v[MOST] = {0};
+  bool later[MOST] = {0};
+  for (int i = n->n - 1; i > 0 && i < MOST; i--) later[i - 1] = later[i] || calls(n->kids[i]);
   if (b == B_SIGN || b == B_ABS || b == B_MIN || b == B_MAX || b == B_CLAMP || b == B_POWER || b == B_BITS2 || b == B_BITSNOT) {
     const char *in = b == B_SIGN ? strchr(library[n->v - 1].sign, ':') + 1 : 0;
-    Type *w[4];
+    Type *w[MOST];
     for (int i = 0; i < n->n; i++) {
-      w[i] = in ? (is_ref(n->kids[i]->t) ? n->kids[i]->t : sign_type(in[i], false)) : i && b == B_POWER ? &t_int : n->t;
+      w[i] = in ? (is_ref(n->kids[i]->t) ? n->kids[i]->t : sign_type(in[i], false)) : i && b == B_POWER && core(n->kids[1]->t)->k != T_FLOAT ? &t_int : n->t;
       v[i] = in && is_ref(w[i]) ? object(n->kids[i]) : temp(w[i], as(n->kids[i], w[i]));
     }
     for (int i = 0; i < n->n; i++) held(v[i], w[i], later[i]);
@@ -1009,6 +1023,7 @@ static char *gen_built(Node *n) {
     if (b == B_MIN) return temp(n->t, fmt("%s < %s ? %s : %s", v[1], v[0], v[1], v[0]));
     if (b == B_MAX) return temp(n->t, fmt("%s > %s ? %s : %s", v[1], v[0], v[1], v[0]));
     if (b == B_CLAMP) return temp(n->t, fmt("%s < %s ? %s : %s > %s ? %s : %s", v[0], v[1], v[1], v[0], v[2], v[2], v[0]));
+    if (b == B_POWER && w[1]->k == T_FLOAT) return temp(n->t, fmt("rt_power(%s, %s)", v[0], v[1]));
     if (b == B_POWER) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("rt_fpow(%s, %s)", v[0], v[1]) : fmt("rt_ipow(%s, %s, %s)", v[0], v[1], where(n)));
     Buf c = {0};
     for (const char *s = text; *s; s++) {
@@ -1168,4 +1183,12 @@ static char *gen_built(Node *n) {
   }
   line("}");
   return r;
+}
+static Node *readable(Node *n);
+static char *gen_built(Node *n) {
+  Node *first = n->n ? n->kids[0] : 0;
+  if (first && !library[n->v - 1].changes) n->kids[0] = readable(first);
+  char *v = gen_built_(n);
+  if (first) n->kids[0] = first;
+  return v;
 }

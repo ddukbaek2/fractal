@@ -1,0 +1,6 @@
+string[] or_none(string[] texts){
+if(texts==null){
+return [];
+}
+return texts;
+}

@@ -1,0 +1,3 @@
+int turned(int x,int count){
+return bits.and(bits.or(bits.shift_right(x,count),bits.shift_left(x,32-count)),0xffffffff);
+}

@@ -1,0 +1,7 @@
+int size(string path){
+facts=inner.file_facts(path);
+if(facts==null){
+return null;
+}
+return facts[0];
+}

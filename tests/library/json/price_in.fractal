@@ -6,9 +6,9 @@ Err(e){return -1.0;}
 }
 test price_in("{\"items\":[null,{\"price\":2.5}]}")==2.5&&price_in("{")==-1.0;
 test{object=Map();
-object.put("name",Json.Text(value:"a"));
-object.put("list",Json.List(items:[Json.Number(value:1.0),null,Json.Bool(value:true)]));
-Json.Object(fields:object).json()=="{\"name\":\"a\",\"list\":[1,null,true]}";}
+object.put("name",Json.Text("a"));
+object.put("list",Json.List([Json.Number(1.0),null,Json.Bool(true)]));
+Json.Object(object).json()=="{\"name\":\"a\",\"list\":[1,null,true]}";}
 test{same=false;
 match(Json.from_json("{\"b\":[1,2.5,\"x\",{}],\"a\":null}")){Ok(json){same=json.json()=="{\"b\":[1,2.5,\"x\",{}],\"a\":null}"&&json.get("a")==null&&json.get("zz")==null&&json.text()==null&&json.get("b").items().length()==4;}Err(e){io.print(e);}}
 same;}

@@ -278,8 +278,9 @@ static bool adapts(Type *t, Type *w) {
   if (t->k == T_MAP) return adapts_held(t->of, w->of) && adapts(t->key, w->key);
   return equal_type(t, w) || (limited(t) && equal_type(bare(t), w));
 }
+static bool of_field; /* the types of fields are read: also those of the library may get lists that hold null */
 static Type *written_as(Type *t, File *f, Node *n) {
-  if (f->lib) return t;
+  if (f->lib && !of_field) return t;
   t->from = n;
   t->written = true;
   if (n->nulls) t->of = maybe(t->of);
@@ -393,6 +394,7 @@ static void for_c(File *f, int at, Node *te, Type *t) { /* a type in foreign cod
   if (!c_type(t)) fail(f, at, "C knows numbers, bool and Ptr, not %s%s", tname(t), c_struct(t) ? ": write its fields here one by one" : real(t)->k == T_TEXT ? ": make it a Ptr and give foreign.pointer(foreign.c_string(s)) or wide_string(s)" : "");
 }
 static void field_types(Def *d) { /* after every type is resolved */
+  of_field = true;
   for (int i = 0; i < d->nfields; i++) {
     Field *f = &d->fields[i];
     if (f->te) f->t = type_in(f->by->f, f->by, d, f->te);
@@ -401,6 +403,7 @@ static void field_types(Def *d) { /* after every type is resolved */
   }
   if (d->k == D_ENUM && d->ret) d->type.w = real(type_in(d->f, d->outer, d->outer, d->ret))->w;
   if (from_foreign(d, "CStruct")) for (int i = 0; i < d->nfields; i++) for_c(d->fields[i].by->f, d->fields[i].at, d->fields[i].te, d->fields[i].t);
+  of_field = false;
 }
 static Type *parameter(Def *d, Def *copy, int i) { /* as written. a member function of a copy sees the names of the copy */
   return d->outer && !i ? &d->outer->type : type_in(d->f, d->outer, copy, d->fields[i].te);
@@ -619,7 +622,9 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   if (lib && rt->k == T_LIST) made_by(rt, n);
   return wide(rt);
 }
+static void not_constant(Node *n);
 static Type *call_def(Node *n, Def *d) { /* x.f(...) is the function that x has */
+  if (d->f->lib && n->i && eq(d->name, "sort_by")) not_constant(n->kids[0]);
   if (!d->outer || !n->n || (core(n->kids[0]->t)->k != T_STRUCT && core(n->kids[0]->t)->k != T_ENUM)) return call_this(n, d, false);
   Def *copy = core(n->kids[0]->t)->def, *own = member_of(copy, d->name);
   if (own && own->k == D_FUNCTION) d = own;
@@ -677,6 +682,10 @@ static Type *constant(Node *n, char *name) {
   written = keep_w;
   home = keep_h;
   return wide(t);
+}
+static void not_constant(Node *n) { /* this is going to change n or something in it */
+  while ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && n->a) n = n->a;
+  if (n->value && is_ref(n->t)) fail(F, n->at, "%s is a constant and never changes: x=%s; is one of your own", n->s, n->s);
 }
 static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or Shape.Circle */
   char *name = last_part(path);
@@ -793,6 +802,15 @@ static Type *check_build(Node *n) {
     if (t->def == d) fail(F, n->a->at, "this is a %s already: write x.clone(name:value)", name);
   }
   if (c && !c->nsub) fail(F, n->at, "%s holds no values: write %s.%s", name, owner->name, name);
+  if (!n->v) { /* a struct is built with the names of its fields, a case with its values in order */
+    Field *all = c ? c->sub : d->fields;
+    int count = c ? c->nsub : d->nfields;
+    Buf form = {0};
+    for (int i = 0; i < count; i++) put(&form, fmt(c ? "%s%s" : "%s%s:value", i ? "," : "", all[i].name));
+    for (int i = 0; i < n->n; i++) if (c ? n->names[i] != 0 : !n->names[i]) fail(F, n->kids[i]->at, c ? "the values of a case stand in order, without names: %s(%s)" : "write the field names: %s(%s)", c ? name : n->s, count ? form.p : "");
+    if (c && n->n != count) fail(F, n->at, "%s holds %d values but got %d: %s(%s)", name, count, n->n, name, form.p);
+    for (int i = 0; c && i < count; i++) n->names[i] = all[i].name;
+  }
   if (d && needs_more(d)) fail(F, n->at, "%s has functions without a body: make a copy that has them, struct Name from %s{...}", name, name);
   give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0);
   return c ? &owner->type : &d->type;
@@ -855,12 +873,18 @@ static void other_name(Node *n, char *space) { /* functions that other languages
     {"shuffle", "write dice=random.from_system(); and then dice.shuffle(xs);"},
     {"popen", "write process.run(\"git\",[\"status\"])"}, {"Popen", "write process.run(\"git\",[\"status\"])"}, {"system", "write process.run(\"git\",[\"status\"])"}, {"exec", "write process.run(\"git\",[\"status\"])"}, {"execSync", "write process.run(\"git\",[\"status\"])"}, {"check_output", "write process.run(\"git\",[\"status\"])"},
     {"getenv", "write io.environment(name)"}, {"getEnv", "write io.environment(name)"}, {"listdir", "write file.list(folder)"}, {"readdir", "write file.list(folder)"}, {"open", "write file.read(path) or file.write(path,text)"}, {"readFile", "write file.read(path)"}, {"readFileSync", "write file.read(path)"}, {"read_text", "write file.read(path)"}, {"ReadAllText", "write file.read(path)"}, {"writeFile", "write file.write(path,text)"}, {"writeFileSync", "write file.write(path,text)"}, {"write_text", "write file.write(path,text)"}, {"WriteAllText", "write file.write(path,text)"},
+    {"args", "write io.arguments()"}, {"argv", "write io.arguments()"}, {"rename", "write file.move(path,to)"}, {"is_dir", "write file.exists(path)&&!file.is_file(path)"}, {"isdir", "write file.exists(path)&&!file.is_file(path)"}, {"is_directory", "write file.exists(path)&&!file.is_file(path)"}, {"is_folder", "write file.exists(path)&&!file.is_file(path)"},
+    {"rmtree", "write file.delete_all(path)"}, {"unlink", "write file.delete(path)"}, {"getsize", "write file.size(path)"}, {"getmtime", "write file.changed(path)"}, {"stat", "write file.size(path) file.changed(path)"}, {"walk", "write file.list_all(folder)"}, {"glob", "write file.list_all(folder), and in the loop if(path.ends(\".txt\")){...}"}, {"append_text", "write file.append(path,text)"}, {"appendFile", "write file.append(path,text)"}, {"appendFileSync", "write file.append(path,text)"},
+    {"mkdtemp", "write file.temporary(): a path that is free"}, {"mkstemp", "write file.temporary(): a path that is free"}, {"tempdir", "write file.temporary(): a path that is free"}, {"gettempdir", "write file.temporary(): a path that is free"}, {"pow", "write math.power(x,n)"}, {"sqrt", "write math.square_root(x)"},
     {"mkdir", "file.write makes the folders it needs"}, {"makedirs", "file.write makes the folders it needs"}, {"exit", "return the number from main"},
     {"post", "write Request(method:\"POST\",url:url,type:\"application/json\",body:x.json()).send()"}, {"put", "write Request(method:\"PUT\",url:url,body:text).send()"}, {"patch", "write Request(method:\"PATCH\",url:url,body:text).send()"}, {"request", "write Request(method:\"POST\",url:url,body:text).send()"}, {"fetch", "write http.get(url), or Request(method:\"POST\",url:url,body:text).send()"}, {"urlopen", "write http.get(url)"}, {"createServer", "write server=try http.listen(8080); and then request=server.next();"}, {"ListenAndServe", "write server=try http.listen(8080); and then request=server.next();"}, {"serve", "write server=try http.listen(8080); and then request=server.next();"},
     {"urlencode", "write http.encode(text)"}, {"quote", "write http.encode(text)"}, {"encodeURIComponent", "write http.encode(text)"}, {"decodeURIComponent", "write http.decode(text)"}, {"unquote", "write http.decode(text)"}, {"socket", "write net.connect(host,port) or net.listen(port)"}, {"create_connection", "write net.connect(host,port)"},
     {"slice", "write xs[1..3] or xs[1..]"}, {"substring", "write s[1..3] or s[1..]"}, {"substr", "write s[1..3] or s[1..]"}, {"Substring", "write s[1..3] or s[1..]"}, {"subarray", "write xs[1..3]"}, {"to_float", "an int goes where a float is needed: write x*1.0 if it must be one"}, {"toFloat", "an int goes where a float is needed: write x*1.0 if it must be one"},
     {"today", "write date.now()"}, {"utcnow", "write date.now().utc()"}, {"strftime", "write date.text() or $\"{date.year}-{date.month:D2}\""}, {"strptime", "write date.parse(text)"}, {"isoformat", "write date.text()"}, {"toISOString", "write date.text()"}, {"timestamp", "write date.unix()"}, {"getTime", "write date.unix()"}, {"fromtimestamp", "write date.from_unix(seconds)"}};
   char *last = space ? strrchr(space, '.') ? strrchr(space, '.') + 1 : space : "";
+  if (eq(last, "file") && eq(n->s, "remove")) fail(F, n->at, "write file.delete(path)");
+  if (eq(last, "file") && eq(n->s, "join")) fail(F, n->at, "write $\"{folder}/{name}\"");
+  if (eq(last, "process") && eq(n->s, "start")) fail(F, n->at, "write Command(program:\"git\",arguments:[\"log\"]).start()");
   if (eq(n->s, "delete") && eq(last, "http")) fail(F, n->at, "write Request(method:\"DELETE\",url:url).send()");
   if (eq(n->s, "parse") && space) {
     if (eq(last, "int") || eq(last, "float")) fail(F, n->at, "write text.parse_%s()", last);
@@ -919,15 +943,21 @@ static Type *check_from_json(Node *n) {
   made_by(t, n);
   return t;
 }
+static Type *check_build(Node *n);
 static Type *check_call(Node *n) {
   if (n->te) return check_from_json(n);
   char *out = 0, *from = n->a && !n->fmt ? path_text(n->a) : 0;
   if (n->foreign || (from && !n->i)) {
     Def *c_ = c_function(n, from ? fmt("%s.%s", from, n->s) : 0);
     if (c_) return check_foreign(n, c_);
-    if (isupper((unsigned char)n->s[0])) fail(F, n->at, "write the field names: %s.%s(name:value)", from, n->s);
+    if (isupper((unsigned char)n->s[0])) { /* Shape.Circle(5) */
+      n->k = N_BUILD;
+      n->s = fmt("%s.%s", from, n->s);
+      n->a = 0;
+      return check_build(n);
+    }
   }
-  if (from && (eq(from, "base") || !strncmp(from, "base.", 5))) {
+  if (from && (eq(from, "base") || !strncmp(from, "base.", 5)) && !find_var("base")) {
     if (!n->i) {
       Node *me = node(0, N_NAME, n->at);
       me->s = "this";
@@ -1008,7 +1038,7 @@ static Type *check_call(Node *n) {
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
   if (!d) other_name(n, out);
-  if (!d && library_name(F, n->s)) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
+  if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
   if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);
   if (!d) fail(F, n->at, *names_in(out ? out : "?") ? "%s is not defined. %s has%s" : "%s is not defined", name, out, names_in(out ? out : "?"));
@@ -1162,7 +1192,7 @@ static Type *check_(Node *n) {
     if (d && !member_of(d, n->s)) { /* State.Idle */
       Field *c = field_of(d, n->s);
       if (!c) fail(F, n->at, "%s has no case %s%s", d->name, n->s, names_of(d, false));
-      if (c->nsub) fail(F, n->at, "%s holds values: write %s(%s:value)", n->s, n->s, c->sub[0].name);
+      if (c->nsub) fail(F, n->at, "%s holds values: write %s(%s)", n->s, n->s, c->sub[0].name);
       n->field = c;
       n->v = 1; /* not a field of an object */
       if (!d->data) { n->value = c->where; n->value->t = &t_int; }
@@ -1276,6 +1306,7 @@ static void check_set(Node *n) {
   if (real(t)->k == T_NONE) fail(F, n->b->at, "this gives no value");
   if (n->a->k == N_FIELD) {
     check(n->a);
+    not_constant(n->a);
     if (n->a->value || !n->a->field || n->a->v) fail(F, n->a->at, "cannot change this");
     if (keep_field(n->b, n->a->field)) dirty = true;
     n->a->t = wide(n->a->field->t);
@@ -1283,6 +1314,7 @@ static void check_set(Node *n) {
   }
   if (n->a->k == N_INDEX) {
     check(n->a);
+    not_constant(n->a);
     keep_in(n->b, n->a->a->t, "this list");
     n->a->t = wide(real(n->a->a->t)->of);
     return;
@@ -1490,7 +1522,7 @@ static void check_statement(Node *n) {
 static void check_block(Node *n) {
   int keep_vars = nvars;
   for (int i = 0; i < n->n; i++) {
-    if (i && ends(n->kids[i - 1])) fail(F, n->kids[i]->at, "this can never run");
+    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && (n->kids[i - 1]->k == N_MATCH || n->kids[i - 1]->k == N_IF))) fail(F, n->kids[i]->at, "this can never run"); /* a last return after a match that always returns does no harm */
     check_statement(n->kids[i]);
   }
   nvars = keep_vars;

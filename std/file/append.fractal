@@ -1,0 +1,6 @@
+Result<bool,IoError> append(string path,string text){
+if(inner.file_append(path,text)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}

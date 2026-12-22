@@ -1,0 +1,20 @@
+string words(string from,int test where test>0){
+base=test+1;
+raw=[1,2];
+where="b";
+as=true;
+raw{
+base=base+raw.length();
+}
+if(as){
+match(from){
+"a"{return $"{where}{base}";}
+_{return from;}
+}
+}else{
+return "";
+}
+return "never";
+}
+test words("a",1)=="b4"&&words("c",1)=="c";
+test{test=1;from=2;test+from==3;}

@@ -19,14 +19,14 @@ match(process.run("sh",arguments)){Ok(ran){same=ran.output.split("\u{1}")==texts
 same;}
 test{big=["0123456789abcdef" for i in 0..100000].join("\n");
 same=false;
-match(process.run_with("cat",[],null,big)){Ok(ran){same=ran.output==big&&ran.errors=="";}Err(e){}}
+match(Command(program:"cat",input:big).run()){Ok(ran){same=ran.output==big&&ran.errors=="";}Err(e){}}
 same;}
 test{big=["0123456789abcdef" for i in 0..100000].join("\n");
 fine=false;
-match(process.run_with("sh",["-c","exit 3"],null,big)){Ok(ran){fine=ran.code==3;}Err(e){}}
+match(Command(program:"sh",arguments:["-c","exit 3"],input:big).run()){Ok(ran){fine=ran.code==3;}Err(e){}}
 fine;}
-test{found=false;match(process.run_with("sh",["-c","ls"],"tests/library/programs",null)){Ok(ran){found=ran.output.contains("shell.fractal");}Err(e){found=false;}}found||!file.exists("tests/library/programs");}
-test{missing=false;match(process.run_with("sh",["-c","ls"],"no/such/folder",null)){Ok(ran){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{found=false;match(Command(program:"sh",arguments:["-c","ls"],folder:"tests/library/programs").run()){Ok(ran){found=ran.output.contains("shell.fractal");}Err(e){found=false;}}found||!file.exists("tests/library/programs");}
+test{missing=false;match(Command(program:"sh",arguments:["-c","ls"],folder:"no/such/folder").run()){Ok(ran){}Err(e){missing=e==IoError.NotFound;}}missing;}
 test{noise="i=0;while [ $i -lt 20000 ];do echo $i;echo $i >&2;i=$((i+1));done";
 fine=false;
 match(process.run("sh",["-c",noise])){Ok(ran){fine=ran.output==ran.errors&&ran.output.lines().length()==20000;}Err(e){fine=false;}}

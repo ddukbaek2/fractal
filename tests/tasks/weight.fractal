@@ -10,6 +10,6 @@ return total;
 }
 }
 }
-test{inner=Group(shapes:[Shape.Point,Circle(radius:5)]);
-task=spawn weight(Group(shapes:[inner,inner,Shape.Point]));
+test{inner=Group([Shape.Point,Circle(5)]);
+task=spawn weight(Group([inner,inner,Shape.Point]));
 task.join()==13;}

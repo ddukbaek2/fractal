@@ -7,5 +7,5 @@ folder=value;
 break;
 }
 }
-return $"{folder}/fractal_{[$"{byte:x2}" for byte in random.secret(12)].join("")}";
+return $"{folder.replace("\\","/")}/fractal_{[$"{byte:x2}" for byte in random.secret(12)].join("")}";
 }

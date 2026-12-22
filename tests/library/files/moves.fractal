@@ -1,0 +1,25 @@
+string[] moves(){
+said=[];
+home=file.temporary();
+note=$"{home}/a/note.txt";
+match(file.append(note,"one\n")){Ok(x){}Err(e){said.push($"{e}");}}
+match(file.append(note,"두\n")){Ok(x){}Err(e){said.push($"{e}");}}
+match(file.read(note)){Ok(text){said.push(text.json());}Err(e){said.push($"{e}");}}
+said.push($"{file.size(note)==8} {file.size(home)!=null} {file.size($"{home}/none")==null}");
+age=date.now().since(file.changed(note)).seconds();
+said.push($"{age> -1.0&&age<100.0} {file.changed($"{home}/none")==null}");
+match(file.copy(note,$"{home}/b/c/copy.txt")){Ok(x){}Err(e){said.push($"{e}");}}
+match(file.write($"{home}/b/old.txt","old")){Ok(x){}Err(e){}}
+match(file.move(note,$"{home}/b/old.txt")){Ok(x){}Err(e){said.push($"{e}");}}
+match(file.move($"{home}/b/c",$"{home}/d")){Ok(x){}Err(e){said.push($"{e}");}}
+match(file.list_all(home)){Ok(names){said.push([name[home.length()..] for name in names].join(" "));}Err(e){said.push($"{e}");}}
+match(file.read($"{home}/b/old.txt")){Ok(text){said.push(text.json());}Err(e){said.push($"{e}");}}
+match(file.move($"{home}/none",$"{home}/x")){Ok(x){said.push("moved");}Err(e){said.push($"{e}");}}
+match(file.copy($"{home}/none",$"{home}/x")){Ok(x){said.push("copied");}Err(e){said.push($"{e}");}}
+match(file.delete(home)){Ok(x){said.push("deleted");}Err(e){}}
+match(file.delete_all(home)){Ok(x){}Err(e){said.push($"{e}");}}
+said.push($"{file.exists(home)}");
+match(file.delete_all(home)){Ok(x){said.push("deleted");}Err(e){said.push($"{e}");}}
+return said;
+}
+test moves()==["\"one\\n두\\n\"","true true true","true true","/b/old.txt /d/copy.txt","\"one\\n두\\n\"","NotFound","NotFound","false","NotFound"];

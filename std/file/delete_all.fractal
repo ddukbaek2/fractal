@@ -1,0 +1,9 @@
+Result<bool,IoError> delete_all(string path){
+if(!file.is_file(path)&&!inner.file_link(path)){
+names=try file.list(path);
+for(name in names){
+try file.delete_all(name);
+}
+}
+return file.delete(path);
+}

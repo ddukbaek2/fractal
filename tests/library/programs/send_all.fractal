@@ -1,0 +1,6 @@
+bool send_all(Running running,string text){
+fine=false;
+match(running.send(text)){Ok(x){fine=true;}Err(e){}}
+running.end_input();
+return fine;
+}

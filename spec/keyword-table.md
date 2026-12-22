@@ -1,9 +1,13 @@
-# Fractal keyword table 0.0.32
+# Fractal keyword table 0.0.33
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
 Memory layout, checks, freeing and number widths in registers are the compiler's work. Never write code for them.
 [c] = written by the compiler. never write it yourself.
+
+## Commands
+fractal check|build|run|test folder   build and test errors name file, line and what to write. run and test build first. --release: fast programs
+fractal run folder -- a b             what the program is given: io.arguments()
 
 ## Shape of the code
 F1 blocks are { }. every statement, field and constant ends with ;  spaces and line ends mean nothing. no comments
@@ -35,7 +39,7 @@ D1 struct Name{T a;U b;}          fields first, then what belongs to it: functio
    }
 D2 R name(T p,U q){...}           a function. no result: void name(T p){...}
    what an object does is written in its struct and called on the object: enemy.hit(10). never pass the object as a parameter
-   a function without an object stands in its own file: main, calculations, work on several objects
+   a function without an object stands in its own file: main, calculations, work on several objects, making one from something else: Maze parse_maze(string text)
 D3 this                           the object, inside its own functions. always this.hp, this.hit(5): a bare name is a parameter or variable
 D4 struct Boss from Enemy{...}    a copy: fields, functions, inner types, everything. from A,B: a copy of both
    a new name adds, a known name replaces, -name; removes. in an enum: ,-Case
@@ -47,7 +51,7 @@ D5 R name(T p);                   without a body in a struct: every copy has to 
 D6 enum Name{Idle,Run=2,Circle(float radius)}   with functions: enum Name{Idle,Run;string label(){...}}
    enum Name from A{New,-Old}   enum Name:u32{...}  fixed number type, for foreign code
 D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMIT
-D8 T NAME=value;                  constant. fields have no value here
+D8 T NAME=value;                  constant, a list too: string[] DAYS=["mon","tue"];  it never changes: x=DAYS; is one of your own. fields have no value here
 D9 struct Health from int where it>=0{}   an int, string, char... with a condition. `it` = the value. every int that goes to a Health hp is checked there
    there is nothing to build: Enemy(hp:50). read into a variable it is an int again
 D10 R(A,B)                        the type of a function in a variable or parameter: int(Enemy) key. value = name of a function: Enemy.power
@@ -61,7 +65,8 @@ A1 x=value;  new variable, or gives x a new value. it may have another structure
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with everything that a owns or that only a refers to.  b=a.clone(hp:50);  with another value in hp
-A4 x=null;  no value, type stays. any variable, field or element can be null. a field left out when building is null
+A4 x=null;  no value, type stays. any variable, field, element or result can be null. a field left out when building is null
+   what may be null is used like everything else: x.hp. compare x==null where null is an answer
 A5 destroy(x);  ends the object now (M3)
 A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
@@ -77,12 +82,12 @@ M4 nothing else to write: no ownership, borrowing, weak references or freeing. o
 ## Statements
 S1 if(c){...}else if(d){...}else{...}   bool only
 S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
-     Circle(radius)          names the fields
+     Circle(radius)          names the values. Ok(order) and Err(e) too
      State.Idle|State.Run    enum names, numbers, strings, null, joined by |
      _                       everything else. required when the value came from outside
 S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
 S4 while(c){...}       repeat. while(true){...}: until break or return
-S5 break;   return value;
+S5 break;   ends the loop around it, also from inside a match.  return value;  return;   there is no continue: use if
 S6 test f(args)==value;   or   test{x=f(1); x==2;}  whose last statement is a bool. at the end of the file, behind the last } of the function, struct or enum
 
 ## Wrong access and failure
@@ -90,18 +95,19 @@ E1 index out of range, use of null or of an ended object, integer / 0, a false w
    and reports file and line. certain at build time = build error. never write a check only to avoid this
 E2 where c   which values the caller may give. only after a parameter: T p where it>0, or after all: R f(int a,int b)where a<b{...}
    the program stops at the caller. nowhere else: use if
-E3 Result<T,E> = Ok(T) or Err(E)   for the outside world only: files, network, input. an Err is never null
+E3 Result<T,E> = Ok(T) or Err(E)   for what comes from outside: files, network, input, text to read. return Ok(x); return Err(e); an Err is never null
 E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as Case   returns Err(Case(e))
 E5 ignoring a Result = build error
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
-   every value but a Task or Channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Idle null
+   every value but a Task or Channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. {s,-10} {n,6} pad
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
-V1 Name(f:v,g:w)  builds a struct or case.  Name(..x,f:v)  takes the fields with the same name from an x of another struct
+V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) IoError.Other("x")  a case: its values in order, without names
+   Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice
@@ -144,7 +150,7 @@ int float (64-bit; use these) bool char string  T[] Map<K,V> Set<T> R(A)
 i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists. Ptr<T> Ptr  only for foreign code
 
 ## Operators
-+ - * / %  == != < <= > >=  && || !  .. = | _   ( ) groups. integer / truncates toward zero
++ - * / %  == != < <= > >=  && || !  .. = | _   ( ) groups. integer / truncates toward zero. && and || look at the right side only when it is needed
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords

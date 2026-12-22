@@ -5,4 +5,4 @@ sum=sum+try parse(part.trim());
 }
 return Ok(sum);
 }
-test sum_of("1 + 2 + 3")==Ok(6)&&sum_of("1 + a")==Err(NotNumber(text:"a"));
+test sum_of("1 + 2 + 3")==Ok(6)&&sum_of("1 + a")==Err(NotNumber("a"));

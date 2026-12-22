@@ -1,0 +1,10 @@
+bool powers(float x,float y,float right){
+return math.absolute(math.power(x,y)-right)<=math.absolute(right)*0.0000000000000005;
+}
+test powers(2.0,0.5,1.4142135623730951);
+test powers(10.0,-2.5,0.0031622776601683794);
+test powers(1.0000001,10000000.0,2.7182816941320818);
+test powers(-2.0,3.0,-8.0);
+test math.power(0.0,2.5)==0.0&&math.power(5.5,0.0)==1.0&&math.power(-1.0,3.0)==-1.0;
+test math.is_nan(math.power(-2.0,0.5));
+test $"{math.power(2,0.5)} {math.power(2,10)} {math.power(1.5,2)}"=="1.4142135623730951 1024 2.25";

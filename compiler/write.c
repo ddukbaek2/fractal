@@ -193,6 +193,32 @@ static char *object(Node *n) {
   if (!sure(n)) line("rt_some(%s, %s);", v, where(n));
   return v;
 }
+static char **constants;
+static int nconstants;
+static Node *readable(Node *n) { /* n is only read here: a constant list of numbers or texts stands in the program once, and is not made each time */
+  Type *t = n->value ? real(n->t) : 0, *of = t && t->k == T_LIST ? real(t->of) : 0;
+  if (!of || n->value->k != N_LIST || !n->value->n || (of->k != T_INT && of->k != T_FLOAT && of->k != T_CHAR && of->k != T_BOOL && of->k != T_TEXT) || limited(of)) return n;
+  Buf b = {0};
+  put(&b, fmt("%s [%d] = {", stype(of), n->value->n));
+  for (int i = 0; i < n->value->n; i++) {
+    Node *v = n->value->kids[i], *in = v->k == N_NEG ? v->a : v;
+    if (in->k != N_INT && in->k != N_FLOAT && in->k != N_CHAR && in->k != N_BOOL && in->k != N_TEXT) return n;
+    char *c = gen(in);
+    put(&b, fmt("%s%s%s", i ? ", " : "", v->k == N_NEG ? "-" : "", of->k == T_TEXT ? strchr(c, '{') : c));
+  }
+  put(&b, "}");
+  int id = 0;
+  while (id < nconstants && !eq(constants[id], b.p)) id++;
+  if (id == nconstants) {
+    ADD(constants, nconstants, b.p);
+    char *size = strchr(b.p, '[');
+    put(&types, fmt("static const %.*s k%d_%s;\nstatic rt_list k%d = {.p = (char *)k%d_, .n = (char *)%dull};\n", (int)(size - b.p), b.p, id, size, id, id, n->value->n));
+  }
+  Node *k = node(0, N_KNOWN, n->at);
+  k->s = fmt("(&k%d)", id);
+  k->t = n->t;
+  return k;
+}
 static bool simple(Node *n) { return n->k == N_NAME || n->k == N_INT || n->k == N_FLOAT || n->k == N_BOOL || n->k == N_CHAR || n->k == N_KNOWN; }
 static bool calls(Node *n) {
   if (!n) return false;
@@ -211,7 +237,7 @@ static char *place(Node *n) { /* a field or element, checked, ready to read or w
   if (n->k == N_FIELD) return field_in(object(n->a), n->a, n->field);
   char *e = stype(real(n->a->t)->of);
   if (n->safe) { char *v = gen(n->a); return fmt("((%s *)%s->p)[%s]", e, v, gen(n->b)); }
-  char *i = calls(n->b) ? index_of(n->b) : 0, *l = object(n->a);
+  char *i = calls(n->b) ? index_of(n->b) : 0, *l = object(readable(n->a));
   if (!i) i = gen(n->b);
   line("rt_at(%s, %s, %s);", l, i, where(n));
   return fmt("((%s *)%s->p)[%s]", e, l, i);
@@ -336,7 +362,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     line("%s = rt_next(%s, &at%d);", var(s), v, id);
     return v;
   }
-  char *l = temp(src->t, object(src));
+  char *l = temp(src->t, object(readable(src)));
   if (rounds) *rounds = open_rounds(at, 0, body);
   bool list = t->k == T_LIST;
   Type *of = t->k == T_MAP ? t->key : t->of;
@@ -391,7 +417,7 @@ static char *gen_inst(Node *n) {
   may(in->d);
   for (int i = n->n - 1; i > 0; i--) more[i - 1] = more[i] || calls(n->kids[i]);
   for (int i = 0; i < n->n; i++) {
-    v[i] = as(n->kids[i], in->pt[i]);
+    v[i] = as(!i && n->i && in->d->f->lib && !eq(in->d->name, "sort_by") ? readable(n->kids[i]) : n->kids[i], in->pt[i]);
     if (n->n > 1 && !simple(n->kids[i])) v[i] = temp(in->pt[i], v[i]);
   }
   for (int i = 0; i < n->n; i++) held(v[i], in->pt[i], more[i]);
@@ -652,7 +678,7 @@ static char *gen_new(Node *n) {
     Type *t = real(n->t);
     char *a = temp(&t_int, gen(n->b)), *b = n->c ? temp(&t_int, gen(n->c)) : 0;
     if (t->k == T_TEXT) { char *s = temp(t, gen(n->a)); return temp(t, fmt("rt_part(%s, %s, %s, %s)", s, a, b ? b : fmt("%s.n", s), where(n))); }
-    char *l = object(n->a);
+    char *l = object(readable(n->a));
     if (!b) b = fmt("(i64)%s->n", l);
     if (is_ref(t->of)) return temp(t, fmt("rt_slice_refs(%s, %s, %s, %s)", l, a, b, where(n)));
     if (core(t->of)->k != T_TEXT) return temp(t, fmt("rt_slice(%s, sizeof(%s), %s, %s, %s)", l, stype(t->of), a, b, where(n)));
@@ -1317,6 +1343,7 @@ static Program write_program(bool test) {
     dirty = false;
     nerrors = 0;
     errors = types = protos = helpers = bodies = start = (Buf){0};
+    nconstants = 0;
     ninsts = nmade = nresults = nmaps = nthunks = nwalks = nspawned = 0;
     insts = spawned = 0; made = 0; results = maps = walks = 0; thunks = 0;
     entry = 0;

@@ -1,0 +1,31 @@
+u8[] from_base64(string text){
+made=[];
+all=0;
+count=0;
+over=false;
+for(byte in text.bytes()){
+if(byte==61){
+over=true;
+}else if(byte!=10&&byte!=13&&byte!=32){
+value=inner.base64_value(byte);
+if(value==null||over){
+return null;
+}
+all=bits.and(all*64+value,16777215);
+count=count+1;
+if(count%4==2){
+made.push(bits.and(bits.shift_right(all,4),255));
+}
+if(count%4==3){
+made.push(bits.and(bits.shift_right(all,2),255));
+}
+if(count%4==0){
+made.push(bits.and(all,255));
+}
+}
+}
+if(count%4==1){
+return null;
+}
+return made;
+}

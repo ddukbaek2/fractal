@@ -24,7 +24,7 @@ bool full(){
 return this.lines.length()>=LIMIT;
 }
 void pay(int amount where it>0){
-this.state=Paid(amount:amount);
+this.state=Paid(amount);
 }
 string label(){
 match(this.state){

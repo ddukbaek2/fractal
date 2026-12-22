@@ -92,7 +92,7 @@ options.push($"header = {inner.quoted($"{name}: {this.headers.get(name)}")}");
 }
 place=null;
 if(this.bytes!=null||(sends&&this.body.length()>10000)){
-place=inner.temporary();
+place=file.temporary();
 if(this.bytes!=null){
 try file.write_bytes(place,this.bytes);
 }else{
@@ -102,7 +102,7 @@ options.push($"data-binary = {inner.quoted($"@{place}")}");
 }else if(sends){
 options.push($"data-raw = {inner.quoted(this.body)}");
 }
-came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"));
+came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"),[],0);
 wrong=null;
 if(came==null){
 wrong=inner.io_error();
@@ -115,7 +115,7 @@ Err(e){}
 }
 if(wrong!=null){
 if(wrong==IoError.NotFound){
-wrong=IoError.Other(message:"http needs the program curl, and it is not installed");
+wrong=IoError.Other("http needs the program curl, and it is not installed");
 }
 return Err(wrong);
 }
@@ -125,7 +125,7 @@ said=came[16+size..].text();
 if(said==null){
 said="curl failed";
 }
-return Err(IoError.Other(message:said.trim()));
+return Err(IoError.Other(said.trim()));
 }
 return inner.response_in(came[16..16+size]);
 }

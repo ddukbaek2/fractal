@@ -1,7 +1,7 @@
 Result<string,IoError> line_of(u8[] bytes){
 text=bytes.text();
 if(text==null){
-return Err(IoError.Other(message:"this line is not UTF-8 text"));
+return Err(IoError.Other("this line is not UTF-8 text"));
 }
 return Ok(text);
 }

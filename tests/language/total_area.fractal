@@ -5,18 +5,18 @@ sum=sum+shape.area();
 }
 return sum;
 }
-test total_area([Circle(radius:1.0),Shape.Empty,Box(width:1.0,height:2.0)])==5.0;
+test total_area([Circle(1.0),Shape.Empty,Box(1.0,2.0)])==5.0;
 test{
 shapes=[Shape.Empty];
-shapes.push(Circle(radius:2.0));
+shapes.push(Circle(2.0));
 other=shapes.clone();
 shapes[1]=Shape.Empty;
 total_area(other)==12.0&&total_area(shapes)==0.0;
 }
 test{
 seen=Set();
-seen.add(Circle(radius:1.0));
-seen.add(Circle(radius:1.0));
+seen.add(Circle(1.0));
+seen.add(Circle(1.0));
 seen.add(Shape.Empty);
 seen.length()==2;
 }

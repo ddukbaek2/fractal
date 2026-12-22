@@ -1,6 +1,6 @@
 struct Connection{
 Channel<u8> socket;
-u8[] rest;
+inner.Lines rest;
 Result<bool,IoError> send(string text){
 if(inner.send(this.socket,text)){
 return Ok(true);
@@ -14,9 +14,9 @@ return Ok(true);
 return Err(inner.io_error());
 }
 Result<u8[],IoError> receive(){
-if(this.rest.length()>0){
-taken=this.rest;
-this.rest=[];
+taken=this.rest.rest();
+if(taken.length()>0){
+this.rest.clear();
 return Ok(taken);
 }
 got=inner.receive(this.socket,-1);
@@ -26,37 +26,27 @@ return Err(inner.io_error());
 return Ok(got);
 }
 Result<string,IoError> read_line(){
-looked=0;
 while(true){
-end=null;
-for(i in looked..this.rest.length()){
-if(this.rest[i]==10){
-end=i;
-break;
-}
-}
-if(end!=null){
-line=this.rest[0..end];
-this.rest=this.rest[end+1..];
+line=this.rest.next();
+if(line!=null){
 if(line.length()>0&&line[line.length()-1]==13){
 line.pop();
 }
 return inner.line_of(line);
 }
-looked=this.rest.length();
 got=inner.receive(this.socket,-1);
 if(got==null){
 return Err(inner.io_error());
 }
 if(got.length()==0){
-if(looked==0){
+line=this.rest.rest();
+this.rest.clear();
+if(line.length()==0){
 return Err(IoError.End);
 }
-line=this.rest;
-this.rest=[];
 return inner.line_of(line);
 }
-this.rest=this.rest.concatenate(got);
+this.rest.add(got);
 }
 }
 string address(){

@@ -1,0 +1,38 @@
+void sha256_block(int[] state,int[] words,u8[] bytes,int at){
+for(i in 0..16){
+words[i]=bytes.u32_be(at+i*4);
+}
+for(i in 16..64){
+x=words[i-15];
+y=words[i-2];
+words[i]=bits.and(words[i-16]+words[i-7]+bits.xor(bits.xor(inner.turned(x,7),inner.turned(x,18)),bits.shift_right(x,3))+bits.xor(bits.xor(inner.turned(y,17),inner.turned(y,19)),bits.shift_right(y,10)),0xffffffff);
+}
+a=state[0];
+b=state[1];
+c=state[2];
+d=state[3];
+e=state[4];
+f=state[5];
+g=state[6];
+h=state[7];
+for(i in 0..64){
+one=h+bits.xor(bits.xor(inner.turned(e,6),inner.turned(e,11)),inner.turned(e,25))+bits.xor(bits.and(e,f),bits.and(bits.not(e),g))+inner.SHA256[i]+words[i];
+two=bits.xor(bits.xor(inner.turned(a,2),inner.turned(a,13)),inner.turned(a,22))+bits.xor(bits.xor(bits.and(a,b),bits.and(a,c)),bits.and(b,c));
+h=g;
+g=f;
+f=e;
+e=bits.and(d+one,0xffffffff);
+d=c;
+c=b;
+b=a;
+a=bits.and(one+two,0xffffffff);
+}
+state[0]=bits.and(state[0]+a,0xffffffff);
+state[1]=bits.and(state[1]+b,0xffffffff);
+state[2]=bits.and(state[2]+c,0xffffffff);
+state[3]=bits.and(state[3]+d,0xffffffff);
+state[4]=bits.and(state[4]+e,0xffffffff);
+state[5]=bits.and(state[5]+f,0xffffffff);
+state[6]=bits.and(state[6]+g,0xffffffff);
+state[7]=bits.and(state[7]+h,0xffffffff);
+}

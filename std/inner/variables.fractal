@@ -1,0 +1,6 @@
+string[] variables(Map<string,string> all){
+if(all==null){
+return [];
+}
+return [$"{name}={all.get(name)}" for name in all];
+}
