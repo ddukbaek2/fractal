@@ -10,6 +10,19 @@ for mode in "" --release; do
     echo "$project $mode: $out"
   done
 done
+# the C of the tests must be right for every system, also for those that are not here
+clang=.toolchain/llvm/bin/clang
+"$clang" --version > /dev/null 2>&1 || clang=clang
+for project in tests/*/; do
+  "$fractal" test "$project" --keep-c > /dev/null 2>&1 || continue
+  c="${project}build/$(basename "$project")-test.c"
+  for system in x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-linux-gnu aarch64-linux-gnu "x86_64-linux-gnu -DFOREIGN" x86_64-apple-macos13 arm64-apple-macos13; do
+    case "$project $system" in tests/windows/*windows*) ;; tests/windows/*) continue ;; esac
+    "$clang" -std=gnu11 -w -ffreestanding -fsyntax-only --target=$system "$c" || { bad=1; echo "FAILED $project for $system"; }
+  done
+  rm -f "$c"
+done
+echo "all systems checked"
 # tests/wrong.txt: "=== what is expected in the output" ("==? " when its tests are run), then the files of a small project, each after "--- name"
 dir=$(mktemp -d) && count=0
 check() {

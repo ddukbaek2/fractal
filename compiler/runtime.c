@@ -148,6 +148,8 @@ void *memcpy(void *d, const void *s, __SIZE_TYPE__ n) { char *a = d; const char 
 void *memset(void *d, int c, __SIZE_TYPE__ n) { char *a = d; while (n--) *a++ = (char)c; return d; }
 void *memmove(void *d, const void *s, __SIZE_TYPE__ n) { char *a = d; const char *b = s; if (a < b) while (n--) *a++ = *b++; else while (n--) a[n] = b[n]; return d; }
 int memcmp(const void *x, const void *y, __SIZE_TYPE__ n) { const unsigned char *a = x, *b = y; for (; n--; a++, b++) if (*a != *b) return *a - *b; return 0; }
+#else
+void *memcpy(void *, const void *, __SIZE_TYPE__);
 #endif
 static void rt_copy(char *d, const char *s, i64 n) { for (i64 i = 0; i < n; i++) d[i] = s[i]; }
 
@@ -1715,7 +1717,7 @@ static int __stdcall rt_trouble(u32 ***e) {
 static void rt_watch(void) { AddVectoredExceptionHandler(1, (void *)rt_trouble); }
 #else
 static char *os_path(str s) { rt_need(s.n + 1); rt_copy(rt_top, s.p, s.n); rt_top[s.n] = 0; return rt_top; }
-static void rt_found(rt_list *l, const char *name) { /* one entry of a folder */
+static void rt_entry(rt_list *l, const char *name) { /* one entry of a folder */
   if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))) return;
   char *mark = rt_top;
   sb_put(name, rt_cstr(name));
@@ -1742,7 +1744,7 @@ static rt_list *rt_file_list(str path) {
   if (fd < 0) return 0;
   rt_list *l = rt_list_new();
   char b[8192];
-  for (i64 n; (n = os_call(SYS_GETDENTS, fd, (i64)b, sizeof b, 0, 0, 0)) > 0;) for (i64 i = 0; i < n; i += *(unsigned short *)(b + i + 16)) rt_found(l, b + i + 19);
+  for (i64 n; (n = os_call(SYS_GETDENTS, fd, (i64)b, sizeof b, 0, 0, 0)) > 0;) for (i64 i = 0; i < n; i += *(unsigned short *)(b + i + 16)) rt_entry(l, b + i + 19);
   os_close((void *)(fd + 1));
   return l;
 }
@@ -1803,7 +1805,7 @@ static rt_list *rt_file_list(str path) {
   void *d = opendir(os_path(path));
   if (!d) { os_try(-1); return 0; }
   rt_list *l = rt_list_new();
-  for (char *e; (e = readdir(d));) rt_found(l, e + 21);
+  for (char *e; (e = readdir(d));) rt_entry(l, e + 21);
   closedir(d);
   return l;
 }
