@@ -28,6 +28,6 @@ return Err(inner.io_error());
 if(this.input!=null){
 inner.child_feed(handle,this.input);
 }
-return Ok(Running(handle:handle,rest:inner.Lines(bytes:[],used:0,looked:0)));
+return Ok(Running(handle:handle.clone(),rest:inner.Lines(bytes:[],used:0,looked:0)));
 }
 }

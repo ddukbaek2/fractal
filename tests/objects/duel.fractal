@@ -1,8 +1,8 @@
 int duel(World world,int rounds){
 sum=0;
 for(i in 0..rounds){
-one=Enemy(name:"one",hp:i);
-two=Enemy(name:"two",hp:i+1,target:one);
+one=Enemy(world,name:"one",hp:i);
+two=Enemy(world,name:"two",hp:i+1,target:one);
 one.target=two;
 world.enemies.push(one);
 world.enemies.push(two);

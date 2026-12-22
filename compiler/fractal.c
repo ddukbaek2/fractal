@@ -332,7 +332,19 @@ typedef struct Node Node;
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
-typedef struct { int id; char *name; Type *type; bool param, grows; } Slot; /* grows: text that is made longer with s=$"{s}..." */
+/* what is known about a value, see owner.c. lo, hi: the longest and the shortest it may live. in: the longest that something in it may live. need: how long that is needed.
+   is, part, holds: it may be this parameter, a part of it, or have something of it inside */
+typedef struct { int lo, hi, in, need; uint64_t is, part, holds; } Life;
+typedef struct Slot {
+  int id;
+  char *name;
+  Type *type;
+  bool param, grows; /* grows: text that is made longer with s=$"{s}..." */
+  int home, need, inner, site, pull, loop; /* levels: where it is declared, how long its value is needed, and what is in that. the outermost loop that gives it a new value. who else needs that */
+  Life life;
+  bool again, mine; /* again: in each round of `loop` it gets a new object, and nothing else has the old one. mine: a C variable knows whether the loop made it */
+  struct Slot *feeds; /* its value goes to such a variable */
+} Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
@@ -362,6 +374,14 @@ struct Node {
   Field *field; /* the field this reads, or the case it names */
   Type *hint; int epoch; /* what a later line of the same function told about it */
   int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
+  Node *owner;  /* Enemy(world,hp:5): who owns what is made here */
+  /* filled by owner.c, for what makes an object */
+  int level, inner; /* how many loops are around the block that owns it, and how long what is in it is needed */
+  bool inside;  /* it belongs to what it is written in */
+  bool instead; /* f().clone(owner): what f gives is made for that owner at once */
+  bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
+  Slot *carried;
+  char *into;   /* C: its owner */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
@@ -386,8 +406,10 @@ struct Def {
   bool data;  /* an enum with a case that holds values: an object, like a struct */
   bool null;  /* a function that can give null */
   bool ends;  /* a function that can destroy something */
-  bool drops; /* a function that can take an object or a text out of its place */
-  bool stores; /* a function that can do that, or give an object a place in an existing one */
+  bool drops; /* a function that can do that, or take a text out of its place */
+  Life gives; /* what its result has to do with its parameters */
+  uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put */
+  bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
   bool limits; /* the function that checks a value for a struct with a condition */
@@ -639,7 +661,7 @@ static Node *postfix(Lex *L) {
       else if (e->k == N_FIELD) { n->a = e->a; n->at = e->at; } /* object.f(...) or codespace.f(...) */
       bool plain = eq(e->s, "Ok") || eq(e->s, "Err"), copies = n->k == N_CALL && eq(e->s, "clone");
       while (!is(L, ")")) {
-        if (n->k == N_BUILD && !n->a && !n->n && got(L, "..")) { n->a = expr(L); if (!got(L, ",")) break; continue; }
+        if (n->k == N_BUILD && !n->a && (!n->n || (n->n == 1 && !n->names[0])) && got(L, "..")) { n->a = expr(L); if (!got(L, ",")) break; continue; }
         char *name = 0;
         Tok *next = &L->t[L->p + 1];
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
@@ -653,7 +675,7 @@ static Node *postfix(Lex *L) {
           }
         }
         if (named) {
-          if (n->k == N_CALL && !copies) fail(L->f, cur(L)->at, "values are given in order, without names: %s(a,b)", n->s);
+          if (n->k == N_CALL && !copies && !isupper((unsigned char)n->s[0])) fail(L->f, cur(L)->at, "values are given in order, without names: %s(a,b)", n->s);
           name = ident(L, "a field name");
           want(L, ":");
         }
@@ -1004,6 +1026,7 @@ static void read_library(void) {
 }
 
 #include "check.c"
+#include "owner.c"
 #include "write.c"
 
 /* ---------- operating system ---------- */
@@ -1234,6 +1257,7 @@ int main(int argc, char **argv) {
   if (!f) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
   const char *cut = strstr(runtime_c, "@UNICODE@");
   if (program.tasks) fputs("#define TASKS\n", f);
+  if (program.ends) fputs("#define ENDS\n", f);
   fwrite(runtime_c, 1, (size_t)(cut - runtime_c), f);
   fputs(unicode_c, f);
   fputs(cut + 9, f);
@@ -1262,7 +1286,7 @@ int main(int argc, char **argv) {
     link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console -Wl,-stack:1073741824%s \"%s\"", arm ? "aarch64" : "x86_64", program.tasks ? " -Wl,-include:_tls_used" : "", lib);
   } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
   else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s%s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static", arm ? " -mno-outline-atomics" : "");
-  int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O2" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
+  int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O3" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
   if (win) { remove(fmt("%s/build/kernel32.def", full)); remove(fmt("%s/build/kernel32.lib", full)); }
   if (r) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
   if (!keep) remove(c);

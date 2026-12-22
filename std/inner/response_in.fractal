@@ -28,13 +28,14 @@ more=all.length()>=end+5&&all[end..end+5].text()=="HTTP/";
 if(more&&(status<200||(status>=300&&status<400))){
 start=end;
 }else{
-fields=inner.header_fields(lines[1..]);
-if(fields==null){
-fields=Map();
+response=Response(status:status,body:all[end..].text());
+response.headers=inner.header_fields(lines[1..]).clone(response);
+if(response.headers==null){
+response.headers=Map().clone(response);
 }
-response=Response(status:status,type:fields.get("content-type"),headers:fields,body:all[end..].text());
+response.type=response.headers.get("content-type");
 if(response.body==null){
-response.bytes=all[end..];
+response.bytes=all[end..].clone(response);
 }
 return Ok(response);
 }

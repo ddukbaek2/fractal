@@ -3,5 +3,5 @@ socket=inner.listen(port,open);
 if(socket==null){
 return Err(inner.io_error());
 }
-return Ok(Server(socket:socket,port:inner.port(socket),body_limit:67108864,clients:[],turn:0));
+return Ok(Server(socket:socket.clone(),port:inner.port(socket),body_limit:67108864,clients:[],turn:0));
 }

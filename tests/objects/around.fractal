@@ -1,7 +1,7 @@
 Node around(string name,int size){
 root=Node(name:name,v:size,kids:[]);
 for(i in 0..size){
-root.kids.push(Node(v:i,next:root));
+root.kids.push(Node(root,v:i,next:root));
 }
 return root;
 }
@@ -36,19 +36,19 @@ player.v==9;
 }
 test{
 boss=Node(v:5);
-world=Node(next:boss);
+world=Node(next:boss,kids:[Node(v:1),boss]);
+world.kids.push(world.kids[0]);
 other=world.clone();
 other.next.v=50;
-apart=world.next.v==5;
-second=Node(next:boss);
-shared=world.clone();
-shared.next.v=70;
-apart&&second.next.v==70&&other.next.v==50;
+other.kids[0].v=10;
+world.next.v==50&&other.kids[1]==boss&&world.kids[0].v==1&&other.kids[2].v==10&&world.kids[2].v==1;
 }
 test{
-list=null;
-for(i in 0..1000){
-list=Node(v:i,next:list);
+list=Node(v:0);
+last=list;
+for(i in 1..1000){
+last.next=Node(last,v:i);
+last=last.next;
 }
 other=list.clone();
 node=other;

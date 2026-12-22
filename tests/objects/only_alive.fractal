@@ -1,5 +1,5 @@
 void only_alive(World world,int limit){
-world.enemies=[enemy for enemy in world.enemies if enemy.hp>limit];
+world.enemies=[enemy for enemy in world.enemies if enemy.hp>limit].clone(world);
 }
 test{
 world=new_world(5);

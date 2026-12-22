@@ -764,6 +764,13 @@ static Def *c_function(Node *n, char *name) {
   Def *d = name && strchr(name, '.') ? find_def(F, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
   return d && d->outer && from_foreign(d->outer, "Library") ? d : 0;
 }
+static void take_owner(Node *n, int at) { /* Enemy(world,hp:5), x.clone(world): the first value, without a name, says who owns the new object. null: nobody */
+  n->owner = n->kids[at];
+  n->n--;
+  memmove(n->kids + at, n->kids + at + 1, sizeof *n->kids * (size_t)(n->n - at));
+  memmove(n->names + at, n->names + at + 1, sizeof *n->names * (size_t)(n->n - at));
+}
+static bool can_own(Node *n) { Type *t = real(check(n)); return t->k == T_NULL || is_ref(t); }
 static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
@@ -797,6 +804,8 @@ static Type *check_build(Node *n) {
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
+  if (n->owner) check(n->owner);
+  else if (d && n->n && !n->names[0] && can_own(n->kids[0])) take_owner(n, 0);
   if (n->a) {
     Type *t = real(check(n->a));
     if (!d || t->k != T_STRUCT) fail(F, n->a->at, "..x takes fields from a struct but this is %s", tname(t));

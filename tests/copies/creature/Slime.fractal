@@ -5,7 +5,7 @@ Split(int parts),-Run
 -stronger;
 void hit(int damage){
 this.hp=this.hp-damage;
-this.state=Split(damage);
+this.state=Split(damage).clone(this);
 }
 string show(){
 match(this.state){

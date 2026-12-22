@@ -3,7 +3,7 @@ first=Node(name:"0",v:0);
 last=first;
 i=1;
 while(i<count){
-last.next=Node(name:$"{i}",v:i);
+last.next=Node(first,name:$"{i}",v:i);
 last=last.next;
 i=i+1;
 }

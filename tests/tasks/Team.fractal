@@ -2,8 +2,8 @@ struct Team{
 Channel<string> messages;
 Task<void>[] members;
 void start(int count){
-this.messages=Channel();
-this.members=[spawn say(this.messages,i) for i in 0..count];
+this.messages=Channel().clone(this);
+this.members=[spawn say(this.messages,i) for i in 0..count].clone(this);
 }
 string[] finish(){
 for(member in this.members){member.join();}

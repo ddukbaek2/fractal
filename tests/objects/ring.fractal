@@ -2,7 +2,7 @@ Link ring(int count){
 first=Link(v:0);
 last=first;
 for(i in 1..count){
-last.after=Link(v:i,before:last);
+last.after=Link(first,v:i,before:last);
 last=last.after;
 }
 last.after=first;

@@ -192,6 +192,8 @@ static Type *sign_type(char c, bool null) { /* H: a socket. it is a Channel for 
   return null ? maybe(t) : t;
 }
 static Node *imagined_call(Type *t, Type *w, int at);
+static bool can_own(Node *n);
+static void take_owner(Node *n, int at);
 static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what);
 static bool is_json(Type *t);
 static bool is_date(Type *t);
@@ -296,10 +298,12 @@ static Type *check_built(Node *n, int at) {
   case B_RECEIVE: return maybe(wide(t->of));
   case B_CLOSE: return &t_none;
   case B_CLONE:
+    if (n->owner) check(n->owner);
+    else if (n->n > 1 && !n->names[1] && can_own(n->kids[1])) take_owner(n, 1);
     if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     for (int i = 1; i < n->n; i++) {
       Field *f = n->names[i] ? field_of(t->def, n->names[i]) : 0;
-      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i], names_of(t->def, false));
+      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone(), x.clone(field:value), or with its owner first: x.clone(owner)", tname(t), n->names[i], names_of(t->def, false));
       for (int j = 1; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
       if (keep(n->kids[i], &f->t, f->name)) dirty = true;
       if (t->def->nkept && !is_this(n->kids[0])) field_in_all(n, t->def, f);
@@ -347,23 +351,10 @@ static char *helper(HKind k, Type *t, Inst *order);
 static char *convert(char *v, Type *from, Type *to, Node *n);
 static char *empty(Type *t);
 
-/* objects say which references are in them with a number: 0 none, 1 a list of objects, then the types in the order they were met */
-static Type **walks;
-static int nwalks;
-static int walked(Type *t) {
-  t = core(t);
-  bool any = false;
-  if (t->k == T_LIST) return is_ref(t->of);
-  if (t->k == T_STRUCT) for (int i = 0; i < t->def->nfields; i++) any |= is_ref(t->def->fields[i].t);
-  if (t->k == T_ENUM) for (int i = 0; i < t->def->nfields; i++) for (int j = 0; j < t->def->fields[i].nsub; j++) any |= is_ref(t->def->fields[i].sub[j].t);
-  if (t->k == T_MAP || t->k == T_RESULT) any = is_ref(t->of) || is_ref(t->key);
-  if (t->k == T_SET) any = is_ref(t->of);
-  if (!any && !(t->k == T_STRUCT && t->def->family)) return 0;
-  int n = place_of(&walks, &nwalks, t) + 2;
-  if (n > 2046) { fputs("fractal: this program has more than 2044 types that hold objects, that is not implemented yet\n", stderr); exit(2); }
-  return n;
-}
-static char *new_list(Type *t) { return is_ref(core(t)->of) ? "rt_refs_new()" : "rt_list_new()"; }
+/* where an object can be one of several structs, it says which one it is with a number */
+static Type **family;
+static int nfamily;
+static int walked(Type *t) { t = core(t); return t->k == T_STRUCT && t->def->family ? place_of(&family, &nfamily, t) + 1 : 0; }
 
 static bool told(Inst *in) { /* functions that get the place of the call: a mistake in the values is a mistake of the caller */
   Def *d = in->d;
@@ -440,26 +431,9 @@ static void one_equal(Buf *b, Part p, int i) {
 static void one_hash(Buf *b, Part p, int i) { (void)i; put(b, fmt("  h = rt_mix(h ^ %s);\n", hashed(p.t, load_in(fmt("a->%s", p.name), p.t), "at"))); }
 static void one_clone(Buf *b, Part p, int i) {
   char *skip = i >= 0 && i < 64 ? fmt("if (!(skip >> %d & 1)) ", i) : "";
-  if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_ref(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, p.name, helper(H_CLONE, p.t, 0)));
-  else if (core(p.t)->k == T_TEXT) put(b, fmt("  %so->%s = rt_store_text((rt_obj *)o, a->%s);\n", skip, p.name, p.name));
+  if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_%s(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, eq(p.name, "v") || eq(p.name, "e") ? "held" : "ref", p.name, helper(H_CLONE, p.t, 0)));
+  else if (core(p.t)->k == T_TEXT) put(b, fmt("  %so->%s = rt_store_text(o, a->%s);\n", skip, p.name, p.name));
   else put(b, fmt("  o->%s = a->%s;\n", p.name, p.name));
-}
-static void one_walk(Buf *b, Part p, int i) { (void)i; if (is_ref(p.t)) put(b, fmt("  if (a->%s) f(AT(a->%s), me, with);\n", p.name, p.name)); }
-static void write_walk(Buf *b) { /* calls f for everything an object refers to */
-  put(b, "static void rt_walk(rt_obj *me, rt_visit *f, void *with) {\n  switch (me->type) {\n  case 1: {\n  rt_list *a = (rt_list *)me;\n  for (u64 i = 0; i < (u64)a->n; i++) { ref r = ((ref *)a->p)[i]; if (r) f(AT(r), me, with); }\n  break;\n  }\n");
-  for (int i = 0; i < nwalks; i++) {
-    Type *t = walks[i], *key = t->k == T_MAP ? t->key : t->of;
-    put(b, fmt("  case %d: {\n  %s a = (%s)me;\n", i + 2, ctype(t), ctype(t)));
-    if (t->k == T_MAP || t->k == T_SET) {
-      int m = place_of(&maps, &nmaps, t);
-      put(b, fmt("  for (u64 i = 0; i < (u64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n", m, m));
-      if (is_ref(key)) put(b, "    if (x->k) f(AT(x->k), me, with);\n");
-      if (t->k == T_MAP && is_ref(t->of)) put(b, "    if (x->v) f(AT(x->v), me, with);\n");
-      put(b, "  }\n");
-    } else each_part(b, t, one_walk, 0);
-    put(b, "  break;\n  }\n");
-  }
-  put(b, "  }\n}\n");
 }
 /* can an object of this type refer to another one of it, over any number of others? then two of them can go around in circles */
 static bool reaches(Type *t, Def *d, Def ***seen, int *n) {
@@ -493,10 +467,10 @@ static char *choose(char *o, Def *d, char *(*one)(Def *, void *), void *with) { 
 }
 static char *equal_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, (%s *)b, at)", helper((HKind)(H_ONLY + H_EQUAL), &d->type, 0), struct_name(d), struct_name(d)); }
 static char *hash_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, at)", helper((HKind)(H_ONLY + H_HASH), &d->type, 0), struct_name(d)); }
-static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s((%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
+static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s(to, (%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
 /* copies for another task, and of what came from one */
-static char *packed(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_along(%s)", v) : is_ref(t) ? fmt("rt_along_with(&c, %s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
-static char *unpacked(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_here(%s)", v) : is_ref(t) ? fmt("rt_bring(%s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
+static char *packed(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_along(%s)", v) : is_ref(t) ? fmt("rt_along(&p.c, %s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
+static char *unpacked(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_here(%s)", v) : is_ref(t) ? fmt("rt_bring(to, %s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
 static char *put_word(char *s) { return fmt("sb_put(\"%s\", %d)", s, (int)strlen(s)); }
 static char *show(Type *t, char *v) { /* C: writes a value as it would stand in a program */
   bool number_ = boxed(t);
@@ -600,7 +574,7 @@ static void read_value(Buf *b, Type *t, char *to, char *owner, bool nulls) { /* 
   Type *c = core(bare(core(t)));
   put(b, nulls || is_json(c) ? "  if (!rt_json_null(j)) {\n" : "  {\n");
   if (is_ref(c)) {
-    put(b, fmt("    rt_obj *x = (rt_obj *)%s(j, %s);\n    if (!x) return 0;\n    %s = NO(x);\n  }\n", helper(H_READ, c, 0), owner, to));
+    put(b, fmt("    rt_obj *x = (rt_obj *)%s(j, %s);\n    if (!x) return 0;\n    %s = REF(x);\n  }\n", helper(H_READ, c, 0), owner, to));
     return;
   }
   put(b, fmt("    %s x;\n    rt_json_space(j);\n    const char *was = j->p;\n", ctype(wide(c))));
@@ -636,19 +610,18 @@ static void read_parts(Buf *b, Field *f, int n, char *prefix) { /* an object: it
   }
   put(b, "  rt_top = top;\n  j->spot = spot.up;\n  }\n  if (more) return 0;\n");
 }
-#define NEW_IN "  rt_attach(in, (rt_obj *)o);\n  rt_more((rt_obj *)o);\n"
 static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the function that makes a list, Map, Set, struct or enum, as a child of in */
   if (is_date(t)) {
     Inst *in = registered(date_json(t, 0, true));
-    put(b, fmt("  char *top = rt_top;\n  str s;\n  rt_json_space(j);\n  const char *was = j->p;\n  if (!rt_json_string(j, &s, \"a date\")) return 0;\n  %s o = rt_new(sizeof *o, %d);\n" NEW_IN "  if (!f%d_%s(\"\", o, s)) { rt_json_fail(j, was, \"a date like 2026-12-31T23:59:59Z\"); return 0; }\n  rt_top = top;\n  return o;\n", c, walked(t), in->id, in->d->name));
+    put(b, fmt("  char *top = rt_top;\n  str s;\n  rt_json_space(j);\n  const char *was = j->p;\n  if (!rt_json_string(j, &s, \"a date\")) return 0;\n  %s o = rt_new(in, sizeof *o, %d);\n  if (!f%d_%s(\"\", o, s)) { rt_json_fail(j, was, \"a date like 2026-12-31T23:59:59Z\"); return 0; }\n  rt_top = top;\n  return o;\n", c, walked(t), in->id, in->d->name));
   } else if (is_json(t)) {
-    put(b, fmt("  %s o = rt_new(sizeof *o, %d);\n" NEW_IN "  char c = rt_json_peek(j);\n  o->tag = c == '\"' ? 2 : c == '[' ? 3 : c == '{' ? 4 : c == 't' || c == 'f' ? 0 : 1;\n  if (o->tag == 1 && c != '-' && !(c >= '0' && c <= '9')) return (void *)(u64)rt_json_fail(j, j->p, \"a value\");\n  switch (o->tag) {\n", c, walked(t)));
+    put(b, fmt("  %s o = rt_new(in, sizeof *o, %d);\n  char c = rt_json_peek(j);\n  o->tag = c == '\"' ? 2 : c == '[' ? 3 : c == '{' ? 4 : c == 't' || c == 'f' ? 0 : 1;\n  if (o->tag == 1 && c != '-' && !(c >= '0' && c <= '9')) return (void *)(u64)rt_json_fail(j, j->p, \"a value\");\n  switch (o->tag) {\n", c, walked(t)));
     for (int i = 0; i < t->def->nfields; i++) { Field *f = t->def->fields[i].sub; put(b, fmt("  case %d:\n", i)); read_value(b, f->t, fmt("o->u.c%d.f_%s", i, f->name), "(rt_obj *)o", false); put(b, "  break;\n"); }
     put(b, "  }\n  return o;\n");
   } else if (t->k == T_LIST || t->k == T_SET || t->k == T_MAP) {
     bool map = t->k == T_MAP, list = t->k == T_LIST;
     Type *key = map ? t->key : t->of;
-    put(b, fmt("  if (!rt_json_open(j, '%c', \"%s\")) return 0;\n  %s o = %s;\n" NEW_IN "  rt_spot spot = {j->spot};\n  int more;\n", map ? '{' : '[', map ? "{" : "[", c, list ? new_list(t) : fmt("rt_map_new(%d)", walked(t))));
+    put(b, fmt("  if (!rt_json_open(j, '%c', \"%s\")) return 0;\n  %s o = %s;\n  rt_spot spot = {j->spot};\n  int more;\n", map ? '{' : '[', map ? "{" : "[", c, list ? "rt_list_new(in)" : "rt_map_new(in)"));
     put(b, fmt("  for (int first = 1; (more = rt_json_more(j, '%c', first)) > 0; first = 0) {\n  char *top = rt_top;\n", map ? '}' : ']'));
     if (!map) put(b, "  j->spot = &spot;\n");
     if (list) {
@@ -660,7 +633,7 @@ static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the functio
       put(b, fmt("  %s e = %s;\n", is_ref(key) ? "ref" : ctype(held), is_ref(key) ? "0" : "{0}"));
       if (is_ref(key) || core(key)->k != T_TEXT) read_value(b, key, "e", "(rt_obj *)o", false);
       else { put(b, "  {\n    rt_json_space(j);\n    const char *was = j->p;\n    if (!rt_json_string(j, &e, \"a text\")) return 0;\n"); read_checked(b, key, "e"); put(b, "  }\n"); }
-      if (is_ref(key)) put(b, fmt("  u64 live = o->live;\n  %s(o, AT(e), \"\");\n  rt_less(AT(e));\n  if (o->live == live) rt_let_go(AT(e));\n  spot.i++;\n", helper(H_PUT, t, 0)));
+      if (is_ref(key)) put(b, fmt("  u64 live = o->live;\n  %s(o, rt_load(e), \"\");\n  if (o->live == live) rt_gone(rt_load(e));\n  spot.i++;\n", helper(H_PUT, t, 0)));
       else put(b, fmt("  %s(o, e, \"\");\n  spot.i++;\n", helper(H_PUT, t, 0)));
     } else {
       Type *k = core(bare(core(key)));
@@ -684,11 +657,11 @@ static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the functio
     }
     put(b, "  rt_top = top;\n  j->spot = spot.up;\n  }\n  if (more) return 0;\n  return o;\n");
   } else if (t->k == T_STRUCT) {
-    put(b, fmt("  if (!rt_json_open(j, '{', \"%s in { }\")) return 0;\n  %s o = rt_new(sizeof *o, %d);\n" NEW_IN, t->def->name, c, walked(t)));
+    put(b, fmt("  if (!rt_json_open(j, '{', \"%s in { }\")) return 0;\n  %s o = rt_new(in, sizeof *o, %d);\n", t->def->name, c, walked(t)));
     read_parts(b, t->def->fields, t->def->nfields, "");
     put(b, "  return o;\n");
   } else {
-    put(b, fmt("  %s o = rt_new(sizeof *o, %d);\n" NEW_IN "  rt_json_space(j);\n  const char *was = j->p;\n  str name;\n  int whole = rt_json_peek(j) == '\"', more;\n  if (!whole && !rt_json_open(j, '{', \"%s\")) return 0;\n  if (whole ? !rt_json_string(j, &name, \"\") : (more = rt_json_more(j, '}', 1)) <= 0 || !rt_json_key(j, &name)) { if (!j->bad.p) rt_json_fail(j, was, \"%s\"); return 0; }\n", c, walked(t), cases_of(t->def), cases_of(t->def)));
+    put(b, fmt("  %s o = rt_new(in, sizeof *o, %d);\n  rt_json_space(j);\n  const char *was = j->p;\n  str name;\n  int whole = rt_json_peek(j) == '\"', more;\n  if (!whole && !rt_json_open(j, '{', \"%s\")) return 0;\n  if (whole ? !rt_json_string(j, &name, \"\") : (more = rt_json_more(j, '}', 1)) <= 0 || !rt_json_key(j, &name)) { if (!j->bad.p) rt_json_fail(j, was, \"%s\"); return 0; }\n", c, walked(t), cases_of(t->def), cases_of(t->def)));
     for (int i = 0; i < t->def->nfields; i++) {
       Field *f = &t->def->fields[i];
       put(b, fmt("  if (rt_eq(name, (str){\"%s\", %d})) {\n  o->tag = %d;\n", f->name, (int)strlen(f->name), i));
@@ -727,7 +700,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     for (int i = 0; i < t->def->nfields; i++) put(&b, fmt("  case %lldll: sb_put(\"%s\", %d); return;\n", (long long)t->def->fields[i].where->v, t->def->fields[i].name, (int)strlen(t->def->fields[i].name)));
     put(&b, "  }\n  sb_int(a, 0, 0);\n");
     break;
-  case H_SHOW: { /* an object that several refer to is written out once: it could go around in circles */
+  case H_SHOW: { /* an object that can go around in circles is written out once */
     head = fmt("static void %s(%s a)", name, c);
     char *type = t->def ? t->def->name : "";
     put(&b, fmt("  if (!a) { %s; return; }\n", put_word("null")));
@@ -738,7 +711,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
       Inst *in = registered(date_json(t, 0, false));
       put(&b, fmt("  if (%s) {\n    char *top = rt_top;\n    str s = f%d_%s(\"\", a);\n    rt_copy(top, s.p, s.n);\n    rt_top = top + s.n;\n    return;\n  }\n", whole.n ? whole.p : "1", in->id, in->d->name));
     }
-    if (t->k == T_STRUCT && circular(t)) put(&b, fmt("  if (((rt_obj *)a)->holds & SHARED && rt_met((rt_obj *)a, (rt_obj *)a)) { %s; return; }\n", put_word(fmt("%s(...)", type))));
+    if (t->k == T_STRUCT && circular(t)) put(&b, fmt("  if (rt_met((rt_obj *)a, (rt_obj *)a)) { %s; return; }\n", put_word(fmt("%s(...)", type))));
     put(&b, fmt("  if (rt_show_deep > 200) { %s; return; }\n  rt_show_deep++;\n", put_word("...")));
     if (t->k == T_LIST) put(&b, fmt("  sb_c('[');\n  for (i64 i = 0; i < (i64)a->n; i++) {\n    if (i) sb_c(',');\n    %s;\n  }\n  sb_c(']');\n", show(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of))));
     else if (t->k == T_MAP || t->k == T_SET) {
@@ -767,7 +740,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static _Bool %s(%s a, %s b, const char *at)", name, c, c);
     if (around) {
       put(&protos, fmt("%s;\n", head));
-      put(&helpers, fmt("%s {\n  if (a == b) return 1;\n  if (!a || !b) return 0;\n  if (((rt_obj *)a)->holds & SHARED && RARE(++rt_steps > 64) && rt_met((rt_obj *)a, (rt_obj *)b)) return 1;\n  rt_deep++;\n  _Bool r = %s_in(a, b, at);\n  if (!--rt_deep) { rt_steps = 0; if (RARE(rt_pairs.n)) rt_forget_pairs(); }\n  return r;\n}\n", head, name));
+      put(&helpers, fmt("%s {\n  if (a == b) return 1;\n  if (!a || !b) return 0;\n  if (RARE(++rt_steps > 4096) && rt_met((rt_obj *)a, (rt_obj *)b)) return 1;\n  rt_deep++;\n  _Bool r = %s_in(a, b, at);\n  if (!--rt_deep) { rt_steps = 0; if (RARE(rt_pairs.n)) rt_forget_pairs(); }\n  return r;\n}\n", head, name));
       head = fmt("static _Bool %s_in(%s a, %s b, const char *at)", name, c, c);
     }
     put(&b, "  if (a == b) return 1;\n  if (!a || !b) return 0;\n");
@@ -821,30 +794,30 @@ static char *helper(HKind k, Type *t, Inst *order) {
     }
     break;
   case H_CLONE: /* skip: fields that get another value anyway */
-    head = fmt("static %s %s(%s a, rt_copies *c, u64 skip)", c, name, c);
+    head = fmt("static %s %s(rt_obj *to, %s a, rt_copies *c, u64 skip)", c, name, c);
     if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, clone_one, 0)));
     else if (t->k == T_LIST) {
-      put(&b, fmt("  rt_list *o = %s;\n  rt_copied(c, a, o);\n", new_list(t)));
+      put(&b, "  rt_list *o = rt_list_new(to);\n  rt_copied(c, a, o);\n");
       if (is_ref(t->of) || core(t->of)->k == T_TEXT) {
         put(&b, fmt("  if (a->n) rt_grow(o, sizeof(%s), (u64)a->n);\n  for (i64 i = 0; i < (i64)a->n; i++) {\n", E));
-        put(&b, is_ref(t->of) ? fmt("    ref r = rt_clone_ref(c, a, o, ((ref *)a->p)[i], (rt_cloner *)%s);\n    RT_ADD(ref, o, r);\n", helper(H_CLONE, t->of, 0)) : "    str r = rt_store_text((rt_obj *)o, ((str *)a->p)[i]);\n    RT_ADD(str, o, r);\n");
+        put(&b, is_ref(t->of) ? fmt("    ref r = rt_clone_ref(c, a, o, ((ref *)a->p)[i], (rt_cloner *)%s);\n    RT_ADD(ref, o, r);\n", helper(H_CLONE, t->of, 0)) : "    str r = rt_store_text(o, ((str *)a->p)[i]);\n    RT_ADD(str, o, r);\n");
         put(&b, "  }\n");
       } else put(&b, fmt("  rt_fill(o, a->p, sizeof(%s), (i64)a->n);\n", E));
       put(&b, "  return o;\n");
     } else if (t->k == T_MAP || t->k == T_SET) {
-      put(&b, fmt("  rt_map *o = rt_map_copy(a, sizeof(struct M%d));\n  rt_copied(c, a, o);\n", m));
+      put(&b, fmt("  rt_map *o = rt_map_copy(to, a, sizeof(struct M%d));\n  rt_copied(c, a, o);\n", m));
       bool k_ref = is_ref(key), v_ref = t->k == T_MAP && is_ref(t->of), k_text = core(key)->k == T_TEXT, v_text = t->k == T_MAP && core(t->of)->k == T_TEXT;
       if (k_ref || v_ref || k_text || v_text) {
         put(&b, fmt("  for (i64 i = 0; i < (i64)o->e->n; i++) {\n    struct M%d *x = &((struct M%d *)o->e->p)[i];\n    if (!x->h) continue;\n", m, m));
         if (k_ref) put(&b, fmt("    x->k = rt_clone_ref(c, a, o, x->k, (rt_cloner *)%s);\n", helper(H_CLONE, key, 0)));
-        if (k_text) put(&b, "    x->k = rt_store_text((rt_obj *)o, x->k);\n");
+        if (k_text) put(&b, "    x->k = rt_store_text(o, x->k);\n");
         if (v_ref) put(&b, fmt("    x->v = rt_clone_ref(c, a, o, x->v, (rt_cloner *)%s);\n", helper(H_CLONE, t->of, 0)));
-        if (v_text) put(&b, "    x->v = rt_store_text((rt_obj *)o, x->v);\n");
+        if (v_text) put(&b, "    x->v = rt_store_text(o, x->v);\n");
         put(&b, "  }\n");
       }
       put(&b, "  return o;\n");
     } else {
-      put(&b, fmt("  %s o = rt_new(sizeof *o, %d);\n  rt_copied(c, a, o);\n", c, walked(t)));
+      put(&b, fmt("  %s o = rt_new(to, sizeof *o, %d);\n  rt_copied(c, a, o);\n", c, walked(t)));
       if (t->k == T_ENUM) put(&b, "  o->tag = a->tag;\n");
       if (t->k == T_RESULT) put(&b, "  o->ok = a->ok;\n");
       each_part(&b, t, one_clone, 0);
@@ -868,12 +841,12 @@ static char *helper(HKind k, Type *t, Inst *order) {
       }
       put(&helpers, fmt("static inline _Bool %s_after(rt_list *l, %s x, %s y, const char *at) { %sreturn %s; }\n", name, S, S, null, order || core(t->of)->k == T_TEXT ? fmt("%s == 2", ordered(t->of, x, y, order, "at")) : core(t->of)->k == T_FLOAT ? fmt("rt_key_float(%s + 0.0) > rt_key_float(%s + 0.0)", x, y) : fmt("%s > %s", x, y)));
     }
-    head = rank ? fmt("static rt_list *%s(rt_list *l, const char *at)", name) : fmt("static void %s(rt_list *l, const char *at)", name);
+    head = rank ? fmt("static rt_list *%s(rt_obj *to, rt_list *l, const char *at)", name) : fmt("static void %s(rt_list *l, const char *at)", name);
     put(&b, "  i64 n = (i64)l->n;\n");
     if (!order && (of == T_INT || of == T_FLOAT || of == T_CHAR)) { /* many numbers */
       bool sign = of == T_INT && real(t->of)->w >= 0;
       char *key = of == T_FLOAT ? fmt("rt_key_float((double)((%s *)l->p)[i]%s)", E, rank ? " + 0.0" : "") : fmt("(u64)((%s *)l->p)[i]%s", E, sign ? " ^ 1ull << 63" : "");
-      if (rank) put(&b, fmt("  if (n > RT_BYTES) {\n    rt_ranked *a = rt_raw((u64)n * 2 * sizeof *a);\n    for (i64 i = 0; i < n; i++) a[i] = (rt_ranked){%s, i};\n    rt_ranked *s = rt_sorted_ranks(a, a + n, n);\n    rt_list *r = rt_list_new();\n    rt_grow(r, 8, (u64)n);\n    for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n    r->n = (char *)n;\n    rt_raw_end(a);\n    return r;\n  }\n", key));
+      if (rank) put(&b, fmt("  if (n > RT_BYTES) {\n    rt_ranked *a = rt_raw((u64)n * 2 * sizeof *a);\n    for (i64 i = 0; i < n; i++) a[i] = (rt_ranked){%s, i};\n    rt_ranked *s = rt_sorted_ranks(a, a + n, n);\n    rt_list *r = rt_list_new(to);\n    rt_grow(r, 8, (u64)n);\n    for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n    r->n = (char *)n;\n    rt_raw_end(a);\n    return r;\n  }\n", key));
       else put(&b, fmt("  if (n > RT_BYTES) {\n    u64 *a = rt_raw((u64)n * 2 * 8);\n    for (i64 i = 0; i < n; i++) a[i] = %s;\n    u64 *s = rt_sorted_numbers(a, a + n, n);\n    for (i64 i = 0; i < n; i++) ((%s *)l->p)[i] = (%s)%s;\n    rt_raw_end(a);\n    return;\n  }\n", key, E, E, of == T_FLOAT ? "rt_float_key(s[i])" : sign ? "(s[i] ^ 1ull << 63)" : "s[i]"));
     }
     put(&b, fmt("  %s *a = rt_raw((u64)n * 2 * sizeof(%s)), *s = a, *d = a + n;\n", S, S));
@@ -882,8 +855,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
     put(&b, fmt("  for (i64 f = 0; f < n; f += 16) for (i64 i = f + 1; i < n && i < f + 16; i++) {\n    %s x = s[i];\n    i64 j = i;\n    for (; j > f && %s_after(l, s[j - 1], x, at); j--) s[j] = s[j - 1];\n    s[j] = x;\n  }\n", S, name));
     put(&b, fmt("  for (i64 w = 16; w < n; w *= 2) {\n    for (i64 f = 0; f < n; f += 2 * w) {\n      i64 i = f, m = f + w < n ? f + w : n, j = m, e = f + 2 * w < n ? f + 2 * w : n, o = f;\n      if (m == e || !%s_after(l, s[m - 1], s[m], at)) { for (; i < e; i++) d[i] = s[i]; continue; }\n      while (i < m && j < e) d[o++] = %s_after(l, s[i], s[j], at) ? s[j++] : s[i++];\n      while (i < m) d[o++] = s[i++];\n      while (j < e) d[o++] = s[j++];\n    }\n    %s *t = s; s = d; d = t;\n  }\n", name, name, S));
     put(&b, "  if ((i64)l->n != n) rt_stop(at, \"the list changed while it was being sorted\");\n");
-    if (rank && of == T_TEXT) put(&b, "  rt_list *r = rt_list_new();\n  rt_grow(r, 8, (u64)n);\n  for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n  r->n = (char *)n;\n");
-    else if (rank) put(&b, "  rt_list *r = rt_list_new();\n  rt_fill(r, (char *)s, sizeof(i64), n);\n");
+    if (rank && of == T_TEXT) put(&b, "  rt_list *r = rt_list_new(to);\n  rt_grow(r, 8, (u64)n);\n  for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n  r->n = (char *)n;\n");
+    else if (rank) put(&b, "  rt_list *r = rt_list_new(to);\n  rt_fill(r, (char *)s, sizeof(i64), n);\n");
     else if (of == T_TEXT) put(&b, "  for (i64 i = 0; i < n; i++) ((str *)l->p)[i] = s[i].s;\n");
     else put(&b, fmt("  for (i64 i = 0; i < n; i++) ((%s *)l->p)[i] = s[i];\n", S));
     put(&b, "  rt_raw_end(a);\n");
@@ -901,7 +874,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static struct M%d *%s(rt_map *m, %s k, const char *at)", m, name, ctype(key));
     if (core(key)->k == T_TEXT && real(key)->k == T_TEXT) put(&b, fmt("  if (m->last) {\n    struct M%d *e = &((struct M%d *)m->e->p)[m->last - 1];\n    if (e->h && rt_eq(e->k, k)) return e;\n  }\n", m, m));
     put(&b, fmt("  u32 h = rt_short(%s);\n  i64 j = %s(m, k, h, at);\n  if (j < 0) {\n    j = rt_map_room(m, sizeof(struct M%d), h);\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n", hashed(key, "k", "at"), helper(H_FIND, t, 0), m, m, m));
-    put(&b, is_ref(key) ? "    ref r = rt_store((rt_obj *)m, k);\n    e->k = r;\n" : core(key)->k == T_TEXT ? "    e->k = rt_store_text((rt_obj *)m, k);\n" : "    e->k = k;\n");
+    put(&b, is_ref(key) ? "    ref r = rt_store(m, k, at);\n    e->k = r;\n" : core(key)->k == T_TEXT ? "    e->k = rt_store_text(m, k);\n" : "    e->k = k;\n");
     if (t->k == T_MAP) put(&b, fmt("    e->v = (%s){0};\n", stype(t->of)));
     put(&b, fmt("    e->h = h;\n    m->live++;\n  }\n  return &((struct M%d *)m->e->p)[j];\n", m));
     break;
@@ -921,30 +894,30 @@ static char *helper(HKind k, Type *t, Inst *order) {
     put(&b, fmt("  { rt_json_fail(j, was, \"%s\"); return 0; }\n", cases_of(t->def)));
     break;
   case H_FROM:
-    head = fmt("static int %s_in(rt_json *j, %s o)", name, c);
-    read_value(&b, t->of, "o->v", "(rt_obj *)o", false);
+    head = fmt("static int %s_in(rt_json *j, %s o, rt_obj *to)", name, c);
+    read_value(&b, t->of, "o->v", is_ref(t->of) ? "to" : "o", false);
     put(&b, "  return rt_json_end(j);\n");
     put(&protos, fmt("%s;\n", head));
     put(&helpers, fmt("%s {\n%s}\n", head, b.p));
     b = (Buf){0};
-    head = fmt("static %s %s(str text)", c, name);
-    put(&b, fmt("  char *mark = rt_top;\n  %s o = rt_new(sizeof *o, %d);\n  rt_json j = {text.p, text.p + text.n, text.p, 0, 0, {0}};\n  if (%s_in(&j, o)) { o->ok = 1; return o; }\n  if (o->h.child) rt_end_children((rt_obj *)o);\n  memset(&o->v, 0, sizeof o->v);\n  o->e = rt_store_text((rt_obj *)o, j.bad);\n  rt_top = mark;\n  return o;\n", c, walked(t), name));
+    head = fmt("static %s %s(rt_obj *to, str text)", c, name);
+    put(&b, fmt("  char *mark = rt_top;\n  %s o = rt_new(to, sizeof *o, 0);\n  rt_json j = {text.p, text.p + text.n, text.p, 0, 0, {0}};\n  if (%s_in(&j, o, to)) { o->ok = 1; return o; }\n  while (to->child != NO(o)) rt_gone(AT(to->child));\n  if (o->h.child) rt_end_all((rt_obj *)o);\n  memset(&o->v, 0, sizeof o->v);\n  o->e = rt_store_text(o, j.bad);\n  rt_top = mark;\n  return o;\n", c, name));
     break;
   case H_JOIN:
-    head = fmt("static %s %s(rt_handle *a, const char *at)", ctype(t->of), name);
+    head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(t->of), name, is_ref(t->of) ? "rt_obj *to, " : "");
     if (real(t->of)->k == T_NONE) put(&b, "  rt_join_task(a, at);\n");
     else put(&b, fmt("  rt_task *t = rt_join_task(a, at);\n  return %s;\n", unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of)))));
     break;
   case H_SEND:
     head = fmt("static void %s(rt_handle *a, %s v, const char *at)", name, ctype(t->of));
     if (core(t->of)->k == T_TEXT) put(&b, "  rt_message *m = rt_message_new((u64)v.n);\n  rt_copy((char *)(m + 1), v.p, v.n);\n  *(str *)m->v = (str){(char *)(m + 1), v.n};\n");
-    else if (is_ref(t->of)) put(&b, fmt("  rt_message *m = rt_message_new(0);\n  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n  *(void **)m->v = %s;\n  m->kept = rt_kept_of(rt_packed(mine, &c));\n", packed(t->of, "v")));
+    else if (is_ref(t->of)) put(&b, fmt("  rt_message *m = rt_message_new(0);\n  rt_pack p;\n  rt_pack_begin(&p);\n  *(void **)m->v = %s;\n  m->kept = rt_kept_of(rt_pack_end(&p));\n", packed(t->of, "v")));
     else put(&b, fmt("  rt_message *m = rt_message_new(0);\n  *(%s *)m->v = v;\n", ctype(t->of)));
     put(&b, "  rt_send(a, m, at);\n");
     break;
   case H_RECEIVE: {
     Type *gives = maybe(wide(t->of));
-    head = fmt("static %s %s(rt_handle *a, const char *at)", ctype(gives), name);
+    head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
     put(&b, fmt("  rt_message *m = rt_receive(a, at);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
     break;
   }
@@ -960,26 +933,23 @@ static void line(const char *f, ...);
 static char *temp(Type *t, const char *v);
 static char *next_temp(void);
 static char *gen(Node *n);
-static char *gen_new(Node *n);
 static char *as(Node *n, Type *want);
-static char *as_new(Node *n, Type *want);
 static char *convert(char *v, Type *from, Type *to, Node *n);
 static char *object(Node *n);
-static char *stored(char *v, Type *t, const char *owner, bool building);
+static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at);
+static char *owner_of(Node *n);
+static char *owner_written(Node *n);
+static char *gen_into(Node *n, Type *want, char *o);
+static Node *maker(Node *n);
 static char *loaded(char *place, Type *t);
-static void replace(char *place, Type *t, char *owner, char *v, bool building);
-static char *owner_block(void);
 static char *where(Node *n);
-static bool clean(Node *n);
 static bool calls(Node *n);
 static void held(char *v, Type *t, bool more);
 static void may(Def *d);
-static void dropping(void), storing(void);
-static char *kept(Node *n, Type *want, bool later);
-static bool relocates(Node *n);
+static void dropping(void);
 static char *empty(Type *t);
 static char *field_in(char *o, Node *a, Field *f);
-static void replace(char *place, Type *t, char *owner, char *v, bool building);
+static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at);
 static Inst *order_of(Node *n) { /* the compare that needs_order found */
   Node *c = n->b && n->b->k == N_SOME ? n->b->a : n->b;
   if (!c) return 0;
@@ -987,14 +957,9 @@ static Inst *order_of(Node *n) { /* the compare that needs_order found */
   may(c->inst->d);
   return c->inst;
 }
-/* an element leaves its container: look at it, take it out, then let it go */
+/* an element leaves its container: look at it, take it out. an object stays with its owner, a text goes */
 static char *looked(char *from, Type *t) { char *v = next_temp(); line("%s %s = %s;", is_ref(t) ? "ref" : ctype(wide(t)), v, from); return v; }
-static void let_go(char *was, Type *t, char *owner) {
-  if (is_ref(t)) line("rt_drop((rt_obj *)%s, %s);", owner, was);
-  else if (core(t)->k == T_TEXT) line("rt_drop_text(%s);", was);
-  else return;
-  dropping();
-}
+static void let_go(char *was, Type *t) { if (core(t)->k == T_TEXT) { line("rt_drop_text(%s);", was); dropping(); } }
 static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) - sizeof(rt_obj))", struct_name(real(t)->def)) : fmt("sizeof(%s)", stype(t)); }
 static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and what a Ptr can do. a C struct stands behind the rt_obj of its object */
@@ -1013,10 +978,10 @@ static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and
   if (b == B_OFFSET) return temp(n->t, fmt("(char *)%s + %s * (i64)%s", p, v, c_size(t->of)));
   if (b == B_STRING) return temp(n->t, fmt("rt_c_%s(%s)", real(t->of)->w == -8 ? "text" : "wide", p));
   line("rt_some(%s, %s);", p, where(n));
-  if (b == B_COPY) { line("if (%s < 0) rt_stop(%s, \"a list cannot be shorter than 0\");", v, where(n)); return temp(n->t, fmt("rt_list_from(%s, %s, %s)", p, c_size(t->of), v)); }
+  if (b == B_COPY) { line("if (%s < 0) rt_stop(%s, \"a list cannot be shorter than 0\");", v, where(n)); line("rt_to = %s;", owner_of(n)); return temp(n->t, fmt("rt_list_from(%s, %s, %s)", p, c_size(t->of), v)); }
   if (c_struct(t->of)) {
     if (b == B_STORE) { line("memcpy(%s, (char *)%s + sizeof(rt_obj), %s);", p, v, c_size(t->of)); return ""; }
-    char *o = temp(t->of, fmt("rt_new(sizeof(%s), %d)", struct_name(real(t->of)->def), walked(t->of)));
+    char *o = temp(t->of, fmt("rt_new(%s, sizeof(%s), %d)", owner_of(n), struct_name(real(t->of)->def), walked(t->of)));
     line("memcpy((char *)%s + sizeof(rt_obj), %s, %s);", o, p, c_size(t->of));
     return o;
   }
@@ -1054,40 +1019,41 @@ static char *gen_built_(Node *n) {
       else put(&c, (char[]){*s, 0});
     }
     if (real(n->t)->k == T_NONE) { line("%s;", c.p); return ""; }
+    if (is_ref(n->t)) line("rt_to = %s;", owner_of(n));
     return temp(n->t, c.p);
   }
   Type *t = core(n->kids[0]->t);
   if (b >= B_POINTER) return gen_pointer(n, b, t);
   if (b == B_CLONE) {
     if (!is_ref(t)) return gen(n->kids[0]);
-    char *o = temp(t, gen(n->kids[0])), *skip = "0";
-    uint64_t bits = 0;
+    char *to = n->owner ? owner_written(n) : owner_of(n), *skip = "0", *r;
     bool mixed = t->k == T_STRUCT && t->def->nkept && !is_this(n->kids[0]);
-    char **x = need(sizeof *x * (size_t)n->n);
-    for (int i = 1; i < n->n; i++) {
-      int f = (int)(field_of(t->def, n->names[i]) - t->def->fields);
-      if (f < 64 && !mixed) bits |= 1ull << f;
-      bool more = false;
-      for (int j = i + 1; j < n->n; j++) more |= relocates(n->kids[j]);
-      x[i] = kept(n->kids[i], t->def->fields[f].t, more);
+    if (n->instead) { /* it is new: it was made with this owner */
+      maker(n->kids[0])->into = to;
+      r = temp(t, gen(n->kids[0]));
+    } else {
+      char *o = temp(t, gen(n->kids[0]));
+      uint64_t bits = 0;
+      for (int i = 1; i < n->n; i++) { int f = (int)(field_of(t->def, n->names[i]) - t->def->fields); if (f < 64 && !mixed) bits |= 1ull << f; }
+      if (bits) skip = fmt("%lluull", (unsigned long long)bits);
+      r = temp(t, fmt("rt_clone(%s, %s, (rt_cloner *)%s, %s, %s)", to, o, helper(is_this(n->kids[0]) && t->k == T_STRUCT ? (HKind)(H_ONLY + H_CLONE) : H_CLONE, t, 0), skip, where(n)));
     }
-    if (bits) skip = fmt("%lluull", (unsigned long long)bits);
-    char *r = temp(t, fmt("rt_clone(%s, (rt_cloner *)%s, %s)", o, helper(is_this(n->kids[0]) && t->k == T_STRUCT ? (HKind)(H_ONLY + H_CLONE) : H_CLONE, t, 0), skip));
     if (n->n > 1) line("rt_some(%s, %s);", r, where(n));
     for (int i = 1; i < n->n; i++) {
       Field *f = field_of(t->def, n->names[i]);
-      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x[i], clean(n->kids[i]));
-      else line("%s->f_%s = %s;", r, f->name, stored(x[i], f->t, r, clean(n->kids[i])));
+      char *x = temp(f->t, gen_into(n->kids[i], f->t, r));
+      if (mixed || n->instead) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i]);
+      else line("%s->f_%s = %s;", r, f->name, stored(x, f->t, r, n->kids[i]->fits, n->kids[i]));
     }
     return r;
   }
   if (b == B_CLOSE) { line("rt_close_channel(%s);", object(n->kids[0])); return ""; }
   if (b == B_JOIN) {
-    char *call = fmt("%s(%s, %s)", helper(H_JOIN, t, 0), object(n->kids[0]), where(n));
+    char *o = object(n->kids[0]), *call = fmt("%s(%s%s, %s)", helper(H_JOIN, t, 0), is_ref(t->of) ? fmt("%s, ", owner_of(n)) : "", o, where(n));
     if (real(t->of)->k == T_NONE) { line("%s;", call); return ""; }
     return temp(n->t, convert(call, wide(t->of), n->t, n));
   }
-  if (b == B_RECEIVE) return temp(n->t, convert(fmt("%s(%s, %s)", helper(H_RECEIVE, t, 0), object(n->kids[0]), where(n)), maybe(wide(t->of)), n->t, n));
+  if (b == B_RECEIVE) { char *o = object(n->kids[0]); return temp(n->t, convert(fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(t->of) ? fmt("%s, ", owner_of(n)) : "", o, where(n)), maybe(wide(t->of)), n->t, n)); }
   if (b == B_SEND) {
     char *o = object(n->kids[0]), *v = temp(t->of, as(n->kids[1], t->of));
     held(o, t, later[0]);
@@ -1123,11 +1089,10 @@ static char *gen_built_(Node *n) {
       Node *x = n->kids[n->n - 1];
       char *i = b == B_INSERT ? temp(&t_int, gen(n->kids[1])) : 0;
       if (!later[0]) l = object(n->kids[0]);
-      char *a = kept(x, of, !l && relocates(n->kids[0]));
+      char *a = temp(of, as(x, of));
       if (!l) l = object(n->kids[0]);
-      if (is_ref(of)) storing();
       if (i) line("rt_gap(%s, sizeof(%s), %s, %s);", l, E, i, at);
-      char *s = stored(a, of, l, clean(x)), *k = next_temp();
+      char *s = stored(a, of, l, n->fits, x), *k = next_temp();
       line("%s %s = %s;", E, k, s);
       if (i) line("((%s *)%s->p)[%s] = %s;", E, l, i, k);
       else line("RT_ADD(%s, %s, %s);", E, l, k);
@@ -1143,7 +1108,7 @@ static char *gen_built_(Node *n) {
       line("%s->n = (char *)((u64)%s->n - 1);", l, l);
       char *was = looked(e, of);
       line("%s = %s;", r, convert(loaded(was, of), wide(of), n->t, n));
-      let_go(was, of, l);
+      let_go(was, of);
       line("}");
       return r;
     }
@@ -1151,14 +1116,14 @@ static char *gen_built_(Node *n) {
       line("rt_at(%s, %s, %s);", l, v[1], at);
       char *was = looked(fmt("((%s *)%s->p)[%s]", E, l, v[1]), of), *r = is_ref(of) ? temp(of, loaded(was, of)) : was;
       line("rt_close(%s, sizeof(%s), %s);", l, E, v[1]);
-      let_go(was, of, l);
+      let_go(was, of);
       return r;
     }
     case B_REVERSE: line("for (i64 i = 0, j = (i64)%s->n - 1; i < j; i++, j--) { %s x = ((%s *)%s->p)[i]; ((%s *)%s->p)[i] = ((%s *)%s->p)[j]; ((%s *)%s->p)[j] = x; }", l, E, E, l, E, l, E, l, E, l); return "";
     case B_SORT: case B_ORDER: {
       Inst *o = order_of(n);
       char *f = helper(b == B_SORT ? H_SORT : H_RANK, t, o);
-      if (b == B_ORDER) return temp(n->t, fmt("%s(%s, %s)", f, l, at));
+      if (b == B_ORDER) return temp(n->t, fmt("%s(%s, %s, %s)", f, owner_of(n), l, at));
       line("%s(%s, %s);", f, l, at);
       return "";
     }
@@ -1179,16 +1144,14 @@ static char *gen_built_(Node *n) {
   int m = place_of(&maps, &nmaps, t);
   bool adds = b == B_PUT || b == B_ADD;
   if (!later[0]) l = object(n->kids[0]);
-  char *k = adds ? kept(n->kids[1], key, b == B_PUT && relocates(n->kids[2])) : temp(key, as(n->kids[1], key));
-  if (adds && (is_ref(key) || (b == B_PUT && is_ref(t->of)))) storing();
-  char *x = b == B_PUT ? temp(t->of, as_new(n->kids[2], t->of)) : 0;
+  char *k = temp(key, as(n->kids[1], key));
+  char *x = b == B_PUT ? temp(t->of, as(n->kids[2], t->of)) : 0;
   held(k, key, later[1]);
   if (!l) l = object(n->kids[0]);
   if (adds) {
     char *e = next_temp();
-    if (is_ref(key)) line("rt_own(%s, %s);", owner_block(), k);
     line("struct M%d *%s = %s(%s, %s, %s);", m, e, helper(H_PUT, t, 0), l, k, at);
-    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, clean(n->kids[2]));
+    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2]);
     return "";
   }
   char *j = temp(&t_int, fmt("%s->live ? %s(%s, %s, rt_short(%s), %s) : -1", l, helper(H_FIND, t, 0), l, k, hashed(key, k, at), at));
@@ -1201,8 +1164,8 @@ static char *gen_built_(Node *n) {
     if (v) line("%s = %s;", r, convert(loaded(v, t->of), wide(t->of), n->t, n));
     line("%s.h = 0;", e);
     line("%s->live--;", l);
-    if (v) let_go(v, t->of, l);
-    let_go(was, key, l);
+    if (v) let_go(v, t->of);
+    let_go(was, key);
   }
   line("}");
   return r;
