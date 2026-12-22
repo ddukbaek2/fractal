@@ -1,0 +1,611 @@
+/* the part of the standard library that is written in C. the rest is Fractal code in std/. included by check.c */
+
+typedef enum {
+  B_SIGN, /* checked and written from the two texts below */
+  B_LENGTH, B_TEXT, B_PUSH, B_POP, B_REMOVE, B_INSERT, B_REVERSE, B_SORT, B_SUM, B_ORDER, B_ARRANGE,
+  B_GET, B_PUT, B_TAKE, B_HAS, B_ADD,
+  B_CLONE, B_HASH, B_COMPARE,
+  B_ABS, B_MIN, B_MAX, B_POWER, B_BITS2, B_BITSNOT
+} Built;
+/* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
+   c: $1 $2 are the values, @ is the place for a message */
+static const struct { const char *name; Built b; int args; const char *sign, *c; bool changes; } library[] = {
+  {"io.print", B_SIGN, 1, "n:s", "rt_print($1)"},
+  {"io.print_error", B_SIGN, 1, "n:s", "rt_eprint($1)"},
+  {"io.arguments", B_SIGN, 0, "S:", "rt_arguments()"},
+  {"io.environment", B_SIGN, 1, "s?:s", "rt_environment($1)"},
+  {"inner.read_line", B_SIGN, 0, "s?:", "rt_read_line()"},
+  {"inner.error", B_SIGN, 0, "i:", "rt_error"},
+  {"inner.error_text", B_SIGN, 0, "s:", "rt_error_text()"},
+  {"list.length", B_LENGTH, 1},
+  {"list.push", B_PUSH, 2, .changes = true},
+  {"list.pop", B_POP, 1, .changes = true},
+  {"list.remove", B_REMOVE, 2, .changes = true},
+  {"list.insert", B_INSERT, 3, .changes = true},
+  {"list.reverse", B_REVERSE, 1},
+  {"list.sort", B_SORT, 1, .changes = true},
+  {"list.sum", B_SUM, 1},
+  {"inner.order", B_ORDER, 1},
+  {"inner.arrange", B_ARRANGE, 2, .changes = true},
+  {"string.length", B_LENGTH, 1},
+  {"list.join", B_SIGN, 2, "s:Ss", "rt_join($1, $2)"},
+  {"list.text", B_TEXT, 1},
+  {"string.chars", B_SIGN, 1, "C:s", "rt_chars($1)"},
+  {"string.bytes", B_SIGN, 1, "B:s", "rt_bytes($1)"},
+  {"string.utf16", B_SIGN, 1, "W:s", "rt_utf16($1)"},
+  {"string.starts", B_SIGN, 2, "b:ss", "rt_starts($1, $2)"},
+  {"string.ends", B_SIGN, 2, "b:ss", "rt_ends($1, $2)"},
+  {"string.find", B_SIGN, 2, "i?:ss", "rt_find($1, $2, 0)"},
+  {"inner.find_from", B_SIGN, 3, "i?:ssi", "rt_find($1, $2, $3)"},
+  {"string.replace", B_SIGN, 3, "s:sss", "rt_replace($1, $2, $3, @)"},
+  {"string.trim", B_SIGN, 1, "s:s", "rt_trim($1)"},
+  {"string.upper", B_SIGN, 1, "s:s", "rt_case($1, 1)"},
+  {"string.lower", B_SIGN, 1, "s:s", "rt_case($1, 0)"},
+  {"string.parse_int", B_SIGN, 1, "i?:s", "rt_parse_int($1)"},
+  {"string.parse_float", B_SIGN, 1, "f?:s", "rt_parse_float($1)"},
+  {"char.is_letter", B_SIGN, 1, "b:c", "uc_letter($1)"},
+  {"char.is_digit", B_SIGN, 1, "b:c", "uc_digit($1)"},
+  {"char.is_space", B_SIGN, 1, "b:c", "uc_space($1)"},
+  {"char.is_ascii", B_SIGN, 1, "b:c", "($1 < 128)"},
+  {"char.upper", B_SIGN, 1, "c:c", "uc_upper($1)"},
+  {"char.lower", B_SIGN, 1, "c:c", "uc_lower($1)"},
+  {"char.code", B_SIGN, 1, "i:c", "(i64)$1"},
+  {"char.from_code", B_SIGN, 1, "c:i", "rt_scalar($1, @)"},
+  {"map.length", B_LENGTH, 1},
+  {"map.get", B_GET, 2},
+  {"map.put", B_PUT, 3, .changes = true},
+  {"map.remove", B_TAKE, 2, .changes = true},
+  {"map.contains", B_HAS, 2},
+  {"set.length", B_LENGTH, 1},
+  {"set.add", B_ADD, 2, .changes = true},
+  {"set.remove", B_TAKE, 2, .changes = true},
+  {"set.contains", B_HAS, 2},
+  {"math.absolute", B_ABS, 1},
+  {"math.minimum", B_MIN, 2},
+  {"math.maximum", B_MAX, 2},
+  {"math.power", B_POWER, 2},
+  {"math.square_root", B_SIGN, 1, "f:f", "__builtin_sqrt($1)"},
+  {"math.floor", B_SIGN, 1, "i:f", "rt_floor($1)"},
+  {"math.ceiling", B_SIGN, 1, "i:f", "(i64)(0 - (u64)rt_floor(-$1))"},
+  {"math.round", B_SIGN, 1, "i:f", "rt_round($1)"},
+  {"math.is_nan", B_SIGN, 1, "b:f", "($1 != $1)"},
+  {"math.is_finite", B_SIGN, 1, "b:f", "($1 - $1 == 0)"},
+  {"inner.scale", B_SIGN, 2, "f:fi", "rt_scale($1, $2)"},
+  {"inner.exponent_of", B_SIGN, 1, "i:f", "rt_exponent_of($1)"},
+  {"bits.and", B_BITS2, 2, "", "$1 & $2"},
+  {"bits.or", B_BITS2, 2, "", "$1 | $2"},
+  {"bits.xor", B_BITS2, 2, "", "$1 ^ $2"},
+  {"bits.shift_left", B_BITS2, 2, "", "rt_shl($1, $2)"},
+  {"bits.shift_right", B_BITS2, 2, "", "rt_shr($1, $2)"},
+  {"bits.not", B_BITSNOT, 1, "", "~$1"},
+  {"inner.bytes_to_int", B_SIGN, 4, "i:Biib", "rt_bytes_to_int($1, $2, $3, $4, @)"},
+  {"inner.file_read", B_SIGN, 1, "B?:s", "rt_file_read($1)"},
+  {"inner.file_write", B_SIGN, 2, "b:ss", "rt_file_write($1, $2)"},
+  {"inner.file_write_bytes", B_SIGN, 2, "b:sB", "rt_file_write_bytes($1, $2)"},
+  {"inner.file_list", B_SIGN, 1, "S?:s", "rt_file_list($1)"},
+  {"inner.file_delete", B_SIGN, 1, "b:s", "rt_file_delete($1)"},
+  {"inner.file_kind", B_SIGN, 1, "i:s", "rt_file_kind($1)"},
+  {"inner.clock", B_SIGN, 0, "i:", "os_clock()"},
+  {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
+  {"clone", B_CLONE, 1}, {"hash", B_HASH, 1}, {"compare", B_COMPARE, 2}};
+#define LIBRARY (int)(sizeof library / sizeof *library)
+static int built(File *from, const char *s) { /* its place in the library, or -1 */
+  if (!hidden(from, s)) for (int i = 0; i < LIBRARY; i++) if (eq(s, library[i].name)) return i;
+  return -1;
+}
+static char *library_name(File *from, const char *s) { /* where the library has a function of this name */
+  Buf b = {0};
+  const char *last = last_part((char *)s);
+#define SUGGEST(x) do { if (!hidden(from, x)) put(&b, fmt("%s%s", b.n ? " or " : "", x)); } while (0)
+  for (int i = 0; i < LIBRARY; i++) if (eq(last_part((char *)library[i].name), last)) SUGGEST(library[i].name);
+  for (int i = 0; i < ndefs; i++) if (defs[i]->f->lib && !defs[i]->outer && !is_type(defs[i]) && eq(defs[i]->name, last)) SUGGEST(full_name(defs[i]));
+  return b.n ? b.p : 0;
+}
+
+/* ---------- check ---------- */
+static Type t_u8 = {T_INT, .w = -8}, t_u16 = {T_INT, .w = -16};
+static Type *sign_type(char c, bool null) {
+  Type *t = c == 'n' ? &t_none : c == 'i' ? &t_int : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'c' ? &t_char : c == 's' ? &t_text :
+            list_of(c == 'S' ? &t_text : c == 'C' ? &t_char : c == 'W' ? &t_u16 : &t_u8);
+  return null ? maybe(t) : t;
+}
+static Node *imagined_call(Type *t, Type *w, int at);
+static void needs_order(Node *n, Type *t) { /* can values of this type be put in order? for a struct: finds its compare */
+  t = core(t);
+  n->b = 0;
+  if (t->k == T_INT || t->k == T_FLOAT || t->k == T_TEXT || t->k == T_CHAR || t->k == T_BOOL || (t->k == T_ENUM && !t->def->data && !member_of(t->def, "compare"))) return;
+  Def *m = t->k == T_STRUCT || t->k == T_ENUM ? member_of(t->def, "compare") : 0;
+  if (!m) fail(F, n->at, t->def ? "%s has no order: write Comparison compare(%s other){...} in it" : "%s has no order", tname(t), tname(t));
+  Type *f = new_type(T_FN), *w = new_type(T_FN);
+  f->def = m;
+  ADD(w->in, w->nin, t);
+  ADD(w->in, w->nin, t);
+  n->b = imagined_call(f, w, n->at);
+  if (core(n->b->t)->k != T_ENUM || !eq(core(n->b->t)->def->name, "Comparison")) fail(F, n->at, "compare of %s must give a Comparison", tname(t));
+  if (real(n->b->t)->k == T_MAYBE) used(&n->b);
+}
+static Type *order_type(Node *n) { return &lookup(&library_file, n->at, "Comparison", D_ENUM, D_ENUM)->type; }
+static Type *check_built(Node *n, int at) {
+  Built b = library[at].b;
+  const char *name = library[at].name;
+  if (n->n != library[at].args && b != B_CLONE) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
+  n->v = at + 1;
+  if (b == B_SIGN) {
+    const char *s = library[at].sign, *in = strchr(s, ':') + 1;
+    for (int i = 0; i < n->n; i++) {
+      Type *w = sign_type(in[i], false);
+      if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
+      if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
+    }
+    return sign_type(*s, s[1] == '?');
+  }
+  for (int i = 0; i < n->n; i++) if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
+  Type *t = core(n->kids[0]->t);
+  if (!strncmp(name, "list.", 5) && t->k != T_LIST) fail(F, n->kids[0]->at, "%s needs a list but this is %s", name, tname(t));
+  if (!strncmp(name, "string.", 7) && t->k != T_TEXT) fail(F, n->kids[0]->at, "%s needs a string but this is %s", name, tname(t));
+  if (!strncmp(name, "map.", 4) && t->k != T_MAP) fail(F, n->kids[0]->at, "%s needs a Map but this is %s", name, tname(t));
+  if (!strncmp(name, "set.", 4) && t->k != T_SET) fail(F, n->kids[0]->at, "%s needs a Set but this is %s", name, tname(t));
+  Node *k1 = n->n > 1 ? n->kids[1] : 0, *k2 = n->n > 2 ? n->kids[2] : 0;
+  switch (b) {
+  case B_LENGTH: return &t_int;
+  case B_TEXT:
+    if (real(t->of)->k == T_CHAR) return &t_text;
+    if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
+    fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));
+  case B_PUSH: case B_INSERT: {
+    Node *v = b == B_PUSH ? k1 : k2;
+    if (b == B_INSERT) only(k1, &t_int);
+    if (real(v->t)->k == T_NULL && plain(t->of)) fail(F, v->at, "null in a list of %s is not implemented yet", tname(t->of));
+    fits(v, t->of, "this list");
+    return &t_none;
+  }
+  case B_POP: return maybe(wide(t->of));
+  case B_REMOVE: only(k1, &t_int); return wide(t->of);
+  case B_REVERSE: return &t_none;
+  case B_SORT: case B_ORDER: needs_order(n, t->of); return b == B_SORT ? &t_none : list_of(&t_int);
+  case B_ARRANGE: return &t_none;
+  case B_SUM: if (!numeric(t->of)) fail(F, n->kids[0]->at, "list.sum needs numbers but this is %s", tname(t)); return wide(t->of);
+  case B_GET: case B_TAKE: case B_HAS: case B_ADD: case B_PUT: {
+    Type *key = t->k == T_MAP ? t->key : t->of;
+    if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be a key");
+    fits(k1, key, t->k == T_MAP ? "the key" : "this Set");
+    if (b == B_PUT) {
+      if (real(k2->t)->k == T_NULL && plain(t->of)) fail(F, k2->at, "null in a Map of %s is not implemented yet", tname(t->of));
+      fits(k2, t->of, "this Map");
+    }
+    return b == B_HAS ? &t_bool : b == B_ADD || b == B_PUT || t->k == T_SET ? &t_none : maybe(wide(t->of));
+  }
+  case B_CLONE:
+    if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
+    for (int i = 1; i < n->n; i++) {
+      Field *f = n->names[i] ? field_of(t->def, n->names[i]) : 0;
+      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i]);
+      for (int j = 1; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
+      if (keep(n->kids[i], &f->t, f->name)) dirty = true;
+    }
+    return n->kids[0]->t;
+  case B_HASH: if (t->k == T_FN) fail(F, n->at, "a function has no hash"); return &t_u64;
+  case B_COMPARE:
+    if (!(numeric(t) && numeric(k1->t)) && !same(n->kids[0]->t, k1->t) && !adapts(core(k1->t), t) && !adapts(t, core(k1->t))) fail(F, n->at, "cannot compare %s with %s", tname(t), tname(k1->t));
+    needs_order(n, t);
+    return order_type(n);
+  case B_ABS: number(n->kids[0]); return t;
+  case B_POWER: number(n->kids[0]); only(k1, &t_int); return t;
+  case B_MIN: case B_MAX: number(n->kids[0]); number(k1); return t->k == T_FLOAT || core(k1->t)->k == T_FLOAT ? &t_float : t;
+  default: for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int); return t;
+  }
+}
+
+/* ---------- a function for each type: made when first needed ---------- */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_RESCUE, H_SUM } HKind;
+typedef struct { HKind k; Type *t; } Helper;
+static Helper *made;
+static int nmade;
+static Buf protos, helpers;
+static char *ctype(Type *t);
+static char *stype(Type *t);
+static char *struct_name(Def *d);
+static bool boxed(Type *t);
+static int place_of(Type ***all, int *n, Type *t);
+static Type **results, **maps;
+static int nresults, nmaps;
+static Inst *registered(Inst *in);
+static char *helper(HKind k, Type *t, Inst *order);
+
+static bool told(Def *d) { /* functions that get the place of the call: a mistake in the values is a mistake of the caller */
+  if (d->f->lib || d->where) return true;
+  for (int i = 0; i < d->nfields; i++) if (d->fields[i].where) return true;
+  return false;
+}
+static char *load_in(char *place, Type *t) { return is_ref(t) ? fmt("rt_load(%s, at)", place) : place; }
+static char *equal(Type *t, char *a, char *b, char *at) { /* a C expression: are two values of type t the same? */
+  t = real(t);
+  if (t->k == T_MAYBE) {
+    Type *c = core(t);
+    if (c->k == T_TEXT) return fmt("rt_same(%s, %s)", a, b);
+    if (!boxed(t)) return fmt("%s == %s", a, b);
+    return fmt("%s.some == %s.some && (!%s.some || %s.v == %s.v)", a, b, a, a, b);
+  }
+  if (t->k == T_TEXT) return fmt("rt_eq(%s, %s)", a, b);
+  if (is_ref(t)) return fmt("%s(%s, %s, %s)", helper(H_EQUAL, t, 0), a, b, at);
+  return fmt("%s == %s", a, b);
+}
+static char *hashed(Type *t, char *v, char *at) {
+  t = real(t);
+  if (t->k == T_MAYBE) {
+    Type *c = core(t);
+    if (c->k == T_TEXT) return fmt("rt_hash_text(%s)", v);
+    return boxed(t) ? fmt("(%s.some ? %s : 7)", v, hashed(c, fmt("%s.v", v), at)) : fmt("rt_mix((u64)%s)", v);
+  }
+  if (t->k == T_TEXT) return fmt("rt_hash_text(%s)", v);
+  if (t->k == T_FLOAT) return fmt("rt_hash_float(%s)", v);
+  if (is_ref(t)) return fmt("%s(%s, %s)", helper(H_HASH, t, 0), v, at);
+  return fmt("rt_mix((u64)%s)", v);
+}
+static char *ordered(Type *t, char *a, char *b, Inst *order, char *at) { /* a C expression: 0 less, 1 equal, 2 greater */
+  t = core(t);
+  if (order) return fmt("f%d_compare(%s%s, %s)", order->id, told(order->d) ? fmt("%s, ", at) : "", a, b);
+  if (t->k == T_TEXT) return fmt("(i64)(rt_cmp(%s, %s) + 1)", a, b);
+  return fmt("(i64)(%s < %s ? 0 : %s > %s ? 2 : 1)", a, b, a, b);
+}
+typedef struct { char *name; Type *t; } Part; /* a field in C */
+static Part *parts_of(Field *f, int n, char *prefix, int *count) {
+  Part *p = 0;
+  for (int i = 0; i < n; i++) { Part x = {fmt("%sf_%s", prefix, f[i].name), f[i].t}; ADD(p, *count, x); }
+  return p;
+}
+static void each_part(Buf *b, Type *t, void (*one)(Buf *, Part, int), char *otherwise) { /* struct, or the case an enum is in, or Ok and Err */
+  if (t->k == T_STRUCT) {
+    int n = 0;
+    Part *p = parts_of(t->def->fields, t->def->nfields, "", &n);
+    for (int i = 0; i < n; i++) one(b, p[i], i);
+  } else if (t->k == T_ENUM) {
+    put(b, "  switch (a->tag) {\n");
+    for (int c = 0; c < t->def->nfields; c++) if (t->def->fields[c].nsub) {
+      int n = 0;
+      Part *p = parts_of(t->def->fields[c].sub, t->def->fields[c].nsub, fmt("u.c%d.", c), &n);
+      put(b, fmt("  case %d:\n", c));
+      for (int i = 0; i < n; i++) one(b, p[i], -1);
+      put(b, "    break;\n");
+    }
+    put(b, "  }\n");
+  } else {
+    put(b, "  if (a->ok) {\n");
+    one(b, (Part){"v", t->of}, -1);
+    put(b, "  } else {\n");
+    one(b, (Part){"e", t->key}, -1);
+    put(b, "  }\n");
+  }
+  (void)otherwise;
+}
+static void one_equal(Buf *b, Part p, int i) {
+  (void)i;
+  if (is_ref(p.t)) put(b, fmt("  if (!(%s)) return 0;\n", equal(p.t, load_in(fmt("a->%s", p.name), p.t), load_in(fmt("b->%s", p.name), p.t), "at")));
+  else put(b, fmt("  if (!(%s)) return 0;\n", equal(p.t, fmt("a->%s", p.name), fmt("b->%s", p.name), "at")));
+}
+static void one_hash(Buf *b, Part p, int i) { (void)i; put(b, fmt("  h = rt_mix(h ^ %s);\n", hashed(p.t, load_in(fmt("a->%s", p.name), p.t), "at"))); }
+static void one_clone(Buf *b, Part p, int i) {
+  char *skip = i >= 0 && i < 64 ? fmt("if (!(skip >> %d & 1)) ", i) : "";
+  if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_ref(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, p.name, helper(H_CLONE, p.t, 0)));
+  else if (core(p.t)->k == T_TEXT) put(b, fmt("  %so->%s = rt_store_text((rt_obj *)o, a->%s);\n", skip, p.name, p.name));
+  else put(b, fmt("  o->%s = a->%s;\n", p.name, p.name));
+}
+static void one_rescue(Buf *b, Part p, int i) {
+  (void)i;
+  if (is_ref(p.t)) put(b, fmt("  %s(rt_rescue(a->%s, (rt_obj *)a, own), own);\n", helper(H_RESCUE, p.t, 0), p.name));
+}
+static char *helper(HKind k, Type *t, Inst *order) {
+  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "rescue", "sum"};
+  t = real(t);
+  int id = 0;
+  while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
+  char *name = fmt("%s%d", names[k], id);
+  if (id < nmade) return name;
+  Helper h = {k, t};
+  ADD(made, nmade, h);
+  Buf b = {0};
+  char *c = ctype(t), *head = 0, *E = t->k == T_LIST ? stype(t->of) : 0;
+  int m = t->k == T_MAP || t->k == T_SET ? place_of(&maps, &nmaps, t) : 0;
+  Type *key = t->k == T_MAP ? t->key : t->of;
+  switch (k) {
+  case H_NAME: /* the case an enum is in, as text */
+    head = fmt("static void %s(i64 a)", name);
+    put(&b, "  switch (a) {\n");
+    for (int i = 0; i < t->def->nfields; i++) put(&b, fmt("  case %lldll: sb_put(\"%s\", %d); return;\n", (long long)t->def->fields[i].where->v, t->def->fields[i].name, (int)strlen(t->def->fields[i].name)));
+    put(&b, "  }\n  sb_int(a, 0, 0);\n");
+    break;
+  case H_EQUAL:
+    head = fmt("static _Bool %s(%s a, %s b, const char *at)", name, c, c);
+    put(&b, "  if (a == b) return 1;\n  if (!a || !b) return 0;\n");
+    if (t->k == T_LIST) {
+      put(&b, "  if (a->n != b->n) return 0;\n  for (i64 i = 0; i < (i64)a->n; i++) {\n");
+      put(&b, fmt("    %s x = %s, y = %s;\n", strchr(ctype(t->of), '*') ? "void *" : ctype(t->of), load_in(fmt("((%s *)a->p)[i]", E), t->of), "0"));
+      b.n -= strlen(", y = 0;\n");
+      b.p[b.n] = 0;
+      put(&b, ";\n");
+      put(&b, fmt("    %s y = %s;\n", strchr(ctype(t->of), '*') ? "void *" : ctype(t->of), load_in(fmt("((%s *)b->p)[i]", E), t->of)));
+      put(&b, fmt("    if (!(%s)) return 0;\n  }\n  return 1;\n", equal(t->of, "x", "y", "at")));
+    } else if (t->k == T_MAP || t->k == T_SET) {
+      put(&b, fmt("  if (a->live != b->live) return 0;\n  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n", m, m));
+      put(&b, fmt("    i64 j = %s(b, %s, x->h, at);\n    if (j < 0) return 0;\n", helper(H_FIND, t, 0), load_in("x->k", key)));
+      if (t->k == T_MAP) {
+        char *vt = strchr(ctype(t->of), '*') ? "void *" : ctype(t->of);
+        put(&b, fmt("    %s v = %s; %s w = %s;\n", vt, load_in("x->v", t->of), vt, load_in(fmt("((struct M%d *)b->e->p)[j].v", m), t->of)));
+        put(&b, fmt("    if (!(%s)) return 0;\n", equal(t->of, "v", "w", "at")));
+      }
+      put(&b, "  }\n  return 1;\n");
+    } else {
+      if (t->k == T_ENUM) put(&b, "  if (a->tag != b->tag) return 0;\n");
+      if (t->k == T_RESULT) put(&b, "  if (a->ok != b->ok) return 0;\n");
+      each_part(&b, t, one_equal, 0);
+      put(&b, "  return 1;\n");
+    }
+    break;
+  case H_HASH:
+    head = fmt("static u64 %s(%s a, const char *at)", name, c);
+    put(&b, "  if (!a) return 7;\n");
+    if (t->k == T_LIST) put(&b, fmt("  u64 h = (u64)a->n;\n  for (i64 i = 0; i < (i64)a->n; i++) h = rt_mix(h ^ %s);\n  return h;\n", hashed(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of), "at")));
+    else if (t->k == T_MAP || t->k == T_SET) { /* the order of the entries does not count */
+      put(&b, fmt("  u64 h = a->live;\n  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (x->h) h += rt_mix(%s", m, m, hashed(key, load_in("x->k", key), "at")));
+      if (t->k == T_MAP) put(&b, fmt(" ^ rt_mix(%s)", hashed(t->of, load_in("x->v", t->of), "at")));
+      put(&b, ");\n  }\n  return rt_mix(h);\n");
+    } else {
+      put(&b, t->k == T_ENUM ? "  u64 h = rt_mix((u64)a->tag);\n" : "  u64 h = 11;\n");
+      each_part(&b, t, one_hash, 0);
+      put(&b, "  return h;\n");
+    }
+    break;
+  case H_CLONE: /* skip: fields that get another value anyway */
+    head = fmt("static %s %s(%s a, rt_copies *c, u64 skip)", c, name, c);
+    if (t->k == T_LIST) {
+      put(&b, "  rt_list *o = rt_list_new();\n  rt_copied(c, a, o);\n");
+      if (is_ref(t->of) || core(t->of)->k == T_TEXT) {
+        put(&b, fmt("  if (a->n) rt_grow(o, sizeof(%s), (u64)a->n);\n  for (i64 i = 0; i < (i64)a->n; i++) {\n", E));
+        put(&b, is_ref(t->of) ? fmt("    ref r = rt_clone_ref(c, a, o, ((ref *)a->p)[i], (rt_cloner *)%s);\n    RT_ADD(ref, o, r);\n", helper(H_CLONE, t->of, 0)) : "    str r = rt_store_text((rt_obj *)o, ((str *)a->p)[i]);\n    RT_ADD(str, o, r);\n");
+        put(&b, "  }\n");
+      } else put(&b, fmt("  rt_fill(o, a->p, sizeof(%s), (i64)a->n);\n", E));
+      put(&b, "  return o;\n");
+    } else if (t->k == T_MAP || t->k == T_SET) {
+      put(&b, fmt("  rt_map *o = rt_map_copy(a, sizeof(struct M%d));\n  rt_copied(c, a, o);\n", m));
+      bool k_ref = is_ref(key), v_ref = t->k == T_MAP && is_ref(t->of), k_text = core(key)->k == T_TEXT, v_text = t->k == T_MAP && core(t->of)->k == T_TEXT;
+      if (k_ref || v_ref || k_text || v_text) {
+        put(&b, fmt("  for (i64 i = 0; i < (i64)o->e->n; i++) {\n    struct M%d *x = &((struct M%d *)o->e->p)[i];\n    if (!x->h) continue;\n", m, m));
+        if (k_ref) put(&b, fmt("    x->k = rt_clone_ref(c, a, o, x->k, (rt_cloner *)%s);\n", helper(H_CLONE, key, 0)));
+        if (k_text) put(&b, "    x->k = rt_store_text((rt_obj *)o, x->k);\n");
+        if (v_ref) put(&b, fmt("    x->v = rt_clone_ref(c, a, o, x->v, (rt_cloner *)%s);\n", helper(H_CLONE, t->of, 0)));
+        if (v_text) put(&b, "    x->v = rt_store_text((rt_obj *)o, x->v);\n");
+        put(&b, "  }\n");
+      }
+      put(&b, "  return o;\n");
+    } else {
+      put(&b, fmt("  %s o = rt_new(sizeof *o);\n  o->h.kind = a->h.kind;\n  rt_copied(c, a, o);\n", c));
+      if (t->k == T_ENUM) put(&b, "  o->tag = a->tag;\n");
+      if (t->k == T_RESULT) put(&b, "  o->ok = a->ok;\n");
+      each_part(&b, t, one_clone, 0);
+      put(&b, "  return o;\n");
+    }
+    break;
+  case H_RESCUE: /* a result leaves a function: what it still points to in the ending blocks goes with it */
+    head = fmt("static void %s(%s a, rt_obj *own)", name, c);
+    put(&b, "  if (!a) return;\n");
+    if (t->k == T_LIST) { if (is_ref(t->of)) put(&b, fmt("  for (i64 i = 0; i < (i64)a->n; i++) %s(rt_rescue(((ref *)a->p)[i], (rt_obj *)a, own), own);\n", helper(H_RESCUE, t->of, 0))); }
+    else if (t->k == T_MAP || t->k == T_SET) {
+      if (is_ref(key) || (t->k == T_MAP && is_ref(t->of))) {
+        put(&b, fmt("  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n", m, m));
+        if (is_ref(key)) put(&b, fmt("    %s(rt_rescue(x->k, (rt_obj *)a, own), own);\n", helper(H_RESCUE, key, 0)));
+        if (t->k == T_MAP && is_ref(t->of)) put(&b, fmt("    %s(rt_rescue(x->v, (rt_obj *)a, own), own);\n", helper(H_RESCUE, t->of, 0)));
+        put(&b, "  }\n");
+      }
+    } else each_part(&b, t, one_rescue, 0);
+    break;
+  case H_SORT: case H_RANK: { /* stable: runs of 16 by insertion, then merging. H_RANK sorts the numbers of the elements */
+    bool rank = k == H_RANK;
+    char *x = rank ? load_in(fmt("((%s *)l->p)[x]", E), t->of) : load_in("x", t->of), *y = rank ? load_in(fmt("((%s *)l->p)[y]", E), t->of) : load_in("y", t->of), *S = rank ? "i64" : E;
+    put(&protos, fmt("static _Bool %s_after(rt_list *l, %s x, %s y, const char *at);\n", name, S, S));
+    put(&helpers, fmt("static inline _Bool %s_after(rt_list *l, %s x, %s y, const char *at) { return %s; }\n", name, S, S, order || core(t->of)->k == T_TEXT ? fmt("%s == 2", ordered(t->of, x, y, order, "at")) : fmt("%s > %s", x, y)));
+    head = rank ? fmt("static rt_list *%s(rt_list *l, const char *at)", name) : fmt("static void %s(rt_list *l, const char *at)", name);
+    put(&b, fmt("  i64 n = (i64)l->n;\n  %s *a = rt_raw((u64)n * 2 * sizeof(%s)), *s = a, *d = a + n;\n", S, S));
+    put(&b, rank ? "  for (i64 i = 0; i < n; i++) a[i] = i;\n" : fmt("  for (i64 i = 0; i < n; i++) a[i] = ((%s *)l->p)[i];\n", S));
+    put(&b, fmt("  for (i64 f = 0; f < n; f += 16) for (i64 i = f + 1; i < n && i < f + 16; i++) {\n    %s x = s[i];\n    i64 j = i;\n    for (; j > f && %s_after(l, s[j - 1], x, at); j--) s[j] = s[j - 1];\n    s[j] = x;\n  }\n", S, name));
+    put(&b, fmt("  for (i64 w = 16; w < n; w *= 2) {\n    for (i64 f = 0; f < n; f += 2 * w) {\n      i64 i = f, m = f + w < n ? f + w : n, j = m, e = f + 2 * w < n ? f + 2 * w : n, o = f;\n      if (m == e || !%s_after(l, s[m - 1], s[m], at)) { for (; i < e; i++) d[i] = s[i]; continue; }\n      while (i < m && j < e) d[o++] = %s_after(l, s[i], s[j], at) ? s[j++] : s[i++];\n      while (i < m) d[o++] = s[i++];\n      while (j < e) d[o++] = s[j++];\n    }\n    %s *t = s; s = d; d = t;\n  }\n", name, name, S));
+    put(&b, "  if ((i64)l->n != n) rt_stop(at, \"the list changed while it was being sorted\");\n");
+    if (rank) put(&b, "  rt_list *r = rt_list_new();\n  rt_fill(r, (char *)s, sizeof(i64), n);\n");
+    else put(&b, fmt("  for (i64 i = 0; i < n; i++) ((%s *)l->p)[i] = s[i];\n", S));
+    put(&b, "  rt_raw_end(a);\n");
+    if (rank) put(&b, "  return r;\n");
+    break;
+  }
+  case H_FIND:
+    head = fmt("static i64 %s(rt_map *m, %s k, u32 h, const char *at)", name, ctype(key));
+    put(&b, fmt("  u64 n = (u64)m->x->n;\n  if (!n) return -1;\n  any64 *x = (any64 *)m->x->p;\n  for (u64 i = h & (n - 1); x[i]; i = (i + 1) & (n - 1)) if ((u32)x[i] == h) {\n    i64 j = (i64)(x[i] >> 32) - 1;\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n    if (e->h) { %s q = %s; if (%s) return j; }\n  }\n  return -1;\n",
+                m, m, ctype(key), load_in("e->k", key), core(key)->k == T_FLOAT ? "k == q || (k != k && q != q)" : equal(key, "k", "q", "at")));
+    break;
+  case H_PUT: /* gives the entry for the key, new or old */
+    head = fmt("static struct M%d *%s(rt_obj *block, rt_map *m, %s k, const char *at)", m, name, ctype(key));
+    put(&b, fmt("  u32 h = rt_short(%s);\n  i64 j = %s(m, k, h, at);\n  if (j < 0) {\n    j = rt_map_room(m, sizeof(struct M%d), h);\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n", hashed(key, "k", "at"), helper(H_FIND, t, 0), m, m, m));
+    put(&b, is_ref(key) ? "    ref r = rt_store(block, (rt_obj *)m, k);\n    e->k = r;\n" : core(key)->k == T_TEXT ? "    e->k = rt_store_text((rt_obj *)m, k);\n" : "    e->k = k;\n");
+    put(&b, fmt("    e->h = h;\n    m->live++;\n  }\n  return &((struct M%d *)m->e->p)[j];\n", m));
+    break;
+  default: break;
+  }
+  put(&protos, fmt("%s;\n", head));
+  put(&helpers, fmt("%s {\n%s}\n", head, b.p ? b.p : ""));
+  return name;
+}
+
+/* ---------- write ---------- */
+static void line(const char *f, ...);
+static char *temp(Type *t, const char *v);
+static char *next_temp(void);
+static char *gen(Node *n);
+static char *gen_new(Node *n);
+static char *as(Node *n, Type *want);
+static char *as_new(Node *n, Type *want);
+static char *convert(char *v, Type *from, Type *to, Node *n);
+static char *object(Node *n);
+static char *stored(char *v, Type *t, const char *owner, bool building);
+static char *loaded(char *place, Type *t, char *at);
+static char *owner_block(void);
+static char *where(Node *n);
+static bool clean(Node *n);
+static bool calls(Node *n);
+static char *hold(char *v, Type *t, bool more);
+static void held(char *v, Type *t, bool more, Node *n);
+static void ending(void);
+static char *empty(Type *t);
+static Inst *order_of(Node *n) { /* the compare that needs_order found */
+  Node *c = n->b && n->b->k == N_SOME ? n->b->a : n->b;
+  if (!c) return 0;
+  c->inst = registered(c->inst);
+  if (c->inst->d->ends) ending();
+  return c->inst;
+}
+/* an element leaves its container: text is copied out, an object that belonged to it gets no parent, so the block takes it */
+static char *taken(char *from, Type *t, char *owner, Node *n) {
+  if (core(t)->k == T_TEXT) { ending(); char *v = temp(t, fmt("rt_text_out(%s)", from)); line("rt_drop_text(%s);", from); return v; }
+  if (is_ref(t)) { ending(); return temp(t, fmt("rt_take((rt_obj *)%s, rt_load(%s, %s))", owner, from, where(n))); }
+  return temp(wide(t), from);
+}
+static char *gen_built(Node *n) {
+  Built b = library[n->v - 1].b;
+  const char *text = library[n->v - 1].c;
+  char *v[4] = {0};
+  bool later[4] = {0};
+  for (int i = n->n - 1; i > 0 && i < 4; i--) later[i - 1] = later[i] || calls(n->kids[i]);
+  if (b == B_SIGN || b == B_ABS || b == B_MIN || b == B_MAX || b == B_POWER || b == B_BITS2 || b == B_BITSNOT) {
+    const char *in = b == B_SIGN ? strchr(library[n->v - 1].sign, ':') + 1 : 0;
+    Type *w[4];
+    for (int i = 0; i < n->n; i++) {
+      w[i] = in ? (is_ref(n->kids[i]->t) ? n->kids[i]->t : sign_type(in[i], false)) : i && b == B_POWER ? &t_int : n->t;
+      v[i] = hold(in && is_ref(w[i]) ? object(n->kids[i]) : temp(w[i], as(n->kids[i], w[i])), w[i], later[i]);
+    }
+    for (int i = 0; i < n->n; i++) held(v[i], w[i], later[i], n);
+    if (b == B_ABS) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("__builtin_fabs(%s)", v[0]) : fmt("%s < 0 ? (i64)(0 - (u64)%s) : %s", v[0], v[0], v[0]));
+    if (b == B_MIN) return temp(n->t, fmt("%s < %s ? %s : %s", v[1], v[0], v[1], v[0]));
+    if (b == B_MAX) return temp(n->t, fmt("%s > %s ? %s : %s", v[1], v[0], v[1], v[0]));
+    if (b == B_POWER) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("rt_fpow(%s, %s)", v[0], v[1]) : fmt("rt_ipow(%s, %s, %s)", v[0], v[1], where(n)));
+    Buf c = {0};
+    for (const char *s = text; *s; s++) {
+      if (*s == '$') put(&c, v[*++s - '1']);
+      else if (*s == '@') put(&c, where(n));
+      else put(&c, (char[]){*s, 0});
+    }
+    if (real(n->t)->k == T_NONE) { line("%s;", c.p); return ""; }
+    return temp(n->t, c.p);
+  }
+  Type *t = core(n->kids[0]->t);
+  if (b == B_CLONE) {
+    if (!is_ref(t)) return gen(n->kids[0]);
+    char *o = temp(t, gen(n->kids[0])), *skip = "0";
+    uint64_t bits = 0;
+    char **x = need(sizeof *x * (size_t)n->n);
+    for (int i = 1; i < n->n; i++) {
+      int f = (int)(field_of(t->def, n->names[i]) - t->def->fields);
+      if (f < 64) bits |= 1ull << f;
+      x[i] = temp(t->def->fields[f].t, as_new(n->kids[i], t->def->fields[f].t));
+    }
+    if (bits) skip = fmt("%lluull", (unsigned long long)bits);
+    char *r = temp(t, fmt("rt_clone(%s, (rt_cloner *)%s, %s)", o, helper(H_CLONE, t, 0), skip));
+    if (n->n > 1) line("rt_some(%s, %s);", r, where(n));
+    for (int i = 1; i < n->n; i++) { Type *ft = field_of(t->def, n->names[i])->t; line("%s->f_%s = %s;", r, n->names[i], stored(x[i], ft, r, clean(n->kids[i]))); }
+    return r;
+  }
+  if (b == B_HASH) { char *x = temp(n->kids[0]->t, gen(n->kids[0])); return temp(n->t, hashed(n->kids[0]->t, x, where(n))); }
+  if (b == B_COMPARE) {
+    Inst *order = order_of(n);
+    Type *w0 = order ? order->pt[0] : t, *w1 = order ? order->pt[1] : w0;
+    if (!order && (core(n->kids[1]->t)->k == T_FLOAT || t->k == T_FLOAT)) w0 = w1 = &t_float;
+    char *x = hold(temp(w0, as(n->kids[0], w0)), w0, later[0]), *y = temp(w1, as(n->kids[1], w1));
+    held(x, w0, later[0], n);
+    char *r = ordered(t, x, y, order, where(n));
+    return temp(n->t, order ? convert(r, order->rt, n->t, n) : r);
+  }
+  if (b == B_TEXT) return temp(n->t, fmt("rt_%s(%s)", real(n->t)->k == T_MAYBE ? "utf8" : "from_chars", object(n->kids[0])));
+  if (b == B_LENGTH) return t->k == T_TEXT ? fmt("%s.n", temp(t, gen(n->kids[0]))) : temp(&t_int, fmt(t->k == T_LIST ? "(i64)%s->n" : "(i64)%s->live", object(n->kids[0])));
+  char *l = 0, *at = where(n);
+  if (t->k == T_LIST) {
+    Type *of = real(t->of);
+    char *E = stype(of);
+    /* the values first, then the list: a value may come from a function that changes the list */
+    if (b == B_PUSH || b == B_INSERT) {
+      Node *x = n->kids[n->n - 1];
+      char *i = b == B_INSERT ? temp(&t_int, gen(n->kids[1])) : 0;
+      if (!later[0]) l = object(n->kids[0]);
+      char *a = temp(of, as_new(x, of));
+      if (!l) l = object(n->kids[0]);
+      if (i) line("rt_gap(%s, sizeof(%s), %s, %s);", l, E, i, at);
+      char *s = stored(a, of, l, clean(x)), *k = next_temp();
+      line("%s %s = %s;", E, k, s);
+      if (i) line("((%s *)%s->p)[%s] = %s;", E, l, i, k);
+      else line("RT_ADD(%s, %s, %s);", E, l, k);
+      return "";
+    }
+    if (b == B_REMOVE) v[1] = temp(&t_int, gen(n->kids[1]));
+    if (b == B_ARRANGE) v[1] = object(n->kids[1]);
+    l = object(n->kids[0]);
+    switch (b) {
+    case B_POP: {
+      char *r = temp(n->t, empty(n->t)), *e = fmt("((%s *)%s->p)[(i64)%s->n]", E, l, l);
+      line("if (%s->n) {", l);
+      line("%s->n = (char *)((u64)%s->n - 1);", l, l);
+      line("%s = %s;", r, convert(taken(e, of, l, n), wide(of), n->t, n));
+      line("}");
+      return r;
+    }
+    case B_REMOVE: {
+      line("rt_at(%s, %s, %s);", l, v[1], at);
+      char *r = taken(fmt("((%s *)%s->p)[%s]", E, l, v[1]), of, l, n);
+      line("rt_close(%s, sizeof(%s), %s);", l, E, v[1]);
+      return r;
+    }
+    case B_REVERSE: line("for (i64 i = 0, j = (i64)%s->n - 1; i < j; i++, j--) { %s x = ((%s *)%s->p)[i]; ((%s *)%s->p)[i] = ((%s *)%s->p)[j]; ((%s *)%s->p)[j] = x; }", l, E, E, l, E, l, E, l, E, l); return "";
+    case B_SORT: case B_ORDER: {
+      Inst *o = order_of(n);
+      char *f = helper(b == B_SORT ? H_SORT : H_RANK, t, o);
+      if (b == B_ORDER) return temp(n->t, fmt("%s(%s, %s)", f, l, at));
+      line("%s(%s, %s);", f, l, at);
+      return "";
+    }
+    case B_ARRANGE: line("rt_arrange(%s, sizeof(%s), %s, %s);", l, E, v[1], at); return "";
+    default: { /* B_SUM */
+      char *r = temp(n->t, "0");
+      bool whole = real(n->t)->k == T_INT;
+      line("for (i64 i = 0; i < (i64)%s->n; i++) %s = %s(%s%s + %s((%s *)%s->p)[i]);", l, r, whole ? fmt("(%s)", ctype(n->t)) : "", whole ? "(u64)" : "", r, whole ? "(u64)" : "", E, l);
+      return r;
+    }
+    }
+  }
+  /* Map and Set */
+  Type *key = t->k == T_MAP ? t->key : t->of;
+  int m = place_of(&maps, &nmaps, t);
+  bool adds = b == B_PUT || b == B_ADD;
+  if (!later[0]) l = object(n->kids[0]);
+  char *k = hold(temp(key, adds ? as_new(n->kids[1], key) : as(n->kids[1], key)), key, later[1]);
+  char *x = b == B_PUT ? temp(t->of, as_new(n->kids[2], t->of)) : 0;
+  held(k, key, later[1], n);
+  if (!l) l = object(n->kids[0]);
+  if (adds) {
+    char *e = next_temp();
+    if (is_ref(key)) line("rt_own(%s, %s);", owner_block(), k);
+    line("struct M%d *%s = %s(%s, %s, %s, %s);", m, e, helper(H_PUT, t, 0), is_ref(key) ? owner_block() : "0", l, k, at);
+    if (b == B_ADD) return "";
+    if (core(t->of)->k == T_TEXT) {
+      ending();
+      line("{ str old = %s->v; %s->v = %s; rt_drop_text(old); }", e, e, stored(x, t->of, l, true));
+    } else line("{ %s now = %s; %s->v = now; }", stype(t->of), stored(x, t->of, l, clean(n->kids[2])), e);
+    return "";
+  }
+  char *j = temp(&t_int, fmt("%s->live ? %s(%s, %s, rt_short(%s), %s) : -1", l, helper(H_FIND, t, 0), l, k, hashed(key, k, at), at));
+  if (b == B_HAS) return temp(&t_bool, fmt("%s >= 0", j));
+  char *e = fmt("((struct M%d *)%s->e->p)[%s]", m, l, j), *r = t->k == T_MAP ? temp(n->t, empty(n->t)) : "";
+  line("if (%s >= 0) {", j);
+  if (b == B_GET) line("%s = %s;", r, convert(temp(wide(t->of), loaded(fmt("%s.v", e), t->of, at)), wide(t->of), n->t, n));
+  else {
+    if (t->k == T_MAP) line("%s = %s;", r, convert(taken(fmt("%s.v", e), t->of, l, n), wide(t->of), n->t, n));
+    if (core(key)->k == T_TEXT) { ending(); line("rt_drop_text(%s.k);", e); }
+    line("%s.h = 0;", e);
+    line("%s->live--;", l);
+  }
+  line("}");
+  return r;
+}

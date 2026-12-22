@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.22. The first compiler builds and runs part of the language on Windows: functions, structs and their copies, enums without data, lists, text and tests. There is no release yet.
+> **Status: in development.** The specification is at 0.0.23. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, lists, text and tests. The standard library is being built. There is no release yet, but you can [build it yourself](#build).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
@@ -29,9 +29,24 @@ int main() {
 - **The whole language is two tables**, about 3,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
 - **High-level surface, low-level inside.** Memory layout, freeing and checks are the compiler's work and never appear in the code.
 - **Template effect without templates.** Copy a struct, change a field, and the original's functions work on the copy: `struct SpecificCache from Cache{SpecificData data;}`.
+- **Nothing hidden.** No decorators, no attributes, no operator tricks. What a line does can be read in that line.
 - **No backward compatibility.** The tables describe the current version only.
 
 Performance on a level with C++ is the design goal. Fractal compiles to C, and clang makes the program.
+
+## Build
+
+You need [LLVM](https://github.com/llvm/llvm-project/releases) with clang and lld, version 19 or newer (tested with 23.1.7): installed, or put into `.toolchain/llvm` in this folder.
+
+```
+git clone https://github.com/ddukbaek2/fractal
+cd fractal
+sh build.sh
+bin/fractal run examples/hello
+sh tests/run.sh
+```
+
+On Windows run the `sh` lines in Git Bash. Windows is tested. Mac and Linux are written for but not tested yet.
 
 ## Specification
 

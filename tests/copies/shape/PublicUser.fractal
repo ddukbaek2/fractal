@@ -1,0 +1,4 @@
+struct PublicUser{
+string name;
+int age;
+}

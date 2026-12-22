@@ -1,0 +1,6 @@
+struct Winged{
+int wings;
+string show(){
+return $"wings {this.wings}";
+}
+}

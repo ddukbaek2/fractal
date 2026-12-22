@@ -1,5 +1,0 @@
-int length(Enemy enemy){
-return enemy.hp*100;
-}
-test length(Boss(hp:2,phase:1))==200;
-test string.length("abc")==3&&list.length([1,2])==2;

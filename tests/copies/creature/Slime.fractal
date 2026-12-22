@@ -1,0 +1,26 @@
+struct Slime from Enemy{
+enum State from Enemy.State{
+Split(int parts),-Run
+}
+-stronger;
+void hit(int damage){
+this.hp=this.hp-damage;
+this.state=Split(parts:damage);
+}
+string show(){
+match(this.state){
+Split(parts){
+return $"split {parts}";
+}
+State.Idle{
+return "idle";
+}
+}
+}
+test{
+slime=Slime(name:"s",hp:9,state:State.Idle);
+before=slime.show();
+slime.hit_twice(2);
+before=="idle"&&slime.show()=="split 2"&&slime.hp==5;
+}
+}

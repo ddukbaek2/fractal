@@ -1,0 +1,49 @@
+struct Order{
+enum State{
+New,Paid(int amount),Sent
+}
+struct Line{
+string item;
+int count;
+int price;
+int total(){
+return this.count*this.price;
+}
+}
+int LIMIT=3;
+Line[]lines;
+State state;
+int total(){
+sum=0;
+for(line in this.lines){
+sum=sum+line.total();
+}
+return sum;
+}
+test Order(lines:[Line(item:"pen",count:2,price:5),Line(item:"cup",count:1,price:7)]).total()==17;
+bool full(){
+return this.lines.length()>=LIMIT;
+}
+void pay(int amount where it>0){
+this.state=Paid(amount:amount);
+}
+string label(){
+match(this.state){
+State.New{
+return "new";
+}
+Paid(amount){
+return $"paid {amount}";
+}
+State.Sent{
+return "sent";
+}
+}
+}
+test{
+order=Order(lines:[],state:State.New);
+before=order.label();
+order.pay(4);
+before=="new"&&order.label()=="paid 4";
+}
+}

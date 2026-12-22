@@ -1,0 +1,15 @@
+enum Mood{
+Good,Bad=5,Worse;
+string word(){
+match(this){
+Mood.Good{
+return "good";
+}
+_{
+return $"{this}!";
+}
+}
+}
+test Mood.Good.word()=="good"&&Mood.Worse.word()=="Worse!";
+int LAST=6;
+}

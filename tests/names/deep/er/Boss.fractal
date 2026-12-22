@@ -1,3 +1,0 @@
-struct Boss from Enemy{
-int phase;
-}

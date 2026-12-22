@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.22
+# Fractal keyword table 0.0.23
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -9,41 +9,55 @@ Memory layout, checks, freeing and number widths in registers are the compiler's
 F1 blocks are { }. every statement, field and constant ends with ;  spaces and line ends mean nothing. no comments
 F2 write it packed: no indentation, a space only between two words, a new line after each ; { }
    if(boss.hp>80){
-   hit(boss,10);
+   boss.hit(10);
    }
    fractal show prints it indented for people. fractal pack turns any layout into this one
 F3 the type comes first: int hp  Enemy boss  string[] names. only for fields, parameters, results and constants
    a variable has no type in front: x=5;
-F4 name:value  gives a value when building a struct
+F4 name:value  gives a value when building or cloning
 F5 types start with a capital letter, functions and variables are snake_case, constants are UPPER_CASE. never abbreviate
 
 ## Files and codespaces
-C1 one definition per file. path = name, exact case: shop/order/total.fractal, shop/order/MAX_ITEMS.fractal
-C2 every struct and enum has its own codespace folder in snake_case: config/config_error/ConfigError.fractal
-   its functions live beside it: shape/square/area.fractal. other functions live in the codespace that uses them
+C1 one definition per file, with everything that belongs to it inside. path = name, exact case: shop/Order.fractal, shop/total.fractal, shop/MAX_ITEMS.fractal
+C2 a folder is a codespace. a struct or enum is one too: what is written in it belongs to it
 C3 program entry: main.fractal in the project root: int main(){...}  (exit code)
 C4 [c] first line: use a.b.C,x.y.D;  (dependencies outside std)
 
 ## Definitions
-D1 R name(T p,U q){...}           no result: void name(T p){...}
-D2 R name(T p);                   without a body: a requirement. its codespace is a recipe
-D3 struct Name{T a;U b;}
-D4 struct Name from A,B{...}      a copy. a new name adds a field, a known name changes it, -name; removes it
-   every function of A and B works on Name; calls inside them find Name's own functions first
-   to replace one, write it with Name as its first parameter. a function that does not fit = build error where it is called
-D5 struct Name from int where it>=0{}   a copy with a condition. `it` = the value
-D6 enum Name{Idle,Run=2,Circle(float radius)}   enum Name:u32{...}  fixed number type, for foreign code
-D7 T NAME=value;                  compile-time constant
-D8 public                           before a definition: exported to other projects. default: whole project
-D9 R(A,B)                         the type of a function in a variable or parameter: int(Enemy) key. value = name of a defined function
-   no lambdas, no nested functions, no captures
+D1 struct Name{T a;U b;}          fields first, then what belongs to it: functions, enums, structs, constants
+   struct Enemy{
+   enum State{Idle,Run}
+   int hp;
+   State state;
+   void hit(int damage){
+   this.hp=this.hp-damage;
+   }
+   }
+D2 R name(T p,U q){...}           a function. no result: void name(T p){...}
+   what an object does is written in its struct and called on the object: enemy.hit(10). never pass the object as a parameter
+   a function without an object stands in its own file: main, calculations, work on several objects
+D3 this                           the object, inside its own functions. always this.hp, this.hit(5): a bare name is a parameter or variable
+D4 struct Boss from Enemy{...}    a copy: fields, functions, inner types, everything. from A,B: a copy of both
+   a new name adds, a known name replaces, -name; removes. in an enum: ,-Case
+   the functions that came along work on Boss and call Boss's own ones
+   base.hit(10)  the function as the original has it.  base.Enemy.hit(10)  when two originals have it
+   a Boss, or Boss[], goes where a function asks for Enemy, or Enemy[]
+D5 R name(T p);                   without a body in a struct: every copy has to write it
+D6 enum Name{Idle,Run=2,Circle(float radius)}   with functions: enum Name{Idle,Run;string label(){...}}
+   enum Name from A{New,-Old}   enum Name:u32{...}  fixed number type, for foreign code
+D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMIT
+D8 T NAME=value;                  constant. fields have no value here
+D9 struct Name from int where it>=0{}   a copy with a condition. `it` = the value
+D10 R(A,B)                        the type of a function in a variable or parameter: int(Enemy) key. value = name of a function: Enemy.power
+   no lambdas, no functions inside functions, no captures, no decorators or attributes
+D11 public                        before a definition: exported to other projects. default: whole project
 
 ## Variables (the same for every type, numbers included)
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
    if branches leave x with different structures, x cannot be used until assigned again
    a variable ends with the block it was first assigned in
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
-A3 b=clone(a);  a separate one, with everything a owns
+A3 b=a.clone();  a separate one, with everything a owns.  b=a.clone(hp:50);  with another value in hp
 A4 x=null;  no value, type stays. any variable, field or element can be null. a field left out when building is null
 A5 destroy(x);  ends the object and the variable x. destroy(a.f); leaves null in a.f
 A6 x.f=v; xs[i]=v;  change in place. no += or ++: x=x+1;. fields and parameters keep their declared type
@@ -69,7 +83,8 @@ S6 test f(args)==value;   or   test{...}  whose last statement is a bool. after 
 ## Wrong access and failure
 E1 index out of range, use of null or of an ended object, integer / 0, a false where: the program stops there
    and reports file and line. certain at build time = build error. never write a check only to avoid this
-E2 where c   after a parameter: T p where it>0. after all: R f(int a,int b)where a<b{...}
+E2 where c   which values the caller may give. only after a parameter: T p where it>0, or after all: R f(int a,int b)where a<b{...}
+   the program stops at the caller. nowhere else: use if
 E3 Result<T,E> = Ok(T) or Err(E)   for the outside world only: files, network, input
 E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as Case   returns Err(Case(e))
 E5 ignoring a Result = build error
@@ -80,7 +95,7 @@ T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. 
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
-V1 Name(f:v,g:w)  builds a struct or case.  Name(..x,f:v)  takes the other fields from x by name
+V1 Name(f:v,g:w)  builds a struct or case.  Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice
@@ -88,12 +103,12 @@ V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 'c', true, false, null
 V5 == !=  compare contents, for every type. every type can be a Map key. floats: IEEE
 
 ## Calls
-L1 f(x,y)  only call form. no methods, no default arguments
-L2 f(x), NAME, Type of the project: found by name anywhere. where it is declared never matters
-   functions may share a name when their first parameters differ: x's type chooses, then its originals
+L1 x.f(y)  a function of x.   f(y)  a function of its own.   no default arguments
+L2 f, NAME, Type of the project: found by name anywhere. where it is declared never matters
    the same name twice = build error that lists them: write the full codespace: geometry.shape.area(s)
-L3 standard library: always with its codespace: list.length(xs)  math.power(x,2)  io.print(s). see std.md
-   so your own names never collide with it. these codespace names are taken: no folder in the project root may use them
+L3 standard library: functions of a value are called on it: xs.push(v) text.split(",") counts.get(word)
+   all others with their codespace: io.print(s) math.power(x,2) file.read(path). see std.md
+   these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
 K1 h=spawn f(x);  coroutine. joined when its block ends.  R join(h)  R[] join_all(hs)
@@ -102,7 +117,7 @@ K3 no locks. two tasks changing one object = build error: clone it or send it
 
 ## System code
 X1 raw{...}   the only place for pointers, foreign calls and atomics
-X2 struct User32 from foreign.Library where it.name=="user32"{}   bodyless functions beside it are its C functions
+X2 struct User32 from foreign.Library where it.name=="user32"{...}   the functions without a body in it are its C functions
 X3 struct Msg from foreign.CStruct{...}   C layout. sized types only, no null in numbers
 X4 a function given to foreign code, directly or in a CStruct, becomes a C function pointer
 X5 Ptr<T>: pointer(x), load(p), store(p, v), null
@@ -116,5 +131,5 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
-void struct enum public from if else match for in while break return try as test where it raw spawn true false null
+void struct enum public from if else match for in while break return try as test where it this base raw spawn true false null
 [c] use

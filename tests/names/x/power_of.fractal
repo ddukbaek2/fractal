@@ -1,3 +1,0 @@
-int power_of(Enemy enemy){
-return enemy.hp;
-}

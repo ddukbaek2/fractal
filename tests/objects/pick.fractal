@@ -9,5 +9,5 @@ return Node(name:"none",v:-1);
 test{
 nodes=[Node(name:$"n{i}",v:i)for i in 0..10];
 pick(nodes,3).name="three";
-nodes[3].name=="three"&&pick(nodes,99).name=="none"&&list.length(nodes)==10;
+nodes[3].name=="three"&&pick(nodes,99).name=="none"&&nodes.length()==10;
 }

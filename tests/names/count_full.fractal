@@ -1,0 +1,15 @@
+int count_full(Order[]orders){
+count=0;
+for(order in orders){
+if(order.full()){
+count=count+1;
+}
+}
+return count;
+}
+test{
+line=Order.Line(item:"a",count:1,price:1);
+count_full([Order(lines:[line,line,line]),Order(lines:[]),shop.order.Order(lines:[line])])==1;
+}
+test Order(lines:[],state:Order.State.Sent).label()=="sent"&&Order(lines:[],state:Order.State.Paid(amount:3)).label()=="paid 3";
+test Order.LIMIT==3;

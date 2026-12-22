@@ -1,0 +1,11 @@
+struct King from Boss{
+void hit(int damage){
+base.hit(damage);
+base.hit(damage);
+}
+test{
+king=King(name:"k",hp:100,state:State.Idle,phase:0);
+king.hit(20);
+king.hp==80&&king.phase==2;
+}
+}

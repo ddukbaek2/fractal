@@ -1,0 +1,108 @@
+=== write x.length()
+int main(){ return list.length([1]); }
+=== string has no function push, but there is list.push
+int main(){ s="a"; s.push("b"); return 0; }
+=== hit belongs to Enemy: write x.hit(...)
+int main(){ hit(Enemy(hp:1)); return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; void hit(){ this.hp=0; } }
+=== hp is a field: write this.hp
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; void hit(){ hp=0; } }
+=== hp is a field: write this.hp
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; int get(){ return hp; } }
+=== heal belongs to Enemy: write this.heal(...)
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; void heal(){ this.hp=9; } void hit(){ heal(); } }
+=== show does not belong to Enemy: write show(...)
+int main(){ Enemy(hp:1).show(); return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- show.fractal
+void show(Enemy enemy){ io.print("x"); }
+=== a function is not a copy by itself
+int main(){ return 0; }
+--- a.fractal
+int a(int x) from b{ return 1; }
+=== speed is not in the original
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; }
+--- Boss.fractal
+struct Boss from Enemy{ -speed; }
+=== hit comes from two originals: write it here, or remove it with -hit;
+int main(){ C(a:1,b:1).hit(); return 0; }
+--- A.fractal
+struct A{ int a; void hit(){ this.a=1; } }
+--- B.fractal
+struct B{ int b; void hit(){ this.b=1; } }
+--- C.fractal
+struct C from A,B{}
+=== write base.B.hit(...)
+int main(){ return 0; }
+--- A.fractal
+struct A{ int a; void hit(){ this.a=1; } }
+--- B.fractal
+struct B{ int b; void hit(){ this.b=1; } }
+--- C.fractal
+struct C from A,B{ void hit(){ base.hit(); } }
+=== base.hit(...) is for a struct or enum made with from
+int main(){ return 0; }
+--- A.fractal
+struct A{ int a; void hit(){ base.hit(); } }
+=== State belongs to Enemy: write Enemy.State
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ enum State{Idle,Run} State state; }
+--- f.fractal
+int f(State state){ return 1; }
+=== area has no body: write it in Shape
+int main(){ return f(Shape(name:"x")); }
+--- Shape.fractal
+struct Shape{ string name; int area(); }
+--- f.fractal
+int f(Shape shape){ return shape.area(); }
+=== a field has no value here: give it when the object is made: Enemy(hp:value)
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp=5; }
+=== where stands only after a parameter
+int main(){ x=5; if(x where x>1){ return 1; } return 0; }
+=== where stands only after a parameter
+int main(){ x=5 where x>1; return 0; }
+=== MAX is defined in 2 places: write a.MAX or b.MAX
+int main(){ return MAX; }
+--- a/MAX.fractal
+int MAX=1;
+--- b/MAX.fractal
+int MAX=1;
+=== the file is named Boss but defines Enemy
+int main(){ return 0; }
+--- Boss.fractal
+struct Enemy{ int hp; }
+=== one file holds one definition
+int main(){ return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; } struct Other{ int x; }
+=== this is only used inside a struct or enum
+int main(){ return this.x; }
+=== main.fractal:1: stopped: a where of half is false
+int main(){ return half(-2); }
+--- half.fractal
+int half(int x where it>=0){ return x/2; }
+=== stopped: index out of range
+int main(){ xs=[1,2]; i=5; return xs[i]; }
+=== stopped: used null
+int main(){ e=Enemy(hp:1); return e.next.hp; }
+--- Enemy.fractal
+struct Enemy{ Enemy next; int hp; }
+=== stopped: integer divided by zero
+int main(){ zero=0; return 5/zero; }
+=== stopped: too many nested calls
+int main(){ return down(1); }
+--- down.fractal
+int down(int x){ return down(x+1)+1; }

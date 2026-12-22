@@ -1,3 +1,0 @@
-int power_of(Boss boss){
-return boss.hp*boss.phase;
-}

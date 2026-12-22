@@ -1,0 +1,10 @@
+struct Shape{
+float area();
+string name;
+string describe(){
+return $"{this.name} {this.area():F2}";
+}
+bool larger(Shape other){
+return this.area()>other.area();
+}
+}

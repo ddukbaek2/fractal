@@ -1,0 +1,11 @@
+int pick(x.Limit limit){
+match(limit){
+x.Limit.High{
+return x.MAX;
+}
+x.Limit.Low{
+return y.MAX;
+}
+}
+}
+test pick(x.Limit.High)==5&&pick(x.Limit.Low)==7;

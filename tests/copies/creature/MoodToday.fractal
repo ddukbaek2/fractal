@@ -1,0 +1,3 @@
+enum MoodToday from Mood{
+Awful,-Bad
+}

@@ -1,0 +1,8 @@
+struct Circle from Shape{
+float radius;
+float area(){
+return 3.0*this.radius*this.radius;
+}
+test Circle(name:"circle",radius:2.0).describe()=="circle 12.00";
+test Circle(name:"a",radius:2.0).larger(Circle(name:"b",radius:1.0));
+}

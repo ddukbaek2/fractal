@@ -1,0 +1,4 @@
+int main(){
+io.print("run the tests: fractal test tests/copies");
+return 0;
+}

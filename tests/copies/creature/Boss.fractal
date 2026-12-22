@@ -1,0 +1,17 @@
+struct Boss from Enemy{
+int phase;
+void hit(int damage){
+base.hit(damage/2);
+this.phase=this.phase+1;
+}
+test{
+boss=Boss(name:"b",hp:100,state:State.Idle,phase:1);
+boss.hit_twice(20);
+boss.hp==80&&boss.phase==3&&boss.show()=="b 80 Idle";
+}
+test{
+boss=Boss(name:"b",hp:100,state:Enemy.State.Idle,phase:1).stronger(5);
+boss.phase=boss.phase+1;
+boss.hp==105&&boss.phase==2;
+}
+}

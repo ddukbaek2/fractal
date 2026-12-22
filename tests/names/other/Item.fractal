@@ -1,3 +1,0 @@
-struct Item from enemy.Enemy{
-enemy.Enemy owner;
-}

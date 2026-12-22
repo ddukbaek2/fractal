@@ -1,0 +1,5 @@
+int length(Order order){
+return order.lines.length()*100;
+}
+test length(Order(lines:[Order.Line(count:1)]))==100;
+test "abc".length()==3&&[1,2].length()==2;

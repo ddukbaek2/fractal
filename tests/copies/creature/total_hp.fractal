@@ -1,0 +1,10 @@
+int total_hp(Enemy[]enemies){
+sum=0;
+for(enemy in enemies){
+enemy.hit(10);
+sum=sum+enemy.hp;
+}
+return sum;
+}
+test total_hp([Enemy(name:"a",hp:50,state:Enemy.State.Idle)])==40;
+test total_hp([Boss(name:"a",hp:50,state:Enemy.State.Idle,phase:0),Boss(name:"b",hp:60,state:Enemy.State.Idle,phase:0)])==100;

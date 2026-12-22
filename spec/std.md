@@ -1,48 +1,52 @@
-# Fractal std 0.0.22
+# Fractal std 0.0.23
 
-A heading is a codespace. Its functions are always called with it: list.length(xs), io.print(s). There is no shorter form.
-T, K, V = any type. "or null" = gives null when there is none. IoError = NotFound | Denied | Other(string)
+Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
+T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
 
-## without a codespace: every type
-T clone(x)   void destroy(x)   u64 hash(x)
-Order compare(a,b)   enum Order{Less,Equal,Greater}. write one for your own type and it can be sorted: Order compare(Card a,Card b){...}
+## every type
+T clone()   clone(field:value)   u64 hash()   Comparison compare(other)   destroy(x);
+enum Comparison{Less,Equal,Greater}. numbers, char, string and bool have an order. for your own type write compare in it, then it can be sorted:
+Comparison compare(Card other){return this.price.compare(other.price);}
 
-## io  (effect io)
-print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(k) or null
-
-## list  (T[])
-int length(xs)   push(xs,v)   insert(xs,i,v)   pop(xs) or null   T remove(xs,i)   concatenate(a,b)   flatten(xss)
-bool contains(xs,v)   int find(xs,v) or null   reverse(xs)   sum(xs)   minimum(xs) maximum(xs) or null   T[][] chunks(xs,n)
-sort(xs) (in place, stable)   sort_by(xs,K(T) key)
+## T[]
+int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
+bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
+sort() (in place, stable)   sort_by(K(T) key)     string[]: string join(between)
 pop and remove hand the element to the calling block (M2): it ends there unless stored
-u8[] only: u16_le(b,at) u32_le i32_le u64_le ...  _be: big endian
+char[]: string text()   u8[]: string text() or null, u8 i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
 
 ## string
-int length(s) (bytes)   string join(string[] parts,string between)   string[] split(s,between)   string[] lines(s)
-char[] chars(s)   u8[] bytes(s)   trim(s)   upper(s)   lower(s)   replace(s,from,to)   int find(s,sub) or null
-bool contains(s,sub) starts(s,p) ends(s,p)   int parse_int(s) or null   float parse_float(s) or null
-string from_chars(cs)   string utf8(u8[] b) or null   u16[] utf16(s)
+int length() (bytes)   string[] split(between)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
+trim()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
+int parse_int() or null   float parse_float() or null
 
 ## char
-bool is_letter(c) is_digit(c) is_space(c) (Unicode)   bool is_ascii(c)   upper(c) lower(c)   int code(c)
+bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)
 
-## map, set  (keep insertion order)
-map: length(m)   get(m,k) or null   put(m,k,v)   remove(m,k) or null   bool contains(m,k)   K[] keys(m)   V[] values(m)
-set: length(s)   add(s,v)   remove(s,v)   bool contains(s,v)
+## Map<K,V>, Set<T>  (keep insertion order)
+Map: int length()   V get(k) or null   put(k,v)   V remove(k) or null   bool contains(k)   K[] keys()   V[] values()
+Set: int length()   add(v)   remove(v)   bool contains(v)
 
 ## math
-absolute(x)   power(x,n)   square_root(x) floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
+absolute(x)   power(x,n) (n: int)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
 minimum(a,b) maximum(a,b) clamp(x,low,high)
+sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
 ## bits  (int)
 and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n)
 
-## file  (effect fs)   paths use / on every OS
-Result<string,IoError> read(path)   Result<u8[],IoError> read_bytes(path)   Result<bool,IoError> write(path,s)
-Result<string[],IoError> list(dir) (full paths)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
+## io
+print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(name) or null
 
-## time  (effect time)
-Time now()   Duration since(t)   sleep(d)   Duration ms(n)
+## file   paths use / on every OS
+Result<string,IoError> read(path)   Result<u8[],IoError> read_bytes(path)
+Result<bool,IoError> write(path,s) write_bytes(path,b) (make the folders they need)
+Result<string[],IoError> list(folder) (full paths, sorted)   bool exists(path) is_file(path)   Result<bool,IoError> delete(path)
+enum IoError{NotFound,Denied,End (no more input),Other(string message)}
+
+## time
+Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)
+Time: Duration elapsed()     Duration: float seconds()   int milliseconds()
 
 ## foreign  (inside raw only)
 Library   CStruct   T zeroed(T)   int size(T)   pointer(x)   load(p)   store(p,v)
