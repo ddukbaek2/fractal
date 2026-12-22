@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.33
+# Fractal keyword table 0.0.34
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -125,7 +125,8 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
 ## Concurrency
 K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task<R>, Task<void>
    tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
-   f is a function of the project, x.f(y) too. a Task that ends (M1, M2) is waited for, so always keep it: a bare spawn f(x); = build error
+   f is a function of the project, x.f(y) too. a Task that ends (M1, M2) is waited for
+   spawn f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
 K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
 K3 Channel<T> sends values between tasks, as copies:  channel=Channel();task=spawn f(channel);for(x in channel){...}
    channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.close() ends it, for the receivers too

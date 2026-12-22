@@ -514,6 +514,7 @@ static void fits(Node *n, Type *want, const char *where) {
   }
   if (w->k == T_FN && t->k == T_FN) { if (!fits_function(n, w)) fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t)); return; }
   if (same(t0, want)) return;
+  if (numeric(t) && w->k == T_STRUCT && w->def->f->lib && eq(w->def->name, "Duration")) fail(F, n->at, "%s needs a Duration: write time.seconds(5) or time.milliseconds(500)", where);
   if (adapts(t, w) && t->k != T_ENUM) fail(F, n->at, "%s needs %s but this is %s, and others may use it as that: give a new one, [x for x in xs]", where, tname(w), tname(t));
   fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t));
 }
@@ -863,7 +864,109 @@ static bool on_objects(const char *name) { /* library functions that belong to a
   static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "task.", "channel.", "pointer.", 0};
   if (eq(name, "char.from_code")) return false;
   for (int i = 0; spaces[i]; i++) if (!strncmp(name, spaces[i], strlen(spaces[i]))) return true;
-  return eq(name, "clone") || eq(name, "hash") || eq(name, "compare") || eq(name, "json");
+  return eq(name, "clone") || eq(name, "hash") || eq(name, "compare") || eq(name, "json") || eq(name, "pretty_json");
+}
+static bool one_of(const char *words, const char *w) { return strstr(words, fmt(" %s ", w)) != 0; }
+static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
+  static const char *known_[][3] = {
+    {"list", " append add push_back Add Push enqueue ", "xs.push(x)"},
+    {"list", " size count len Count ", "xs.length()"},
+    {"list", " first front head ", "xs[0]"},
+    {"list", " last back tail peek ", "xs[xs.length()-1]"},
+    {"list", " is_empty isEmpty empty ", "xs.length()==0"},
+    {"list", " sorted toSorted ", "ys=xs.clone();ys.sort();"},
+    {"list", " reversed toReversed ", "ys=xs.clone();ys.reverse();"},
+    {"list", " index_of indexOf index position IndexOf ", "xs.find(x): its place, or null"},
+    {"list", " has includes include Contains ", "xs.contains(x)"},
+    {"list", " extend add_all addAll AddRange extend_from_slice concat ", "zs=xs.concatenate(ys); or for(y in ys){xs.push(y);}"},
+    {"list", " any some all every find_index findIndex ", "a loop: for(x in xs){if(...){...break;}}"},
+    {"list", " max min max_by min_by ", "xs.maximum() xs.minimum(): null when it is empty"},
+    {"list", " shift pop_front dequeue popleft ", "xs.remove(0)"},
+    {"list", " unshift push_front prepend ", "xs.insert(0,x)"},
+    {"list", " delete remove_at RemoveAt erase splice ", "xs.remove(i)"},
+    {"list", " clear Clear ", "xs=[];"},
+    {"list", " enumerate ", "for(i in 0..xs.length()){...}"},
+    {"list", " copy to_list toList to_array toArray to_vec collect ", "xs.clone()"},
+    {"list", " hexdigest digest ", "text.bytes().sha256().hex()"},
+    {"string", " repeat ", "[s for i in 0..n].join(\"\")"},
+    {"string", " starts_with startsWith startswith StartsWith has_prefix HasPrefix ", "s.starts(part)"},
+    {"string", " ends_with endsWith endswith EndsWith has_suffix HasSuffix ", "s.ends(part)"},
+    {"string", " index_of indexOf index IndexOf position ", "s.find(part): its place, or null"},
+    {"string", " includes include has Contains ", "s.contains(part)"},
+    {"string", " strip trimmed Trim trim_start trim_end trimStart trimEnd lstrip rstrip TrimEnd TrimStart ", "s.trim()"},
+    {"string", " to_upper toUpperCase to_uppercase toUpper ToUpper uppercase ", "s.upper()"},
+    {"string", " to_lower toLowerCase to_lowercase toLower ToLower lowercase ", "s.lower()"},
+    {"string", " to_int toInt parseInt to_integer ", "s.parse_int(): null when it is no number"},
+    {"string", " to_float toFloat parseFloat to_double to_number ", "s.parse_float(): null when it is no number"},
+    {"string", " isdigit is_digit is_numeric isnumeric is_number ", "s.parse_int()!=null"},
+    {"string", " char_at charAt at charCodeAt nth ", "cs=s.chars(); and cs[i]. s[2..5] cuts by bytes"},
+    {"string", " pad_left padStart PadLeft rjust pad_start zfill ", "$\"{s,10}\". a number with zeros: $\"{n:D5}\""},
+    {"string", " pad_right padEnd PadRight ljust pad_end pad ", "$\"{s,-10}\""},
+    {"string", " format Format ", "$\"{x} {y:F2}\""},
+    {"string", " reverse reversed ", "cs=s.chars();cs.reverse();cs.text()"},
+    {"string", " is_empty isEmpty empty ", "s.length()==0"},
+    {"string", " size len ", "s.length()"},
+    {"string", " count ", "s.split(part).length()-1"},
+    {"string", " sha256 hmac_sha256 hex base64 to_base64 md5 hash_code b64encode ", "s.bytes().sha256().hex()   s.bytes().base64()"},
+    {"string", " encode to_bytes toBytes as_bytes getBytes GetBytes ", "s.bytes()"},
+    {"string", " concat append concatenate push push_str Concat ", "$\"{a}{b}\". s=$\"{s}more\"; in a loop is fast"},
+    {"string", " splitlines split_lines ", "s.lines()"},
+    {"string", " characters toCharArray ToCharArray to_chars ", "s.chars()"},
+    {"map", " has has_key contains_key containsKey ContainsKey includes exists ", "m.contains(k)"},
+    {"map", " get_or getOrDefault get_or_default getOrElse GetValueOrDefault setdefault entry unwrap_or ", "x=m.get(k);if(x==null){x=0;}"},
+    {"map", " set insert add Add Set append update ", "m.put(k,v)"},
+    {"map", " items entries iter iteritems each ", "for(k in m){v=m.get(k);...}"},
+    {"map", " delete erase pop Remove ", "m.remove(k)"},
+    {"map", " size count len Count ", "m.length()"},
+    {"map", " is_empty isEmpty empty ", "m.length()==0"},
+    {"map", " clear Clear ", "m=Map();"},
+    {"set", " insert push append put Add ", "s.add(x)"},
+    {"set", " has includes exists Contains ", "s.contains(x)"},
+    {"set", " delete discard erase pop Remove ", "s.remove(x)"},
+    {"set", " size count len Count ", "s.length()"},
+    {"set", " is_empty isEmpty empty ", "s.length()==0"},
+    {"set", " clear Clear ", "s=Set();"},
+    {"set", " union intersection difference union_with ", "a loop: for(x in b){a.add(x);}"},
+    {"char", " isdigit isDigit is_numeric is_ascii_digit ", "c.is_digit()"},
+    {"char", " isalpha isLetter is_alphabetic is_alpha is_ascii_alphabetic ", "c.is_letter()"},
+    {"char", " isalnum is_alphanumeric is_alnum isLetterOrDigit ", "c.is_letter()||c.is_digit()"},
+    {"char", " isspace is_whitespace isWhitespace isWhiteSpace ", "c.is_space()"},
+    {"char", " to_int ord to_digit charCodeAt value ", "c.code(). a digit: c.code()-'0'.code()"},
+    {"math", " abs ", "math.absolute(x)"},
+    {"math", " sqrt ", "math.square_root(x)"},
+    {"math", " pow ", "math.power(x,n)"},
+    {"math", " ceil ", "math.ceiling(x)"},
+    {"math", " toFixed to_fixed ", "$\"{x:F2}\""},
+    {"task", " result get wait await Wait ", "task.join()"},
+    {"channel", " put write push enqueue ", "channel.send(v)"},
+    {"channel", " get recv read take next ", "channel.receive()"},
+    {"-", " max min ", "math.maximum(a,b) math.minimum(a,b)"},
+    {"-", " abs fabs ", "math.absolute(x)"},
+    {"-", " floor ceil round ", "math.floor(x) math.ceiling(x) math.round(x)"},
+    {"-", " sha256 createHash md5 hashlib ", "text.bytes().sha256().hex()"},
+    {"-", " btoa b64encode ", "text.bytes().base64()"},
+    {"-", " atob b64decode ", "text.from_base64(): u8[], or null"},
+    {"-", " createHmac ", "text.bytes().hmac_sha256(key.bytes()).hex()"},
+    {"-", " set ", "Set()"},
+    {"-", " list ", "[]"},
+    {"-", " sleep ", "time.sleep(time.milliseconds(500))"},
+    {"-", " sorted ", "ys=xs.clone();ys.sort();"},
+    {"-", " reversed ", "ys=xs.clone();ys.reverse();"},
+    {"-", " sum ", "xs.sum()"},
+    {"-", " any all zip map filter reduce ", "a loop, or [f(x) for x in xs if c]"},
+    {"-", " enumerate ", "for(i in 0..xs.length()){...}"},
+    {"-", " ord ", "c.code()"},
+    {"-", " chr ", "char.from_code(n)"},
+    {"-", " assert panic ", "if(...){...}: what can go wrong is given back as Err(...)"},
+    {"hashlib crypto", " sha256 md5 new createHash digest ", "text.bytes().sha256().hex()"},
+    {"hmac", " new digest compute ", "text.bytes().hmac_sha256(key.bytes()).hex()"},
+    {"base64", " encode b64encode urlsafe_b64encode standard_b64encode ", "text.bytes().base64()"},
+    {"base64", " decode b64decode urlsafe_b64decode ", "text.from_base64(): u8[], or null"},
+    {"io", " println write puts printf writeline WriteLine write_line ", "io.print(s)"},
+    {"io", " read input readline readLine ReadLine read_input ", "io.read_line()"},
+    {"io", " eprint eprintln error ", "io.print_error(s)"},
+  };
+  for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (one_of(fmt(" %s ", known_[i][0]), space) && one_of(known_[i][1], n->s)) fail(F, n->at, "%s is not a function here: write %s", n->s, known_[i][2]);
 }
 static void other_name(Node *n, char *space) { /* functions that other languages have under another name: how the same is written here */
   static const char *known_[][2] = {
@@ -1008,7 +1111,7 @@ static Type *check_call(Node *n) {
       memmove(n->names, n->names + 1, sizeof *n->names * (size_t)n->n);
     } else {
       const char *space = space_of(t);
-      char *name = eq(n->s, "clone") || eq(n->s, "hash") || eq(n->s, "compare") || eq(n->s, "json") ? n->s : fmt("%s.%s", space ? space : "?", n->s);
+      char *name = eq(n->s, "clone") || eq(n->s, "hash") || eq(n->s, "compare") || eq(n->s, "json") || eq(n->s, "pretty_json") ? n->s : fmt("%s.%s", space ? space : "?", n->s);
       if (t->k == T_NULL) fail(F, n->at, "null is used here");
       int b = built(F, name);
       if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
@@ -1018,6 +1121,7 @@ static Type *check_call(Node *n) {
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+      if (!mine && space) other_form(n, space);
       if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
     }
@@ -1037,6 +1141,7 @@ static Type *check_call(Node *n) {
   if (b >= 0) return check_built(n, b);
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
+  if (!d) other_form(n, out ? last_part(out) : "-");
   if (!d) other_name(n, out);
   if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
@@ -1201,7 +1306,9 @@ static Type *check_(Node *n) {
     if (path && isupper((unsigned char)n->s[0])) return constant(n, path);
     if (path) { Type *t = function_value(n, path); if (t) return t; }
     Type *t = real(check(n->a));
-    if (t->k != T_STRUCT) fail(F, n->at, eq(n->s, "length") ? "length is a function: write .length()" : "%s has no fields", tname(t));
+    char *space = (char *)space_of(t), *whole = space ? fmt("%s.%s", space, n->s) : 0;
+    if (t->k != T_STRUCT && whole && (built(F, whole) >= 0 || find_def(&library_file, n->at, whole, D_FUNCTION, D_FUNCTION))) fail(F, n->at, eq(space, "math") ? "write %s(x)" : "%s is a function: write .%s()", eq(space, "math") ? whole : n->s, n->s);
+    if (t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     Field *f = field_of(t->def, n->s);
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
@@ -1433,7 +1540,10 @@ static void check_statement_(Node *n) {
   }
   case N_EXPR:
     check(n->a);
-    if (n->a->k == N_SPAWN) fail(F, n->a->at, "keep the Task, it is waited for where what holds it ends: task=spawn %s(...); or tasks.push(spawn %s(...));", n->a->a->s, n->a->a->s);
+    if (n->a->k == N_SPAWN) { /* it belongs to the program */
+      if (real(real(n->a->t)->of)->k == T_RESULT) fail(F, n->a->at, "the Result of %s would be ignored: match on it in a function that gives nothing, and spawn that", n->a->a->s);
+      break;
+    }
     if (n->a->k != N_CALL && n->a->k != N_TRY) fail(F, n->a->at, "this value is not used");
     if (real(n->a->t)->k == T_RESULT) fail(F, n->a->at, "this Result is ignored: match on it, or write try");
     break;

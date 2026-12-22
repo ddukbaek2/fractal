@@ -8,6 +8,7 @@ u8[] bytes;
 Duration timeout;
 Channel<u8> socket;
 bool last;
+bool old;
 string path(){
 return http.decode(this.url.split("?")[0]);
 }
@@ -28,33 +29,17 @@ return values;
 }
 void answer(Response response){
 status=response.status;
-if(status==null){
-status=200;
-}
-lines=[$"HTTP/1.1 {status} {inner.reason(status)}",$"date: {inner.http_date(date.now().utc())}"];
 size=0;
 if(response.bytes!=null){
 size=response.bytes.length();
 }else if(response.body!=null){
 size=response.body.length();
 }
-if(status>=200&&status!=204&&status!=304){
-lines.push($"content-length: {size}");
+length=[];
+if(status==null||status>=200&&status!=204&&status!=304){
+length.push($"content-length: {size}");
 }
-if(response.type!=null||size>0){
-lines.push($"content-type: {inner.full_type(response.type,response.bytes==null)}");
-}
-if(response.headers!=null){
-for(name in response.headers){
-if(!["content-length","content-type","connection","date","transfer-encoding"].contains(name.lower())){
-lines.push(inner.one_line($"{name}: {response.headers.get(name)}"));
-}
-}
-}
-if(this.last){
-lines.push("connection: close");
-}
-head=$"{lines.join("\r\n")}\r\n\r\n";
+head=inner.head(this,response,length,size>0);
 if(this.method=="HEAD"||size==0||status==204||status==304){
 inner.reply(this.socket,head);
 }else if(response.bytes!=null){
@@ -68,55 +53,71 @@ inner.finish(this.socket);
 }
 inner.answer(this.socket);
 }
+Outgoing start_answer(Response response){
+how=1;
+length=["transfer-encoding: chunked"];
+if(this.old){
+this.last=true;
+length=[];
+how=0;
+}
+if(this.method=="HEAD"){
+how=how+2;
+}
+if(this.last){
+how=how+4;
+}
+inner.reply(this.socket,inner.head(this,response,length,true));
+going=Outgoing(socket:inner.stream(this.socket,how));
+if(response.body!=null){
+inner.stream_send(going.socket,response.body);
+}
+return going;
+}
+Result<Incoming,IoError> start(){
+place=null;
+if(inner.is_large(this)){
+place=file.temporary();
+}
+options=try inner.curl_options(this,place);
+if(this.timeout==null){
+options.push("speed-limit = 1");
+options.push("speed-time = 300");
+}else{
+options.push($"max-time = {this.timeout.seconds():F3}");
+}
+options.push("no-buffer");
+arriving=null;
+match(Command(program:"curl",arguments:["--config","-"],input:options.join("\n")).start()){
+Ok(running){
+arriving=inner.arriving(running,this.url);
+}
+Err(e){
+arriving=Err(inner.no_curl(e));
+}
+}
+inner.let_go(place);
+return arriving;
+}
 Result<Response,IoError> send(){
+place=null;
+if(inner.is_large(this)){
+place=file.temporary();
+}
+options=try inner.curl_options(this,place);
 seconds=300.0;
 if(this.timeout!=null){
 seconds=this.timeout.seconds();
 }
-options=["silent","show-error","include","location","globoff","suppress-connect-headers","connect-timeout = 30",$"max-time = {seconds:F3}","proto = \"=http,https\"",$"url = {inner.quoted(this.url)}"];
-sends=this.body!=null||this.bytes!=null;
-if(this.method=="HEAD"){
-options.push("head");
-}else if(this.method!=null&&!(this.method=="GET"&&!sends)&&!(this.method=="POST"&&sends)){
-options.push($"request = {inner.quoted(this.method)}");
-}
-if(sends||this.type!=null){
-options.push($"header = {inner.quoted($"content-type: {inner.full_type(this.type,this.bytes==null)}")}");
-}
-if(this.headers!=null){
-for(name in this.headers){
-if(name.lower()!="content-type"||this.type==null){
-options.push($"header = {inner.quoted($"{name}: {this.headers.get(name)}")}");
-}
-}
-}
-place=null;
-if(this.bytes!=null||(sends&&this.body.length()>10000)){
-place=file.temporary();
-if(this.bytes!=null){
-try file.write_bytes(place,this.bytes);
-}else{
-try file.write(place,this.body);
-}
-options.push($"data-binary = {inner.quoted($"@{place}")}");
-}else if(sends){
-options.push($"data-raw = {inner.quoted(this.body)}");
-}
+options.push("show-error");
+options.push($"max-time = {seconds:F3}");
 came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"),[],0);
 wrong=null;
 if(came==null){
-wrong=inner.io_error();
+wrong=inner.no_curl(inner.io_error());
 }
-if(place!=null){
-match(file.delete(place)){
-Ok(gone){}
-Err(e){}
-}
-}
+inner.let_go(place);
 if(wrong!=null){
-if(wrong==IoError.NotFound){
-wrong=IoError.Other("http needs the program curl, and it is not installed");
-}
 return Err(wrong);
 }
 size=came.i64_le(8);

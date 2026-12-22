@@ -1,0 +1,21 @@
+string head(Request request,Response response,string[] length,bool full){
+status=response.status;
+if(status==null){
+status=200;
+}
+lines=[$"HTTP/1.1 {status} {inner.reason(status)}",$"date: {inner.http_date(date.now().utc())}"].concatenate(length);
+if(response.type!=null||full){
+lines.push($"content-type: {inner.full_type(response.type,response.bytes==null)}");
+}
+if(response.headers!=null){
+for(name in response.headers){
+if(!["content-length","content-type","connection","date","transfer-encoding"].contains(name.lower())){
+lines.push(inner.one_line($"{name}: {response.headers.get(name)}"));
+}
+}
+}
+if(request.last){
+lines.push("connection: close");
+}
+return $"{lines.join("\r\n")}\r\n\r\n";
+}

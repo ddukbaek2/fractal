@@ -1,0 +1,59 @@
+int drips(Channel<int> ports,int count){
+stopped=0;
+match(http.listen(0)){
+Ok(server){
+ports.send(server.port);
+tasks=[];
+for(i in 0..count){
+request=server.next();
+if(request.path()=="/slow"){
+tasks.push(spawn drip(request,300));
+}else if(request.path()=="/endless"){
+tasks.push(spawn drip(request,1000000));
+}else if(request.path()=="/moved"){
+moved=Response(status:302,headers:Map());
+moved.headers.put("location","/bytes");
+request.answer(moved);
+}else if(request.path()=="/bytes"){
+going=request.start_answer(Response(status:201,type:"image/png"));
+match(going.send_bytes([1,2,10])){Ok(sent){}Err(e){}}
+match(going.send("")){Ok(sent){}Err(e){}}
+match(going.send_bytes([255 for k in 0..100000])){Ok(sent){}Err(e){}}
+}else{
+request.answer(Response(body:"plain"));
+}
+}
+for(task in tasks){
+match(task.join()){Ok(all){}Err(e){stopped=stopped+1;}}
+}
+}
+Err(e){ports.send(0);}
+}
+return stopped;
+}
+test{ports=Channel();
+task=spawn drips(ports,7);
+port=ports.receive();
+home=$"http://127.0.0.1:{port}";
+slow=lines_of(Request(url:$"{home}/slow"),1000);
+good=slow.length()==302&&slow[0]=="200 text/event-stream; charset=utf-8"&&slow[1]=="data: 0"&&slow[300]=="data: 299"&&slow[301]=="End";
+good=good&&lines_of(Request(url:$"{home}/endless"),5)==["200 text/event-stream; charset=utf-8","data: 0","data: 1","data: 2","data: 3"];
+good=good&&lines_of(Request(url:$"{home}/plain"),5)==["200 text/plain; charset=utf-8","plain","End"];
+size=0;
+match(Request(url:$"{home}/moved").start()){
+Ok(answer){
+good=good&&answer.status==201&&answer.type=="image/png";
+while(true){
+match(answer.receive()){
+Ok(bytes){if(bytes.length()==0){break;}size=size+bytes.length();}
+Err(e){break;}
+}
+}
+}
+Err(e){good=false;}
+}
+old=speak(port,["GET /bytes HTTP/1.0\r\n\r\n"]);
+head=speak(port,["HEAD /slow HTTP/1.1\r\nconnection: close\r\n\r\n"]);
+good&&size==100003&&old.starts("HTTP/1.1 201 Created|connection: close||")&&head=="HTTP/1.1 200 OK|transfer-encoding: chunked|connection: close|"&&task.join()==1;}
+test lines_of(Request(url:"http://127.0.0.1:1/"),5)==["Other(\"nobody answers at this address\")"];
+test lines_of(Request(url:"file:///etc/hosts"),5)==["Other(\"this address does not begin with http:// or https://\")"];

@@ -1,4 +1,4 @@
-# Fractal std 0.0.33
+# Fractal std 0.0.34
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -67,13 +67,18 @@ Result<Response,IoError> get(url)   for the rest build a Request: Request(method
 Request: string method url type body   u8[] bytes (instead of body)   Map<string,string> headers   Duration timeout (5 minutes when left out)
 Response: int status   string type   Map<string,string> headers (names in lower case)   string body, or null when it is not text   u8[] bytes, then
 a status like 404 is Ok too: look at status. redirects are followed
+Result<Incoming,IoError> start()   of a Request, instead of send(): the answer is read while it comes
+Incoming: int status   string type   headers as above   Result<string,IoError> read_line() (IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end
 Result<Server,IoError> listen(port) (for this computer) listen_public(port) (for others too)
 Server: Request next() waits for one   int port (after listen(0): the free one it took)   int body_limit (64 MB)   it runs until it ends (M1)
 a Request that came has its method, url, headers, body and bytes, and: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
 server=try http.listen(8080);
 while(true){request=server.next();
 if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
-Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);   string encode(text) decode(text): %20 in a url
+Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);
+Outgoing start_answer(response)   of a request, instead of answer: it goes out in parts, and is complete when the Outgoing ends (M1)
+going=request.start_answer(Response(type:"text/event-stream"));try going.send($"data: {x.json()}\n\n");   Result<bool,IoError> send(text) send_bytes(bytes): Err when the other side is gone
+string encode(text) decode(text): %20 in a url
 
 ## net   (TCP)
 Result<Connection,IoError> connect(host,port)   Result<Listener,IoError> listen(port) listen_public(port), as in http. port 0: any free one
@@ -96,7 +101,7 @@ Random: int below(n) (0..n-1)   float fraction() (0.0 to below 1.0)   T pick(xs)
 a task gets a copy: it draws the same numbers. give it random.from_seed(dice.next())
 
 ## json
-string json()   of every type: enemy.json() enemies.json()
+string json()   of every type: enemy.json() enemies.json()     pretty_json(): on many lines, for people
 Result<Enemy,string> Enemy.from_json(text)   Enemy[].from_json(text)   Map<string,int>.from_json(text)
    the names are the names of the fields. what is missing or null in the text is null in the object, what no field has is left out
    everything else that does not fit is an Err that says where: line 12: enemies[3].hp: expected a whole number but found "abc"

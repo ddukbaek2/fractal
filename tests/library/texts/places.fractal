@@ -1,0 +1,15 @@
+int places(int room,string part){
+good=0;
+for(before in 0..room){
+for(after in 0..20){
+text=$"{texts.many("ab",before)}{part}{texts.many("ba",after)}";
+at=text.find(part);
+if(at!=null&&at==before*2){good=good+1;}
+}
+}
+return good;
+}
+test places(20,"c")==400&&places(20,"cd")==400&&places(20,"abc")==400&&places(20,"ccaacc")==400;
+test places(20,"a long text with more than sixteen letters")==400;
+test "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab".find("aab")==34&&"abababababababababababababababababab".find("ba b")==null&&"".find("a")==null;
+test $"{texts.many("x",100)}é{texts.many("y",100)}é".replace("é","-")==$"{texts.many("x",100)}-{texts.many("y",100)}-";

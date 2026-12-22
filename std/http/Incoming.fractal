@@ -1,0 +1,32 @@
+struct Incoming{
+int status;
+string type;
+Map<string,string> headers;
+Running handle;
+Result<string,IoError> read_line(){
+match(this.handle.read_line()){
+Ok(line){
+if(line.ends("\r")){
+return Ok(line[0..line.length()-1]);
+}
+return Ok(line);
+}
+Err(e){
+try inner.curl_end(this.handle);
+return Err(e);
+}
+}
+}
+Result<u8[],IoError> receive(){
+taken=this.handle.rest.rest();
+if(taken.length()>0){
+this.handle.rest.clear();
+return Ok(taken);
+}
+got=inner.child_receive(this.handle.handle);
+if(got.length()==0){
+try inner.curl_end(this.handle);
+}
+return Ok(got);
+}
+}

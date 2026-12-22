@@ -1,0 +1,7 @@
+Result<bool,IoError> curl_end(Running running){
+code=running.wait();
+if(code==0){
+return Ok(true);
+}
+return Err(IoError.Other(inner.curl_said(code)));
+}

@@ -1,0 +1,37 @@
+Result<Incoming,IoError> arriving(Running running,string url){
+while(true){
+lines=[];
+while(true){
+match(running.read_line()){
+Ok(line){
+if(line.ends("\r")){
+line=line[0..line.length()-1];
+}
+if(line==""&&lines.length()>0){
+break;
+}
+lines.push(line);
+}
+Err(e){
+try inner.curl_end(running);
+return Err(IoError.Other("this answer is not HTTP"));
+}
+}
+}
+words=inner.words(lines[0]);
+status=null;
+if(words.length()>1&&words[0].starts("HTTP/")){
+status=words[1].parse_int();
+}
+if(status==null){
+return Err(IoError.Other("this answer is not HTTP"));
+}
+fields=inner.header_fields(lines[1..]);
+if(fields==null){
+fields=Map();
+}
+if(status>=200&&!([301,302,303,307,308].contains(status)&&fields.contains("location"))){
+return Ok(Incoming(status:status,type:fields.get("content-type"),headers:fields,handle:running));
+}
+}
+}

@@ -1,0 +1,24 @@
+struct Pair{
+int first;
+string name;
+float part;
+int place;
+int number(){
+return this.first;
+}
+string text(){
+return this.name;
+}
+float fraction(){
+return this.part;
+}
+Comparison by_number(Pair other){
+return this.first.compare(other.first);
+}
+Comparison by_fraction(Pair other){
+return this.part.compare(other.part);
+}
+Comparison by_text(Pair other){
+return this.name.compare(other.name);
+}
+}

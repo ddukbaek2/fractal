@@ -1,0 +1,16 @@
+string[] lines_of(Request request,int most){
+lines=[];
+match(request.start()){
+Ok(answer){
+lines.push($"{answer.status} {answer.type}");
+while(lines.length()<most){
+match(answer.read_line()){
+Ok(line){if(line!=""){lines.push(line);}}
+Err(e){lines.push($"{e}");break;}
+}
+}
+}
+Err(e){lines.push($"{e}");}
+}
+return lines;
+}

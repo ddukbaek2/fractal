@@ -1,0 +1,29 @@
+Map<string,int> again(int count){
+counts=Map();
+for(i in 0..count){
+word=$"w{i*7919%1000}";
+old=counts.get(word);
+if(old==null){counts.put(word,1);}else{counts.put(word,old+1);}
+if(i%3==0){counts.remove(word);counts.put(word,5);}
+}
+return counts;
+}
+test{counts=again(20000);
+total=0;
+for(word in counts){total=total+counts.get(word);}
+plain=[0 for i in 0..1000];
+for(i in 0..20000){
+at=i*7919%1000;
+plain[at]=plain[at]+1;
+if(i%3==0){plain[at]=5;}
+}
+counts.length()==1000&&total==plain.sum();}
+test{one=Map();
+one.put("a",1);
+found=one.get("a");
+other=one.clone();
+one.remove("a");
+one.put("b",2);
+one.put("a",3);
+other.put("a",9);
+found==1&&one.get("a")==3&&one.keys()==["b","a"]&&other.get("a")==9&&other.length()==1;}

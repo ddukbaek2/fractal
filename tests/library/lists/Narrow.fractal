@@ -1,0 +1,26 @@
+struct Narrow{
+i32[] whole;
+u64[] large;
+f32[] parts;
+i8[] small;
+}
+test{dice=random.from_seed(3);
+one=Narrow(whole:[],large:[],parts:[],small:[]);
+for(i in 0..3000){
+one.whole.push(dice.below(4000000000)-2000000000);
+one.large.push(dice.below(1000000)*4000000);
+one.parts.push(dice.fraction()-0.5);
+one.small.push(dice.below(256)-128);
+}
+total=one.whole.sum();
+one.whole.sort();
+one.large.sort();
+one.parts.sort();
+one.small.sort();
+good=one.whole.sum()==total&&one.whole[0]<0&&one.parts[0]<0.0&&one.small[0]==-128&&one.small[2999]==127;
+for(i in 1..3000){
+if(one.whole[i-1]>one.whole[i]||one.large[i-1]>one.large[i]||one.parts[i-1]>one.parts[i]||one.small[i-1]>one.small[i]){
+good=false;
+}
+}
+good;}

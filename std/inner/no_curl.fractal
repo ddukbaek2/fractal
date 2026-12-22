@@ -1,0 +1,6 @@
+IoError no_curl(IoError e){
+if(e==IoError.NotFound){
+return IoError.Other("http needs the program curl, and it is not installed");
+}
+return e;
+}

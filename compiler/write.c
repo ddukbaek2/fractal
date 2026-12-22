@@ -449,7 +449,7 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
 }
 static Inst **spawned; /* the functions that tasks run */
 static int nspawned;
-static char *gen_spawn(Node *n) {
+static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the Task */
   Node *c = n->a;
   Inst *in = c->inst = registered(c->inst);
   char **v = need(sizeof *v * (size_t)(c->n + 1));
@@ -460,9 +460,10 @@ static char *gen_spawn(Node *n) {
   for (int i = c->n - 1; i > 0; i--) more[i - 1] = more[i] || calls(c->kids[i]);
   for (int i = 0; i < c->n; i++) v[i] = temp(in->pt[i], as(c->kids[i], in->pt[i]));
   for (int i = 0; i < c->n; i++) held(v[i], in->pt[i], more[i]);
-  put(&b, fmt("spawn%d(%s", in->id, where(n)));
+  put(&b, fmt("%s(spawn%d(%s", alone ? "rt_go_" : "rt_go", in->id, where(n)));
   for (int i = 0; i < c->n; i++) put(&b, fmt(", %s", v[i]));
-  put(&b, ")");
+  put(&b, alone ? "), 1)" : "))");
+  if (alone) { line("%s;", b.p); return ""; }
   return temp(n->t, b.p);
 }
 static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gives it copies of the values */
@@ -483,7 +484,7 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   if (heavy(r)) put(&b, fmt("  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n  *(%s *)t->result = %s;\n  t->out = rt_kept_of(rt_packed(mine, &c));\n", is_ref(r) ? "void *" : ctype(r), packed(r, "v")));
   else if (r->k != T_NONE) put(&b, fmt("  *(%s *)t->result = v;\n", ctype(r)));
   put(&b, "}\n");
-  put(&head, fmt("static rt_handle *spawn%d(const char *at", id));
+  put(&head, fmt("static rt_task *spawn%d(const char *at", id));
   for (int i = 0; i < d->nfields; i++) { put(&head, fmt(", %s a%d", ctype(in->pt[i]), i)); packs |= heavy(in->pt[i]); }
   put(&head, ")");
   put(&protos, fmt("%s;\n", head.p));
@@ -491,7 +492,7 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   if (packs) put(&b, "  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n");
   for (int i = 0; i < d->nfields; i++) put(&b, fmt("  g->a%d = %s;\n", i, packed(in->pt[i], fmt("a%d", i))));
   if (packs) put(&b, "  t->heap = rt_packed(mine, &c);\n");
-  put(&b, "  return rt_go(t);\n}\n");
+  put(&b, "  return t;\n}\n");
   put(&bodies, b.p);
 }
 static char *gen_call(Node *n) {
@@ -661,7 +662,7 @@ static char *gen_new(Node *n) {
     if (careful && is_ref(n->t)) line("RT_HERE(%s);", var(n->slot));
     return n->some && boxed(n->slot->type) ? fmt("%s.v", var(n->slot)) : var(n->slot);
   case N_CALL: return gen_call(n);
-  case N_SPAWN: return gen_spawn(n);
+  case N_SPAWN: return gen_spawn(n, false);
   case N_NEG: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("-%s", gen(n->a)) : fmt("(%s)(0 - (u64)%s)", ctype(n->t), gen(n->a)));
   case N_NOT: return temp(n->t, fmt("!%s", gen(n->a)));
   case N_FIELD:
@@ -956,7 +957,7 @@ static void gen_destroy(Node *n) {
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
-  case N_EXPR: gen(n->a); break;
+  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else gen(n->a); break;
   case N_SET: gen_set(n); break;
   case N_DESTROY: gen_destroy(n); break;
   case N_IF:

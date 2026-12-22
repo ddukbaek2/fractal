@@ -1,0 +1,4 @@
+Pair[] pairs(int count){
+dice=random.from_seed(count);
+return [Pair(first:dice.below(50)-25,name:$"longer than eight {dice.below(50)}",part:dice.below(50)/10.0-2.5,place:i) for i in 0..count];
+}

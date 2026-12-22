@@ -1,0 +1,23 @@
+void relay(Channel<int> from_here,Channel<int> to_there){
+for(n in from_here){
+to_there.send(n+1);
+}
+to_there.close();
+}
+test{first=Channel();
+last=first;
+for(i in 0..100){
+next=Channel();
+spawn relay(last,next);
+last=next;
+}
+for(i in 0..50){first.send(i);}
+first.close();
+total=0;
+for(n in last){total=total+n;}
+total==50*100+1225;}
+test{done=Channel();
+for(i in 0..5000){spawn say_done(done,[$"{i}" for k in 0..20]);}
+total=0;
+for(i in 0..5000){total=total+done.receive();}
+total==20*(10+90*2+900*3+4000*4);}

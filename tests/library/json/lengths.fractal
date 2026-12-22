@@ -16,3 +16,8 @@ test{matched=false;match(Map<Weapon.Kind,char>.from_json("{\"Bow\":\"b\"}")){Ok(
 test{matched=false;match(int.from_json(" 9223372036854775807 ")){Ok(x){matched=x==9223372036854775807;}Err(e){io.print(e);}}matched;}
 test{matched=true;match(int.from_json("9223372036854775808")){Ok(x){matched=false;}Err(e){matched=e.contains("fits");}}matched;}
 test [1.5,2.0,0.1].json()=="[1.5,2,0.1]"&&["a","\t\u{1}\\"].json()=="[\"a\",\"\\t\\u0001\\\\\"]"&&(1.0/0.0).json()=="null"&&"x".json()=="\"x\""&&7.json()=="7"&&'"'.json()=="\"\\\"\""&&true.json()=="true";
+test{text="{\"a\":[1,[],{}],\"b{,\":{\"c\":\"x\\\",[\"},\"d\":null}";matched=false;
+match(Json.from_json(text)){Ok(json){pretty=json.pretty_json();
+matched=pretty=="{\n  \"a\": [\n    1,\n    [],\n    {}\n  ],\n  \"b{,\": {\n    \"c\": \"x\\\",[\"\n  },\n  \"d\": null\n}"&&json.json()==text;
+match(Json.from_json(pretty)){Ok(again){matched=matched&&again==json;}Err(e){matched=false;}}}Err(e){}}
+matched&&5.pretty_json()=="5";}

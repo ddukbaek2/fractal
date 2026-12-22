@@ -1160,10 +1160,47 @@ static void rt_arrange(rt_list *l, u64 elem, const rt_list *order, const char *w
   rt_raw_end(t);
 }
 
+/* numbers are put in order by their bytes, from the lowest one on: stable, and faster than comparing */
+static double rt_nan(void);
+static inline u64 rt_key_float(double x) { union { double d; u64 u; } v = {x}; return x != x ? ~0ull : v.u >> 63 ? ~v.u : v.u | 1ull << 63; } /* nan is the last */
+static inline double rt_float_key(u64 k) { union { u64 u; double d; } v = {k >> 63 ? k & ~(1ull << 63) : ~k}; return k == ~0ull ? rt_nan() : v.d; }
+#define RT_BYTES 256 /* fewer are compared */
+typedef struct { u64 k; i64 i; } rt_ranked;
+typedef struct { u64 k; str s; } rt_begins; /* k: the first 8 bytes, the first one is the highest */
+static inline u64 rt_begin(str s) { u64 k = 0; if (s.n >= 8) return __builtin_bswap64(*(const any64 *)s.p); for (i64 i = 0; i < s.n; i++) k |= (u64)(unsigned char)s.p[i] << (56 - 8 * i); return k; }
+static int rt_counted(const char *a, i64 n, int step, u32 (*c)[256]) { /* how often each byte stands at each of the 8 places. 0: they are in order already */
+  int turned = 0;
+  u64 was = 0;
+  for (int i = 0; i < 8; i++) for (int j = 0; j < 256; j++) c[i][j] = 0;
+  for (i64 i = 0; i < n; i++) {
+    u64 k = *(const any64 *)(a + i * step);
+    turned |= k < was;
+    was = k;
+    for (int j = 0; j < 8; j++) c[j][k >> (j * 8) & 255]++;
+  }
+  return turned;
+}
+#define RT_BY_BYTES(NAME, TYPE, KEY) \
+static TYPE *NAME(TYPE *a, TYPE *b, i64 n) { /* gives a or b: where they are in order */ \
+  u32 c[8][256]; \
+  if (n >> 32 || !rt_counted((const char *)a, n, sizeof(TYPE), c)) return a; \
+  for (int j = 0; j < 8; j++) { \
+    u32 to[256], sum = 0; \
+    int only = 0; \
+    for (int i = 0; i < 256; i++) { only |= c[j][i] == (u32)n; to[i] = sum; sum += c[j][i]; } \
+    if (only) continue; \
+    for (i64 i = 0; i < n; i++) b[to[KEY >> (j * 8) & 255]++] = a[i]; \
+    TYPE *t = a; a = b; b = t; \
+  } \
+  return a; \
+}
+RT_BY_BYTES(rt_sorted_numbers, u64, a[i])
+RT_BY_BYTES(rt_sorted_ranks, rt_ranked, a[i].k)
+
 /* ---------- Map and Set ---------- */
 /* the entries stand in the order they were put in, each starts with the hash of its key, 0 = removed.
    the index is a table of a power of two: place of the entry + 1, and the hash again */
-typedef struct { rt_obj h; rt_list *e, *x; u64 live; } rt_map;
+typedef struct { rt_obj h; rt_list *e, *x; u64 live, last; } rt_map; /* last: the entry found last, + 1: get(k) is often followed by put(k,...) */
 static u64 rt_hash_text(str s) {
   u64 h = (u64)s.n * 0x9E3779B97F4A7C15ull;
   if (!s.p) return 7;
@@ -1196,6 +1233,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
     u64 w = 0, n = 16;
     for (u64 i = 0; i < (u64)e->n; i++) if (*(any32 *)(e->p + i * size)) { if (w != i) rt_copy(e->p + w * size, e->p + i * size, (i64)size); w++; }
     e->n = (char *)w;
+    m->last = 0;
     while (n < w * 3 + 3) n *= 2;
     x->n = 0;
     if ((u64)x->cap < n) rt_grow(x, 8, n);
@@ -1667,6 +1705,25 @@ static void sb_json_text(str s) {
   }
   sb_c('"');
 }
+static str rt_json_pretty(str s) { /* a line for each value, two spaces deeper in each { or [ */
+  char *p = rt_top;
+  i64 deep = 0;
+  int text = 0;
+  for (i64 i = 0; i < s.n; i++) {
+    char c = s.p[i];
+    if (text) { sb_c(c); if (c == '\\') sb_c(s.p[++i]); else text = c != '"'; continue; }
+    int opens = c == '{' || c == '[', ends = c == '}' || c == ']';
+    if (opens && s.p[i + 1] == c + 2) { sb_put(s.p + i++, 2); continue; }
+    deep -= ends;
+    if (ends) { sb_c('\n'); sb_fill(' ', deep * 2); }
+    sb_c(c);
+    text = c == '"';
+    deep += opens;
+    if (opens || c == ',') { sb_c('\n'); sb_fill(' ', deep * 2); }
+    if (c == ':') sb_c(' ');
+  }
+  return sb_end(p);
+}
 static void sb_float(double x);
 static void sb_json_float(double x) { if (x - x == 0) sb_float(x); else sb_put("null", 4); }
 static void sb_json_char(u32 c) { char *p = rt_top; sb_char(c); char t[4]; int n = (int)(rt_top - p); rt_copy(t, p, n); rt_top = p; sb_json_text((str){t, n}); }
@@ -1863,10 +1920,23 @@ static rt_list *rt_utf16(str s) {
 }
 static int rt_starts(str s, str p) { return s.n >= p.n && rt_eq((str){s.p, p.n}, p); }
 static int rt_ends(str s, str p) { return s.n >= p.n && rt_eq((str){s.p + s.n - p.n, p.n}, p); }
-static mi rt_find(str s, str p, i64 from) {
+typedef unsigned char rt_16 __attribute__((vector_size(16), aligned(1), may_alias));
+typedef u64 rt_2 __attribute__((vector_size(16)));
+static mi rt_find(str s, str p, i64 from) { /* 16 places at once: where the first and the last letter are right */
   if (from < 0) from = 0;
   if (!p.n) return from <= s.n ? (mi){from, 1} : (mi){0};
-  for (i64 i = from; i + p.n <= s.n; i++) if (s.p[i] == p.p[0] && rt_eq((str){s.p + i, p.n}, p)) return (mi){i, 1};
+  i64 i = from;
+  rt_16 first = (rt_16){0} + (unsigned char)p.p[0], last = (rt_16){0} + (unsigned char)p.p[p.n - 1];
+  for (; i + p.n + 15 <= s.n; i += 16) {
+    rt_2 hit = (rt_2)((*(const rt_16 *)(s.p + i) == first) & (*(const rt_16 *)(s.p + i + p.n - 1) == last));
+    if (!(hit[0] | hit[1])) continue;
+    for (int half = 0; half < 2; half++) for (u64 h = hit[half]; h;) {
+      int k = __builtin_ctzll(h) >> 3;
+      if (p.n < 3 || rt_eq((str){s.p + i + half * 8 + k, p.n}, p)) return (mi){i + half * 8 + k, 1};
+      h &= ~(255ull << (k * 8));
+    }
+  }
+  for (; i + p.n <= s.n; i++) if (s.p[i] == p.p[0] && rt_eq((str){s.p + i, p.n}, p)) return (mi){i, 1};
   return (mi){0};
 }
 static str rt_replace(str s, str from, str to, const char *w) {
@@ -3031,6 +3101,7 @@ typedef struct rt_task {
   struct rt_task *next, *before; /* in the queue */
   void (*f)(struct rt_task *);
   const char *where;
+  int alone; /* nobody has it: it goes away when it is done */
   rt_thread *waiting;
   rt_heap heap; /* what it was given */
   rt_kept out; /* what its result refers to */
@@ -3043,6 +3114,7 @@ typedef struct { rt_shared h; int closed; rt_message *first, *last; rt_thread *w
 static os_mutex rt_lock = OS_MUTEX;
 static rt_task *rt_first, *rt_last; /* the queue */
 static rt_thread *rt_idle, *rt_waiting;
+static int rt_alone, rt_alone_ends; /* how many tasks nobody has. the program is at its end and waits for them */
 static int rt_running = 1, rt_outside, rt_limit; /* outside: they sleep, or wait for a line of input */
 static LOCAL rt_thread *rt_self;
 static rt_thread rt_main_thread = {.bell = OS_BELL};
@@ -3162,8 +3234,11 @@ static void rt_worker(void *job) {
   for (;;) {
     rt_task *t = me.job;
     rt_run(t);
+    int alone = t->alone;
+    if (alone) { rt_let_all(t->out); rt_shared_end(t); }
     os_lock(&rt_lock);
-    rt_done(t);
+    if (!alone) rt_done(t);
+    else if (!--rt_alone && rt_alone_ends) rt_ready(&rt_main_thread);
     rt_running--;
     me.next = rt_idle;
     rt_idle = &me;
@@ -3210,11 +3285,12 @@ static rt_handle *rt_handle_copy(rt_handle *a, rt_copies *c, u64 skip) {
   rt_copied(c, a, o);
   return o;
 }
-static void rt_net_end(rt_shared *x), rt_child_end(rt_shared *x);
+static void rt_net_end(rt_shared *x), rt_child_end(rt_shared *x), rt_stream_end(rt_shared *x);
 static void rt_let(rt_shared *x) { /* one handle less. a task that nobody can join any more is waited for */
   if (__atomic_sub_fetch(&x->count, 1, __ATOMIC_ACQ_REL)) return;
   if (x->task == 2) rt_net_end(x);
   else if (x->task == 3) rt_child_end(x);
+  else if (x->task == 4) rt_stream_end(x);
   else if (x->task) {
     rt_task *t = (rt_task *)x;
     rt_wait_for(t, t->where, "the end of the task spawned");
@@ -3292,15 +3368,22 @@ static rt_task *rt_task_new(u64 given, void (*f)(rt_task *), const char *where) 
   t->heap.used_ok = HEAP;
   return t;
 }
-static rt_handle *rt_go(rt_task *t) {
-  rt_handle *h = rt_handle_new(&t->h);
+static void rt_go_(rt_task *t, int alone) {
   os_lock(&rt_lock);
+  t->alone = alone;
+  rt_alone += alone;
   t->before = rt_last;
   if (rt_last) rt_last->next = t; else rt_first = t;
   rt_last = t;
   rt_dispatch();
   os_unlock(&rt_lock);
-  return h;
+}
+static rt_handle *rt_go(rt_task *t) { rt_handle *h = rt_handle_new(&t->h); rt_go_(t, 0); return h; }
+static void rt_alone_end(void) { /* main is done */
+  os_lock(&rt_lock);
+  rt_alone_ends = 1;
+  if (rt_alone) rt_rest("the end of main", "the end of the tasks spawned");
+  os_unlock(&rt_lock);
 }
 static rt_task *rt_join_task(rt_handle *h, const char *at) { rt_task *t = (rt_task *)h->what; rt_wait_for(t, at, "join()"); return t; }
 
@@ -3595,7 +3678,7 @@ static void rt_net_later(rt_socket *s, const char *p, i64 n) {
   s->from = 0;
   s->to = old + n;
 }
-static void rt_net_finish(rt_handle *h) { rt_socket *s = (rt_socket *)h->what; if (s->owner == &rt_h && s->rest) s->last = 1; else if (rt_net_use(s)) { n_shutdown(s->fd, 1); rt_net_used(s); } }
+static void rt_net_finish(rt_socket *s) { if (s->owner == &rt_h && s->rest) s->last = 1; else if (rt_net_use(s)) { n_shutdown(s->fd, 1); rt_net_used(s); } }
 static int rt_net_wait(rt_socket *s, int want, i64 ms) { /* until it can go on. ms < 0: as long as it takes. 0: the time is over */
   if (s->closed) return 1;
   rt_flush();
@@ -3694,8 +3777,7 @@ static rt_list *rt_net_receive(rt_handle *h, i64 ms) { /* what has come. nothing
   if (!n) s->ended = 1;
   return rt_list_from(rt_top, 1, n);
 }
-static int rt_net_put(rt_handle *h, const char *p, i64 n, int later) { /* later: it does not wait for a slow reader when rt_net_ready will send the rest */
-  rt_socket *s = (rt_socket *)h->what;
+static int rt_net_put(rt_socket *s, const char *p, i64 n, int later) { /* later: it does not wait for a slow reader when rt_net_ready will send the rest */
   later = later && s->owner == &rt_h;
   if (later && s->rest) { rt_net_later(s, p, n); return 1; }
   if (!rt_net_use(s)) { rt_net_failed(N_BROKEN); return 0; }
@@ -3712,24 +3794,68 @@ static int rt_net_put(rt_handle *h, const char *p, i64 n, int later) { /* later:
   if (bad) rt_net_failed(bad);
   return !bad;
 }
+static void rt_net_drain(rt_socket *s) { /* waits until the other side took what is left, or takes nothing for 10 seconds */
+  if (!s->rest) return;
+  rt_away();
+  for (i64 left = 0; s->rest && left != s->to - s->from; rt_net_rest(s)) {
+    os_asked f = {s->fd, N_WRITE, 0};
+    left = s->to - s->from;
+    n_poll(&f, 1, 10000);
+  }
+  rt_back();
+}
 static void rt_net_end(rt_shared *x) { /* nobody has it any more. what is left goes out, if the other side reads it */
   rt_socket *s = (rt_socket *)x;
-  if (s->rest) {
-    rt_away();
-    for (i64 left = 0; s->rest && left != s->to - s->from; rt_net_rest(s)) {
-      os_asked f = {s->fd, N_WRITE, 0};
-      left = s->to - s->from;
-      n_poll(&f, 1, 10000);
-    }
-    rt_back();
-    if (s->rest) rt_net_let(s);
-  }
+  rt_net_drain(s);
+  if (s->rest) rt_net_let(s);
   if (!s->closed) n_close(s->fd);
 }
 static void rt_net_close(rt_handle *h) { rt_net_shut((rt_socket *)h->what); }
 static i64 rt_net_port(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (rt_net_use(s)) { n_name(s->fd, &a); rt_net_used(s); } return a.b[2] << 8 | a.b[3]; }
 static str rt_net_peer(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (!rt_net_use(s)) return (str){"", 0}; n_peer(s->fd, &a); rt_net_used(s); return rt_net_written(a.b); }
 static void rt_net_answer(rt_handle *h) { __atomic_add_fetch(&((rt_socket *)h->what)->answered, 1, __ATOMIC_ACQ_REL); }
+/* an answer that goes out in parts. it is complete when nobody has it any more. how: 1 the length of each part stands before it, 2 the other side wants no body, 4 nothing comes after it */
+typedef struct { rt_shared h; rt_shared *to; int how; } rt_stream; /* h.task is 4 */
+static rt_handle *rt_stream_new(rt_handle *h, i64 how) {
+  rt_stream *x = rt_shared_new(sizeof *x);
+  x->h = (rt_shared){1, 4};
+  __atomic_add_fetch(&h->what->count, 1, __ATOMIC_RELAXED);
+  x->to = h->what;
+  x->how = (int)how;
+  return rt_handle_new(&x->h);
+}
+static int rt_stream_put(rt_socket *s, const char *p, i64 n) {
+  if (s->owner == &rt_h) rt_net_drain(s);
+  if (!s->rest && rt_net_put(s, p, n, 0)) return 1;
+  rt_net_shut(s); /* a part of it may be missing: nothing can follow */
+  rt_net_failed(N_BROKEN);
+  return 0;
+}
+static int rt_stream_send(rt_handle *h, const char *p, i64 n) {
+  rt_stream *x = (rt_stream *)h->what;
+  rt_socket *s = (rt_socket *)x->to;
+  if (CLOSED(s)) { rt_net_failed(N_BROKEN); return 0; }
+  if (!n || x->how & 2) return 1;
+  if (!(x->how & 1)) return rt_stream_put(s, p, n);
+  rt_need(n + 32);
+  char *b = rt_top, *t = b;
+  int k = 60;
+  while (k && !(n >> k)) k -= 4;
+  for (; k >= 0; k -= 4) *t++ = "0123456789abcdef"[n >> k & 15];
+  *t++ = '\r'; *t++ = '\n';
+  rt_copy(t, p, n);
+  t += n;
+  *t++ = '\r'; *t++ = '\n';
+  return rt_stream_put(s, b, t - b);
+}
+static void rt_stream_end(rt_shared *h) {
+  rt_stream *x = (rt_stream *)h;
+  rt_socket *s = (rt_socket *)x->to;
+  if ((x->how & 3) == 1 && !CLOSED(s)) rt_stream_put(s, "0\r\n\r\n", 5);
+  if (x->how & 4) rt_net_finish(s);
+  __atomic_add_fetch(&s->answered, 1, __ATOMIC_ACQ_REL);
+  rt_let(x->to);
+}
 static i64 rt_net_answered(rt_handle *h) { return __atomic_load_n(&((rt_socket *)h->what)->answered, __ATOMIC_ACQUIRE); }
 static i64 rt_net_left(rt_handle *h) { rt_socket *s = (rt_socket *)h->what; return s->to - s->from; }
 static i64 rt_net_users(rt_handle *h) { return __atomic_load_n(&h->what->count, __ATOMIC_ACQUIRE); }
@@ -3739,17 +3865,18 @@ static rt_list *rt_net_ready(const rt_list *all, i64 ms) { /* sends what is left
   rt_need(((i64)all->n + 1) * 24);
   os_asked *f = (os_asked *)(((u64)rt_top + 7) & ~7ull);
   i64 *place = (i64 *)(f + (i64)all->n);
+  rt_list *l = rt_list_new();
 #define SOCKET(i) ((rt_socket *)((rt_handle *)AT(((ref *)all->p)[i]))->what)
   for (i64 i = 0; i < (i64)all->n; i++) {
     rt_socket *s = SOCKET(i);
     int want = (s->ended ? 0 : N_READ) | (s->rest ? N_WRITE : 0);
     if (want && rt_net_use(s)) { f[n] = (os_asked){s->fd, (short)want, 0}; place[n++] = i; }
+    else if (want & N_READ) { RT_ADD(i64, l, i); ms = 0; } /* closed here: there is an end to read */
   }
   rt_flush();
   rt_away();
   if (n) r = n_poll(f, n, (int)ms); else rt_pause(ms * 1000000);
   rt_back();
-  rt_list *l = rt_list_new();
   for (i64 i = 0; i < n; i++) {
     rt_socket *s = SOCKET(place[i]);
     if (r > 0 && f[i].is) {
@@ -3913,8 +4040,15 @@ static void rt_child_end(rt_shared *h) {
 #endif
 
 /* ---------- start ---------- */
+static i64 rt_whole(void) {
+  i64 code = fractal_main();
+#ifdef TASKS
+  rt_alone_end();
+#endif
+  return code;
+}
 #if defined(__APPLE__)
-static void *rt_main(void *none) { rt_exit((int)fractal_main()); return none; }
+static void *rt_main(void *none) { rt_exit((int)rt_whole()); return none; }
 int main(int argc, char **argv) {
   rt_argc = argc;
   rt_argv = argv;
@@ -3945,7 +4079,7 @@ void rt_start(void) {
   pthread_join(thread, 0);
   return 0;
 #else
-  rt_exit((int)fractal_main());
+  rt_exit((int)rt_whole());
 #endif
 }
 /* ---------- foreign code ---------- */

@@ -1,0 +1,15 @@
+struct Outgoing{
+Channel<u8> socket;
+Result<bool,IoError> send(string text){
+if(inner.stream_send(this.socket,text)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}
+Result<bool,IoError> send_bytes(u8[] bytes){
+if(inner.stream_send_bytes(this.socket,bytes)){
+return Ok(true);
+}
+return Err(inner.io_error());
+}
+}

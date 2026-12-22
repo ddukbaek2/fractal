@@ -1,0 +1,6 @@
+string[] say_done(Channel<int> done,string[] words){
+size=0;
+for(word in words){size=size+word.length();}
+done.send(size);
+return words;
+}

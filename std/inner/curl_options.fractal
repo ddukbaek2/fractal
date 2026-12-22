@@ -1,0 +1,30 @@
+Result<string[],IoError> curl_options(Request request,string place){
+options=["silent","include","location","globoff","suppress-connect-headers","connect-timeout = 30","proto = \"=http,https\"",$"url = {inner.quoted(request.url)}"];
+sends=request.body!=null||request.bytes!=null;
+if(request.method=="HEAD"){
+options.push("head");
+}else if(request.method!=null&&!(request.method=="GET"&&!sends)&&!(request.method=="POST"&&sends)){
+options.push($"request = {inner.quoted(request.method)}");
+}
+if(sends||request.type!=null){
+options.push($"header = {inner.quoted($"content-type: {inner.full_type(request.type,request.bytes==null)}")}");
+}
+if(request.headers!=null){
+for(name in request.headers){
+if(name.lower()!="content-type"||request.type==null){
+options.push($"header = {inner.quoted($"{name}: {request.headers.get(name)}")}");
+}
+}
+}
+if(place!=null){
+if(request.bytes!=null){
+try file.write_bytes(place,request.bytes);
+}else{
+try file.write(place,request.body);
+}
+options.push($"data-binary = {inner.quoted($"@{place}")}");
+}else if(sends){
+options.push($"data-raw = {inner.quoted(request.body)}");
+}
+return Ok(options);
+}

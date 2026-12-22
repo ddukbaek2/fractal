@@ -170,7 +170,7 @@ this.looked=0;
 this.needs=null;
 this.told=null;
 this.chunks=null;
-request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields,socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")));
+request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields,socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")),old:first[2]=="HTTP/1.0");
 if(content!=null){
 request.body=content.text();
 if(request.body==null){

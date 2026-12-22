@@ -1,0 +1,14 @@
+string curl_said(int code){
+match(code){
+1{return "this address does not begin with http:// or https://";}
+3{return "this address cannot be read";}
+5|6{return "there is no computer with this name";}
+7{return "nobody answers at this address";}
+28{return "this took too long";}
+35|51|53|54|58|59|60|66|77|80|82|83|90|91{return $"no safe connection (curl ended with {code})";}
+47{return "this address leads to too many others";}
+52{return "the connection ended without an answer";}
+18|55|56|92{return "the connection broke off";}
+_{return $"curl ended with {code}";}
+}
+}
