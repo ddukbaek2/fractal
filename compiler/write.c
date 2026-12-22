@@ -10,6 +10,7 @@ static int nowns;
 static bool careful; /* this function, or one it calls, can destroy something: variables are looked at again before use */
 static bool anywhere_ends, anywhere_drops, anywhere_stores; /* some function of the program can. only a call through a variable needs to know */
 static bool keeps_text; /* this function makes text: its place on the text stack is given back at return */
+static bool has_tasks; /* the program uses spawn or a Channel */
 
 static void line(const char *f, ...) {
   va_list a, b;
@@ -50,6 +51,7 @@ static char *ctype(Type *t) { /* in a variable */
   case T_LIST: return "rt_list *";
   case T_MAP: case T_SET: return "rt_map *";
   case T_RESULT: return fmt("struct R%d *", place_of(&results, &nresults, t));
+  case T_TASK: case T_CHANNEL: has_tasks = true; return "rt_handle *";
   case T_STRUCT: return fmt("%s *", struct_name(t->def));
   case T_ENUM: return t->def->data ? fmt("%s *", struct_name(t->def)) : "i64";
   case T_FN: case T_NULL: case T_PTR: return "void *";
@@ -148,7 +150,7 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
 }
 static char *as(Node *n, Type *want) { char *v = gen(n); return convert(v, n->t, want, n); }
 static bool new_case(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /* State.Empty of an enum whose cases hold values */
-static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SLICE || new_case(n); } /* never null */
+static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_SPAWN || n->k == N_LIST || n->k == N_COMP || n->k == N_SLICE || new_case(n); } /* never null */
 static bool fresh(Node *n) { return !n->value && is_ref(n->t) && (sure(n) || n->k == N_CALL); }
 /* the value on its way to a field, an element or the result: a new object goes there directly */
 static char *as_new(Node *n, Type *want) { return fresh(n) ? convert(gen_new(n), n->t, want, n) : as(n, want); }
@@ -311,6 +313,21 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     return 0;
   }
   Type *t = real(src->t);
+  if (t->k == T_CHANNEL) { /* until it is closed and empty. what comes out of it belongs to the round */
+    char *c = temp(src->t, object(src));
+    Node receive = {.k = N_CALL, .t = wide(t->of)};
+    if (rounds) *rounds = open_rounds(at, &receive, body);
+    line("for (;;) {");
+    level++;
+    if (careful) line("rt_alive(%s, %s);", c, where(at));
+    Type *of = maybe(wide(t->of));
+    char *v = temp(of, fmt("%s(%s, %s)", helper(H_RECEIVE, t, 0), c, where(src)));
+    line("if (%s) break;", is_null(v, of));
+    line("%s = %s;", var(s), boxed(of) ? fmt("%s.v", v) : v);
+    if (is_ref(of) && rounds && *rounds) { owns[(*rounds)->id] = true; line("rt_own(own%d, %s);", (*rounds)->id, var(s)); }
+    else if (is_ref(of)) line("rt_own(%s, %s);", owner_block(), var(s));
+    return c;
+  }
   if (t->k == T_TEXT) {
     char *v = temp(t, gen(src));
     if (rounds) *rounds = open_rounds(at, 0, body);
@@ -403,6 +420,53 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
   if (!protos.n || !strstr(protos.p, head)) put(&protos, head);
   line("if (RARE(!%s)) %s = rt_foreign(%s, \"%s\", %s, \"%s has no function %s\", \"cannot open %s\");", c, c, literal(what, file->body->v), d->name, where(n), what, d->name, what);
   return finish_call(n, fmt("((%s (*)(%s))%s)(%s)", stype(of), n->n ? in.p : "void", c, n->n ? v.p : ""), of);
+}
+static Inst **spawned; /* the functions that tasks run */
+static int nspawned;
+static char *gen_spawn(Node *n) {
+  Node *c = n->a;
+  Inst *in = c->inst = registered(c->inst);
+  char **v = need(sizeof *v * (size_t)(c->n + 1));
+  bool *more = need((size_t)c->n + 1);
+  Buf b = {0};
+  has_tasks = true;
+  if (!in->spawned) { in->spawned = true; ADD(spawned, nspawned, in); }
+  for (int i = c->n - 1; i > 0; i--) more[i - 1] = more[i] || calls(c->kids[i]);
+  for (int i = 0; i < c->n; i++) v[i] = temp(in->pt[i], as(c->kids[i], in->pt[i]));
+  for (int i = 0; i < c->n; i++) held(v[i], in->pt[i], more[i]);
+  put(&b, fmt("spawn%d(%s", in->id, where(n)));
+  for (int i = 0; i < c->n; i++) put(&b, fmt(", %s", v[i]));
+  put(&b, ")");
+  return temp(n->t, b.p);
+}
+static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gives it copies of the values */
+  Def *d = in->d;
+  Buf head = {0}, b = {0};
+  int id = in->id;
+  bool packs = false;
+  put(&types, fmt("struct T%d { int none;", id));
+  for (int i = 0; i < d->nfields; i++) put(&types, fmt(" %s a%d;", ctype(in->pt[i]), i));
+  put(&types, " };\n");
+  put(&b, fmt("static void task%d(rt_task *t) {\n  struct T%d *g = (struct T%d *)t->given;\n  rt_obj *own = rt_block();\n", id, id, id));
+  for (int i = 0; i < d->nfields; i++) if (is_ref(in->pt[i])) put(&b, fmt("  rt_own(own, rt_given(g->a%d));\n", i));
+  Type *r = real(in->rt);
+  put(&b, r->k == T_NONE ? "  " : fmt("  %s v = ", ctype(r)));
+  put(&b, fmt("f%d_%s(%s", id, d->name, told(in) ? "t->where" : ""));
+  for (int i = 0; i < d->nfields; i++) put(&b, fmt("%sg->a%d", i || told(in) ? ", " : "", i));
+  put(&b, ");\n");
+  if (heavy(r)) put(&b, fmt("  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n  *(%s *)t->result = %s;\n  t->out = rt_kept_of(rt_packed(mine, &c));\n", is_ref(r) ? "void *" : ctype(r), packed(r, "v")));
+  else if (r->k != T_NONE) put(&b, fmt("  *(%s *)t->result = v;\n", ctype(r)));
+  put(&b, "}\n");
+  put(&head, fmt("static rt_handle *spawn%d(const char *at", id));
+  for (int i = 0; i < d->nfields; i++) { put(&head, fmt(", %s a%d", ctype(in->pt[i]), i)); packs |= heavy(in->pt[i]); }
+  put(&head, ")");
+  put(&protos, fmt("%s;\n", head.p));
+  put(&b, fmt("%s {\n  rt_task *t = rt_task_new(sizeof(struct T%d), task%d, at);\n  struct T%d *g = (struct T%d *)t->given;\n", head.p, id, id, id, id));
+  if (packs) put(&b, "  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n");
+  for (int i = 0; i < d->nfields; i++) put(&b, fmt("  g->a%d = %s;\n", i, packed(in->pt[i], fmt("a%d", i))));
+  if (packs) put(&b, "  t->heap = rt_packed(mine, &c);\n");
+  put(&b, "  return rt_go(t);\n}\n");
+  put(&bodies, b.p);
 }
 static char *gen_call(Node *n) {
   if (n->foreign) return gen_foreign(n);
@@ -522,6 +586,7 @@ static char *gen_build(Node *n) {
   Type *t = real(n->t);
   char *name = last_part(n->s);
   if (t->k == T_MAP || t->k == T_SET) return temp(t, fmt("rt_map_new(%d)", walked(t)));
+  if (t->k == T_CHANNEL) return temp(t, "rt_channel_new()");
   if (t->k == T_RESULT) {
     bool ok = eq(name, "Ok");
     Type *held_ = ok ? t->of : t->key;
@@ -569,6 +634,7 @@ static char *gen_new(Node *n) {
     if (careful && is_ref(n->t)) line("RT_HERE(%s);", var(n->slot));
     return n->some && boxed(n->slot->type) ? fmt("%s.v", var(n->slot)) : var(n->slot);
   case N_CALL: return gen_call(n);
+  case N_SPAWN: return gen_spawn(n);
   case N_NEG: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("-%s", gen(n->a)) : fmt("(%s)(0 - (u64)%s)", ctype(n->t), gen(n->a)));
   case N_NOT: return temp(n->t, fmt("!%s", gen(n->a)));
   case N_FIELD:
@@ -658,7 +724,7 @@ static void gen_body(Node *n, Rounds *r) { /* a loop body, in the block of its r
 }
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
-  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || n->k == N_BUILD || n->k == N_TRY || n->k == N_SLICE || new_case(n)) return true;
+  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || n->k == N_BUILD || n->k == N_TRY || n->k == N_SPAWN || n->k == N_SLICE || new_case(n)) return true;
   if (n->k == N_CALL && heavy(n->t)) return true;
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;
   return makes(n->a) || makes(n->b) || makes(n->c);
@@ -1204,7 +1270,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code; bool entry, foreign; int tests; } Program;
+typedef struct { char *code; bool entry, foreign, tasks; int tests; } Program;
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1239,7 +1305,7 @@ static void inherited(Def *t, Def *from) { /* functions of an original that was 
   }
 }
 static Program write_program(bool test) {
-  static volatile int passes, i, j, made_functions, made_thunks;
+  static volatile int passes, i, j, made_functions, made_thunks, made_spawned;
   static Program p;
   static Inst *entry;
   static Buf start;
@@ -1249,8 +1315,8 @@ static Program write_program(bool test) {
     dirty = false;
     nerrors = 0;
     errors = types = protos = helpers = bodies = start = (Buf){0};
-    ninsts = nmade = nresults = nmaps = nthunks = nwalks = 0;
-    insts = 0; made = 0; results = maps = walks = 0; thunks = 0;
+    ninsts = nmade = nresults = nmaps = nthunks = nwalks = nspawned = 0;
+    insts = spawned = 0; made = 0; results = maps = walks = 0; thunks = 0;
     entry = 0;
     p.tests = 0;
     lib_file = 0;
@@ -1270,9 +1336,10 @@ static Program write_program(bool test) {
       }
     }
     if (test) put(&start, "static i64 fractal_main(void) {\n  i64 bad = 0;\n");
-    for (i = made_functions = made_thunks = 0; ; ) {
+    for (i = made_functions = made_thunks = made_spawned = 0; ; ) {
       if (made_functions < ninsts) { nmet = 0; if (!setjmp(give_up)) compile_function(insts[made_functions]); else compile_met(); made_functions++; continue; }
       if (made_thunks < nthunks) { nmet = 0; if (!setjmp(give_up)) compile_thunk(thunks[made_thunks]); else compile_met(); made_thunks++; continue; }
+      if (made_spawned < nspawned) { if (!nerrors) compile_spawn(spawned[made_spawned]); made_spawned++; continue; }
       if (!test || i >= ndefs) break;
       if (defs[i]->f->lib) { i++; continue; }
       for (j = 0; j < defs[i]->ntests; j++) {
@@ -1298,5 +1365,6 @@ static Program write_program(bool test) {
   p.code = all.p ? all.p : "";
   p.entry = entry != 0;
   p.foreign = foreign_code;
+  p.tasks = has_tasks;
   return p;
 }

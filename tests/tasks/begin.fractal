@@ -1,0 +1,5 @@
+Task<string> begin(string text){
+return spawn shout(text,2);
+}
+test{task=begin("a");task.join()=="A!A!";}
+test{outer=spawn begin("b");outer.join().join()=="B!B!";}

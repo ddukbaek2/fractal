@@ -1,0 +1,13 @@
+int ping(Channel<int> here,Channel<int> there,int rounds){
+last=0;
+for(i in 0..rounds){
+there.send(i);
+last=here.receive();
+}
+return last;
+}
+test{a=Channel();
+b=Channel();
+one=spawn ping(a,b,2000);
+two=spawn ping(b,a,2000);
+one.join()==1999&&two.join()==1999;}

@@ -254,6 +254,11 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
   }
   put(b, slice(s, done, t->end));
 }
+static bool takes_types(Tok *t) { /* Map<K,V> */
+  static const char *w[] = {"Map", "Set", "Result", "Task", "Channel", "Ptr", 0};
+  if (t && t->k == K_ID) for (int i = 0; w[i]; i++) if (eq(t->s, w[i])) return true;
+  return false;
+}
 static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
   Lex L;
   lex(&L, f, from, to);
@@ -279,11 +284,11 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
     }
     if (line && open && !part) for (int k = 0; k < level; k++) put(b, "  ");
     bool space = wordy && before;
-    bool opens = S(t, "<") && (W(p, "Map") || W(p, "Set") || W(p, "Result") || W(p, "Chan") || W(p, "Ptr")), closes = generic && S(t, ">");
+    bool opens = S(t, "<") && takes_types(p), closes = generic && S(t, ">");
     if (open && p && !line && !opens && !closes) {
       static const char *both[] = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "=", "|", 0};
       bool sign = S(p, "-") && (i < 2 || (L.t[i - 2].k == K_SYM && !S(&L.t[i - 2], ")") && !S(&L.t[i - 2], "]")) || W(&L.t[i - 2], "return"));
-      bool typed = S(p, "<") && i > 1 && (W(&L.t[i - 2], "Map") || W(&L.t[i - 2], "Set") || W(&L.t[i - 2], "Result") || W(&L.t[i - 2], "Chan") || W(&L.t[i - 2], "Ptr"));
+      bool typed = S(p, "<") && i > 1 && takes_types(&L.t[i - 2]);
       for (int k = 0; both[k] && !(typed || (S(p, ">") && !wordy)); k++) space |= S(t, both[k]) || (S(p, both[k]) && !sign);
       if (S(t, "-") && after && (S(p, "(") || S(p, "["))) space = false;
       space |= S(p, ",") || S(p, ":") || S(t, "{");
@@ -315,7 +320,7 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
 }
 
 /* ---------- tree ---------- */
-typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_RESULT, T_FN, T_PTR, T_MAYBE, T_NULL, T_OPEN } TKind;
+typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_RESULT, T_TASK, T_CHANNEL, T_FN, T_PTR, T_MAYBE, T_NULL, T_OPEN } TKind;
 typedef struct Type Type;
 typedef struct Def Def;
 typedef struct Node Node;
@@ -331,7 +336,7 @@ typedef struct { int id; char *name; Type *type; bool param, grows; } Slot; /* g
 typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
-  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
+  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
   N_SET, N_IF, N_WHILE, N_FOR, N_BREAK, N_RETURN, N_EXPR, N_BLOCK, N_MATCH, N_ARM
 } NKind;
 typedef struct Field Field;
@@ -385,7 +390,7 @@ struct Def {
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
 };
-struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
+struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
 static int ndefs;
 
@@ -420,7 +425,8 @@ static void habit(File *f, int at, const char *w) {
     {"as", "no casts: mixed numbers compute together. from float to int: math.floor(x) math.round(x)"}, {"int", "no casts: math.floor(x) math.round(x) text.parse_int()"}, {"float", "no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()"}, {"string", "write $\"{x}\""}, {"str", "write $\"{x}\""}, {"bool", "no casts: write x!=0"},
     {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object has its own file"},
     {"private", "everything in a project can be seen: leave it out"}, {"protected", "everything in a project can be seen: leave it out"}, {"override", "a function with the same name takes the place of the original's: leave it out"}, {"virtual", "a function with the same name takes the place of the original's: leave it out"}, {"abstract", "a function without a body has to be written by every copy: int area();"},
-    {"async", "leave it out: spawn f(x) runs f at the same time"}, {"await", "write task.join()"}, {"assert", "write test f(x)==y; behind the function, or a where"},
+    {"async", "leave it out: task=spawn f(x); runs f at the same time"}, {"await", "write task.join()"}, {"go", "write task=spawn f(x);"}, {"thread", "write task=spawn f(x);"}, {"Thread", "write task=spawn f(x);"}, {"Promise", "write task=spawn f(x);"}, {"Future", "write task=spawn f(x);"},
+    {"Mutex", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"synchronized", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"atomic", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Chan", "write Channel"}, {"assert", "write test f(x)==y; behind the function, or a where"},
     {"input", "write io.read_line()"}, {"printf", "write io.print($\"{x}\")"}, {"println", "write io.print(s)"}, {"puts", "write io.print(s)"}, {"echo", "write io.print(s)"}, {"console", "write io.print(s)"}, {"Console", "write io.print(s)"}, {"System", "write io.print(s)"}, {"std", "the library is called by its codespace: io.print(s) math.power(x,2)"},
     {"dict", "write Map()"}, {"HashMap", "write Map()"}, {"Dictionary", "write Map()"}, {"HashSet", "write Set()"}, {"List", "write []"}, {"Array", "write []"}, {"Vec", "write []"}, {"vector", "write []"}};
   for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (eq(w, known_[i][0])) fail(f, at, "%s is not a word of Fractal: %s", w, known_[i][1]);
@@ -484,7 +490,12 @@ static Node *type_expr(Lex *L) {
   if (got(L, "void")) { n->s = "void"; if (!is(L, "(")) fail(L->f, at, "void is not a type of a value"); }
   else n->s = path_name(L, "a type");
   if (got(L, "<")) {
-    do { Node *k = type_expr(L); ADD(n->kids, n->n, k); } while (got(L, ","));
+    do {
+      Node *k;
+      if (eq(n->s, "Task") && is(L, "void")) { k = node(L, N_NAME, cur(L)->at); k->s = "void"; L->p++; }
+      else k = type_expr(L);
+      ADD(n->kids, n->n, k);
+    } while (got(L, ","));
     want(L, ">");
   }
   for (;;) {
@@ -577,7 +588,7 @@ static Node *primary(Lex *L) {
   if (t->k == K_ID) {
     if (got(L, "true") || got(L, "false")) { n = node(L, N_BOOL, t->at); n->v = eq(t->s, "true"); return n; }
     if (got(L, "null")) return node(L, N_NULL, t->at);
-    if (is(L, "spawn")) fail(L->f, t->at, "%s is not implemented yet", t->s);
+
     if (is(L, "this") || is(L, "base")) {
       if (is(L, "base") && !(L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "."))) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
       L->p++;
@@ -663,6 +674,13 @@ static Node *unary(Lex *L) {
     Node *n = node(L, N_TRY, at);
     n->a = postfix(L);
     if (got(L, "as")) n->s = path_name(L, "a case");
+    return n;
+  }
+  if (got(L, "spawn")) {
+    Node *n = node(L, N_SPAWN, at);
+    n->a = postfix(L);
+    if (n->a->k == N_CALL && !n->a->n && n->a->a && n->a->a->k == N_CALL && eq(n->a->s, "join")) fail(L->f, at, "spawn f(x) gives a Task: task=spawn f(x); and later task.join()");
+    if (n->a->k != N_CALL) fail(L->f, at, "spawn stands in front of a call: task=spawn f(x);");
     return n;
   }
   return postfix(L);
@@ -1072,6 +1090,11 @@ int main(int argc, char **argv) {
           "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n", stderr);
     return 2;
   }
+  static const char *const targets[] = {"windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"};
+  bool known = false, here = eq(target, HOST "-" CPU) || (eq(CPU, "arm64") && !eq(HOST, "linux") && eq(target, HOST "-x64"));
+  for (int i = 0; i < 6; i++) known |= eq(target, targets[i]);
+  if (!known) { fprintf(stderr, "fractal: --target is one of windows-x64, windows-arm64, linux-x64, linux-arm64, mac-x64, mac-arm64, not %s\n", target); return 2; }
+  if (eq(what, "run") && !here) { fprintf(stderr, "fractal: a program for %s cannot run on " HOST "-" CPU ": build it, and run it there\n", target); return 2; }
   size_t rn = strlen(root);
   bool single = (show || pack) && rn > 8 && eq(root + rn - 8, ".fractal");
   if (single) {
@@ -1133,6 +1156,7 @@ int main(int argc, char **argv) {
   FILE *f = fopen(c, "wb");
   if (!f) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
   const char *cut = strstr(runtime_c, "@UNICODE@");
+  if (program.tasks) fputs("#define TASKS\n", f);
   fwrite(runtime_c, 1, (size_t)(cut - runtime_c), f);
   fputs(unicode_c, f);
   fputs(cut + 9, f);
@@ -1145,18 +1169,20 @@ int main(int argc, char **argv) {
     if ((f = fopen(def, "wb"))) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
             "CreateFileW\nCloseHandle\nGetFileAttributesW\nDeleteFileW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
-            "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n", f);
+            "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
+            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n", f);
       fclose(f);
     }
     if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;
-    link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console -Wl,-stack:1073741824 \"%s\"", arm ? "aarch64" : "x86_64", lib);
+    link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console -Wl,-stack:1073741824%s \"%s\"", arm ? "aarch64" : "x86_64", program.tasks ? " -Wl,-include:_tls_used" : "", lib);
   } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
-  else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static");
+  else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s%s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static", arm ? " -mno-outline-atomics" : "");
   int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O2" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
   if (win) { remove(fmt("%s/build/kernel32.def", full)); remove(fmt("%s/build/kernel32.lib", full)); }
   if (r) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
   if (!keep) remove(c);
   if (!go) return 0;
+  if (!here) { printf("%s: %d tests for %s, not run: run this file there\n", exe, program.tests, target); return 0; }
   r = run(fmt("\"%s\"", exe));
   if (test && !r) printf("%d tests passed\n", program.tests);
   return r;

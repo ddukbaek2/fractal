@@ -1,0 +1,4 @@
+Result<int,string> half(int x){
+if(x%2==1){return Err($"{x} is odd");}
+return Ok(x/2);
+}

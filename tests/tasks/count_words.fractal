@@ -1,0 +1,17 @@
+Map<string,int> count_words(string text){
+counts=Map();
+for(word in text.split(" ")){
+if(counts.contains(word)){counts.put(word,counts.get(word)+1);}else{counts.put(word,1);}
+}
+return counts;
+}
+test{texts=["a b a","b c","a c c c"];
+tasks=[spawn count_words(text) for text in texts];
+total=Map();
+for(task in tasks){
+counts=task.join();
+for(word in counts){
+if(total.contains(word)){total.put(word,total.get(word)+counts.get(word));}else{total.put(word,counts.get(word));}
+}
+}
+total.get("a")==3&&total.get("b")==2&&total.get("c")==4&&total.length()==3;}

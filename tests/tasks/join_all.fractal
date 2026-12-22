@@ -1,0 +1,9 @@
+int join_all(Task<int>[] tasks){
+total=0;
+for(task in tasks){total=total+task.join();}
+return total;
+}
+test{tasks=[spawn square(i) for i in 0..5];
+one=spawn join_all(tasks);
+two=spawn join_all(tasks);
+one.join()==30&&two.join()==30&&join_all(tasks)==30;}

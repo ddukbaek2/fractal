@@ -1,0 +1,22 @@
+struct Team{
+Channel<string> messages;
+Task<void>[] members;
+void start(int count){
+this.messages=Channel();
+this.members=[spawn say(this.messages,i) for i in 0..count];
+}
+string[] finish(){
+for(member in this.members){member.join();}
+this.messages.close();
+all=[message for message in this.messages];
+all.sort();
+return all;
+}
+}
+test{team=Team(messages:null,members:[]);
+team.start(4);
+team.finish()==["member 0","member 1","member 2","member 3"];}
+test{team=Team(messages:null,members:[]);
+team.start(2);
+other=team.clone();
+other.messages==team.messages&&other.members==team.members&&other.finish().length()==2;}

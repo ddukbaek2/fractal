@@ -402,3 +402,117 @@ xs.length()==2&&xs.contains(5)&&xs[0]==9;
 ==? FAIL main.fractal:2: null == {"a":[1]} is false
 int main(){ return 0; }
 test{ m=Map(); m.put("a",[1]); x=m; x=null; x==m; }
+=== main.fractal:3:1: error: keep the Task, it is waited for where what holds it ends: task=spawn work(...); or tasks.push(spawn work(...));
+int main(){
+c=Channel();
+spawn work(c);
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){c.send(1);}
+=== main.fractal:4: stopped: every task waits, so none can go on: receive() at main.fractal:4, receive() at work.fractal:1
+int main(){
+c=Channel();
+task=spawn work(c);
+x=c.receive();
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){x=c.receive();}
+=== main.fractal:4: stopped: every task waits, so none can go on: join() at main.fractal:4, receive() at work.fractal:1
+int main(){
+c=Channel();
+task=spawn work(c);
+task.join();
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){for(x in c){io.print($"{x}");}}
+=== main.fractal:3: stopped: every task waits, so none can go on: the end of the task spawned at main.fractal:3, receive() at work.fractal:1
+int main(){
+c=Channel();
+task=spawn work(c);
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){for(x in c){io.print($"{x}");}}
+=== main.fractal:4: stopped: send() to a Channel that is closed
+int main(){
+c=Channel();
+c.close();
+c.send(1);
+return 0;
+}
+=== main.fractal:3:8: error: null cannot be sent: receive() gives null when the Channel is closed and empty
+int main(){
+c=Channel();
+c.send(null);
+return 0;
+}
+=== main.fractal:2:6: error: io.print belongs to the library: write a function that calls it, and spawn that
+int main(){
+task=spawn io.print("a");
+return 0;
+}
+=== work.fractal:1: stopped: index out of range
+int main(){
+task=spawn work([1,2]);
+io.print($"{task.join()}");
+return 0;
+}
+--- work.fractal
+int work(int[] xs){return xs[2];}
+=== main.fractal:2:6: error: spawn stands in front of a call: task=spawn f(x);
+int main(){
+task=spawn 3;
+return 0;
+}
+=== error: spawn f(x) gives a Task: task=spawn f(x); and later task.join()
+int main(){
+x=spawn work(1).join();
+return 0;
+}
+--- work.fractal
+int work(int x){return x;}
+=== a where of work is false
+int main(){
+task=spawn work(0);
+return task.join();
+}
+--- work.fractal
+int work(int x where it>0){return x;}
+=== main.fractal:3:13: error: expected a number but this is Task<int>
+int main(){
+task=spawn work(1);
+io.print($"{task+1}");
+return 0;
+}
+--- work.fractal
+int work(int x){return x;}
+=== write task.join()
+int main(){
+task=spawn work(1);
+x=await task;
+return 0;
+}
+--- work.fractal
+int work(int x){return x;}
+=== a Task has no text: write {task.join()}
+int main(){
+task=spawn work(1);
+io.print($"{task}");
+return 0;
+}
+--- work.fractal
+int work(int x){return x;}
+=== work.fractal:2: stopped: used null
+int main(){
+c=Channel();
+task=spawn work(c);
+c.close();
+return task.join();
+}
+--- work.fractal
+int work(Channel<int> c){
+return c.receive()+1;
+}

@@ -1,0 +1,15 @@
+Result<string,IoError> save_and_read(string folder,int id){
+path=$"{folder}/{id}.txt";
+try file.write(path,$"text {id}");
+text=try file.read(path);
+try file.delete(path);
+return Ok(text);
+}
+test{tasks=[spawn save_and_read("tests/tasks/build/files",i) for i in 0..20];
+good=0;
+for(i in 0..20){match(tasks[i].join()){Ok(text){if(text==$"text {i}"){good=good+1;}}Err(e){io.print($"{e}");}}}
+good==20;}
+test{task=spawn save_and_read("",1);
+found=false;
+match(task.join()){Ok(text){found=true;}Err(e){found=e!=null;}}
+found;}

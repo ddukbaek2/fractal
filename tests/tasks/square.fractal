@@ -1,0 +1,9 @@
+int square(int x){return x*x;}
+test{task=spawn square(7);task.join()==49;}
+test{tasks=[spawn square(i) for i in 0..100];
+results=[task.join() for task in tasks];
+results==[i*i for i in 0..100];}
+test{task=spawn square(3);a=task.join();b=task.join();a==9&&b==9;}
+test{total=0;
+for(i in 0..200){task=spawn square(i);total=total+task.join();}
+total==2646700;}

@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.28
+# Fractal keyword table 0.0.29
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -80,7 +80,7 @@ S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
      Circle(radius)          names the fields
      State.Idle|State.Run    enum names, numbers, strings, null, joined by |
      _                       everything else. required when the value came from outside
-S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), Chan until closed
+S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
 S4 while(c){...}       repeat. while(true){...}: until break or return
 S5 break;   return value;
 S6 test f(args)==value;   or   test{x=f(1); x==2;}  whose last statement is a bool. at the end of the file, behind the last } of the function, struct or enum
@@ -96,7 +96,7 @@ E5 ignoring a Result = build error
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
-   every value has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Idle null
+   every value but a Task or Channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. {s,-10} {n,6} pad
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
 
@@ -117,9 +117,14 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
    these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
-K1 h=spawn f(x);  coroutine. joined when its block ends.  R join(h)  R[] join_all(hs)
-K2 Chan<T>  Chan(), send(c,v), receive(c) (null when closed and empty), close(c). cyclic waiting = build error
-K3 no locks. two tasks changing one object = build error: clone it or send it
+K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task<R>, Task<void>
+   tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
+   f is a function of the project, x.f(y) too. a Task that ends (M1, M2) is waited for, so always keep it: a bare spawn f(x); = build error
+K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
+K3 Channel<T> sends values between tasks, as copies:  channel=Channel();task=spawn f(channel);for(x in channel){...}
+   channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.close() ends it, for the receivers too
+   several tasks may send and receive. Tasks and Channels are not copied: every copy means the same one
+   when every task waits, the program stops and says where
 
 ## System code
 X1 raw{...}   the only place for C functions and pointers. a block like any other: hand results out with return

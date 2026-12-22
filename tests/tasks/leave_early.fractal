@@ -1,0 +1,14 @@
+int leave_early(Channel<int> out){
+task=spawn numbers_to(5,out);
+return 7;
+}
+test{out=Channel();
+result=leave_early(out);
+result==7&&[x for x in out].length()==5;}
+test{out=Channel();
+if(true){task=spawn numbers_to(3,out);}
+[x for x in out].length()==3;}
+test{out=Channel();
+task=spawn numbers_to(3,out);
+destroy(task);
+out.receive()==0;}

@@ -1,0 +1,4 @@
+struct Giant from Creature{
+int size;
+int strength(){return base.strength()*this.size;}
+}

@@ -1,0 +1,14 @@
+bool same_friend(Person a,Person b){
+a.friend.age=99;
+return b.friend.age==99;
+}
+test{cat=Person(name:"Cat",age:1,friend:null,notes:[]);
+a=Person(name:"A",age:1,friend:cat,notes:[]);
+b=Person(name:"B",age:1,friend:cat,notes:[]);
+task=spawn same_friend(a,b);
+task.join()&&cat.age==1;}
+test{cat=Person(name:"Cat",age:1,friend:null,notes:[]);
+a=Person(name:"A",age:1,friend:cat,notes:[]);
+b=Person(name:"B",age:1,friend:cat.clone(),notes:[]);
+task=spawn same_friend(a,b);
+!task.join();}

@@ -1,0 +1,1 @@
+void say(Channel<string> messages,int id){messages.send($"member {id}");}

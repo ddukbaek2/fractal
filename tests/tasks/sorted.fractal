@@ -1,0 +1,16 @@
+int[] sorted(int[] numbers){
+if(numbers.length()<50){
+few=numbers.clone();
+few.sort();
+return few;
+}
+pivot=numbers[numbers.length()/2];
+less=spawn sorted([x for x in numbers if x<pivot]);
+same=[x for x in numbers if x==pivot];
+more=sorted([x for x in numbers if x>pivot]);
+return less.join().concatenate(same).concatenate(more);
+}
+test{numbers=[(i*7919)%10007 for i in 0..5000];
+expected=numbers.clone();
+expected.sort();
+sorted(numbers)==expected;}

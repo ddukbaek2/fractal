@@ -10,7 +10,7 @@ static int epoch;          /* counts functions, so that hints of another functio
 static Def *written, *home; /* the struct or enum the code stands in, and the copy of it that is being compiled */
 
 static Type *new_type(TKind k) { Type *t = need(sizeof *t); t->k = k; return t; }
-static bool object_type(Type *t) { return t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || (t->k == T_ENUM && t->def->data); }
+static bool object_type(Type *t) { return t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || t->k == T_TASK || t->k == T_CHANNEL || (t->k == T_ENUM && t->def->data); }
 static Type *real(Type *t) {
   while (t->k == T_OPEN && t->of) t = t->of;
   if (t->k != T_MAYBE) return t;
@@ -83,6 +83,8 @@ static char *tname(Type *t) {
   case T_MAP: return fmt("Map<%s,%s>", tname(t->key), tname(t->of));
   case T_SET: return fmt("Set<%s>", tname(t->of));
   case T_RESULT: return fmt("Result<%s,%s>", tname(t->of), tname(t->key));
+  case T_TASK: return fmt("Task<%s>", t->of->k == T_NONE ? "void" : tname(t->of));
+  case T_CHANNEL: return fmt("Channel<%s>", tname(t->of));
   case T_FN: {
     if (t->def) return fmt("the function %s", t->def->name);
     if (t->lib) return "a library function";
@@ -141,7 +143,7 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if (x->k == T_FN && (x->def || x->lib)) return true;
   if (x->k == T_PTR) return !x->of || !y->of || same(x->of, y->of);
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
-  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT) return same_held(x, y) && (!x->key || same(x->key, y->key));
+  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT || (x->k == T_TASK && x->of->k != T_NONE && y->of->k != T_NONE)) return same_held(x, y) && (!x->key || same(x->key, y->key));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
@@ -298,13 +300,13 @@ static Type *type_of(File *f, Node *n) {
     if (n->n && eq(n->kids[0]->s ? n->kids[0]->s : "", "int")) fail(f, n->at, "C has an int of 32 bits: write i32, or i64");
     return t;
   }
-  int takes = eq(n->s, "Map") || eq(n->s, "Result") ? 2 : eq(n->s, "Set") ? 1 : 0;
+  int takes = eq(n->s, "Map") || eq(n->s, "Result") ? 2 : eq(n->s, "Set") || eq(n->s, "Task") || eq(n->s, "Channel") ? 1 : 0;
   if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? (eq(n->s, "Map") ? "K,V" : "T,E") : takes ? "T" : "...");
   if (takes) {
-    Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : T_RESULT), *a = type_of(f, n->kids[0]);
+    Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : eq(n->s, "Task") ? T_TASK : eq(n->s, "Channel") ? T_CHANNEL : T_RESULT), *a = type_of(f, n->kids[0]);
     if (t->k == T_MAP) { t->key = a; t->of = type_of(f, n->kids[1]); }
     else { t->of = a; if (takes == 2) t->key = type_of(f, n->kids[1]); }
-    return t->k == T_SET ? t : written_as(t, f, n);
+    return t->k == T_SET || t->k == T_CHANNEL || a->k == T_NONE ? t : written_as(t, f, n);
   }
   if (f->lib && isupper((unsigned char)n->s[0]) && !n->s[1]) {
     Type **e = &env[n->s[0] - 'A'];
@@ -316,7 +318,7 @@ static Type *type_of(File *f, Node *n) {
   if (eq(n->s, "bool")) return &t_bool;
   if (eq(n->s, "char")) return &t_char;
   if (eq(n->s, "string")) return &t_text;
-  if (eq(n->s, "Chan")) fail(f, n->at, "%s is not implemented yet", n->s);
+
   return &lookup(f, n->at, n->s, D_STRUCT, D_ENUM)->type;
 }
 static Type *type_in(File *f, Def *w, Def *h, Node *te) { /* a type written in w, seen from its copy h */
@@ -535,7 +537,7 @@ static void keep_in(Node *n, Type *list, const char *where) {
 static Type *element(Node *n) { /* what for gives */
   Type *t = real(n->t);
   if (n->k == N_RANGE) return &t_int;
-  if (t->k == T_LIST || t->k == T_SET) return wide(t->of);
+  if (t->k == T_LIST || t->k == T_SET || t->k == T_CHANNEL) return wide(t->of);
   if (t->k == T_MAP) return wide(t->key);
   if (t->k == T_TEXT) return &t_char;
   fail(F, n->at, "cannot go through %s", tname(t));
@@ -745,9 +747,9 @@ static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
-  if (eq(name, "Map") || eq(name, "Set")) {
+  if (eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) {
     if (n->n) fail(F, n->at, "%s() starts empty", name);
-    Type *t = new_type(eq(name, "Map") ? T_MAP : T_SET);
+    Type *t = new_type(eq(name, "Map") ? T_MAP : eq(name, "Set") ? T_SET : T_CHANNEL);
     if (t->k == T_MAP) t->key = open_type(0);
     t->of = open_type(n);
     if (t->k == T_MAP) made_by(t, n);
@@ -799,6 +801,8 @@ static const char *space_of(Type *t) { /* where the library keeps the functions 
   case T_CHAR: return "char";
   case T_MAP: return "map";
   case T_SET: return "set";
+  case T_TASK: return "task";
+  case T_CHANNEL: return "channel";
   case T_INT: case T_FLOAT: return "math";
   case T_PTR: return "pointer";
   default: return 0;
@@ -827,7 +831,7 @@ static void put_first(Node *n, Node *object) { /* x.f(a) is kept as f with the v
   n->i = 1;
 }
 static bool on_objects(const char *name) { /* library functions that belong to a value: x.f(...) */
-  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "pointer.", 0};
+  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "task.", "channel.", "pointer.", 0};
   if (eq(name, "char.from_code")) return false;
   for (int i = 0; spaces[i]; i++) if (!strncmp(name, spaces[i], strlen(spaces[i]))) return true;
   return eq(name, "clone") || eq(name, "hash") || eq(name, "compare");
@@ -973,7 +977,8 @@ static Type *check_(Node *n) {
       if (p->k != N_EXPR) continue;
       Type *t = real(value(&p->a));
       TKind k = t->k;
-      if (k == T_FN || k == T_PTR) fail(F, p->at, "%s has no text", tname(t));
+      if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
+      if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
       if (p->fmt) {
         char c = p->fmt[0], *e;
         long d = p->fmt[1] ? strtol(p->fmt + 1, &e, 10) : -1;
@@ -1101,6 +1106,12 @@ static Type *check_(Node *n) {
     return wide(t->of);
   }
   case N_CALL: return check_call(n);
+  case N_SPAWN: {
+    Type *t = new_type(T_TASK), *r = check(n->a);
+    if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and spawn that" : n->a->v ? "%s belongs to the library: write a function that calls it, and spawn that" : "%s is a variable: spawn needs the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
+    t->of = real(r)->k == T_NONE ? &t_none : r;
+    return t;
+  }
   default: fail(F, n->at, "not a value");
   }
 }
@@ -1194,6 +1205,7 @@ static void check_set(Node *n) {
   Type *r = real(t);
   if (v && !v->mixed) {
     Type *o = real(v->slot->type);
+    if (r->k == T_MAYBE && real(r->of)->k == T_OPEN && o->k != T_NULL && core(o)->k != T_OPEN) { real(r->of)->of = core(o); r = real(t); } /* x=channel.receive(); before anything was sent: what comes is what x was */
     if (o->k == T_NULL && r->k != T_NULL) { becomes(name, t); v->slot = slot_for(name, t); }
     else if (r->k == T_NULL) also_null(name, o);
     else if (r->k == T_MAYBE && plain(o) && equal_type(r->of, o)) also_null(name, o);
@@ -1300,6 +1312,7 @@ static void check_statement_(Node *n) {
   }
   case N_EXPR:
     check(n->a);
+    if (n->a->k == N_SPAWN) fail(F, n->a->at, "keep the Task, it is waited for where what holds it ends: task=spawn %s(...); or tasks.push(spawn %s(...));", n->a->a->s, n->a->a->s);
     if (n->a->k != N_CALL && n->a->k != N_TRY) fail(F, n->a->at, "this value is not used");
     if (real(n->a->t)->k == T_RESULT) fail(F, n->a->at, "this Result is ignored: match on it, or write try");
     break;

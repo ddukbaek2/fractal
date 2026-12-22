@@ -1,0 +1,15 @@
+int weight(Shape shape){
+match(shape){
+Shape.Point{return 1;}
+Shape.Circle(radius){return radius;}
+Shape.Group(shapes){
+tasks=[spawn weight(one) for one in shapes];
+total=0;
+for(task in tasks){total=total+task.join();}
+return total;
+}
+}
+}
+test{inner=Group(shapes:[Shape.Point,Circle(radius:5)]);
+task=spawn weight(Group(shapes:[inner,inner,Shape.Point]));
+task.join()==13;}

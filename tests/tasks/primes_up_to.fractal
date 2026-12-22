@@ -1,0 +1,15 @@
+int[] primes_up_to(int last){
+numbers=Channel();
+tasks=[spawn count_to(last,numbers)];
+primes=[];
+while(true){
+prime=numbers.receive();
+if(prime==null){return primes;}
+primes.push(prime);
+next=Channel();
+tasks.push(spawn not_divided_by(prime,numbers,next));
+numbers=next;
+}
+}
+test primes_up_to(50)==[2,3,5,7,11,13,17,19,23,29,31,37,41,43,47];
+test primes_up_to(600).length()==109;

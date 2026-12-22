@@ -1,4 +1,4 @@
-# Fractal std 0.0.28
+# Fractal std 0.0.29
 
 Functions of a value are called on it: names.push("a"). All others with their codespace: io.print(s). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -26,6 +26,9 @@ bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   
 ## Map<K,V>, Set<T>  (keep insertion order)
 Map: int length()   V get(k) or null   put(k,v)   V remove(k) or null   bool contains(k)   K[] keys()   V[] values()
 Set: int length()   add(v)   remove(v)   bool contains(v)
+
+## Task<R>, Channel<T>  (see K1-K3)
+Task: R join()     Channel: send(v)   T receive() or null (closed and empty)   close()
 
 ## math
 absolute(x)   power(x,n) (n: int)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E

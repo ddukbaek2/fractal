@@ -1,0 +1,7 @@
+Result<int,string> quarter(int x){
+first=spawn half(x);
+second=spawn half(try first.join());
+return Ok(try second.join());
+}
+test{text="";match(quarter(12)){Ok(x){text=$"{x}";}Err(e){text=e;}}text=="3";}
+test{text="";match(quarter(14)){Ok(x){text=$"{x}";}Err(e){text=e;}}text=="7 is odd";}

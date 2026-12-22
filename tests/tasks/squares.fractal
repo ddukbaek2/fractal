@@ -1,0 +1,13 @@
+void squares(Channel<int> jobs,Channel<int> results){
+for(x in jobs){results.send(x*x);}
+}
+test{jobs=Channel();
+results=Channel();
+workers=[spawn squares(jobs,results) for i in 0..4];
+for(i in 0..500){jobs.send(i);}
+jobs.close();
+for(worker in workers){worker.join();}
+results.close();
+all=[x for x in results];
+all.sort();
+all==[i*i for i in 0..500];}

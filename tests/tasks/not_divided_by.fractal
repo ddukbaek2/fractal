@@ -1,0 +1,4 @@
+void not_divided_by(int prime,Channel<int> from_left,Channel<int> to_right){
+for(x in from_left){if(x%prime!=0){to_right.send(x);}}
+to_right.close();
+}

@@ -1,0 +1,5 @@
+enum Shape{
+Point,
+Circle(int radius),
+Group(Shape[] shapes)
+}

@@ -6,6 +6,7 @@ typedef enum {
   B_GET, B_PUT, B_TAKE, B_HAS, B_ADD,
   B_CLONE, B_HASH, B_COMPARE,
   B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT,
+  B_JOIN, B_SEND, B_RECEIVE, B_CLOSE,
   B_POINTER, B_SIZE, B_LOAD, B_STORE, B_OFFSET, B_COPY, B_STRING
 } Built;
 /* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
@@ -61,6 +62,10 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"set.add", B_ADD, 2, .changes = true},
   {"set.remove", B_TAKE, 2, .changes = true},
   {"set.contains", B_HAS, 2},
+  {"task.join", B_JOIN, 1},
+  {"channel.send", B_SEND, 2},
+  {"channel.receive", B_RECEIVE, 1},
+  {"channel.close", B_CLOSE, 1},
   {"math.absolute", B_ABS, 1},
   {"math.minimum", B_MIN, 2},
   {"math.maximum", B_MAX, 2},
@@ -235,6 +240,13 @@ static Type *check_built(Node *n, int at) {
     }
     return b == B_HAS ? &t_bool : b == B_ADD || b == B_PUT || t->k == T_SET ? &t_none : maybe(wide(t->of));
   }
+  case B_JOIN: return real(t->of)->k == T_NONE ? &t_none : wide(t->of);
+  case B_SEND:
+    if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be sent: receive() gives null when the Channel is closed and empty");
+    fits(k1, t->of, "this Channel");
+    return &t_none;
+  case B_RECEIVE: return maybe(wide(t->of));
+  case B_CLOSE: return &t_none;
   case B_CLONE:
     if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     for (int i = 1; i < n->n; i++) {
@@ -263,7 +275,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -278,6 +290,8 @@ static Type **results, **maps;
 static int nresults, nmaps;
 static Inst *registered(Inst *in);
 static char *helper(HKind k, Type *t, Inst *order);
+static char *convert(char *v, Type *from, Type *to, Node *n);
+static char *empty(Type *t);
 
 /* objects say which references are in them with a number: 0 none, 1 a list of objects, then the types in the order they were met */
 static Type **walks;
@@ -292,7 +306,7 @@ static int walked(Type *t) {
   if (t->k == T_SET) any = is_ref(t->of);
   if (!any && !(t->k == T_STRUCT && t->def->family)) return 0;
   int n = place_of(&walks, &nwalks, t) + 2;
-  if (n > 2047) { fputs("fractal: this program has more than 2045 types that hold objects, that is not implemented yet\n", stderr); exit(2); }
+  if (n > 2046) { fputs("fractal: this program has more than 2044 types that hold objects, that is not implemented yet\n", stderr); exit(2); }
   return n;
 }
 static char *new_list(Type *t) { return is_ref(core(t)->of) ? "rt_refs_new()" : "rt_list_new()"; }
@@ -426,6 +440,9 @@ static char *choose(char *o, Def *d, char *(*one)(Def *, void *), void *with) { 
 static char *equal_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, (%s *)b, at)", helper((HKind)(H_ONLY + H_EQUAL), &d->type, 0), struct_name(d), struct_name(d)); }
 static char *hash_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, at)", helper((HKind)(H_ONLY + H_HASH), &d->type, 0), struct_name(d)); }
 static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s((%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
+/* copies for another task, and of what came from one */
+static char *packed(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_along(%s)", v) : is_ref(t) ? fmt("rt_along_with(&c, %s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
+static char *unpacked(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_here(%s)", v) : is_ref(t) ? fmt("rt_bring(%s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
 static char *put_word(char *s) { return fmt("sb_put(\"%s\", %d)", s, (int)strlen(s)); }
 static char *show(Type *t, char *v) { /* C: writes a value as it would stand in a program */
   bool number_ = boxed(t);
@@ -440,6 +457,8 @@ static char *show(Type *t, char *v) { /* C: writes a value as it would stand in 
   case T_NULL: return put_word("null");
   case T_FN: return put_word("a function");
   case T_PTR: return put_word("a Ptr");
+  case T_TASK: return put_word("a Task");
+  case T_CHANNEL: return put_word("a Channel");
   case T_OPEN: case T_NONE: return put_word("");
   default: return is_ref(t) ? fmt("%s(%s)", helper(H_SHOW, t, 0), v) : fmt("%s(%s)", helper(H_NAME, t, 0), v);
   }
@@ -449,8 +468,9 @@ static void show_parts(Buf *b, Field *f, int n, char *prefix) {
   for (int i = 0; i < n; i++) put(b, fmt("  %s;\n  %s;\n", put_word(fmt("%s%s:", i ? "," : "", f[i].name)), show(f[i].t, load_in(fmt("a->%sf_%s", prefix, f[i].name), f[i].t))));
 }
 static char *helper(HKind k, Type *t, Inst *order) {
-  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
+  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", "join", "send", "receive", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
   t = real(t);
+  if (k == H_CLONE && (t->k == T_TASK || t->k == T_CHANNEL)) return "rt_handle_copy";
   if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
   while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
@@ -509,7 +529,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
       head = fmt("static _Bool %s_in(%s a, %s b, const char *at)", name, c, c);
     }
     put(&b, "  if (a == b) return 1;\n  if (!a || !b) return 0;\n");
-    if (mixed) put(&b, fmt("  if (((rt_obj *)a)->type != ((rt_obj *)b)->type) return 0;\n  return %s;\n", choose("a", t->def, equal_one, 0)));
+    if (t->k == T_TASK || t->k == T_CHANNEL) put(&b, "  return a->what == b->what;\n");
+    else if (mixed) put(&b, fmt("  if (((rt_obj *)a)->type != ((rt_obj *)b)->type) return 0;\n  return %s;\n", choose("a", t->def, equal_one, 0)));
     else if (t->k == T_LIST) {
       put(&b, "  if (a->n != b->n) return 0;\n  for (i64 i = 0; i < (i64)a->n; i++) {\n");
       put(&b, fmt("    %s x = %s, y = %s;\n", strchr(ctype(t->of), '*') ? "void *" : ctype(t->of), load_in(fmt("((%s *)a->p)[i]", E), t->of), "0"));
@@ -542,7 +563,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
       head = fmt("static u64 %s_in(%s a, const char *at)", name, c);
     }
     put(&b, "  if (!a) return 7;\n");
-    if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, hash_one, 0)));
+    if (t->k == T_TASK || t->k == T_CHANNEL) put(&b, "  return rt_mix((u64)((char *)a->what - bf_base));\n");
+    else if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, hash_one, 0)));
     else if (t->k == T_LIST) put(&b, fmt("  u64 h = (u64)a->n;\n  for (i64 i = 0; i < (i64)a->n; i++) h = rt_mix(h ^ %s);\n  return h;\n", hashed(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of), "at")));
     else if (t->k == T_MAP || t->k == T_SET) { /* the order of the entries does not count */
       bool apart = circular(key) || (t->k == T_MAP && circular(t->of)); /* their order would count */
@@ -623,6 +645,24 @@ static char *helper(HKind k, Type *t, Inst *order) {
     if (t->k == T_MAP) put(&b, fmt("    e->v = (%s){0};\n", stype(t->of)));
     put(&b, fmt("    e->h = h;\n    m->live++;\n  }\n  return &((struct M%d *)m->e->p)[j];\n", m));
     break;
+  case H_JOIN:
+    head = fmt("static %s %s(rt_handle *a, const char *at)", ctype(t->of), name);
+    if (real(t->of)->k == T_NONE) put(&b, "  rt_join_task(a, at);\n");
+    else put(&b, fmt("  rt_task *t = rt_join_task(a, at);\n  return %s;\n", unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of)))));
+    break;
+  case H_SEND:
+    head = fmt("static void %s(rt_handle *a, %s v, const char *at)", name, ctype(t->of));
+    if (core(t->of)->k == T_TEXT) put(&b, "  rt_message *m = rt_message_new((u64)v.n);\n  rt_copy((char *)(m + 1), v.p, v.n);\n  *(str *)m->v = (str){(char *)(m + 1), v.n};\n");
+    else if (is_ref(t->of)) put(&b, fmt("  rt_message *m = rt_message_new(0);\n  rt_heap mine = rt_pack();\n  rt_copies c = {0};\n  *(void **)m->v = %s;\n  m->kept = rt_kept_of(rt_packed(mine, &c));\n", packed(t->of, "v")));
+    else put(&b, fmt("  rt_message *m = rt_message_new(0);\n  *(%s *)m->v = v;\n", ctype(t->of)));
+    put(&b, "  rt_send(a, m, at);\n");
+    break;
+  case H_RECEIVE: {
+    Type *gives = maybe(wide(t->of));
+    head = fmt("static %s %s(rt_handle *a, const char *at)", ctype(gives), name);
+    put(&b, fmt("  rt_message *m = rt_receive(a, at);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
+    break;
+  }
   default: break;
   }
   put(&protos, fmt("%s;\n", head));
@@ -753,6 +793,20 @@ static char *gen_built(Node *n) {
       else line("%s->f_%s = %s;", r, f->name, stored(x[i], f->t, r, clean(n->kids[i])));
     }
     return r;
+  }
+  if (b == B_CLOSE) { line("rt_close_channel(%s);", object(n->kids[0])); return ""; }
+  if (b == B_JOIN) {
+    char *call = fmt("%s(%s, %s)", helper(H_JOIN, t, 0), object(n->kids[0]), where(n));
+    if (real(t->of)->k == T_NONE) { line("%s;", call); return ""; }
+    return temp(n->t, convert(call, wide(t->of), n->t, n));
+  }
+  if (b == B_RECEIVE) return temp(n->t, convert(fmt("%s(%s, %s)", helper(H_RECEIVE, t, 0), object(n->kids[0]), where(n)), maybe(wide(t->of)), n->t, n));
+  if (b == B_SEND) {
+    char *o = object(n->kids[0]), *v = temp(t->of, as(n->kids[1], t->of));
+    held(o, t, later[0]);
+    line("rt_some(%s, %s);", o, where(n));
+    line("%s(%s, %s, %s);", helper(H_SEND, t, 0), o, v, where(n));
+    return "";
   }
   if (b == B_HASH) { char *x = temp(n->kids[0]->t, gen(n->kids[0])); return temp(n->t, hashed(n->kids[0]->t, x, where(n))); }
   if (b == B_COMPARE) {

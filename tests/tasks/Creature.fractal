@@ -1,0 +1,4 @@
+struct Creature{
+int hp;
+int strength(){return this.hp;}
+}

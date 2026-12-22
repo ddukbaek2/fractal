@@ -1,0 +1,11 @@
+string shout(string text,int times){
+result="";
+for(i in 0..times){result=$"{result}{text.upper()}!";}
+return result;
+}
+test{task=spawn shout("hey",3);task.join()=="HEY!HEY!HEY!";}
+test{name="Ann";
+task=spawn shout($"{name}{name}",1);
+name="";
+$"<{task.join()}>"=="<ANNANN!>";}
+test{task=spawn shout("abc",100000);task.join().length()==400000;}

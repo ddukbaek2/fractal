@@ -1,0 +1,36 @@
+struct Person{
+string name;
+int age;
+Person friend;
+string[] notes;
+void grow(int years){
+this.age=this.age+years;
+this.notes.push($"grew by {years}");
+}
+Person older(int years){
+this.grow(years);
+return this;
+}
+Person lonely(){
+this.friend=null;
+return this;
+}
+}
+test{ann=Person(name:"Ann",age:30,friend:null,notes:[]);
+task=spawn ann.older(5);
+older=task.join();
+older.age==35&&older.notes==["grew by 5"]&&older.name=="Ann"&&ann.age==30&&ann.notes.length()==0;}
+test{ann=Person(name:"Ann",age:30,friend:null,notes:[]);
+bob=Person(name:"Bob",age:40,friend:ann,notes:[]);
+ann.friend=bob;
+task=spawn ann.older(1);
+copy=task.join();
+copy.friend.friend==copy&&copy.friend.name=="Bob"&&copy.friend.friend.age==31&&bob.friend.age==30;}
+test{ann=Person(name:"Ann",age:30,friend:null,notes:[]);
+task=spawn ann.grow(3);
+task.join();
+ann.age==30;}
+test{ann=Person(name:"Ann",age:30,friend:null,notes:[]);
+bob=Person(name:"Bob",age:40,friend:ann,notes:["x"]);
+task=spawn bob.lonely();
+task.join().friend==null&&bob.friend.name=="Ann";}

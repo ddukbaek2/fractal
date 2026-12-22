@@ -1,0 +1,16 @@
+void numbers_to(int count,Channel<int> out){
+for(i in 0..count){out.send(i);}
+out.close();
+}
+test{numbers=Channel();
+task=spawn numbers_to(1000,numbers);
+[x for x in numbers]==[i for i in 0..1000];}
+test{numbers=Channel();
+task=spawn numbers_to(3,numbers);
+sum=0;
+for(x in numbers){sum=sum+x;}
+sum==3&&numbers.receive()==null;}
+test{numbers=Channel();
+numbers_to(2,numbers);
+a=numbers.receive();b=numbers.receive();c=numbers.receive();
+a==0&&b==1&&c==null;}

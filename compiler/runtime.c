@@ -14,8 +14,19 @@ typedef struct { double v; _Bool some; } mf;
 typedef struct { _Bool v, some; } mb;
 typedef struct { u32 v; _Bool some; } mc;
 
+/* a program with tasks has TASKS defined: every task has its own text, objects and blocks, and what is LOCAL exists once for each thread */
+#ifdef TASKS
+#define LOCAL _Thread_local
+#else
+#define LOCAL
+#endif
 #define RT_REGION (1ull << 32)
-static char *rt_base, *rt_top, *rt_end;
+static LOCAL char *rt_base, *rt_top, *rt_end;
+#ifdef TASKS
+static LOCAL u64 rt_text_room; /* a task gets a quarter of what main has: of this, of the stack and of the blocks */
+#else
+#define rt_text_room RT_REGION
+#endif
 static int rt_tty[3];
 static i64 fractal_main(void);
 
@@ -57,9 +68,9 @@ __asm__(".globl __chkstk\n__chkstk:\n push %rcx\n push %rax\n lea 24(%rsp),%rcx\
 #else
 __asm__(".globl __chkstk\n__chkstk:\n lsl x16,x15,#4\n mov x17,sp\n1: sub x17,x17,#4096\n subs x16,x16,#4096\n ldr xzr,[x17]\n b.gt 1b\n ret\n");
 #endif
-static void *rt_handle(int fd) { return GetStdHandle(fd == 1 ? (u32)-11 : (u32)-12); }
+static void *os_stream(int fd) { return GetStdHandle(fd == 1 ? (u32)-11 : (u32)-12); }
 static void os_write(int fd, const char *p, i64 n) {
-  void *h = rt_handle(fd);
+  void *h = os_stream(fd);
   u32 done;
   while (n > 0) {
     i64 k = n;
@@ -77,10 +88,35 @@ static void os_write(int fd, const char *p, i64 n) {
     n -= k;
   }
 }
-static int os_tty(int fd) { u32 m; return GetConsoleMode(rt_handle(fd), &m) != 0; }
+static int os_tty(int fd) { u32 m; return GetConsoleMode(os_stream(fd), &m) != 0; }
 static void os_exit(int code) { ExitProcess((u32)code); }
 static char *os_reserve(u64 n) { return VirtualAlloc(0, n, 0x2000, 1); }
 static int os_commit(char *p, u64 n) { return VirtualAlloc(p, n, 0x1000, 4) != 0; }
+#ifdef TASKS
+OS(void) AcquireSRWLockExclusive(void **);
+OS(void) ReleaseSRWLockExclusive(void **);
+OS(int) SleepConditionVariableSRW(void **, void **, u32, u32);
+OS(void) WakeConditionVariable(void **);
+OS(void *) CreateThread(void *, u64, void *, void *, u32, u32 *);
+OS(u32) GetActiveProcessorCount(unsigned short);
+/* what a C library would say about the variables that exist once for each thread */
+u32 _tls_index;
+__attribute__((section(".tls"))) u64 rt_tls_from = 0;
+__attribute__((section(".tls$ZZZ"))) u64 rt_tls_to = 0;
+__attribute__((section(".rdata$T"), used)) const struct { void *from, *to, *index, *calls; u32 more, how; } _tls_used = {&rt_tls_from, &rt_tls_to, &_tls_index, 0, 0, 0};
+typedef void *os_mutex;
+#define OS_MUTEX 0
+typedef struct { u32 ready; void *signal; } os_bell; /* one thread sleeps until another one rings */
+#define OS_BELL {0}
+static void os_lock(os_mutex *m) { AcquireSRWLockExclusive(m); }
+static void os_unlock(os_mutex *m) { ReleaseSRWLockExclusive(m); }
+static void os_sleep(os_bell *b, os_mutex *m) { while (!b->ready) SleepConditionVariableSRW(&b->signal, m, ~0u, 0); b->ready = 0; } /* m is locked before and after */
+static void os_ring(os_bell *b) { b->ready = 1; WakeConditionVariable(&b->signal); }
+static int os_processors(void) { return (int)GetActiveProcessorCount(0xFFFF); }
+static void rt_worker(void *job);
+static u32 __stdcall os_begin(void *job) { rt_worker(job); return 0; }
+static int os_thread(void *job) { return CreateThread(0, 1ull << 28, (void *)os_begin, job, 0x10000, 0) != 0; }
+#endif
 #elif defined(__linux__)
 static i64 os_call(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
 #if defined(__x86_64__)
@@ -96,10 +132,10 @@ static i64 os_call(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
 #endif
 }
 #if defined(__x86_64__)
-enum { SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
+enum { SYS_CLONE = 56, SYS_FUTEX = 202, SYS_MPROTECT = 10, SYS_AFFINITY = 204, SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_MMAP = 9, SYS_NANOSLEEP = 35, SYS_EXIT = 231, SYS_GETDENTS = 217, SYS_CLOCK = 228, SYS_OPENAT = 257, SYS_MKDIRAT = 258, SYS_UNLINKAT = 263, SYS_STATX = 332, SYS_SIGALTSTACK = 131, SYS_SIGACTION = 13 };
 __asm__(".globl _start\n_start:\n xor %ebp,%ebp\n mov %rsp,rt_args(%rip)\n and $-16,%rsp\n call rt_stack\n mov %rax,%rsp\n call rt_start\n");
 #else
-enum { SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
+enum { SYS_CLONE = 220, SYS_FUTEX = 98, SYS_MPROTECT = 226, SYS_AFFINITY = 123, SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_MMAP = 222, SYS_NANOSLEEP = 101, SYS_EXIT = 94, SYS_GETDENTS = 61, SYS_CLOCK = 113, SYS_OPENAT = 56, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_STATX = 291, SYS_SIGALTSTACK = 132, SYS_SIGACTION = 134 };
 __asm__(".globl _start\n_start:\n mov x29,#0\n mov x9,sp\n adrp x10,rt_args\n str x9,[x10,:lo12:rt_args]\n bl rt_stack\n mov sp,x0\n bl rt_start\n");
 #endif
 void *rt_args; /* where the system put the arguments: how many, their texts, 0, the environment */
@@ -119,6 +155,60 @@ static char *os_reserve(u64 n) {
   return r < 0 && r > -4096 ? 0 : (char *)r;
 }
 static int os_commit(char *p, u64 n) { return 1; }
+static char *os_stack(u64 n) { /* its lower end cannot be written to: too many nested calls end there. gives the upper end */
+  char *p = os_reserve(n);
+  if (!p) return 0;
+  os_call(SYS_MPROTECT, (i64)p, 1 << 20, 0, 0, 0, 0);
+  return p + n;
+}
+#if defined(TASKS) && !defined(FOREIGN) /* without a C library */
+/* variables that exist once for each thread stand around the address in a register: below it on x64, above it on arm64. all of them start as 0 */
+#define TLS (128 << 10)
+static char *rt_tls(char *top) {
+  char *at = top - TLS / 2;
+  *(void **)at = at;
+  return at;
+}
+typedef u32 os_mutex; /* 0 free, 1 taken, 2 taken and others wait */
+#define OS_MUTEX 0
+typedef struct { u32 ready; } os_bell; /* one thread sleeps until another one rings */
+#define OS_BELL {0}
+static void os_lock(os_mutex *m) {
+  u32 was = 0;
+  if (__atomic_compare_exchange_n(m, &was, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+  while (__atomic_exchange_n(m, 2, __ATOMIC_ACQUIRE)) os_call(SYS_FUTEX, (i64)m, 128, 2, 0, 0, 0);
+}
+static void os_unlock(os_mutex *m) { if (__atomic_exchange_n(m, 0, __ATOMIC_RELEASE) == 2) os_call(SYS_FUTEX, (i64)m, 129, 1, 0, 0, 0); }
+static void os_sleep(os_bell *b, os_mutex *m) { /* m is locked before and after */
+  while (!__atomic_load_n(&b->ready, __ATOMIC_ACQUIRE)) { os_unlock(m); os_call(SYS_FUTEX, (i64)&b->ready, 128, 0, 0, 0, 0); os_lock(m); }
+  b->ready = 0;
+}
+static void os_ring(os_bell *b) { __atomic_store_n(&b->ready, 1, __ATOMIC_RELEASE); os_call(SYS_FUTEX, (i64)&b->ready, 129, 1, 0, 0, 0); }
+i64 rt_clone_thread(u64 flags, void **stack, void *none, void *a, void *b); /* the new thread takes a function and its value from its stack */
+#if defined(__x86_64__)
+__asm__(".globl rt_clone_thread\nrt_clone_thread:\n mov %rcx,%r10\n mov $56,%eax\n syscall\n test %rax,%rax\n jnz 1f\n xor %ebp,%ebp\n pop %rax\n pop %rdi\n call *%rax\n hlt\n1: ret\n");
+#define CLONE(flags, stack, tls) rt_clone_thread(flags, stack, 0, 0, tls)
+#else
+__asm__(".globl rt_clone_thread\nrt_clone_thread:\n mov x8,#220\n svc 0\n cbnz x0,1f\n mov x29,#0\n ldp x1,x0,[sp],#16\n blr x1\n brk #0\n1: ret\n");
+#define CLONE(flags, stack, tls) rt_clone_thread(flags, stack, 0, tls, 0)
+#endif
+static void rt_worker(void *job);
+static int os_thread(void *job) {
+  char *top = os_stack(1ull << 28);
+  if (!top) return 0;
+  void *tls = rt_tls(top), **stack = (void **)(top - TLS);
+  *--stack = job;
+  *--stack = (void *)rt_worker;
+  return CLONE(0xD0F00, stack, tls) > 0; /* the same memory, files and process */
+}
+static int os_processors(void) {
+  u64 set[128] = {0};
+  int n = 0;
+  os_call(SYS_AFFINITY, 0, sizeof set, (i64)set, 0, 0, 0);
+  for (int i = 0; i < 128; i++) n += __builtin_popcountll(set[i]);
+  return n;
+}
+#endif
 #elif defined(__APPLE__)
 /* macOS has no stable system call numbers: libSystem is its lowest stable layer. */
 extern long write(int, const void *, unsigned long);
@@ -141,6 +231,48 @@ static char *os_reserve(u64 n) {
 }
 static int os_commit(char *p, u64 n) { return 1; }
 #endif
+#if defined(__APPLE__) || defined(FOREIGN)
+extern int pthread_attr_init(void *);
+extern int pthread_attr_setstacksize(void *, unsigned long);
+extern int pthread_create(void **, const void *, void *(*)(void *), void *);
+extern int pthread_join(void *, void **);
+static int os_begin_thread(void **thread, void *(*f)(void *), void *with, u64 stack) {
+  char attributes[64] __attribute__((aligned(16)));
+  pthread_attr_init(attributes);
+  pthread_attr_setstacksize(attributes, stack);
+  return !pthread_create(thread, attributes, f, with);
+}
+#ifdef TASKS
+extern int pthread_mutex_lock(void *);
+extern int pthread_mutex_unlock(void *);
+extern int pthread_cond_wait(void *, void *);
+extern int pthread_cond_signal(void *);
+extern long sysconf(int);
+typedef struct { u64 kind, more[7]; } os_mutex;
+typedef struct { u32 ready; os_mutex signal; } os_bell; /* one thread sleeps until another one rings */
+#if defined(__APPLE__)
+#define OS_MUTEX {0x32AAABA7}
+#define OS_BELL {0, {0x3CB0B1BB}}
+#else
+#define OS_MUTEX {0}
+#define OS_BELL {0}
+#endif
+static void os_lock(os_mutex *m) { pthread_mutex_lock(m); }
+static void os_unlock(os_mutex *m) { pthread_mutex_unlock(m); }
+static void os_sleep(os_bell *b, os_mutex *m) { while (!b->ready) pthread_cond_wait(&b->signal, m); b->ready = 0; } /* m is locked before and after */
+static void os_ring(os_bell *b) { b->ready = 1; pthread_cond_signal(&b->signal); }
+static void rt_worker(void *job);
+static void *os_begin(void *job) { rt_worker(job); return 0; }
+static int os_thread(void *job) { void *thread; return os_begin_thread(&thread, os_begin, job, 1ull << 28); }
+static int os_processors(void) {
+#if defined(__APPLE__)
+  return (int)sysconf(58);
+#else
+  return (int)sysconf(84);
+#endif
+}
+#endif
+#endif
 
 /* ---------- memory: one stack of scopes ---------- */
 #if !defined(__APPLE__)
@@ -155,11 +287,21 @@ static void rt_copy(char *d, const char *s, i64 n) { for (i64 i = 0; i < n; i++)
 
 static char rt_out[1 << 16];
 static i64 rt_outn;
-static void rt_flush(void) { os_write(1, rt_out, rt_outn); rt_outn = 0; }
+#ifdef TASKS
+static os_mutex rt_output = OS_MUTEX; /* for rt_out */
+#define OUTPUT_BEGIN os_lock(&rt_output)
+#define OUTPUT_END os_unlock(&rt_output)
+#else
+#define OUTPUT_BEGIN
+#define OUTPUT_END
+#endif
+static void rt_flush_(void) { os_write(1, rt_out, rt_outn); rt_outn = 0; }
+static void rt_flush(void) { OUTPUT_BEGIN; rt_flush_(); OUTPUT_END; }
 static void rt_exit(int code) { rt_flush(); os_exit(code); }
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
 __attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where, const char *why) {
-  rt_flush();
+  OUTPUT_BEGIN; /* for good: the first one that stops is the one that says why */
+  rt_flush_();
   os_write(2, where, rt_cstr(where));
   os_write(2, ": stopped: ", 11);
   os_write(2, why, rt_cstr(why));
@@ -169,7 +311,7 @@ __attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where,
 static void rt_need(i64 n) {
   if (rt_end - rt_top >= n) return;
   u64 more = ((u64)n + 0xFFFFF) & ~0xFFFFFull;
-  if ((u64)(rt_end - rt_base) + more > RT_REGION || !os_commit(rt_end, more)) rt_stop("program", "out of memory");
+  if ((u64)(rt_end - rt_base) + more > rt_text_room || !os_commit(rt_end, more)) rt_stop("program", "out of memory");
   rt_end += more;
 }
 /* a string leaving its scope moves down to the start of that scope */
@@ -221,12 +363,39 @@ enum {
 #endif
 typedef u32 ref; /* what a field or an element holds */
 typedef struct { rt_obj h; char *n, *p, *cap; int cls; } rt_list; /* n and cap are numbers kept as pointers so that writing an int element cannot change them */
-static char *hp_base, *hp_first, *hp_top, *hp_end; /* objects. object 0 is an ended one: null */
-static char *bf_base, *bf_top, *bf_end; /* the elements of lists */
-static void *hp_free[2][160];
-static u32 rt_blocks = 1; /* the next block */
-static u32 rt_age; /* how many loops have begun */
-static i64 rt_used; /* bytes in use, without what rt_collect has found and what ends with its block */
+typedef struct { u32 *p; u64 n, room; } rt_row; /* a row of numbers that grows */
+typedef struct {
+  char *top[2], *end[2]; /* 0: the elements of lists, 1: objects */
+  void *free[2][160];
+  i64 used; /* bytes in use, without what rt_collect has found and what ends with its block */
+  i64 used_ok;
+  u32 age; /* how many loops have begun */
+  int changed; /* a reference went away from something that others still refer to. only that can leave a circle behind */
+  u32 (*many)[2]; /* object, count */
+  u64 many_n, many_size;
+  rt_row suspects;
+#ifdef TASKS
+  u32 pieces, now, handles; /* its memory, the piece that new objects come from, its Tasks and Channels */
+  int step[2]; /* the size of the next piece */
+#endif
+} rt_heap;
+static char *rt_region[2]; /* object 0 is an ended one: null */
+#define bf_base rt_region[0]
+#define hp_base rt_region[1]
+static LOCAL rt_heap rt_h;
+#define hp_free rt_h.free
+#define rt_used rt_h.used
+#define rt_age rt_h.age
+static LOCAL u32 rt_blocks; /* the next block */
+#ifdef TASKS
+static LOCAL u32 rt_blocks_from, rt_blocks_end;
+static LOCAL char *rt_row_usable, *rt_row_end; /* the memory for the blocks of this thread */
+#define IN_HEAP(p) ((p) >= hp_base && (p) < hp_base + HP_REGION)
+#else
+#define rt_blocks_from 0
+#define rt_blocks_end BLOCKS
+#define IN_HEAP(p) ((p) >= hp_base && (p) < rt_h.end[1])
+#endif
 #define AT(i) ((rt_obj *)(hp_base + (u64)(i) * 8))
 #define NO(o) ((u32)(((char *)(o) - hp_base) >> 3))
 #define NTH(b) ((b) * (u32)(sizeof(rt_obj) / 8)) /* the number of block b */
@@ -237,8 +406,108 @@ static void rt_walk(rt_obj *me, rt_visit *f, void *with); /* calls f for every o
 /* sizes: steps of 8 bytes up to 1024, then powers of two */
 static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 7) / 8) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 128; }
 static inline u64 hp_size(int c) { return c < 128 ? ((u64)c + 1) * 8 : 2048ull << (c - 128); }
+#ifdef TASKS
+/* All tasks take their memory from the same two regions, in pieces of 256 << size bytes. The pieces of a heap go back all at once.
+   So a reference is valid in every task, but an object belongs to one task only: the others get copies, see "tasks" */
+#define PIECE 256ull
+#define SIZES 27
+typedef struct { u32 next, used; unsigned char size, obj; } rt_piece; /* next: the number of another one + 1. used: for objects, in units of 8 bytes */
+static rt_piece *rt_pieces[2]; /* what is known about the piece that starts at PIECE * i */
+static u32 rt_spare[2][SIZES];
+static char *rt_unused[2], *rt_usable[2], *rt_until[2]; /* the rest of the region, how much of it can be used already, and its end */
+static os_mutex rt_memory = OS_MUTEX;
+#define PIECE_AT(obj, i) (rt_region[obj] + (u64)((i) - 1) * PIECE)
+static u32 rt_piece_take(int obj, int size) {
+  u32 no;
+  int k = size;
+  os_lock(&rt_memory);
+  while (k < SIZES && !rt_spare[obj][k]) k++;
+  if (k < SIZES) {
+    no = rt_spare[obj][k];
+    rt_spare[obj][k] = rt_pieces[obj][no - 1].next;
+    while (k > size) { u32 half = no + (1u << --k); rt_pieces[obj][half - 1] = (rt_piece){rt_spare[obj][k]}; rt_spare[obj][k] = half; }
+  } else {
+    u64 n = PIECE << size;
+    if ((u64)(rt_usable[obj] - rt_unused[obj]) < n) {
+      u64 more = (n + 0xFFFFF) & ~0xFFFFFull, i = (u64)(rt_usable[obj] - rt_region[obj]) / PIECE;
+      if ((u64)(rt_until[obj] - rt_usable[obj]) < more || !os_commit(rt_usable[obj], more) || !os_commit((char *)&rt_pieces[obj][i], more / PIECE * sizeof(rt_piece))) rt_stop("program", "out of memory");
+      rt_usable[obj] += more;
+    }
+    no = (u32)((u64)(rt_unused[obj] - rt_region[obj]) / PIECE) + 1;
+    rt_unused[obj] += n;
+  }
+  os_unlock(&rt_memory);
+  rt_pieces[obj][no - 1] = (rt_piece){0, 0, (unsigned char)size, (unsigned char)obj};
+  return no;
+}
+static void rt_pieces_end(u32 no) { /* a whole row. the number of a piece of objects has 1 added at the top */
+  if (!no) return;
+  os_lock(&rt_memory);
+  while (no) {
+    int obj = (int)(no >> 31);
+    u32 i = no & 0x7FFFFFFF;
+    rt_piece *p = &rt_pieces[obj][i - 1];
+    no = p->next;
+    p->next = rt_spare[obj][p->size];
+    rt_spare[obj][p->size] = i;
+  }
+  os_unlock(&rt_memory);
+}
+/* every thread has its own row of blocks. they stand at the end of the region of the objects, and can be used as they are needed */
+#define THREAD_BLOCKS (4ull << 20) /* 170,000 */
+static void rt_thread_begin(void) {
+  static char *room; /* for 16 threads at once: Windows is slow at finding addresses when many are taken */
+  static int left;
+  os_lock(&rt_memory);
+  if (!left) {
+    room = os_reserve(RT_REGION * 4);
+    if (!room) rt_stop("program", "out of memory");
+    left = 16;
+  }
+  rt_base = rt_top = rt_end = room;
+  rt_text_room = RT_REGION / 4;
+  room += rt_text_room;
+  left--;
+  if ((u64)(rt_until[1] - rt_usable[1]) < THREAD_BLOCKS) rt_stop("program", "out of memory");
+  rt_until[1] -= THREAD_BLOCKS;
+  rt_row_usable = rt_until[1];
+  os_unlock(&rt_memory);
+  rt_row_end = rt_row_usable + THREAD_BLOCKS;
+  rt_blocks = rt_blocks_end = (u32)(((u64)(rt_row_usable - rt_region[1]) + sizeof(rt_obj) - 1) / sizeof(rt_obj));
+}
+__attribute__((noinline, cold)) static void rt_blocks_more(void) {
+  if (rt_row_usable == rt_row_end) rt_stop("program", "too many nested calls");
+  if (!os_commit(rt_row_usable, 0x10000)) rt_stop("program", "out of memory");
+  rt_row_usable += 0x10000;
+  rt_blocks_end = (u32)((u64)(rt_row_usable - rt_region[1]) / sizeof(rt_obj));
+}
+static inline int rt_piece_for(u64 n) { return n <= PIECE ? 0 : 64 - __builtin_clzll(n - 1) - 8; }
 __attribute__((noinline)) static void *hp_more(int obj, int c) {
-  char **top = obj ? &hp_top : &bf_top, **end = obj ? &hp_end : &bf_end, *base = obj ? hp_base : bf_base;
+  char **top = &rt_h.top[obj], **end = &rt_h.end[obj];
+  u64 n = hp_size(c);
+  if ((u64)(*end - *top) < n) {
+    int step = rt_h.step[obj], size = rt_piece_for(n), large = size > step;
+    if (!large) size = step;
+    if (size >= SIZES) rt_stop("program", "out of memory");
+    u32 no = rt_piece_take(obj, size);
+    rt_piece *p = &rt_pieces[obj][no - 1];
+    p->next = rt_h.pieces;
+    rt_h.pieces = no | (u32)obj << 31;
+    char *from = PIECE_AT(obj, no);
+    if (large) { p->used = (u32)(n / 8); return from; } /* the small ones go on where they were */
+    if (obj) { if (rt_h.now) rt_pieces[1][rt_h.now - 1].used = (u32)((u64)(*top - PIECE_AT(1, rt_h.now)) / 8); rt_h.now = no; }
+    *top = from;
+    *end = from + (PIECE << size);
+    if (step < 12) rt_h.step[obj]++;
+  }
+  void *r = *top;
+  *top += n;
+  return r;
+}
+#else
+static char *hp_first;
+__attribute__((noinline)) static void *hp_more(int obj, int c) {
+  char **top = &rt_h.top[obj], **end = &rt_h.end[obj], *base = rt_region[obj];
   u64 n = hp_size(c);
   if ((u64)(*end - *top) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull;
@@ -249,6 +518,7 @@ __attribute__((noinline)) static void *hp_more(int obj, int c) {
   *top += n;
   return r;
 }
+#endif
 static inline void *hp_alloc(int obj, int c) {
   void *r = hp_free[obj][c];
   rt_used += (i64)hp_size(c);
@@ -260,7 +530,6 @@ static void hp_raw_free(void *p, int c) { rt_used -= (i64)hp_size(c); *(anyptr *
 static void *rt_raw(u64 n) { int c = hp_class(n + 16); char *p = hp_alloc(0, c); *(any64 *)p = (u64)c; return p + 16; }
 static void rt_raw_end(void *p) { char *b = (char *)p - 16; hp_raw_free(b, (int)*(any64 *)b); }
 static inline u64 rt_mix(u64 h) { h ^= h >> 32; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; return h ^ h >> 32; }
-typedef struct { u32 *p; u64 n, room; } rt_row; /* a row of numbers that grows */
 static void rt_widen(rt_row *r) {
   u32 *more = rt_raw((r->room = r->room ? r->room * 2 : 64) * 4);
   for (u64 i = 0; i < r->n; i++) more[i] = r->p[i];
@@ -270,8 +539,9 @@ static void rt_widen(rt_row *r) {
 static void rt_add(rt_row *r, u32 x) { if (r->n == r->room) rt_widen(r); r->p[r->n++] = x; }
 
 /* counting */
-static u32 (*rt_many)[2]; /* object, count */
-static u64 rt_many_n, rt_many_size;
+#define rt_many rt_h.many
+#define rt_many_n rt_h.many_n
+#define rt_many_size rt_h.many_size
 static u64 rt_many_at(u32 no) { u64 i = rt_mix(no) & (rt_many_size - 1); while (rt_many[i][0] && rt_many[i][0] != no) i = (i + 1) & (rt_many_size - 1); return i; }
 static void rt_many_put(u32 no, u32 count) { u64 i = rt_many_at(no); rt_many[i][0] = no; rt_many[i][1] = count; }
 __attribute__((noinline)) static void rt_many_more(rt_obj *o) {
@@ -344,9 +614,9 @@ static void rt_unmark(rt_obj *top) { EACH(x, top, SHARED) x->holds &= ~(u32)(MAR
 
 /* suspects */
 #define ALL(o, row) for (u64 i_ = 0; i_ < row.n; i_++) for (rt_obj *o = AT(row.p[i_]), *one_ = o; one_; one_ = 0)
-static rt_row rt_suspects;
-static int rt_changed; /* a reference went away from something that others still refer to. only that can leave a circle behind */
-static i64 rt_used_ok = HEAP;
+#define rt_suspects rt_h.suspects
+#define rt_changed rt_h.changed
+#define rt_used_ok rt_h.used_ok
 static void rt_sift(void) { /* forget those that have ended, or are no suspects any more */
   u64 n = 0;
   ALL(o, rt_suspects) if (o->kind != ENDED && o->holds & SUSPECT) { o->holds &= ~(u32)SUSPECT; rt_suspects.p[n++] = NO(o); }
@@ -538,6 +808,13 @@ __attribute__((noinline)) static void rt_collect(void) {
 }
 
 /* ending */
+#ifdef TASKS
+#define HANDLE 2047 /* the type of a Task and a Channel */
+static void rt_handle_ends(rt_obj *o);
+#define HANDLE_ENDS(o) if (RARE(o->type == HANDLE)) rt_handle_ends(o);
+#else
+#define HANDLE_ENDS(o)
+#endif
 __attribute__((noinline)) static void rt_end_all(rt_obj *top) { /* every child, without recursion: down to the first leaf, then on to its neighbor or back up */
   rt_obj *o = AT(top->child);
   u64 ended = 0;
@@ -547,6 +824,7 @@ __attribute__((noinline)) static void rt_end_all(rt_obj *top) { /* every child, 
     u32 next = o->next, parent = o->parent;
     if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
     if (RARE(o->refs == MANY)) rt_many_forget(o);
+    HANDLE_ENDS(o)
     void **list = &hp_free[1][o->cls];
     ended += hp_size((int)o->cls);
     o->kind = ENDED;
@@ -578,18 +856,30 @@ __attribute__((noinline)) static void rt_end_children(rt_obj *b) {
 /* the last number for a loop was given out: count again from the loops that run now. every object counts as old as the round it lives in */
 __attribute__((noinline)) static void rt_count_again(void) {
   u32 age = 0;
-  for (u32 b = 1; b < rt_blocks; b++) if (AT(NTH(b))->birth) age++;
+  for (u32 b = rt_blocks_from + 1; b < rt_blocks; b++) if (AT(NTH(b))->birth) age++;
   rt_age = age;
-  for (char *p = hp_first; p < hp_top; p += hp_size(((rt_obj *)p)->cls)) ((rt_obj *)p)->birth = age;
+#ifdef TASKS
+  if (rt_h.now) rt_pieces[1][rt_h.now - 1].used = (u32)((u64)(rt_h.top[1] - PIECE_AT(1, rt_h.now)) / 8);
+  for (u32 no = rt_h.pieces; no; no = rt_pieces[no >> 31][(no & 0x7FFFFFFF) - 1].next) if (no >> 31) {
+    char *p = PIECE_AT(1, no & 0x7FFFFFFF);
+    for (char *end = p + (u64)rt_pieces[1][(no & 0x7FFFFFFF) - 1].used * 8; p < end; p += hp_size(((rt_obj *)p)->cls)) ((rt_obj *)p)->birth = age;
+  }
+#else
+  for (char *p = hp_first; p < rt_h.top[1]; p += hp_size(((rt_obj *)p)->cls)) ((rt_obj *)p)->birth = age;
+#endif
   age = 0;
-  for (u32 b = 1; b < rt_blocks; b++) {
+  for (u32 b = rt_blocks_from + 1; b < rt_blocks; b++) {
     rt_obj *top = AT(NTH(b));
     if (top->birth) top->birth = ++age;
     EACH(x, top, 0) if (x != top) x->birth = age;
   }
 }
 static inline rt_obj *rt_block(void) {
-  if (RARE(rt_blocks == BLOCKS)) rt_stop("program", "too many nested calls");
+#ifdef TASKS
+  if (RARE(rt_blocks == rt_blocks_end)) rt_blocks_more();
+#else
+  if (RARE(rt_blocks == rt_blocks_end)) rt_stop("program", "too many nested calls");
+#endif
   rt_obj *b = AT(NTH(rt_blocks));
   *b = (rt_obj){.prev = AT(NTH(rt_blocks - 1))->prev, .kind = BLOCK};
   rt_blocks++;
@@ -655,6 +945,7 @@ static void rt_destroy(void *v) {
   rt_unmark(top);
   EACH(x, top, 0) {
     if (x->kind == LIST && ((rt_list *)x)->p) { hp_raw_free(((rt_list *)x)->p, ((rt_list *)x)->cls); ((rt_list *)x)->p = 0; }
+    HANDLE_ENDS(x)
     x->kind = ENDED;
     x->type = x->holds = 0;
   }
@@ -684,8 +975,13 @@ static inline void *rt_load(ref r) { rt_obj *o = AT(r); return RARE(o->kind == E
 static inline void rt_some(const void *p, const char *w) { if (RARE(!p)) rt_stop(w, "used null"); }
 
 /* text of an object: a child without references */
+#ifdef TASKS
+static LOCAL int rt_abroad; /* a copy for another task, or of what another one gave: everything that can be reached is copied */
+#else
+#define rt_abroad 0
+#endif
 static str rt_store_text(rt_obj *to, str s) {
-  if (!(s.p >= rt_base && s.p < rt_end) && !(s.p >= hp_base && s.p < hp_end)) return s; /* written in the program */
+  if (rt_abroad ? !s.p : !(s.p >= rt_base && s.p < rt_end) && !IN_HEAP(s.p)) return s; /* written in the program */
   int c = hp_class(sizeof(rt_obj) + (u64)s.n);
   rt_obj *o = hp_alloc(1, c);
   *o = (rt_obj){.birth = rt_age, .cls = (u32)c};
@@ -693,10 +989,10 @@ static str rt_store_text(rt_obj *to, str s) {
   rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
-static void rt_drop_text(str s) { if (s.p >= hp_base && s.p < hp_end) rt_leave((rt_obj *)s.p - 1); } /* another one took its place */
+static void rt_drop_text(str s) { if (IN_HEAP(s.p)) rt_leave((rt_obj *)s.p - 1); } /* another one took its place */
 /* text leaving a function whose objects are about to end */
 static str rt_keep_copy(char *mark, str s) {
-  if (s.p >= hp_base && s.p < hp_end) {
+  if (IN_HEAP(s.p)) {
     rt_top = mark;
     rt_need(s.n);
     rt_copy(mark, s.p, s.n);
@@ -708,7 +1004,7 @@ static str rt_keep_copy(char *mark, str s) {
 
 /* text a variable holds must not depend on an object that may end */
 static str rt_text_out(str s) {
-  if (s.p < hp_base || s.p >= hp_end) return s;
+  if (!IN_HEAP(s.p)) return s;
   rt_need(s.n);
   char *p = rt_top;
   rt_copy(p, s.p, s.n);
@@ -904,10 +1200,10 @@ static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f)
   if (o->kind == ENDED) return 0;
   int own = o->parent == NO(from);
   if (!(k = rt_copy_of(c, o))) {
-    if (!own && !rt_inside(o, c->top)) return rt_store_new(me, o);
+    if (!own && !rt_abroad && !rt_inside(o, c->top)) return rt_store_new(me, o);
     k = f(o, c, 0);
     if (!own) c->loose++;
-  } else if (own && !k->parent && o != c->top) c->loose--;
+  } else if (own && !k->parent && o != c->top && !(rt_abroad && k->holds & TREE)) c->loose--;
   rt_more(k);
   if (own && !k->parent && o != c->top) rt_attach(me, k);
   else if (k->parent != NO(me)) { rt_flag(me, OUT); rt_flag(k, SHARED); }
@@ -956,9 +1252,9 @@ static void *rt_clone(void *o, rt_cloner *f, u64 skip) {
 }
 
 /* ---------- comparing objects that can refer back to themselves ---------- */
-static int rt_deep, rt_steps; /* comparisons inside each other, and those of objects that several refer to: only they can come back */
-static int rt_hash_deep, rt_hash_left;
-static rt_copies rt_pairs;
+static LOCAL int rt_deep, rt_steps; /* comparisons inside each other, and those of objects that several refer to: only they can come back */
+static LOCAL int rt_hash_deep, rt_hash_left;
+static LOCAL rt_copies rt_pairs;
 static int rt_met(rt_obj *a, rt_obj *b) { /* is this pair already being compared, or was it equal? then it makes no difference */
   rt_copies *c = &rt_pairs;
   u32 x = NO(a), y = NO(b);
@@ -1243,7 +1539,7 @@ static void sb_hex(i64 v, i64 min, int upper) {
   sb_put(t + 16 - n, n);
 }
 static void sb_bool(int b) { if (b) sb_put("true", 4); else sb_put("false", 5); }
-static int rt_show_deep;
+static LOCAL int rt_show_deep;
 static void sb_escaped(u32 c, u32 quote) {
   static const char from[] = "\n\t\r\\", to[] = "ntr\\";
   for (int i = 0; i < 4; i++) if (c == (u32)from[i]) { sb_c('\\'); sb_c(to[i]); return; }
@@ -1522,7 +1818,7 @@ static mf rt_parse_float(str s) { /* the nearest float. digits, a point, an expo
   str rest = {s.p + i, s.n - i};
   if (rt_eq(rest, (str){"Infinity", 8})) return (mf){sign / 0.0, 1};
   if (rt_eq(s, (str){"NaN", 3})) return (mf){0.0 / 0.0, 1};
-  static big m, a, b, t; /* large, so not on the stack */
+  static LOCAL big m, a, b, t; /* large, so not on the stack */
   u64 v = 0;
   int used = 0, point = 0, over = 0;
   m.n = 0;
@@ -1588,16 +1884,18 @@ static i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_big, con
 
 /* ---------- std.io ---------- */
 static void rt_print(str s) {
-  if (rt_outn + s.n + 1 > (i64)sizeof rt_out) rt_flush();
+  OUTPUT_BEGIN;
+  if (rt_outn + s.n + 1 > (i64)sizeof rt_out) rt_flush_();
   if (s.n + 1 > (i64)sizeof rt_out) os_write(1, s.p, s.n);
   else { rt_copy(rt_out + rt_outn, s.p, s.n); rt_outn += s.n; }
   rt_out[rt_outn++] = '\n';
-  if (rt_tty[1]) rt_flush();
+  if (rt_tty[1]) rt_flush_();
+  OUTPUT_END;
 }
-static void rt_eprint(str s) { rt_flush(); os_write(2, s.p, s.n); os_write(2, "\n", 1); }
+static void rt_eprint(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(2, s.p, s.n); os_write(2, "\n", 1); OUTPUT_END; }
 
 /* ---------- input, files, time ---------- */
-static i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else */
+static LOCAL i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else */
 static str rt_error_text(void) { char *s = rt_top; sb_put("system error ", 13); sb_int(rt_error_code, 0, 0); return sb_end(s); }
 #if defined(_WIN32)
 typedef unsigned short wide;
@@ -1704,13 +2002,13 @@ static i64 os_input(char *p, i64 n) { /* the keyboard gives UTF-16, everything e
   return WideCharToMultiByte(65001, 0, w, (int)done, p, (int)n, 0, 0);
 }
 static i64 os_clock(void) { i64 t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t / f * 1000000000 + t % f * 1000000000 / f; }
-static void rt_sleep(i64 ns) { rt_flush(); if (ns > 0) for (u64 ms = ((u64)ns + 999999) / 1000000; ms;) { u32 k = ms > 1000000000 ? 1000000000 : (u32)ms; Sleep(k); ms -= k; } }
+static void rt_pause(i64 ns) { if (ns > 0) for (u64 ms = ((u64)ns + 999999) / 1000000; ms;) { u32 k = ms > 1000000000 ? 1000000000 : (u32)ms; Sleep(k); ms -= k; } }
 /* the stack is used up: say it instead of just disappearing */
 static int __stdcall rt_trouble(u32 ***e) {
   static const char m[] = "program: stopped: too many nested calls\n";
   u32 done;
   if (**(u32 **)e != 0xC00000FD) return 0;
-  WriteFile(rt_handle(2), m, sizeof m - 1, &done, 0);
+  WriteFile(os_stream(2), m, sizeof m - 1, &done, 0);
   ExitProcess(101);
   return 0;
 }
@@ -1735,7 +2033,7 @@ static int os_make_folder(str path) { return os_call(SYS_MKDIRAT, HERE, (i64)os_
 static i64 rt_file_kind(str path) { unsigned short st[128]; return os_call(SYS_STATX, HERE, (i64)os_path(path), 0, 1, (i64)st, 0) < 0 ? 0 : (st[14] & 0xF000) == 0x4000 ? 2 : 1; }
 static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; return os_try(os_call(SYS_UNLINKAT, HERE, (i64)os_path(path), folder ? 0x200 : 0, 0, 0, 0)) >= 0; }
 static i64 os_clock(void) { i64 t[2]; os_call(SYS_CLOCK, 1, (i64)t, 0, 0, 0, 0); return t[0] * 1000000000 + t[1]; }
-static void rt_sleep(i64 ns) { rt_flush(); i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (os_call(SYS_NANOSLEEP, (i64)t, (i64)t, 0, 0, 0, 0) == -4) {} }
+static void rt_pause(i64 ns) { i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (os_call(SYS_NANOSLEEP, (i64)t, (i64)t, 0, 0, 0, 0) == -4) {} }
 static char **os_argv(void) { return (char **)rt_args + 1; }
 static int os_argc(void) { return (int)*(i64 *)rt_args; }
 static char **os_env(void) { return os_argv() + os_argc() + 1; }
@@ -1750,12 +2048,25 @@ static rt_list *rt_file_list(str path) {
 }
 #define OS_WRITE_FLAGS (1 | 0100 | 01000)
 /* a stack that is as large on every machine */
-char *rt_stack(void) { i64 r = os_call(SYS_MMAP, 0, 1ll << 30, 3, 0x4022, -1, 0); return r < 0 && r > -4096 ? (char *)((u64)rt_args - 256 & ~15ull) : (char *)r + (1ll << 30); }
+char *rt_stack(void) {
+  char *top = os_stack(1ull << 30);
+  if (!top) for (;;) os_exit(101);
+#if defined(TASKS) && !defined(FOREIGN)
+  char *tls = rt_tls(top);
+#if defined(__x86_64__)
+  os_call(158, 0x1002, (i64)tls, 0, 0, 0, 0);
+#else
+  __asm__ volatile("msr tpidr_el0, %0" : : "r"(tls));
+#endif
+  top -= TLS;
+#endif
+  return top;
+}
 static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; os_write(2, m, sizeof m - 1); os_exit(101); }
+static void rt_watch_thread(char *other) { struct { void *p; int flags; u64 n; } alt = {other, 0, 16384}; os_call(SYS_SIGALTSTACK, (i64)&alt, 0, 0, 0, 0, 0); }
 static void rt_watch(void) { /* touching what is below the stack ends the program with a message */
   static char other[16384] __attribute__((aligned(16)));
-  static struct { void *p; int flags; u64 n; } alt = {other, 0, sizeof other};
-  os_call(SYS_SIGALTSTACK, (i64)&alt, 0, 0, 0, 0, 0);
+  rt_watch_thread(other);
 #if defined(__x86_64__)
   static struct { void *f; u64 flags; void *back; u64 mask; } act = {(void *)rt_trouble, 0x0C000000, (void *)rt_trouble, 0};
 #else
@@ -1775,10 +2086,6 @@ extern int *__error(void);
 extern char ***_NSGetEnviron(void);
 extern u64 clock_gettime_nsec_np(int);
 extern int nanosleep(const i64 *, i64 *);
-extern int pthread_attr_init(void *);
-extern int pthread_attr_setstacksize(void *, unsigned long);
-extern int pthread_create(void **, const void *, void *(*)(void *), void *);
-extern int pthread_join(void *, void **);
 extern int closedir(void *);
 #if defined(__x86_64__)
 extern void *opendir(const char *) __asm("_opendir$INODE64");
@@ -1797,7 +2104,7 @@ static int os_make_folder(str path) { return mkdir(os_path(path), 0777) == 0; }
 static i64 rt_file_kind(str path) { char *p = os_path(path); if (access(p, 0)) return 0; void *d = opendir(p); if (d) closedir(d); return d ? 2 : 1; }
 static int rt_file_delete(str path) { int folder = rt_file_kind(path) == 2; char *p = os_path(path); return os_try(folder ? rmdir(p) : unlink(p)) >= 0; }
 static i64 os_clock(void) { return (i64)clock_gettime_nsec_np(8); }
-static void rt_sleep(i64 ns) { rt_flush(); i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (nanosleep(t, t)) {} }
+static void rt_pause(i64 ns) { i64 t[2] = {ns / 1000000000, ns % 1000000000}; if (ns > 0) while (nanosleep(t, t)) {} }
 static char **os_argv(void) { return rt_argv; }
 static int os_argc(void) { return rt_argc; }
 static char **os_env(void) { return *_NSGetEnviron(); }
@@ -1822,11 +2129,17 @@ static str rt_environment(str name) { /* or null */
 }
 static i64 os_input(char *p, i64 n) { return os_read((void *)1, p, n); }
 #endif
-static str rt_read_line(void) { /* without the line end. null at the end of the input, with rt_error set */
+#ifdef TASKS
+static void rt_away(void), rt_back(void); /* this thread waits for something outside of the program: another one can use the processor */
+#else
+#define rt_away()
+#define rt_back()
+#endif
+static void rt_sleep(i64 ns) { rt_flush(); rt_away(); rt_pause(ns); rt_back(); }
+static str rt_next_line(void) { /* without the line end. null at the end of the input, with rt_error set */
   static char in[1 << 16];
   static i64 at, end;
   static int over;
-  rt_flush();
   rt_need(1);
   char *s = rt_top;
   for (int any = 0;; any = 1) {
@@ -1842,6 +2155,20 @@ static str rt_read_line(void) { /* without the line end. null at the end of the 
     at = i;
     if (i < end) { at++; if (rt_top > s && rt_top[-1] == '\r') rt_top--; return sb_end(s); }
   }
+}
+static str rt_read_line(void) {
+  rt_flush();
+#ifdef TASKS
+  static os_mutex one = OS_MUTEX;
+  rt_away();
+  os_lock(&one);
+  str s = rt_next_line();
+  os_unlock(&one);
+  rt_back();
+  return s;
+#else
+  return rt_next_line();
+#endif
 }
 static rt_list *rt_file_read(str path) {
   void *h = os_open(path, 0);
@@ -1871,9 +2198,338 @@ static int os_save(str path, const char *p, i64 n) { /* makes the folders it nee
 static int rt_file_write(str path, str s) { return os_save(path, s.p, s.n); }
 static int rt_file_write_bytes(str path, const rt_list *l) { return os_save(path, l->p, (i64)l->n); }
 
+/* ---------- tasks ---------- */
+#ifdef TASKS
+/* A task has a heap of its own. What it is given, what it gives back and what goes through a Channel are copies, made into a heap that then
+   changes its owner. So nothing but Tasks and Channels is ever seen by two threads, and what they are is only looked at under rt_lock.
+   At most as many tasks run as there are processors. One that waits gives its place to the next one in the queue. */
+typedef struct { u32 pieces, handles; } rt_kept; /* what is left of a heap that nobody works with */
+typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Task or a Channel */
+typedef struct { rt_obj h; rt_shared *what; u32 next, prev; } rt_handle; /* the object that stands for it in a heap */
+typedef struct rt_thread {
+  os_bell bell;
+  struct rt_task *job;
+  struct rt_thread *next, *before; /* among all that wait, or all that have nothing to do */
+  struct rt_thread *beside; /* the next one that waits for the same Task or Channel */
+  const char *where, *what;
+} rt_thread;
+typedef struct rt_task {
+  rt_shared h;
+  enum { QUEUED, RUNS, DONE } state;
+  struct rt_task *next, *before; /* in the queue */
+  void (*f)(struct rt_task *);
+  const char *where;
+  rt_thread *waiting;
+  rt_heap heap; /* what it was given */
+  rt_kept out; /* what its result refers to */
+  u64 result[2];
+  u64 given[];
+} rt_task;
+typedef struct rt_message { struct rt_message *next; rt_kept kept; u64 v[2]; } rt_message;
+typedef struct { rt_shared h; int closed; rt_message *first, *last; rt_thread *waiting, *latest; } rt_channel;
+
+static os_mutex rt_lock = OS_MUTEX;
+static rt_task *rt_first, *rt_last; /* the queue */
+static rt_thread *rt_idle, *rt_waiting;
+static int rt_running = 1, rt_outside, rt_limit; /* outside: they sleep, or wait for a line of input */
+static LOCAL rt_thread *rt_self;
+static rt_thread rt_main_thread = {.bell = OS_BELL};
+
+static void *rt_shared_new(u64 n) { any64 *p = (any64 *)PIECE_AT(0, rt_piece_take(0, rt_piece_for(n))); for (u64 i = 0; i < (n + 7) / 8; i++) p[i] = 0; return p; }
+static void rt_shared_end(void *p) { rt_pieces_end((u32)((u64)((char *)p - bf_base) / PIECE) + 1); }
+
+/* waiting. all of this under rt_lock */
+static void rt_dispatch(void) {
+  while (rt_first && rt_running < rt_limit) {
+    rt_task *t = rt_first;
+    rt_thread *w = rt_idle;
+    rt_first = t->next;
+    if (rt_first) rt_first->before = 0; else rt_last = 0;
+    t->state = RUNS;
+    rt_running++;
+    if (w) { rt_idle = w->next; w->job = t; os_ring(&w->bell); }
+    else if (!os_thread(t)) rt_stop(t->where, "the system cannot start more threads");
+  }
+}
+static void rt_stuck(void) { /* nothing runs and nothing ever will */
+  static char all[2048];
+  i64 n = 0;
+  int count = 0, first = 1, receives = 0;
+  const char *seen[8], *s = "every task waits, so none can go on: ";
+  while (*s) all[n++] = *s++;
+  for (rt_thread *w = &rt_main_thread; w; w = first ? rt_waiting : w->next, first = 0) { /* the first thread first. it always waits here */
+    int known = 0;
+    receives |= w->what[0] == 'r';
+    for (int i = 0; i < count; i++) known |= seen[i] == w->where;
+    if (known || count == 8) continue;
+    seen[count++] = w->where;
+    if (count > 1) for (s = ", "; *s;) all[n++] = *s++;
+    for (s = w->what; *s;) all[n++] = *s++;
+    for (s = " at "; *s;) all[n++] = *s++;
+    for (s = w->where; *s && n < 1900;) all[n++] = *s++;
+  }
+  if (receives) for (s = ". when nothing more is sent, close() ends receive() and for"; *s;) all[n++] = *s++;
+  all[n] = 0;
+  rt_stop(rt_main_thread.where, all);
+}
+static void rt_rest(const char *where, const char *what) { /* until rt_ready */
+  rt_thread *me = rt_self;
+  me->where = where;
+  me->what = what;
+  me->before = 0;
+  me->next = rt_waiting;
+  if (rt_waiting) rt_waiting->before = me;
+  rt_waiting = me;
+  rt_running--;
+  rt_dispatch();
+  if (!rt_running && !rt_outside) rt_stuck();
+  os_sleep(&me->bell, &rt_lock);
+}
+static void rt_ready(rt_thread *w) {
+  if (w->before) w->before->next = w->next; else rt_waiting = w->next;
+  if (w->next) w->next->before = w->before;
+  rt_running++;
+  os_ring(&w->bell);
+}
+static void rt_away(void) { os_lock(&rt_lock); rt_running--; rt_outside++; rt_dispatch(); os_unlock(&rt_lock); }
+static void rt_back(void) { os_lock(&rt_lock); rt_running++; rt_outside--; os_unlock(&rt_lock); }
+
+/* running */
+static void rt_let_all(rt_kept k);
+static void rt_run(rt_task *t) { /* in this thread, whatever it was doing */
+  rt_heap heap = rt_h;
+  rt_copies pairs = rt_pairs;
+  char *top = rt_top;
+  u32 from = rt_blocks_from, blocks = rt_blocks;
+  i64 error = rt_error, code = rt_error_code;
+  int deep = rt_deep, steps = rt_steps, hash_deep = rt_hash_deep, hash_left = rt_hash_left, show_deep = rt_show_deep;
+  if (rt_blocks == rt_blocks_end) rt_blocks_more();
+  *AT(NTH(rt_blocks)) = (rt_obj){.kind = BLOCK};
+  rt_blocks_from = rt_blocks++;
+  rt_h = t->heap;
+  rt_pairs = (rt_copies){0};
+  rt_deep = rt_steps = rt_hash_deep = rt_show_deep = 0;
+  t->f(t);
+  rt_let_all((rt_kept){rt_h.pieces, rt_h.handles});
+  rt_h = heap;
+  rt_pairs = pairs;
+  rt_top = top;
+  rt_blocks_from = from;
+  rt_blocks = blocks;
+  rt_error = error;
+  rt_error_code = code;
+  rt_deep = deep;
+  rt_steps = steps;
+  rt_hash_deep = hash_deep;
+  rt_hash_left = hash_left;
+  rt_show_deep = show_deep;
+}
+static void rt_done(rt_task *t) { t->state = DONE; for (rt_thread *w = t->waiting, *next; w; w = next) { next = w->beside; rt_ready(w); } t->waiting = 0; } /* under rt_lock */
+static void rt_wait_for(rt_task *t, const char *where, const char *what) {
+  os_lock(&rt_lock);
+  if (t->state == QUEUED) { /* nobody has begun with it: this thread does it itself */
+    if (t->before) t->before->next = t->next; else rt_first = t->next;
+    if (t->next) t->next->before = t->before; else rt_last = t->before;
+    t->state = RUNS;
+    os_unlock(&rt_lock);
+    rt_run(t);
+    os_lock(&rt_lock);
+    rt_done(t);
+  }
+  while (t->state != DONE) { rt_self->beside = t->waiting; t->waiting = rt_self; rt_rest(where, what); }
+  os_unlock(&rt_lock);
+}
+static void rt_worker(void *job) {
+  rt_thread me = {.bell = OS_BELL, .job = job};
+  rt_self = &me;
+#if defined(__linux__)
+  char *other = os_reserve(16384);
+  if (other) rt_watch_thread(other);
+#endif
+  rt_thread_begin();
+  for (;;) {
+    rt_task *t = me.job;
+    rt_run(t);
+    os_lock(&rt_lock);
+    rt_done(t);
+    rt_running--;
+    me.next = rt_idle;
+    rt_idle = &me;
+    rt_dispatch();
+    if (!rt_running && !rt_outside) rt_stuck();
+    os_sleep(&me.bell, &rt_lock);
+    os_unlock(&rt_lock);
+  }
+}
+static void rt_tasks_begin(u64 blocks) { /* the first thread */
+  rt_self = &rt_main_thread;
+  for (int i = 0; i < 2; i++) {
+    rt_unused[i] = rt_usable[i] = rt_region[i] + (i ? blocks : 0);
+    rt_until[i] = rt_region[i] + HP_REGION;
+    rt_pieces[i] = (rt_piece *)os_reserve(HP_REGION / PIECE * sizeof(rt_piece));
+  }
+  rt_base = rt_top = rt_end = os_reserve(RT_REGION);
+  rt_text_room = RT_REGION;
+  if (!rt_pieces[0] || !rt_pieces[1] || !rt_base) rt_stop("program", "out of memory");
+  rt_h.used_ok = HEAP;
+  rt_blocks = 1;
+  rt_blocks_end = BLOCKS;
+#ifdef PROCESSORS /* the tests try fewer */
+  rt_limit = PROCESSORS;
+#else
+  rt_limit = os_processors();
+  if (rt_limit < 1) rt_limit = 1;
+#endif
+}
+
+/* handles */
+static rt_handle *rt_handle_new(rt_shared *what) {
+  rt_handle *o = rt_new(sizeof *o, HANDLE);
+  o->what = what;
+  o->next = rt_h.handles;
+  if (o->next) ((rt_handle *)AT(o->next))->prev = NO(o);
+  rt_h.handles = NO(o);
+  return o;
+}
+static rt_handle *rt_handle_copy(rt_handle *a, rt_copies *c, u64 skip) {
+  (void)skip;
+  __atomic_add_fetch(&a->what->count, 1, __ATOMIC_RELAXED);
+  rt_handle *o = rt_handle_new(a->what);
+  rt_copied(c, a, o);
+  return o;
+}
+static void rt_let(rt_shared *x) { /* one handle less. a task that nobody can join any more is waited for */
+  if (__atomic_sub_fetch(&x->count, 1, __ATOMIC_ACQ_REL)) return;
+  if (x->task) {
+    rt_task *t = (rt_task *)x;
+    rt_wait_for(t, t->where, "the end of the task spawned");
+    rt_let_all(t->out);
+  } else for (rt_message *m = ((rt_channel *)x)->first, *next; m; m = next) { next = m->next; rt_let_all(m->kept); rt_shared_end(m); }
+  rt_shared_end(x);
+}
+static void rt_let_all(rt_kept k) {
+  while (k.handles) { rt_handle *h = (rt_handle *)AT(k.handles); k.handles = h->next; rt_let(h->what); }
+  rt_pieces_end(k.pieces);
+}
+static void rt_handle_ends(rt_obj *o) {
+  rt_handle *h = (rt_handle *)o;
+  if (h->next) ((rt_handle *)AT(h->next))->prev = h->prev;
+  if (h->prev) ((rt_handle *)AT(h->prev))->next = h->next; else rt_h.handles = h->next;
+  rt_let(h->what);
+}
+
+/* copies for another task, and of what came from one */
+static rt_heap rt_pack(void) { rt_heap mine = rt_h; rt_h = (rt_heap){.used_ok = HEAP}; rt_abroad = 1; return mine; } /* until rt_packed everything is made in a new heap */
+static rt_heap rt_packed(rt_heap mine, rt_copies *c) { if (c->more) rt_raw_end(c->more); rt_heap made = rt_h; rt_h = mine; rt_abroad = 0; return made; }
+static rt_kept rt_kept_of(rt_heap h) { return (rt_kept){h.pieces, h.handles}; }
+static void *rt_along_with(rt_copies *c, void *o, rt_cloner *f) {
+  if (!o || ((rt_obj *)o)->kind == ENDED) return 0;
+  rt_obj *r = rt_copy_of(c, o);
+  if (!r) {
+    c->top = o;
+    r = f(o, c, 0);
+  }
+  r->holds |= TREE; /* until rt_given: a variable will hold it */
+  if (c->loose) { /* copies whose owner does not refer to them */
+    u32 (*t)[2] = c->more ? c->more : c->few;
+    for (u64 i = 0; i < (c->more ? c->size : c->n); i++) if (t[i][0]) {
+      rt_obj *x = AT(t[i][1]);
+      if (x->parent || x->holds & TREE) continue;
+      rt_attach(r, x);
+      rt_suspect(x);
+    }
+    c->loose = 0;
+  }
+  return r;
+}
+static void *rt_given(void *o) { if (o) ((rt_obj *)o)->holds &= ~(u32)TREE; return o; }
+static void *rt_bring(void *o, rt_cloner *f) {
+  rt_copies c = {0};
+  rt_abroad = 1;
+  void *r = rt_given(rt_along_with(&c, o, f));
+  rt_abroad = 0;
+  if (c.more) rt_raw_end(c.more);
+  return r;
+}
+static str rt_text_along(str s) { /* a text that nothing owns: it lives as long as the heap */
+  if (!s.p) return s;
+  int c = hp_class(sizeof(rt_obj) + (u64)s.n);
+  rt_obj *o = hp_alloc(1, c);
+  *o = (rt_obj){.cls = (u32)c};
+  rt_copy((char *)(o + 1), s.p, s.n);
+  return (str){(char *)(o + 1), s.n};
+}
+static str rt_text_here(str s) {
+  if (!s.p) return s;
+  rt_need(s.n);
+  char *p = rt_top;
+  rt_copy(p, s.p, s.n);
+  rt_top += s.n;
+  return (str){p, s.n};
+}
+
+/* spawn f(x) and task.join() */
+static rt_task *rt_task_new(u64 given, void (*f)(rt_task *), const char *where) {
+  rt_task *t = rt_shared_new(sizeof *t + given);
+  t->h = (rt_shared){1, 1};
+  t->f = f;
+  t->where = where;
+  t->heap.used_ok = HEAP;
+  return t;
+}
+static rt_handle *rt_go(rt_task *t) {
+  rt_handle *h = rt_handle_new(&t->h);
+  os_lock(&rt_lock);
+  t->before = rt_last;
+  if (rt_last) rt_last->next = t; else rt_first = t;
+  rt_last = t;
+  rt_dispatch();
+  os_unlock(&rt_lock);
+  return h;
+}
+static rt_task *rt_join_task(rt_handle *h, const char *at) { rt_task *t = (rt_task *)h->what; rt_wait_for(t, at, "join()"); return t; }
+
+/* Channel */
+static rt_handle *rt_channel_new(void) { rt_channel *c = rt_shared_new(sizeof *c); c->h.count = 1; return rt_handle_new(&c->h); }
+static rt_message *rt_message_new(u64 more) { return rt_shared_new(sizeof(rt_message) + more); }
+static void rt_send(rt_handle *h, rt_message *m, const char *at) {
+  rt_channel *c = (rt_channel *)h->what;
+  os_lock(&rt_lock);
+  if (c->closed) { os_unlock(&rt_lock); rt_stop(at, "send() to a Channel that is closed"); }
+  if (c->last) c->last->next = m; else c->first = m;
+  c->last = m;
+  rt_thread *w = c->waiting;
+  if (w) { c->waiting = w->beside; rt_ready(w); }
+  os_unlock(&rt_lock);
+}
+static rt_message *rt_receive(rt_handle *h, const char *at) { /* 0: closed and empty */
+  rt_channel *c = (rt_channel *)h->what;
+  os_lock(&rt_lock);
+  while (!c->first && !c->closed) {
+    rt_self->beside = 0;
+    if (c->waiting) c->latest->beside = rt_self; else c->waiting = rt_self;
+    c->latest = rt_self;
+    rt_rest(at, "receive()");
+  }
+  rt_message *m = c->first;
+  if (m && !(c->first = m->next)) c->last = 0;
+  os_unlock(&rt_lock);
+  return m;
+}
+static void rt_message_end(rt_message *m) { rt_let_all(m->kept); rt_shared_end(m); }
+static void rt_close_channel(rt_handle *h) {
+  rt_channel *c = (rt_channel *)h->what;
+  os_lock(&rt_lock);
+  c->closed = 1;
+  for (rt_thread *w = c->waiting, *next; w; w = next) { next = w->beside; rt_ready(w); }
+  c->waiting = 0;
+  os_unlock(&rt_lock);
+}
+#endif
+
 /* ---------- start ---------- */
 #if defined(__APPLE__)
-static void *rt_run(void *none) { rt_exit((int)fractal_main()); return none; }
+static void *rt_main(void *none) { rt_exit((int)fractal_main()); return none; }
 int main(int argc, char **argv) {
   rt_argc = argc;
   rt_argv = argv;
@@ -1882,19 +2538,25 @@ void rt_start(void) {
 #endif
   rt_tty[1] = os_tty(1);
   rt_tty[2] = os_tty(2);
-  rt_base = rt_top = rt_end = os_reserve(RT_REGION);
+  u64 blocks = ((u64)NTH(BLOCKS) * 8 + 0xFFFFF) & ~0xFFFFFull;
+  bf_base = os_reserve(HP_REGION);
   hp_base = os_reserve(HP_REGION);
-  bf_base = bf_top = bf_end = os_reserve(HP_REGION);
-  hp_first = hp_top = hp_end = hp_base + (((u64)NTH(BLOCKS) * 8 + 0xFFFFF) & ~0xFFFFFull);
-  if (!rt_base || !hp_base || !bf_base || !os_commit(hp_base, (u64)(hp_top - hp_base))) rt_stop("program", "out of memory");
+  if (!hp_base || !bf_base || !os_commit(hp_base, blocks)) rt_stop("program", "out of memory");
   AT(0)->kind = ENDED;
+#ifdef TASKS
+  rt_tasks_begin(blocks);
+#else
+  rt_base = rt_top = rt_end = os_reserve(RT_REGION);
+  if (!rt_base) rt_stop("program", "out of memory");
+  rt_h.top[0] = rt_h.end[0] = bf_base;
+  hp_first = rt_h.top[1] = rt_h.end[1] = hp_base + blocks;
+  rt_h.used_ok = HEAP;
+  rt_blocks = 1;
+#endif
   rt_watch();
 #if defined(__APPLE__)
-  char attributes[64] __attribute__((aligned(16))); /* a thread, because its stack can be large */
-  void *thread;
-  pthread_attr_init(attributes);
-  pthread_attr_setstacksize(attributes, 1ul << 30);
-  if (pthread_create(&thread, attributes, rt_run, 0)) rt_stop("program", "out of memory");
+  void *thread; /* a thread, because its stack can be large */
+  if (!os_begin_thread(&thread, rt_main, 0, 1ull << 30)) rt_stop("program", "out of memory");
   pthread_join(thread, 0);
   return 0;
 #else

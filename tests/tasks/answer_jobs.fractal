@@ -1,0 +1,18 @@
+void answer_jobs(Channel<Job> jobs){
+for(job in jobs){
+names=[part.text for part in job.parts];
+job.answer.send($"{job.id} {job.text} {names.join("+")}");
+}
+}
+test{jobs=Channel();
+workers=[spawn answer_jobs(jobs) for i in 0..3];
+answers=[];
+for(i in 0..50){
+part=Job(id:0,text:$"p{i}",parts:[],answer:null);
+answer=Channel();
+jobs.send(Job(id:i,text:"job",parts:[part,part],answer:answer));
+answers.push(answer);
+}
+jobs.close();
+got=[answer.receive() for answer in answers];
+got==[$"{i} job p{i}+p{i}" for i in 0..50];}
