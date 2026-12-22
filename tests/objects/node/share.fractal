@@ -1,0 +1,11 @@
+function share(): int
+  team = [Node(name: "x", v: 1), Node(name: "y", v: 2)]
+  hero = Node(next: team[1], name: "hero", v: 3)
+  hero.next.v = 20
+  extra = Node(name: "z", v: 5)
+  push(team, extra)
+  push(team, Node(name: "w", v: 6))
+  extra.v = 50
+  return team[1].v + team[2].v + team[3].v
+
+test share() == 76

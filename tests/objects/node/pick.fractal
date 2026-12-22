@@ -1,0 +1,10 @@
+function pick(nodes: [Node], v: int): Node
+  for n in nodes
+    if n.v == v
+      return n
+  return Node(name: "none", v: -1)
+
+test
+  nodes = [Node(name: $"n{i}", v: i) for i in 0..10]
+  pick(nodes, 3).name = "three"
+  nodes[3].name == "three" && pick(nodes, 99).name == "none" && length(nodes) == 10

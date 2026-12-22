@@ -1120,6 +1120,8 @@ static int temps, level;
 typedef struct { int objects, text; } Scope; /* open blocks that own things, innermost last */
 static Scope scopes[256];
 static int nscopes, scope_ids;
+static bool *owns; /* which blocks really own something: the others cost nothing */
+static int nowns;
 
 static void line(const char *f, ...) {
   va_list a, b;
@@ -1134,6 +1136,10 @@ static void line(const char *f, ...) {
   put(O, s);
   put(O, "\n");
   free(s);
+}
+static void own_line(int id, const char *text) { /* a line that is left out when the block owns nothing */
+  put(O, fmt("\001%d\002", id));
+  line("%s", text);
 }
 static char *ctype(Type *t) { /* in a variable */
   t = real(t);
@@ -1163,6 +1169,8 @@ static char *literal(const char *s, int64_t n) {
   return b.p;
 }
 static char *gen(Node *n);
+static char *gen_new(Node *n);
+static char *owner_block(void);
 static char *as(Node *n, Type *want) { /* the value, in the type of the place it goes to */
   char *v = gen(n);
   TKind a = real(n->t)->k, b = real(want)->k;
@@ -1170,14 +1178,28 @@ static char *as(Node *n, Type *want) { /* the value, in the type of the place it
   if (a == T_FLOAT && b == T_INT) return fmt("rt_f2i(%s)", v);
   return v;
 }
-static char *stored(char *v, Type *t, const char *owner) {
-  if (is_ref(t)) return fmt("rt_store((rt_obj *)%s, %s)", owner, v);
+static bool fresh(Node *n) { return !n->value && is_ref(n->t) && (n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || (n->k == N_CALL && n->inst)); }
+/* the value on its way to a field, an element or the result: a new object goes there directly */
+static char *as_new(Node *n, Type *want) { return fresh(n) ? gen_new(n) : as(n, want); }
+static bool clean(Node *n) { /* built here from nothing that already exists, so it cannot contain the place it goes to */
+  if (!is_ref(n->t) || n->k == N_NULL) return true;
+  if (n->k != N_BUILD && n->k != N_LIST && n->k != N_COMP) return false;
+  for (int i = 0; i < n->n; i++) if (!clean(n->kids[i])) return false;
+  return n->k != N_COMP || clean(n->a);
+}
+static char *stored(char *v, Type *t, const char *owner, bool building) {
+  if (is_ref(t)) return building ? fmt("rt_store_new((rt_obj *)%s, %s)", owner, v) : fmt("rt_store(%s, (rt_obj *)%s, %s)", owner_block(), owner, v);
   if (real(t)->k == T_TEXT) return fmt("rt_store_text((rt_obj *)%s, %s)", owner, v);
   return v;
 }
 static char *loaded(char *place, Type *t, Node *n) { return is_ref(t) ? fmt("rt_load(%s, %s)", place, where(n)) : place; }
 static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP; }
-static char *object(Node *n) { char *v = gen(n); if (!sure(n)) line("rt_some(%s, %s);", v, where(n)); return v; }
+static char *place(Node *n);
+static char *object(Node *n) {
+  if ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && is_ref(n->t)) return temp(n->t, fmt("rt_load_some(%s, %s)", place(n), where(n)));
+  char *v = gen(n); if (!sure(n)) line("rt_some(%s, %s);", v, where(n));
+  return v;
+}
 static char *place(Node *n) { /* a field or element, checked, ready to read or write */
   if (n->k == N_FIELD) return fmt("%s->f_%s", object(n->a), n->s);
   if (n->safe) { char *v = gen(n->a); return fmt("((%s *)%s->p)[%s]", stype(n->t), v, gen(n->b)); }
@@ -1186,7 +1208,7 @@ static char *place(Node *n) { /* a field or element, checked, ready to read or w
   return fmt("((%s *)%s->p)[%s]", stype(n->t), l, i);
 }
 static char *owner_block(void) { /* newest block that owns objects */
-  for (int i = nscopes - 1; i >= 0; i--) if (scopes[i].objects) return fmt("&own%d", scopes[i].objects);
+  for (int i = nscopes - 1; i >= 0; i--) if (scopes[i].objects) { owns[scopes[i].objects] = true; return fmt("own%d", scopes[i].objects); }
   return "0";
 }
 static char *open_for(char *name, Node *src, Type *of, Node *at) { /* opens a C loop that gives name each element */
@@ -1219,15 +1241,14 @@ static char *gen_call(Node *n) {
     put(&b, ")");
     if (real(n->t)->k == T_NONE) { line("%s;", b.p); return ""; }
     char *r = temp(n->t, b.p);
-    if (is_ref(n->t)) line("if (%s && !((rt_obj *)%s)->parent) rt_attach(%s, (rt_obj *)%s);", r, r, owner_block(), r);
     return r;
   }
   Built f = (Built)n->v;
   Type *t = real(n->kids[0]->t);
   if (f == B_PUSH) {
     char *l = object(n->kids[0]);
-    char *v = temp(real(t->of), as(n->kids[1], t->of));
-    char *s = stored(v, t->of, l);
+    char *v = temp(real(t->of), as_new(n->kids[1], t->of));
+    char *s = stored(v, t->of, l, clean(n->kids[1]));
     char *k = fmt("t%d", temps++);
     line("%s %s = %s;", stype(t->of), k, s);
     line("RT_ADD(%s, %s, %s);", stype(t->of), l, k);
@@ -1255,6 +1276,11 @@ static char *gen_call(Node *n) {
   }
 }
 static char *gen(Node *n) {
+  char *v = gen_new(n);
+  if (fresh(n)) line("rt_own(%s, %s);", owner_block(), v);
+  return v;
+}
+static char *gen_new(Node *n) {
   if (n->value) { char *v = as(n->value, real(n->t)->k == T_ENUM ? &t_int : n->t); return v; }
   switch (n->k) {
   case N_INT: return n->v == INT64_MIN ? "(-0x7FFFFFFFFFFFFFFFll - 1)" : fmt("%lldll", (long long)n->v);
@@ -1291,18 +1317,18 @@ static char *gen(Node *n) {
     return temp(&t_text, fmt("sb_end(%s)", s));
   }
   case N_LIST: {
-    char *l = temp(n->t, fmt("rt_list_new(%s)", owner_block()));
+    char *l = temp(n->t, "rt_list_new()");
     Type *of = real(real(n->t)->of);
     if (n->n) line("rt_grow(%s, sizeof(%s), %d);", l, stype(of), n->n);
     for (int i = 0; i < n->n; i++) {
-      char *v = temp(of, as(n->kids[i], of)), *k = fmt("t%d", temps++);
-      line("%s %s = %s;", stype(of), k, stored(v, of, l));
+      char *v = temp(of, as_new(n->kids[i], of)), *k = fmt("t%d", temps++);
+      line("%s %s = %s;", stype(of), k, stored(v, of, l, true));
       line("RT_ADD(%s, %s, %s);", stype(of), l, k);
     }
     return l;
   }
   case N_COMP: {
-    char *l = temp(n->t, fmt("rt_list_new(%s)", owner_block()));
+    char *l = temp(n->t, "rt_list_new()");
     Type *of = real(real(n->t)->of);
     bool known = n->b->k == N_RANGE && !n->c;
     char *va = 0, *vb = 0, *nth = 0;
@@ -1317,8 +1343,8 @@ static char *gen(Node *n) {
       nth = fmt("(at%d - %s)", id, va);
     } else open_for(var(n->slot), n->b, element(n->b), n);
     if (n->c) { line("if (%s) {", gen(n->c)); level++; }
-    char *v = temp(of, gen(n->a)), *k = fmt("t%d", temps++);
-    line("%s %s = %s;", stype(of), k, stored(v, of, l));
+    char *v = temp(of, gen_new(n->a)), *k = fmt("t%d", temps++);
+    line("%s %s = %s;", stype(of), k, stored(v, of, l, true));
     if (known) line("((%s *)%s->p)[%s] = %s;", stype(of), l, nth, k);
     else line("RT_ADD(%s, %s, %s);", stype(of), l, k);
     if (n->c) { level--; line("}"); }
@@ -1330,9 +1356,9 @@ static char *gen(Node *n) {
   case N_BUILD: {
     Def *d = real(n->t)->def;
     char **v = need(sizeof *v * (size_t)(n->n + 1));
-    for (int i = 0; i < n->n; i++) { Type *ft = field_of(d, n->names[i])->t; v[i] = temp(ft, as(n->kids[i], ft)); }
-    char *o = temp(n->t, fmt("rt_new(%s, sizeof(struct S_%s_%p))", owner_block(), d->name, (void *)d));
-    for (int i = 0; i < n->n; i++) line("%s->f_%s = %s;", o, n->names[i], stored(v[i], field_of(d, n->names[i])->t, o));
+    for (int i = 0; i < n->n; i++) { Type *ft = field_of(d, n->names[i])->t; v[i] = temp(ft, as_new(n->kids[i], ft)); }
+    char *o = temp(n->t, fmt("rt_new(sizeof(struct S_%s_%p))", d->name, (void *)d));
+    for (int i = 0; i < n->n; i++) line("%s->f_%s = %s;", o, n->names[i], stored(v[i], field_of(d, n->names[i])->t, o, true));
     return o;
   }
   case N_BIN: {
@@ -1372,7 +1398,7 @@ static char *gen(Node *n) {
 static void gen_block(Node *n);
 static void close_scopes(int down_to) { /* for return and break: end what the open blocks own */
   for (int i = nscopes - 1; i >= down_to; i--) {
-    if (scopes[i].objects) line("rt_end_children(&own%d);", scopes[i].objects);
+    if (scopes[i].objects) own_line(scopes[i].objects, fmt("rt_block_end(own%d);", scopes[i].objects));
     if (scopes[i].text) line("rt_top = mark%d;", scopes[i].text);
   }
 }
@@ -1383,7 +1409,8 @@ static void gen_body(Node *n, bool own) { /* a loop body: what it makes ends wit
   if (own) {
     int id = ++scope_ids;
     scopes[nscopes++] = (Scope){id, id};
-    line("rt_obj own%d = {.kind = 2};", id);
+    ADD(owns, nowns, false);
+    own_line(id, fmt("rt_obj *own%d = rt_block();", id));
     line("char *mark%d = rt_top;", id);
   }
   gen_block(n);
@@ -1478,14 +1505,14 @@ static void gen_statement(Node *n) {
   case N_SET:
     if (n->a->k == N_NAME) { char *v = as(n->b, n->a->t); line("%s = %s;", var(n->a->slot), v); }
     else {
-      char *v = as(n->b, n->a->t);
+      char *v = as_new(n->b, n->a->t);
       if (n->b->k != N_NAME && n->b->k != N_INT && n->b->k != N_FLOAT) v = temp(n->a->t, v);
       Node *o = n->a;
-      if (o->k == N_FIELD) { char *w = object(o->a); line("%s->f_%s = %s;", w, o->s, stored(v, o->t, w)); }
+      if (o->k == N_FIELD) { char *w = object(o->a); line("%s->f_%s = %s;", w, o->s, stored(v, o->t, w, clean(n->b))); }
       else {
         char *l = o->safe ? gen(o->a) : object(o->a), *i = gen(o->b);
         if (!o->safe) line("rt_at(%s, %s, %s);", l, i, where(o));
-        line("((%s *)%s->p)[%s] = %s;", stype(o->t), l, i, stored(v, o->t, l));
+        line("((%s *)%s->p)[%s] = %s;", stype(o->t), l, i, stored(v, o->t, l, clean(n->b)));
       }
     }
     break;
@@ -1531,14 +1558,13 @@ static void gen_statement(Node *n) {
   case N_RETURN: {
     Type *t = real(I->rt);
     if (!n->a) { close_scopes(0); line("return;"); break; }
-    char *v = temp(t, as(n->a, t));
+    char *v = temp(t, as_new(n->a, t));
     if (t->k == T_TEXT) {
       line("%s = rt_keep_copy(mark0, %s);", v, v);
-      for (int i = nscopes - 1; i >= 0; i--) if (scopes[i].objects) line("rt_end_children(&own%d);", scopes[i].objects);
-    } else if (is_ref(t)) {
-      Buf mine = {0};
-      for (int i = 0; i < nscopes; i++) if (scopes[i].objects) put(&mine, fmt("%s((rt_obj *)%s)->parent == &own%d", mine.n ? " || " : "", v, scopes[i].objects));
-      line("if (%s && (%s)) rt_detach((rt_obj *)%s);", v, mine.p, v);
+      for (int i = nscopes - 1; i >= 0; i--) if (scopes[i].objects) own_line(scopes[i].objects, fmt("rt_block_end(own%d);", scopes[i].objects));
+    } else if (is_ref(t) && sure(n->a)) close_scopes(0); /* just built: nothing here owns it */
+    else if (is_ref(t)) {
+      for (int i = 0; i < nscopes; i++) if (scopes[i].objects) own_line(scopes[i].objects, fmt("if (%s && ((rt_obj *)%s)->parent == NO(own%d)) rt_detach((rt_obj *)%s);", v, v, scopes[i].objects, v));
       line("u32 g%s = %s ? ((rt_obj *)%s)->gen : 0;", v, v, v);
       close_scopes(0);
       line("if (%s && ((rt_obj *)%s)->gen != g%s) rt_stop(%s, \"the result ended with the object it belongs to\");", v, v, v, where(n));
@@ -1563,13 +1589,24 @@ static void begin(void) {
   slots = 0;
   nvars = nslots = temps = loops = nscopes = scope_ids = outer_from = loop_scope = 0;
   outer_heavy = false;
+  owns = 0;
+  nowns = 0;
+  ADD(owns, nowns, false);
+  ADD(owns, nowns, false);
 }
 static void finish(const char *head, Buf *body) {
   put(&bodies, head);
   put(&bodies, " {\n");
   for (int i = 0; i < nslots; i++) if (!slots[i]->param) put(&bodies, fmt("  %s %s = {0};\n", ctype(slots[i]->type), var(slots[i])));
-  put(&bodies, "  rt_obj own1 = {.kind = 2};\n  char *mark0 = rt_top;\n  (void)mark0;\n");
-  put(&bodies, body->p ? body->p : "");
+  if (owns[1]) put(&bodies, "  rt_obj *own1 = rt_block();\n");
+  put(&bodies, "  char *mark0 = rt_top;\n  (void)mark0;\n");
+  for (char *l = body->p, *e; l && *l; l = e) { /* drop the lines of blocks that own nothing */
+    e = strchr(l, '\n');
+    *e++ = 0;
+    if (*l == 1) { int id = (int)strtol(l + 1, &l, 10); l++; if (!owns[id]) continue; }
+    put(&bodies, l);
+    put(&bodies, "\n");
+  }
   put(&bodies, "}\n");
 }
 static void compile_function(Inst *in) {
@@ -1605,7 +1642,7 @@ static void compile_function(Inst *in) {
   bool done = ends(d->body);
   if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
   gen_block(d->body);
-  if (!done) { line("rt_end_children(&own1);"); line("rt_top = mark0;"); }
+  if (!done) { own_line(1, "rt_block_end(own1);"); line("rt_top = mark0;"); }
   put(&protos, head.p);
   put(&protos, ";\n");
   finish(head.p, &body);
@@ -1633,7 +1670,7 @@ static void compile_test(Def *d, Node *t, int id) {
   check(last);
   only(last, &t_bool);
   char *v = temp(&t_bool, gen(last));
-  line("rt_end_children(&own1);");
+  own_line(1, "rt_block_end(own1);");
   line("rt_top = mark0;");
   line("return %s;", v);
   char *head = fmt("static _Bool test%d(void)", id);

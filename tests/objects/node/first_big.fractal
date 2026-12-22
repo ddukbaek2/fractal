@@ -1,0 +1,10 @@
+function first_big(limit: int): Node
+  for i in 0..1000
+    n = Node(name: $"big {i}", v: i * i, kids: [Node(name: "kid", v: i)])
+    if n.v > limit
+      return n
+  return null
+
+test first_big(100).name == "big 11"
+test first_big(100).kids[0].v == 11
+test first_big(99999999) == null

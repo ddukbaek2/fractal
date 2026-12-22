@@ -1,0 +1,9 @@
+function grid(size: int): [[int]]
+  rows = [[x * y for x in 0..size] for y in 0..size]
+  rows[1] = [7, 8, 9]
+  push(rows, rows[0])
+  return rows
+
+test
+  g = grid(5)
+  g[4][4] == 16 && g[1][2] == 9 && length(g) == 6 && length(g[1]) == 3

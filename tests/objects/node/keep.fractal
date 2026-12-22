@@ -1,0 +1,13 @@
+function keep(rounds: int): string
+  best = Node(name: "none", v: 0)
+  i = 0
+  while true
+    i = i + 1
+    n = Node(name: $"round {i}", v: i * 7 % 101)
+    if n.v > best.v
+      best = n
+    if i == rounds
+      break
+  return best.name
+
+test keep(1000) == "round 72"

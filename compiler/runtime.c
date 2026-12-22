@@ -144,99 +144,133 @@ static str rt_keep(char *mark, str s) {
 }
 
 /* ---------- objects: every object has one parent ---------- */
-#define HP_REGION (1ull << 36)
-typedef struct rt_obj rt_obj;
-struct rt_obj { rt_obj *parent, *child, *next, *prev; u32 gen; unsigned char cls, kind; }; /* kind: 0 struct or text, 1 list, 2 block */
-typedef struct { rt_obj *p; u64 gen; } ref; /* what a field or an element holds */
+/* Objects and blocks live in one region and name each other by 32-bit numbers (units of 8 bytes), so a link costs 4 bytes.
+   A new object has no parent until something stores it: a value that is stored at once never enters a block. */
+#define HP_REGION (1ull << 35)
+#define BLOCKS (1u << 20)
+typedef struct { u32 parent, child, next, prev, gen; unsigned char cls, kind, holds; } rt_obj; /* kind: 0 struct or text, 1 list, 2 block. holds: an object, not only text, was stored in it */
+typedef struct { u32 gen, at; } ref; /* what a field or an element holds. in this order one shift gives the address */
 typedef struct { rt_obj h; char *n, *p, *cap; int cls; } rt_list; /* n and cap are numbers kept as pointers so that writing an int element cannot change them */
-static char *hp_base, *hp_top, *hp_end;
-static void *hp_free[2][96];
+static char *hp_base, *hp_top, *hp_end; /* objects */
+static char *bf_base, *bf_top, *bf_end; /* the elements of lists */
+static void *hp_free[2][160];
+static u32 rt_blocks = 1; /* number of the next block; 0 means no parent */
+#define AT(i) ((rt_obj *)(hp_base + (u64)(i) * 8))
+#define NO(o) ((u32)(((char *)(o) - hp_base) >> 3))
+#define BLOCK(b) ((b) * (u32)(sizeof(rt_obj) / 8))
 
-/* sizes: steps of 16 bytes up to 1024, then powers of two */
-static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 15) / 16) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 64; }
-static inline u64 hp_size(int c) { return c < 64 ? ((u64)c + 1) * 16 : 2048ull << (c - 64); }
-__attribute__((noinline)) static void *hp_more(int c) {
-  void *r;
+/* sizes: steps of 8 bytes up to 1024, then powers of two */
+static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 7) / 8) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 128; }
+static inline u64 hp_size(int c) { return c < 128 ? ((u64)c + 1) * 8 : 2048ull << (c - 128); }
+__attribute__((noinline)) static void *hp_more(int obj, int c) {
+  char **top = obj ? &hp_top : &bf_top, **end = obj ? &hp_end : &bf_end, *base = obj ? hp_base : bf_base;
   u64 n = hp_size(c);
-  if ((u64)(hp_end - hp_top) < n) {
+  if ((u64)(*end - *top) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull;
-    if ((u64)(hp_end - hp_base) + more > HP_REGION || !os_commit(hp_end, more)) rt_stop("program", "out of memory");
-    hp_end += more;
+    if ((u64)(*end - base) + more > HP_REGION || !os_commit(*end, more)) rt_stop("program", "out of memory");
+    *end += more;
   }
-  r = hp_top;
-  hp_top += n;
+  void *r = *top;
+  *top += n;
   return r;
 }
 static inline void *hp_alloc(int obj, int c) {
   void *r = hp_free[obj][c];
-  if (__builtin_expect(!r, 0)) return hp_more(c);
-  hp_free[obj][c] = obj ? (void *)((rt_obj *)r)->next : *(anyptr *)r;
+  if (__builtin_expect(!r, 0)) return hp_more(obj, c);
+  hp_free[obj][c] = obj ? (((rt_obj *)r)->next ? (void *)AT(((rt_obj *)r)->next) : 0) : *(anyptr *)r;
   return r;
 }
 static void hp_raw_free(void *p, int c) { *(anyptr *)p = hp_free[0][c]; hp_free[0][c] = p; }
 
 static inline void rt_attach(rt_obj *to, rt_obj *o) {
-  o->parent = to;
+  u32 no = NO(o), first = to->child;
+  o->parent = NO(to);
   o->prev = 0;
-  o->next = to->child;
-  if (to->child) to->child->prev = o;
-  to->child = o;
+  o->next = first;
+  if (first) AT(first)->prev = no;
+  to->child = no;
 }
 static inline void rt_detach(rt_obj *o) {
-  if (o->prev) o->prev->next = o->next; else if (o->parent) o->parent->child = o->next;
-  if (o->next) o->next->prev = o->prev;
+  if (o->prev) AT(o->prev)->next = o->next; else if (o->parent) AT(o->parent)->child = o->next;
+  if (o->next) AT(o->next)->prev = o->prev;
   o->parent = o->next = o->prev = 0;
 }
-__attribute__((returns_nonnull)) static inline void *rt_new(rt_obj *block, u64 size) {
+__attribute__((returns_nonnull)) static inline void *rt_new(u64 size) {
   int c = hp_class(size);
   rt_obj *o = hp_alloc(1, c);
   any64 *w = (any64 *)(o + 1);
-  for (u64 i = 0; i < (size - sizeof(rt_obj)) / 8; i++) w[i] = 0;
+  for (u64 i = 0; i < (size - sizeof(rt_obj) + 7) / 8; i++) w[i] = 0;
+  o->parent = o->child = o->next = o->prev = 0;
   o->cls = (unsigned char)c;
-  o->kind = 0;
-  o->child = 0;
-  rt_attach(block, o);
+  o->kind = o->holds = 0;
   return o;
 }
-/* end every child of an object or block, without recursion */
-static void rt_end_children(rt_obj *top) {
-  rt_obj *q = top->child;
+static inline rt_obj *rt_block(void) {
+  if (__builtin_expect(rt_blocks == BLOCKS, 0)) rt_stop("program", "too many nested calls");
+  rt_obj *b = AT(BLOCK(rt_blocks++));
+  b->child = 0;
+  b->kind = 2;
+  return b;
+}
+/* end every child of an object or block, without recursion: go down to the first leaf, free it, go on to its neighbor or back up */
+__attribute__((noinline)) static void rt_end_all(rt_obj *top) {
+  rt_obj *o = AT(top->child);
   top->child = 0;
-  while (q) {
-    rt_obj *o = q;
-    q = o->next;
-    if (o->child) {
-      rt_obj *last = o->child;
-      while (last->next) last = last->next;
-      last->next = q;
-      q = o->child;
-    }
+  for (;;) {
+    if (o->child) { rt_obj *c = AT(o->child); o->child = 0; o = c; continue; }
+    u32 next = o->next, parent = o->parent;
     if (o->kind == 1 && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
+    void **list = &hp_free[1][o->cls];
     o->gen++;
-    o->next = hp_free[1][o->cls];
-    hp_free[1][o->cls] = o;
+    o->parent = 0;
+    o->next = *list ? NO(*list) : 0;
+    *list = o;
+    if (next) o = AT(next);
+    else if ((o = AT(parent)) == top) return;
   }
 }
-/* storing: an object owned by a block moves to its new place, unless that place is inside the object itself */
-static inline ref rt_store(rt_obj *to, void *v) {
+static inline void rt_end_children(rt_obj *top) { if (top->child) rt_end_all(top); }
+static inline void rt_block_end(rt_obj *b) { rt_end_children(b); rt_blocks--; }
+/* a new object that a variable is about to hold: the block owns it */
+static inline void *rt_own(rt_obj *block, void *v) {
+  rt_obj *o = v;
+  if (o && !o->parent) rt_attach(block, o);
+  return v;
+}
+/* storing: a new object, or one owned by a block, moves to its new place, unless that place is inside the object itself */
+static int rt_inside(rt_obj *to, rt_obj *o) { for (;; to = AT(to->parent)) { if (to == o) return 1; if (!to->parent) return 0; } }
+/* the same for an object that is being built: nothing can contain it yet */
+static inline ref rt_store_new(rt_obj *to, void *v) {
   rt_obj *o = v;
   if (!o) return (ref){0, 0};
-  if (!o->parent || o->parent->kind == 2) {
-    int inside = 0;
-    if (o->child || o == to) for (rt_obj *a = to; a; a = a->parent) if (a == o) { inside = 1; break; }
-    if (!inside) { rt_detach(o); rt_attach(to, o); }
-  }
-  return (ref){o, o->gen};
+  to->holds = 1;
+  if (!o->parent) rt_attach(to, o);
+  else if (AT(o->parent)->kind == 2) { rt_detach(o); rt_attach(to, o); }
+  return (ref){o->gen, NO(o)};
 }
+static inline ref rt_store(rt_obj *block, rt_obj *to, void *v) {
+  rt_obj *o = v;
+  if (!o) return (ref){0, 0};
+  to->holds = 1;
+  if (!o->parent) rt_attach((o->holds || o == to) && rt_inside(to, o) ? block : to, o);
+  else if (AT(o->parent)->kind == 2 && !((o->holds || o == to) && rt_inside(to, o))) { rt_detach(o); rt_attach(to, o); }
+  return (ref){o->gen, NO(o)};
+}
+/* a null ref is {0, 0} and object 0 has gen 1, so one comparison finds both null and ended objects */
+__attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r.at ? "used an object that has ended" : "used null"); }
+__attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { rt_obj *o = AT(r.at); if (__builtin_expect(o->gen != r.gen, 0)) rt_bad_ref(r, w); return o; }
 static inline void *rt_load(ref r, const char *w) {
-  if (r.p && r.p->gen != (u32)r.gen) rt_stop(w, "used an object that has ended");
-  return r.p;
+  rt_obj *o = AT(r.at);
+  if (__builtin_expect(o->gen == r.gen, 1)) return o;
+  if (r.at) rt_bad_ref(r, w);
+  return 0;
 }
 static inline void rt_some(const void *p, const char *w) { if (__builtin_expect(!p, 0)) rt_stop(w, "used null"); }
 static str rt_store_text(rt_obj *to, str s) {
   int moving = (s.p >= rt_base && s.p < rt_end) || (s.p >= hp_base && s.p < hp_end);
   if (!moving) return s;
-  rt_obj *o = rt_new(to, sizeof(rt_obj) + (u64)s.n);
+  rt_obj *o = rt_new(sizeof(rt_obj) + (u64)s.n);
+  rt_attach(to, o);
   rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
@@ -253,7 +287,7 @@ static str rt_keep_copy(char *mark, str s) {
 }
 
 /* ---------- lists ---------- */
-static rt_list *rt_list_new(rt_obj *block) { rt_list *l = rt_new(block, sizeof(rt_list)); l->h.kind = 1; return l; }
+static rt_list *rt_list_new(void) { rt_list *l = rt_new(sizeof(rt_list)); l->h.kind = 1; return l; }
 __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   u64 n = (u64)l->n * elem, need = want * elem;
   int c = hp_class(need < 64 ? 64 : need);
@@ -516,8 +550,11 @@ void rt_start(void) {
   rt_tty[1] = os_tty(1);
   rt_tty[2] = os_tty(2);
   rt_base = rt_top = rt_end = os_reserve(RT_REGION);
-  hp_base = hp_top = hp_end = os_reserve(HP_REGION);
-  if (!rt_base || !hp_base) rt_stop("program", "out of memory");
+  hp_base = os_reserve(HP_REGION);
+  bf_base = bf_top = bf_end = os_reserve(HP_REGION);
+  hp_top = hp_end = hp_base + ((BLOCK((u64)BLOCKS) * 8 + 0xFFFFF) & ~0xFFFFFull);
+  if (!rt_base || !hp_base || !bf_base || !os_commit(hp_base, (u64)(hp_top - hp_base))) rt_stop("program", "out of memory");
+  AT(0)->gen = 1;
   rt_exit((int)fractal_main());
 #if defined(__APPLE__)
   return 0;
