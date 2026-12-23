@@ -38,6 +38,11 @@ for target in windows-arm64 linux-x64 linux-arm64; do
 done
 echo "all systems checked"
 unset FRACTAL_LIBRARY
+# what an AI asks (tests/serve.txt), and what it has to hear
+dir=$(mktemp -d)
+"$fractal" serve "$dir" < tests/serve.txt | sed 's/"version":"[^"]*"//; s/\r//' | LC_ALL=C sort > "$dir/served"
+diff tests/served.txt "$dir/served" && echo "the server answers" || { bad=1; echo "FAILED the server"; }
+rm -rf "$dir"
 # tests/wrong.txt: "=== what is expected in the output" ("==? " when its tests are run), then the files of a small project, each after "--- name"
 dir=$(mktemp -d) && count=0
 check() {
