@@ -29,7 +29,7 @@ Map: int length()   V get(k) or null   put(k,v)   V remove(k) or null   bool con
 Set: int length()   add(v)   remove(v)   bool contains(v)
 
 ## Task<R>, Channel<T>  (see K1-K3)
-Task: R join()     Channel: send(v)   T receive() or null (closed and empty)   close()
+Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
 absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E

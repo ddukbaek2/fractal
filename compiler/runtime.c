@@ -199,6 +199,7 @@ static void os_stack_shorter(char *top, char *lowest) { /* only its last 64 KB s
   VirtualFree(lowest, (u64)(keep - 4096 - lowest), 0x4000);
   VirtualAlloc(keep - 4096, 4096, 0x1000, 0x104);
 }
+static void os_stack_forget(char *top, char *lowest) { (void)lowest; os_forget(top - (320 << 10), 320 << 10); } /* after os_stack_shorter there is no more. one call for all of its addresses takes longer than everything else that a task needs */
 #endif
 #elif defined(__linux__)
 static i64 os_call(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
@@ -451,6 +452,7 @@ static void os_stack_shorter(char *top, char *lowest) { /* the system does not s
   os_forget(lowest + (1 << 20), (u64)(top - (64 << 10) - lowest - (1 << 20)));
   for (int i = 0; i < 2048; i += 16) p[i] = 0;
 }
+static void os_stack_forget(char *top, char *lowest) { os_forget(lowest + (1 << 20), (u64)(top - lowest - (1 << 20))); }
 #endif
 static inline void os_relax(void) {
 #if defined(__x86_64__)
@@ -631,6 +633,7 @@ typedef struct rt_context {
   void *sp; /* where it goes on. 0: it runs */
   struct rt_task *task;
   struct rt_worker *on, *bound; /* the thread that runs it. bound: only this one may, because C functions were called */
+  str fleeting;
   int waits, why, blocked, away; /* waits: 0 it runs or is about to, 1 it waits, 2 not even stop() ends it. why it goes on: 0 what it waited for came, 1 the time is over, 2 stop(). away: how many rt_away inside each other */
   const char *where, *what;
   i64 until; /* when the time is over */
@@ -2571,6 +2574,7 @@ static const u64 os_broken = 1 << 12; /* writing to a program that does not read
 static void os_quiet(int fd) { os_control(fd, 4, 04000); os_call(SYS_SIGMASK, 0, (i64)&os_broken, (i64)&os_signals, 8, 0, 0); }
 static void os_loud(void) { i64 now[2] = {0}; os_call(SYS_SIGWAIT, (i64)&os_broken, 0, (i64)now, 8, 0, 0); os_call(SYS_SIGMASK, 2, (i64)&os_signals, 0, 8, 0, 0); }
 /* a stack that is as large on every machine */
+static u64 os_most;
 char *rt_stack(void) {
   u64 about[16] = {0}, most = 1ull << 30; /* a quarter of the memory: the program says that it is used up before the system ends it */
 #if defined(__x86_64__)
@@ -2579,7 +2583,8 @@ char *rt_stack(void) {
   os_call(179, (i64)about, 0, 0, 0, 0, 0);
 #endif
   about[4] = about[4] * (u32)about[13] / 4 & ~0xFFFFull;
-  char *top = os_stack(about[4] > 1 << 24 && about[4] < most ? about[4] : most);
+  os_most = about[4] > 1 << 24 && about[4] < most ? about[4] : most;
+  char *top = os_stack(os_most);
   if (!top) for (;;) os_exit(101);
   return top;
 }
@@ -2740,6 +2745,7 @@ static int os_await(void *h, i64 until) { /* 0: the time is over, or stop() was 
 #define rt_quits() 0
 #define rt_quit() ((void)0)
 #define rt_may_stop()
+#define rt_fleeting(place) ((void)0)
 #define rt_blocked(is)
 #endif
 /* ---------- other programs ---------- */
@@ -3512,7 +3518,7 @@ static void rt_context_close(rt_context *c) { /* its memory goes back to the sys
   c->row_usable = 0;
   os_unlock(&rt_memory);
   os_forget(c->row, row);
-  os_forget(c->cell + CELL / 2 + (2 << 20), CELL / 2 - (2 << 20));
+  os_stack_forget(c->cell + CELL, c->cell + CELL / 2);
   os_forget(c->cell + CELL, text);
 }
 static void rt_context_free(rt_worker *w, rt_context *c) { /* a thread keeps a few, all threads together 256 more */
@@ -3846,9 +3852,11 @@ static void rt_begun(void) {
 #ifdef STOPS
 static void rt_quit(void) {
   rt_context *c = rt_me;
+  if (c->fleeting.n) { rt_file_delete(c->fleeting); c->fleeting.n = 0; }
   c->task->none = 1;
   os_restart(c->cell + STACK_TOP, rt_ended);
 }
+static void rt_fleeting(str place) { rt_me->fleeting = place; } /* a file that goes away with this task, if stop() ends it. "": it is gone */
 static int rt_quits(void) { rt_task *t = rt_me->task; return RARE(__atomic_load_n(&t->stopped, __ATOMIC_SEQ_CST) && !t->ends); }
 #endif
 static int rt_wait_for(rt_task *t, const char *where, const char *what, int how, i64 until) { /* gives why it goes on */
@@ -3892,7 +3900,11 @@ __attribute__((noreturn)) static void rt_tasks_begin(u64 blocks, void (*f)(rt_ta
   rt_contexts_usable = 512;
   c->cell = rt_cells(0);
   char *top = c->cell + STACK_TOP;
-  if (!os_cell_open(top - 3072, c->cell)) rt_stop("program", "out of memory");
+  char *lowest = c->cell;
+#if defined(__linux__) && !defined(FOREIGN)
+  if (os_most < CELL) lowest += CELL - os_most; /* see rt_stack */
+#endif
+  if (!os_cell_open(top - 3072, lowest)) rt_stop("program", "out of memory");
   rt_me_at(c->cell, c);
   rt_text_at(c->cell, text, text, RT_REGION);
   first.f = f;

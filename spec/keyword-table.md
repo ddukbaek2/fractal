@@ -127,10 +127,12 @@ K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() wait
    tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
    f is a function of the project, x.f(y) too. a Task that nothing refers to any more is waited for
    spawn f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
+   task.join(2.0) waits at most 2 seconds: null when the time is over. task.stop(); ends it at its next wait, with all that it started: join() gives null
+   tasks are cheap: one for every connection, 100000 may wait
 K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
 K3 Channel<T> sends values between tasks, as copies:  channel=Channel();task=spawn f(channel);for(x in channel){...}
-   channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.close() ends it, for the receivers too
-   several tasks may send and receive. Tasks and Channels are not copied: every copy means the same one
+   channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.receive(2.0) at most 2 seconds, then null. channel.close() ends it, for the receivers too
+   several tasks may send and receive: to wait for several things let them all send into one Channel. Tasks and Channels are not copied: every copy means the same one
    when every task waits, the program stops and says where
 
 ## System code

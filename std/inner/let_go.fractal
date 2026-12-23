@@ -4,5 +4,6 @@ match(file.delete(place)){
 Ok(gone){}
 Err(e){}
 }
+inner.fleeting("");
 }
 }

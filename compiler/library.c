@@ -101,6 +101,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.file_write_bytes", B_SIGN, 2, "b:sB", "rt_file_write_bytes($1, $2)"},
   {"inner.file_list", B_SIGN, 1, "S?:s", "rt_file_list($1)"},
   {"inner.file_delete", B_SIGN, 1, "b:s", "rt_file_delete($1)"},
+  {"inner.fleeting", B_SIGN, 1, "n:s", "rt_fleeting($1)"},
   {"inner.file_kind", B_SIGN, 1, "i:s", "rt_file_kind($1)"},
   {"inner.clock", B_SIGN, 0, "i:", "os_clock()"},
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},

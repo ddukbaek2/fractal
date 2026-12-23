@@ -1,0 +1,10 @@
+void serve_never(Channel<int> ports){
+match(http.listen(0)){
+Ok(server){
+ports.send(server.port);
+kept=[];
+while(true){kept.push(server.next());}
+}
+Err(e){ports.send(0);}
+}
+}
