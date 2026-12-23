@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.38. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, Result, lists, Map, Set, text, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks that run at the same time and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. The tests pass on Windows x64 and on Linux x64 (in an emulator). Programs for arm64 are built and the C for macOS is checked, but neither has been run yet. There is no release yet, but you can [build it yourself](#build).
+> **Status: in development.** The specification is at 0.0.38. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, Result, lists, Map, Set, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks (a hundred thousand may wait at the same time) and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. The tests pass on Windows x64 and on Linux x64 (in an emulator). Programs for arm64 are built and the C for macOS is checked, but neither has been run yet. There is no release yet, but you can [build it yourself](#build).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
@@ -26,7 +26,7 @@ int main() {
 ```
 
 - **One way to do each thing.** Nothing to choose between, so small and cheap models can use it too.
-- **The whole language is two tables**, about 5,900 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
+- **The whole language is two tables**, about 7,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
 - **High-level surface, low-level inside.** Memory layout and checks are the compiler's work and never appear in the code. Nobody writes how long an object lives: the compiler reads the whole program and puts the code that ends each object into it. No garbage collector, no reference counting, no owners, no moving.
 - **Template effect without templates.** Copy a struct, change a field, and the original's functions work on the copy: `struct SpecificCache from Cache{SpecificData data;}`.
 - **Nothing hidden.** No decorators, no attributes, no operator tricks. What a line does can be read in that line.
@@ -47,6 +47,14 @@ sh tests/run.sh
 ```
 
 On Windows run the `sh` lines in Git Bash. Windows x64 is tested, Linux x64 in an emulator. Mac is written for, but nothing has been run there yet.
+
+## For AI tools
+
+`fractal serve folder` is an MCP server on its input and output, with three tools: `language` gives the two tables, `read` gives definitions by name, `write` changes them, checks everything, runs the tests and the program, and answers with what is wrong or what came out. In Claude Code:
+
+```
+claude mcp add fractal -- /path/to/fractal serve .
+```
 
 ## Specification
 
