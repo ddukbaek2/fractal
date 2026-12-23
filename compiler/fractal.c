@@ -1290,6 +1290,9 @@ int main(int argc, char **argv) {
   FILE *f = fopen(c, "wb");
   if (!f) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
   const char *cut = strstr(runtime_c, "@UNICODE@");
+  bool window = false;
+  for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
+  if (window) fputs("#define WINDOW\n", f);
   if (program.tasks) fputs("#define TASKS\n", f);
   if (program.ends) fputs("#define ENDS\n", f);
   if (program.drops) fputs("#define BORN\n", f);
@@ -1320,11 +1323,11 @@ int main(int argc, char **argv) {
             "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
             "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
             "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n"
-            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n", f);
+            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n", f);
       fclose(f);
     }
     if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;
-    link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:console -Wl,-stack:1073741824%s \"%s\"", arm ? "aarch64" : "x86_64", program.tasks ? " -Wl,-include:_tls_used" : "", lib);
+    link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824%s \"%s\"", arm ? "aarch64" : "x86_64", window ? "windows" : "console", program.tasks ? " -Wl,-include:_tls_used" : "", lib);
   } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
   else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s%s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static", arm ? " -mno-outline-atomics" : "");
   int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O3" : "-O0", mac ? "" : "-nostdlib", c, exe, link));

@@ -88,6 +88,8 @@ OS(u32) ResumeThread(void *);
 OS(unsigned short *) GetEnvironmentStringsW(void);
 OS(int) FreeEnvironmentStringsW(unsigned short *);
 OS(u32) GetConsoleCP(void);
+OS(int) AttachConsole(u32);
+OS(u32) GetFileType(void *);
 OS(u32) GetSystemDirectoryW(unsigned short *, u32);
 OS(u32) GetFullPathNameW(const unsigned short *, u32, unsigned short *, void *);
 OS(void *) CreateThread(void *, u64, void *, void *, u32, u32 *);
@@ -3878,6 +3880,9 @@ int main(int argc, char **argv) {
   rt_argv = argv;
 #else
 void rt_start(void) {
+#endif
+#if defined(_WIN32) && defined(WINDOW)
+  if (!GetFileType(GetStdHandle((u32)-11))) AttachConsole((u32)-1); /* the one it was started from, if there is one: a program with a window gets none of its own */
 #endif
   rt_tty[1] = os_tty(1);
   rt_tty[2] = os_tty(2);
