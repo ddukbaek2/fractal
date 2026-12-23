@@ -487,6 +487,23 @@ static os_mutex rt_output = OS_MUTEX; /* for rt_out */
 #define OUTPUT_END
 #endif
 static void rt_flush_(void) { os_write(1, rt_out, rt_outn); rt_outn = 0; }
+/* a line is written at once, so that whoever reads it has it when the program runs on or is ended from outside. only when there are very many, they
+   are collected: of what is printed in about a hundredth of a second, the first 32 lines are written one by one */
+static u64 rt_moment;
+static int rt_lines;
+static int rt_few_lines(void) {
+  u64 now;
+#if defined(__x86_64__)
+  now = __builtin_ia32_rdtsc() >> 25;
+#else
+  u64 rate;
+  __asm__("mrs %0, cntvct_el0" : "=r"(now));
+  __asm__("mrs %0, cntfrq_el0" : "=r"(rate));
+  now = now * 64 / rate;
+#endif
+  if (now != rt_moment) { rt_moment = now; rt_lines = 0; }
+  return rt_lines++ < 32;
+}
 static void rt_flush(void) { OUTPUT_BEGIN; rt_flush_(); OUTPUT_END; }
 static void rt_exit(int code) { rt_flush(); os_exit(code); }
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
@@ -2316,7 +2333,7 @@ static void rt_print(str s) {
   if (s.n + 1 > (i64)sizeof rt_out) os_write(1, s.p, s.n);
   else { rt_copy(rt_out + rt_outn, s.p, s.n); rt_outn += s.n; }
   rt_out[rt_outn++] = '\n';
-  if (rt_tty[1]) rt_flush_();
+  if (rt_tty[1] || rt_few_lines()) rt_flush_();
   OUTPUT_END;
 }
 static void rt_eprint(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(2, s.p, s.n); os_write(2, "\n", 1); OUTPUT_END; }
