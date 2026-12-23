@@ -789,3 +789,70 @@ void probe(Item i){w=Wrap(it:null);w.it=i;if(w.it.v!=5){io.print("wrong");}}
 void use(Item i){w=Wrap(it:i);l=[i];m=Bag(items:[]);m.add(i);if(w.it.v+l[0].v+m.items[0].v!=15){io.print("wrong");}}
 --- ../expected
 5
+=== an Err with a copy goes where the original is asked
+--- main.fractal
+int main(){
+b=Box(r:Err(Boss(hp:1)),all:[Err(Boss(hp:2))]);
+b.r=Err(Boss(hp:1));
+b.all.push(Err(Boss(hp:3)));
+r=Err(Boss(hp:9));
+b.all.push(r);
+io.print($"{hp_of(Err(Boss(hp:1)))} {hp_of(b.all[0])} {hp_of(b.all[1])}");
+return 0;
+}
+--- hp_of.fractal
+int hp_of(Result<int,Enemy> r){match(r){Err(e){return e.hp;}Ok(t){return 0;}}}
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- Box.fractal
+struct Box{Result<int,Enemy> r;Result<int,Enemy>[] all;}
+--- Boss.fractal
+struct Boss from Enemy{int rage;}
+--- ../expected
+1 2 3
+=== try gives an error on that is a copy
+--- main.fractal
+int main(){
+match(go()){Ok(n){}Err(e){io.print($"{e.hp}");}}
+return 0;
+}
+--- go.fractal
+Result<int,Enemy> go(){x=try find();return Ok(x);}
+--- find.fractal
+Result<int,Boss> find(){return Err(Boss(hp:4));}
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- Boss.fractal
+struct Boss from Enemy{int rage;}
+--- ../expected
+4
+=== a case takes an error that is a copy
+--- main.fractal
+int main(){
+match(go()){Ok(n){}Err(k){match(k){Bad(e){io.print($"{e.hp}");}Keep.Two{}}}}
+return 0;
+}
+--- go.fractal
+Result<int,Keep> go(){x=try find() as Bad;return Ok(x);}
+--- find.fractal
+Result<int,Boss> find(){return Err(Boss(hp:4));}
+--- Keep.fractal
+enum Keep{Bad(Enemy e),Two}
+--- Enemy.fractal
+struct Enemy{int hp;}
+--- Boss.fractal
+struct Boss from Enemy{int rage;}
+--- ../expected
+4
+=== a struct named like a case of the library
+--- main.fractal
+int main(){
+o=Other(z:3);
+e=IoError.Other("x");
+match(e){Other(t){io.print($"{o.z} {t}");}_{}}
+return 0;
+}
+--- Other.fractal
+struct Other{int z;}
+--- ../expected
+3 x
