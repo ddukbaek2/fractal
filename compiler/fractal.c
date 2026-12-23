@@ -1307,7 +1307,7 @@ int main(int argc, char **argv) {
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
   char *defines = fmt("%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
-                      getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : ""); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again */
+                      getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : ""); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again. what C leaves undefined ends the program */
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
 #if defined(_WIN32)
@@ -1332,7 +1332,7 @@ int main(int argc, char **argv) {
   char *system_ = win ? fmt("--target=%s-pc-windows-msvc", arm ? "aarch64" : "x86_64") : mac ? fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64") : fmt("--target=%s-linux-gnu%s%s", arm ? "aarch64" : "x86_64", program.foreign ? " -DFOREIGN" : "", arm ? " -mno-outline-atomics" : "");
   char *link = win ? fmt("-fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824 \"%s\"", window ? "windows" : "console", lib)
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
-  char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident %s", system_), *clang = fmt("%sclang", tools);
+  char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident%s %s", getenv("FRACTAL_DIRTY") ? " -fsanitize=alignment,shift,signed-integer-overflow,integer-divide-by-zero,bool,return,unreachable,float-cast-overflow -fsanitize-trap=all" : "", system_), *clang = fmt("%sclang", tools);
   bool built = false;
   if (!release && !keep && !getenv("FRACTAL_WHOLE")) {
     Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0};
