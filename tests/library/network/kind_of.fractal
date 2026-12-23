@@ -1,0 +1,9 @@
+string kind_of(string encoding){
+if(encoding==null){
+return "none";
+}
+if(encoding=="gzip"){
+return "gzip";
+}
+return "set";
+}

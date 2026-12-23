@@ -1,0 +1,15 @@
+Engine engine_of(string text){
+engine=inner.engines().get(text);
+if(engine==null){
+match(inner.read_engine(text)){
+Ok(new){
+engine=new;
+}
+Err(wrong){
+inner.stop(wrong);
+}
+}
+}
+engine.from=0;
+return engine;
+}

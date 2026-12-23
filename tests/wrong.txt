@@ -807,3 +807,29 @@ int main(){ world=[]; enemy=Enemy(world,hp:1); return enemy.hp; }
 struct Enemy{int hp;}
 --- main.fractal
 int main(){ enemy=Enemy(hp:1); other=enemy.clone(enemy); return other.hp; }
+=== main.fractal:1:34: error: this ( is never closed, at 1 in a(b
+int main(){ return Pattern(text:"a(b").find("ab").start; }
+=== there is no (?<=...): match that too and put what you want into a group, at 0 in (?<=a)b
+--- AFTER_A.fractal
+string AFTER_A="(?<=a)b";
+--- main.fractal
+int main(){ return Pattern(text:AFTER_A).find("ab").start; }
+=== Pattern(text:"...") takes a text that is written in the program. for any other: pattern.parse(text) gives a Result<Pattern,string>
+int main(){ x="a"; return Pattern(text:$"{x}b").find("ab").start; }
+=== stopped: a where of named is false
+int main(){ m=Pattern(text:"(?<a>x)").find("x"); m.named("b"); return 0; }
+=== stopped: there is no group year
+int main(){ io.print(Pattern(text:"x").replace("x","${year}")); return 0; }
+=== the codespace pattern belongs to the standard library
+--- pattern/x.fractal
+int x(){ return 1; }
+--- main.fractal
+int main(){ return pattern.x(); }
+=== pattern is a variable here: with another name for it, pattern.parse(...) is the function of the library
+int main(){ pattern="a"; x=pattern.parse(pattern); return 0; }
+=== write Pattern(text:"[0-9]+")
+int main(){ r=Regex("a+"); return 0; }
+=== write Pattern(text:"[0-9]+").find_all(s)
+int main(){ x=re.findall("a+","a"); return 0; }
+=== write bytes.from_gzip() or bytes.from_zlib()
+int main(){ x=gzip.decompress([1]); return 0; }

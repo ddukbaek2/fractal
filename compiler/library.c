@@ -7,6 +7,7 @@ typedef enum {
   B_CLONE, B_HASH, B_COMPARE, B_JSON,
   B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT,
   B_JOIN, B_SEND, B_RECEIVE, B_CLOSE,
+  B_KEPT,
   B_POINTER, B_SIZE, B_LOAD, B_STORE, B_OFFSET, B_COPY, B_STRING
 } Built;
 /* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
@@ -140,6 +141,10 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.ask", B_SIGN, 4, "B?:siBi", "rt_net_ask($1, $2, $3, $4)"},
   {"inner.platform", B_SIGN, 0, "i:", "OS_PLATFORM"},
   {"inner.random_bytes", B_SIGN, 1, "B:i", "rt_random_bytes($1)"},
+  {"inner.byte", B_SIGN, 2, "i:si", "(i64)(unsigned char)($1).p[$2]"},
+  {"inner.ranges", B_SIGN, 1, "I:b", "rt_ranges($1)"},
+  {"inner.stop", B_SIGN, 1, "n:s", "rt_stop_(@, ($1).p, ($1).n)"},
+  {"inner.engines", B_KEPT, 0},
   {"foreign.pointer", B_POINTER, 1},
   {"foreign.size", B_SIZE, 1},
   {"pointer.load", B_LOAD, 1},
@@ -230,6 +235,12 @@ static Type *check_built(Node *n, int at) {
       if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
     }
     return sign_type(*s, s[1] == '?');
+  }
+  if (b == B_KEPT) { /* the patterns that this task has read */
+    Type *m = new_type(T_MAP);
+    m->key = &t_text;
+    m->of = &find_def(&library_file, n->at, "inner.Engine", D_STRUCT, D_STRUCT)->type;
+    return m;
   }
   for (int i = 0; i < n->n; i++) if (real(n->kids[i]->t)->k == T_MAYBE && !(i && (b == B_CLONE || ((b == B_PUSH || b == B_INSERT || b == B_PUT) && i == n->n - 1)))) used(&n->kids[i]);
   Type *t = core(n->kids[0]->t);
@@ -1076,6 +1087,7 @@ static char *gen_built_(Node *n) {
     if (is_ref(n->t)) line("rt_to = %s;", made_in(n));
     return temp(n->t, c.p);
   }
+  if (b == B_KEPT) return temp(n->t, "rt_kept_map()");
   Type *t = core(n->kids[0]->t);
   if (b >= B_POINTER) return gen_pointer(n, b, t);
   if (b == B_CLONE) {

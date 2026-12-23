@@ -1,0 +1,15 @@
+int code_at(string text,int at){
+first=inner.byte(text,at);
+if(first<128){
+return first;
+}
+second=bits.and(inner.byte(text,at+1),63);
+if(first<224){
+return bits.and(first,31)*64+second;
+}
+third=second*64+bits.and(inner.byte(text,at+2),63);
+if(first<240){
+return bits.and(first,15)*4096+third;
+}
+return bits.and(first,7)*262144+third*64+bits.and(inner.byte(text,at+3),63);
+}

@@ -1,0 +1,5 @@
+string swapped(string text){
+return Pattern(text:"(?<name>\\w+)@(\\w+)(\\.\\w+)?").replace(text,"$2: ${name}$$${3}");
+}
+test swapped("ann@home, bob@work.org!")=="home: ann$, work: bob$.org!"&&swapped("nobody")=="nobody";
+test Pattern(text:"").replace("ab","-")=="-a-b-"&&Pattern(text:"b*").replace("abc","-")=="-a--c-"&&Pattern(text:"가").replace("나가다","")=="나다";

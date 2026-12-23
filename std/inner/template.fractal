@@ -1,0 +1,47 @@
+Piece[] template(string new,string[] names){
+pieces=[];
+last=0;
+while(true){
+at=inner.find_from(new,"$",last);
+if(at==null){
+if(last<new.length()||pieces.length()==0){
+pieces.push(inner.Piece(text:new[last..],group:-1));
+}
+return pieces;
+}
+pieces.push(inner.Piece(text:new[last..at],group:-1));
+last=at+1;
+if(last<new.length()&&new[last..last+1]=="$"){
+pieces.push(inner.Piece(text:"$",group:-1));
+last=last+1;
+}else{
+name="";
+if(new[last..].starts("{")){
+end=inner.find_from(new,"}",last);
+if(end!=null){
+name=new[last+1..end];
+last=end+1;
+}
+}else{
+end=last;
+while(end<new.length()&&inner.byte(new,end)>47&&inner.byte(new,end)<58){
+end=end+1;
+}
+name=new[last..end];
+last=end;
+}
+if(name==""){
+pieces.push(inner.Piece(text:"$",group:-1));
+}else{
+group=names.find(name);
+if(group==null){
+group=name.parse_int();
+}
+if(group==null||group<0||group>=names.length()){
+inner.stop($"there is no group {name}");
+}
+pieces.push(inner.Piece(text:"",group:group));
+}
+}
+}
+}

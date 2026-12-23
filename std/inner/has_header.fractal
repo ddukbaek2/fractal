@@ -1,0 +1,10 @@
+bool has_header(Map<string,string> headers,string[] names){
+if(headers!=null){
+for(name in headers){
+if(names.contains(name.lower())){
+return true;
+}
+}
+}
+return false;
+}

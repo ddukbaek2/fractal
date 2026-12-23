@@ -1,0 +1,4 @@
+string[] words_of(string line){
+return Pattern(text:"\\s*[,;]\\s*").split(line);
+}
+test words_of("a , b;c")==["a","b","c"]&&words_of(",a,")==["","a",""]&&words_of("")==[""]&&Pattern(text:"").split("ab가")==["a","b","가"];

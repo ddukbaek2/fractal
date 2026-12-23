@@ -1,0 +1,9 @@
+struct Match{
+int start;
+int end;
+string[] groups;
+string pattern;
+string named(string name where inner.engine_of(this.pattern).program.names.contains(name)){
+return this.groups[inner.engine_of(this.pattern).program.names.find(name)];
+}
+}

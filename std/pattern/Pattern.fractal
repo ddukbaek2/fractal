@@ -1,0 +1,58 @@
+struct Pattern{
+string text;
+bool is_in(string text){
+return inner.engine_of(this.text).ahead.run(text,0,true)>=0;
+}
+Match find(string text){
+engine=inner.engine_of(this.text);
+if(engine.next(text)){
+return engine.found(text);
+}
+return null;
+}
+Match[] find_all(string text){
+engine=inner.engine_of(this.text);
+all=[];
+while(engine.next(text)){
+all.push(engine.found(text));
+}
+return all;
+}
+string replace(string text,string new){
+engine=inner.engine_of(this.text);
+template=inner.template(new,engine.program.names);
+parts=[];
+last=0;
+while(engine.next(text)){
+parts.push(text[last..engine.start]);
+last=engine.end;
+if(template.length()==1){
+parts.push(template[0].text);
+}else{
+groups=engine.groups(text);
+for(piece in template){
+if(piece.group<0){
+parts.push(piece.text);
+}else if(groups[piece.group]!=null){
+parts.push(groups[piece.group]);
+}
+}
+}
+}
+parts.push(text[last..]);
+return parts.join("");
+}
+string[] split(string text){
+engine=inner.engine_of(this.text);
+parts=[];
+last=0;
+while(engine.next(text)){
+if(engine.end>engine.start||engine.start>0&&engine.start<text.length()){
+parts.push(text[last..engine.start]);
+last=engine.end;
+}
+}
+parts.push(text[last..]);
+return parts;
+}
+}

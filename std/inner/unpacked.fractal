@@ -1,0 +1,17 @@
+Result<Response,IoError> unpacked(Response response){
+if(response.bytes.length()==0||inner.or_empty(response.headers.get("content-encoding")).lower()!="gzip"){
+return Ok(response);
+}
+match(response.bytes.from_gzip()){
+Ok(bytes){
+response.bytes=bytes;
+}
+Err(wrong){
+return Err(IoError.Other($"this answer cannot be unpacked: {wrong}"));
+}
+}
+response.body=inner.or_empty(response.bytes.text());
+response.headers.remove("content-encoding");
+response.headers.remove("content-length");
+return Ok(response);
+}

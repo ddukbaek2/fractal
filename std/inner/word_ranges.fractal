@@ -1,0 +1,6 @@
+int[] word_ranges(){
+all=inner.ranges(true).concatenate(inner.ranges(false));
+all.push(95);
+all.push(95);
+return inner.ranges_joined(all);
+}

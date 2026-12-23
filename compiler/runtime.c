@@ -351,15 +351,16 @@ static void rt_flush_(void) { os_write(1, rt_out, rt_outn); rt_outn = 0; }
 static void rt_flush(void) { OUTPUT_BEGIN; rt_flush_(); OUTPUT_END; }
 static void rt_exit(int code) { rt_flush(); os_exit(code); }
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
-__attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where, const char *why) {
+__attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where, const char *why, i64 n) {
   OUTPUT_BEGIN; /* for good: the first one that stops is the one that says why */
   rt_flush_();
   os_write(2, where, rt_cstr(where));
   os_write(2, ": stopped: ", 11);
-  os_write(2, why, rt_cstr(why));
+  os_write(2, why, n);
   os_write(2, "\n", 1);
   for (;;) os_exit(101);
 }
+__attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where, const char *why) { rt_stop_(where, why, rt_cstr(why)); }
 static void rt_need(i64 n) {
   if (rt_end - rt_top >= n) return;
   u64 more = ((u64)n + 0xFFFFF) & ~0xFFFFFull;
@@ -417,6 +418,7 @@ typedef struct {
   char *top[2], *end[2]; /* 0: the elements of lists, 1: objects */
   void *free[2][160];
   u32 age; /* how many loops have begun */
+  u32 kept; /* the patterns that were read, see rt_kept_map */
 #ifdef TASKS
   u32 pieces, now, handles; /* its memory, the piece that new objects come from, its Tasks and Channels */
   int step[2]; /* the size of the next piece */
@@ -1043,6 +1045,7 @@ static rt_map *rt_map_new(void *to) {
   m->x = rt_list_new(m);
   return m;
 }
+static rt_map *rt_kept_map(void) { if (!rt_h.kept) rt_h.kept = NO(rt_map_new(rt_forever)); return (rt_map *)AT(rt_h.kept); }
 static rt_map *rt_map_copy(void *to, const rt_map *a, u64 size) {
   rt_map *m = rt_map_new(to);
   rt_fill(m->e, a->e->p, size, (i64)a->e->n);
@@ -1774,6 +1777,12 @@ static u32 uc_map(u32 c, const int (*t)[4], int n) {
 }
 static u32 uc_upper(u32 c) { return c < 128 ? (c >= 'a' && c <= 'z' ? c - 32 : c) : uc_map(c, uc_up, UC_COUNT(uc_up)); }
 static u32 uc_lower(u32 c) { return c < 128 ? (c >= 'A' && c <= 'Z' ? c + 32 : c) : uc_map(c, uc_low, UC_COUNT(uc_low)); }
+static rt_list *rt_ranges(int letters) { /* first and last of every range of letters or digits */
+  int n = letters ? UC_COUNT(uc_letters) : UC_COUNT(uc_zeros) * 2;
+  i64 all[sizeof uc_letters / 4 + sizeof uc_zeros / 2];
+  for (int i = 0; i < n; i++) all[i] = letters ? uc_letters[i] : uc_zeros[i / 2] + (i % 2 ? 9 : 0);
+  return rt_list_from((const char *)all, 8, n);
+}
 static str rt_case(str s, int up) {
   char *p = rt_top;
   for (i64 i = 0; i < s.n;) { u32 c = rt_next(s, &i); sb_char(up ? uc_upper(c) : uc_lower(c)); }

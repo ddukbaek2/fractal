@@ -1,0 +1,408 @@
+struct PatternReader{
+string text;
+int at;
+string[] names;
+bool fold;
+bool lines;
+bool dot_all;
+int inside;
+string at_place(string what,int place){
+if(this.text.length()>200){
+return $"{what}, at {place} of the pattern";
+}
+return $"{what}, at {place} in {this.text}";
+}
+int next(){
+if(this.at>=this.text.length()){
+return -1;
+}
+return inner.code_at(this.text,this.at);
+}
+bool take(string part){
+if(this.text[this.at..].starts(part)){
+this.at=this.at+part.length();
+return true;
+}
+return false;
+}
+Node check(int number){
+return inner.Node(kind:6,number:number);
+}
+Node set(int[] ranges){
+if(this.fold){
+return inner.Node(kind:1,ranges:inner.ranges_folded(ranges));
+}
+return inner.Node(kind:1,ranges:ranges);
+}
+Result<Node,string> read(){
+node=try this.either();
+if(this.at<this.text.length()){
+return Err(this.at_place("this ) has no (",this.at));
+}
+return Ok(node);
+}
+Result<Node,string> either(){
+parts=[try this.join()];
+while(this.take("|")){
+parts.push(try this.join());
+}
+if(parts.length()==1){
+return Ok(parts[0]);
+}
+return Ok(inner.Node(kind:3,parts:parts));
+}
+Result<Node,string> join(){
+parts=[];
+while(this.at<this.text.length()&&this.next()!=124&&this.next()!=41){
+if(this.take("\\Q")){
+end=inner.find_from(this.text,"\\E",this.at);
+if(end==null){
+end=this.text.length();
+}
+while(this.at<end){
+code=this.next();
+this.at=this.at+inner.code_size(code);
+node=this.set([code,code]);
+if(this.at==end){
+this.take("\\E");
+node=try this.repeats(node);
+end=this.at;
+}
+parts.push(node);
+}
+this.take("\\E");
+}else{
+from=this.at;
+node=try this.atom();
+if(node.kind!=0){
+parts.push(try this.repeats(node));
+}
+}
+}
+if(parts.length()==1){
+return Ok(parts[0]);
+}
+return Ok(inner.Node(kind:2,parts:parts));
+}
+Result<Node,string> repeats(Node part){
+place=this.at;
+least=0;
+most=-1;
+if(this.take("*")){
+}else if(this.take("+")){
+least=1;
+}else if(this.take("?")){
+most=1;
+}else{
+counts=try this.counts();
+if(counts.length()==0){
+return Ok(part);
+}
+least=counts[0];
+most=counts[1];
+}
+lazy=this.take("?");
+if(this.next()==43){
+return Err(this.at_place("a repeat with + behind it is not needed here, no pattern takes long",this.at));
+}
+if(this.next()==42||this.next()==63||(try this.counts()).length()>0){
+return Err(this.at_place("two repeats in a row: put the first into (?:...)",place));
+}
+return Ok(inner.Node(kind:4,parts:[part],least:least,most:most,lazy:lazy));
+}
+int digits(){
+value=-1;
+while(this.next()>=48&&this.next()<=57){
+value=math.minimum(math.maximum(value,0)*10+this.next()-48,1000000);
+this.at=this.at+1;
+}
+return value;
+}
+Result<int[],string> counts(){
+from=this.at;
+if(!this.take("{")){
+return Ok([]);
+}
+least=this.digits();
+most=least;
+if(this.take(",")){
+most=this.digits();
+if(least<0&&most>=0&&this.take("}")){
+return Err(this.at_place($"write {{0,{most}}}",from));
+}
+}
+if(least<0||!this.take("}")){
+this.at=from;
+return Ok([]);
+}
+if(least>1000||most>1000){
+return Err(this.at_place("a repeat goes up to 1000",from));
+}
+if(most>=0&&most<least){
+return Err(this.at_place("the smaller number comes first",from));
+}
+return Ok([least,most]);
+}
+Result<Node,string> atom(){
+from=this.at;
+code=this.next();
+if(code==42||code==43||code==63||code==123&&(try this.counts()).length()>0){
+return Err(this.at_place("there is nothing to repeat",from));
+}
+this.at=from+inner.code_size(code);
+if(code==40){
+return this.group(from);
+}
+if(code==91){
+return this.class(from);
+}
+if(code==92){
+return this.escape(from);
+}
+if(code==46){
+if(this.dot_all){
+return Ok(inner.Node(kind:1,ranges:[0,1114111]));
+}
+return Ok(inner.Node(kind:1,ranges:[0,9,11,1114111]));
+}
+if(code==94){
+if(this.lines){
+return Ok(this.check(3));
+}
+return Ok(this.check(1));
+}
+if(code==36){
+if(this.lines){
+return Ok(this.check(4));
+}
+return Ok(this.check(2));
+}
+return Ok(this.set([code,code]));
+}
+Result<Node,string> group(int from){
+flags=[this.fold,this.lines,this.dot_all];
+group=0;
+if(this.take("?")){
+if(this.take("P<")||(!this.text[this.at..].starts("<=")&&!this.text[this.at..].starts("<!")&&this.take("<"))){
+group=try this.named(from);
+}else if(!this.take(":")){
+if(!try this.flags(from)){
+return Ok(inner.Node(kind:0));
+}
+}
+}else{
+group=this.names.length();
+this.names.push(null);
+}
+if(this.inside==200){
+return Err(this.at_place("too many groups inside each other",from));
+}
+this.inside=this.inside+1;
+part=try this.either();
+this.inside=this.inside-1;
+if(!this.take(")")){
+return Err(this.at_place("this ( is never closed",from));
+}
+this.fold=flags[0];
+this.lines=flags[1];
+this.dot_all=flags[2];
+if(group==0){
+return Ok(part);
+}
+return Ok(inner.Node(kind:5,parts:[part],number:group));
+}
+Result<int,string> named(int from){
+place=this.at;
+while(this.next()==95||this.next()>47&&(char.from_code(this.next()).is_letter()||char.from_code(this.next()).is_digit())){
+this.at=this.at+inner.code_size(this.next());
+}
+name=this.text[place..this.at];
+if(name==""||char.from_code(inner.code_at(name,0)).is_digit()||!this.take(">")){
+return Err(this.at_place("a group with a name is (?<name>...)",from));
+}
+if(this.names.contains(name)){
+return Err(this.at_place($"there are two groups with the name {name}",from));
+}
+this.names.push(name);
+return Ok(this.names.length()-1);
+}
+Result<bool,string> flags(int from){
+on=true;
+while(true){
+code=this.next();
+this.at=this.at+1;
+if(code==105){
+this.fold=on;
+}else if(code==109){
+this.lines=on;
+}else if(code==115){
+this.dot_all=on;
+}else if(code==45&&on){
+on=false;
+}else if(code==41&&this.at>from+3){
+return Ok(false);
+}else if(code==58&&this.at>from+3){
+return Ok(true);
+}else{
+this.at=from+2;
+for(start in ["=","!","<=","<!"]){
+if(this.take(start)){
+return Err(this.at_place($"there is no (?{start}...): match that too and put what you want into a group",from));
+}
+}
+if(this.take(">")){
+return Err(this.at_place("write (?:...): (?>...) is not needed here, no pattern takes long",from));
+}
+if(this.take("P=")){
+return Err(this.at_place("there are no backreferences: compare the groups after the match",from));
+}
+return Err(this.at_place("behind (? comes : or <name> or i, m, s",from));
+}
+}
+}
+Result<int,string> number(int from,int size){
+value=0;
+end=this.at+size;
+braces=this.take("{");
+while(true){
+if(braces&&this.at>from+3&&this.take("}")||!braces&&this.at==end){
+return Ok(value);
+}
+digit=-1;
+if(this.at<this.text.length()){
+digit=inner.hex_value(inner.byte(this.text,this.at));
+}
+if(digit==null||digit<0||value*16+digit>1114111){
+return Err(this.at_place("a character by its number is \\x41 or \\x{1F600}",from));
+}
+value=value*16+digit;
+this.at=this.at+1;
+}
+}
+Result<int,string> letter(int from){
+if(this.at==this.text.length()){
+return Err(this.at_place("behind a \\ something has to follow",from));
+}
+code=this.next();
+this.at=this.at+inner.code_size(code);
+if(code==120){
+return this.number(from,2);
+}
+if(code==117){
+return this.number(from,4);
+}
+place="nrtfvae0".find(this.text[from+1..this.at]);
+if(place!=null&&(code!=48||this.next()<48||this.next()>57)){
+return Ok([10,13,9,12,11,7,27,0][place]);
+}
+if(code>48&&code<58||code==107||code==103){
+return Err(this.at_place("there are no backreferences: compare the groups after the match",from));
+}
+if(code==90){
+return Err(this.at_place("write \\z",from));
+}
+if(code==48&&this.next()>=48&&this.next()<58||code<128&&char.from_code(code).is_letter()){
+return Err(this.at_place($"{this.text[from..this.at]} is not known here",from));
+}
+return Ok(code);
+}
+Result<int[],string> kind(int from){
+ranges=[];
+other=false;
+if(this.take("d")||this.take("D")){
+ranges=inner.ranges(false);
+}else if(this.take("w")||this.take("W")){
+ranges=inner.word_ranges();
+}else if(this.take("s")||this.take("S")){
+ranges=[x for x in inner.SPACES];
+}else if(this.take("p")||this.take("P")){
+if(this.take("{L}")||this.take("L")){
+ranges=inner.ranges(true);
+}else if(this.take("{Nd}")){
+ranges=inner.ranges(false);
+}else{
+return Err(this.at_place("only \\p{L} (letters) and \\p{Nd} (digits) are known here. write others as ranges, [\u{AC00}-\u{D7A3}]",from));
+}
+}else{
+return Ok([]);
+}
+if(this.text[from+1..from+2].upper()==this.text[from+1..from+2]){
+ranges=inner.ranges_other(ranges);
+}
+return Ok(ranges);
+}
+Result<Node,string> escape(int from){
+ranges=try this.kind(from);
+if(ranges.length()>0){
+return Ok(inner.Node(kind:1,ranges:ranges));
+}
+if(this.take("E")){
+return Ok(inner.Node(kind:0));
+}
+place=[65,122,98,66].find(this.next());
+if(place!=null){
+this.at=this.at+1;
+return Ok(this.check([1,2,5,6][place]));
+}
+code=try this.letter(from);
+return Ok(this.set([code,code]));
+}
+Result<Node,string> class(int from){
+all=[];
+other=this.take("^");
+first=true;
+while(first||!this.take("]")){
+first=false;
+if(this.at==this.text.length()){
+return Err(this.at_place("this [ is never closed",from));
+}
+if(this.take("[:")){
+return Err(this.at_place("write \\p{L}, \\d, \\s or ranges",this.at-2));
+}
+low=try this.class_part(all);
+if(low>=0){
+high=low;
+place=this.at;
+if(this.take("-")){
+if(this.next()==93||this.at==this.text.length()){
+this.at=place;
+}else{
+high=try this.class_part(all);
+if(high<low){
+return Err(this.at_place("this range is not one",place));
+}
+}
+}
+all.push(low);
+all.push(high);
+}
+}
+ranges=inner.ranges_joined(all);
+if(this.fold){
+ranges=inner.ranges_folded(ranges);
+}
+if(other){
+ranges=inner.ranges_other(ranges);
+}
+return Ok(inner.Node(kind:1,ranges:ranges));
+}
+Result<int,string> class_part(int[] all){
+from=this.at;
+if(!this.take("\\")){
+code=this.next();
+this.at=this.at+inner.code_size(code);
+return Ok(code);
+}
+ranges=try this.kind(from);
+if(ranges.length()>0){
+for(x in ranges){
+all.push(x);
+}
+return Ok(-1);
+}
+if(this.take("b")){
+return Ok(8);
+}
+return this.letter(from);
+}
+}

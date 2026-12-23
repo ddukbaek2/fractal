@@ -1,0 +1,22 @@
+bool can_be_empty(Node node){
+match(node.kind){
+1{
+return false;
+}
+2{
+return ![inner.can_be_empty(part) for part in node.parts].contains(false);
+}
+3{
+return [inner.can_be_empty(part) for part in node.parts].contains(true);
+}
+4{
+return node.least==0||inner.can_be_empty(node.parts[0]);
+}
+5{
+return inner.can_be_empty(node.parts[0]);
+}
+_{
+return true;
+}
+}
+}

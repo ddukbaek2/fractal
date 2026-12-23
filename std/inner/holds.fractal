@@ -1,0 +1,22 @@
+bool holds(int check,int left,int right){
+match(check){
+1{
+return left==0;
+}
+2{
+return right==0;
+}
+3{
+return left<2;
+}
+4{
+return right<2;
+}
+5{
+return (left==2)!=(right==2);
+}
+_{
+return (left==2)==(right==2);
+}
+}
+}

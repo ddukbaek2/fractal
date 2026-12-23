@@ -1,0 +1,402 @@
+struct Automaton{
+Program program;
+bool back;
+i32[] table;
+int[] items;
+int[] item_at;
+int[] row_sides;
+int[] slots;
+int[] starts;
+int age;
+int[] seen;
+int stamp;
+int[] stack;
+int[] work;
+int[] ready;
+bool closed;
+void drop(){
+destroy(this.table);
+for(list in [this.items,this.item_at,this.row_sides,this.slots,this.starts]){
+destroy(list);
+}
+}
+void finish(){
+this.drop();
+for(list in [this.seen,this.stack,this.work,this.ready]){
+destroy(list);
+}
+}
+void clear(){
+this.drop();
+this.table=[0 for i in 0..this.program.width*2];
+this.items=[];
+this.item_at=[0,0,0];
+this.row_sides=[-1,-1];
+this.slots=[0 for i in 0..64];
+this.starts=[0,0,0,0];
+this.age=this.age+1;
+}
+int slot_of(int side){
+sum=side+1;
+for(x in this.work){
+sum=bits.and(sum*1000003+x,1099511627775);
+}
+return bits.and(bits.xor(sum,bits.shift_right(sum,20)),this.slots.length()-1);
+}
+bool has(int number,int step){
+low=this.item_at[number];
+high=this.item_at[number+1];
+while(low<high){
+middle=(low+high)/2;
+if(this.items[middle]==step){
+return true;
+}
+if(this.items[middle]<step){
+low=middle+1;
+}else{
+high=middle;
+}
+}
+return false;
+}
+bool is_row(int number,int side){
+from=this.item_at[number];
+if(this.row_sides[number]!=side||this.item_at[number+1]-from!=this.work.length()){
+return false;
+}
+for(i in 0..this.work.length()){
+if(this.items[from+i]!=this.work[i]){
+return false;
+}
+}
+return true;
+}
+int row(int side){
+width=this.program.width;
+if(this.work.length()==0){
+return width;
+}
+slot=this.slot_of(side);
+while(this.slots[slot]!=0){
+if(this.is_row(this.slots[slot],side)){
+return this.slots[slot]*width;
+}
+slot=bits.and(slot+1,this.slots.length()-1);
+}
+if(this.items.length()+this.work.length()>250000||this.table.length()+width>500000){
+this.clear();
+}
+number=this.row_sides.length();
+if(number*2>this.slots.length()){
+this.more_slots();
+}
+for(x in this.work){
+this.items.push(x);
+}
+this.item_at.push(this.items.length());
+this.row_sides.push(side);
+for(i in 0..width){
+this.table.push(0);
+}
+slot=this.slot_of(side);
+while(this.slots[slot]!=0){
+slot=bits.and(slot+1,this.slots.length()-1);
+}
+this.slots[slot]=number;
+return number*width;
+}
+void more_slots(){
+old=this.slots;
+this.slots=[0 for i in 0..old.length()*4];
+parts=this.work;
+for(number in old){
+if(number!=0){
+this.work=this.items[this.item_at[number]..this.item_at[number+1]];
+slot=this.slot_of(this.row_sides[number]);
+while(this.slots[slot]!=0){
+slot=bits.and(slot+1,this.slots.length()-1);
+}
+this.slots[slot]=number;
+destroy(this.work);
+}
+}
+this.work=parts;
+destroy(old);
+}
+void empty(int[] list){
+while(list.length()>0){
+list.pop();
+}
+}
+int start(int side){
+state=this.starts[side];
+if(state!=0){
+return state;
+}
+this.empty(this.work);
+if(this.back){
+this.work.push(0);
+state=this.row(side);
+}else{
+this.stamp=this.stamp+1;
+this.closed=false;
+this.add(this.program.begin,side,-1);
+state=this.row(this.side_needed(side));
+}
+this.starts[side]=state;
+return state;
+}
+int side_needed(int side){
+if(this.program.looks){
+for(step in this.work){
+if(this.program.what[step]==4){
+return side;
+}
+}
+}
+return -1;
+}
+void add(int from,int left,int right){
+plan=this.program;
+waiting=this.stack;
+waiting.push(from);
+while(waiting.length()>0){
+step=inner.popped(waiting);
+if(this.seen[step]!=this.stamp&&!this.closed){
+this.seen[step]=this.stamp;
+what=plan.what[step];
+if(what==2){
+waiting.push(plan.two[step]);
+waiting.push(plan.one[step]);
+}else if(what==3){
+waiting.push(plan.two[step]);
+}else if(what==4&&right>=0){
+if(inner.holds(plan.one[step],left,right)){
+waiting.push(plan.two[step]);
+}
+}else{
+this.work.push(step);
+if(what==5){
+this.closed=true;
+}
+}
+}
+}
+}
+int step(int state,int kind){
+next=this.table[state+kind];
+if(next!=0){
+return next;
+}
+times=this.age;
+if(this.back){
+next=this.step_back(state/this.program.width,kind);
+}else{
+next=this.step_ahead(state/this.program.width,kind);
+}
+if(this.age==times){
+this.table[state+kind]=next;
+}
+return next;
+}
+int coded(int state,bool found){
+if(found){
+return -state;
+}
+if(state==this.program.width){
+return -1;
+}
+if(state==this.starts[3]&&!this.back&&this.program.prefix!=""){
+return -2;
+}
+return state;
+}
+int step_ahead(int number,int kind){
+plan=this.program;
+this.empty(this.work);
+this.closed=false;
+this.stamp=this.stamp+1;
+side=this.row_sides[number];
+for(i in this.item_at[number]..this.item_at[number+1]){
+if(side<0){
+this.work.push(this.items[i]);
+}else{
+this.add(this.items[i],side,plan.sides[kind]);
+}
+}
+steps=this.work;
+this.work=this.ready;
+this.ready=steps;
+this.empty(this.work);
+this.closed=false;
+this.stamp=this.stamp+1;
+found=false;
+for(step in steps){
+if(plan.what[step]==5){
+found=true;
+}else if(kind+1<plan.width&&plan.takes(step,kind)){
+this.add(plan.two[step],0,-1);
+}
+}
+return this.coded(this.row(this.side_needed(plan.sides[kind])),found);
+}
+int step_back(int number,int kind){
+plan=this.program;
+steps=this.ready;
+this.empty(steps);
+this.stamp=this.stamp+1;
+right=this.row_sides[number];
+left=plan.sides[kind];
+for(i in this.item_at[number]..this.item_at[number+1]){
+this.seen[this.items[i]]=this.stamp;
+steps.push(this.items[i]);
+}
+at=0;
+while(at<steps.length()){
+for(i in plan.before_at[steps[at]]..plan.before_at[steps[at]+1]){
+step=plan.before[i];
+if(this.seen[step]!=this.stamp&&plan.what[step]!=1&&(plan.what[step]!=4||inner.holds(plan.one[step],left,right))){
+this.seen[step]=this.stamp;
+steps.push(step);
+}
+}
+at=at+1;
+}
+found=this.seen[plan.start]==this.stamp;
+this.empty(this.work);
+if(kind+1<plan.width){
+this.stamp=this.stamp+1;
+for(step in steps){
+for(i in plan.before_at[step]..plan.before_at[step+1]){
+part=plan.before[i];
+if(plan.what[part]==1&&this.seen[part]!=this.stamp&&plan.takes(part,kind)){
+this.seen[part]=this.stamp;
+this.work.push(part);
+}
+}
+}
+this.work.sort();
+}
+return this.coded(this.row(left),found);
+}
+int run(string text,int from,bool quick){
+plan=this.program;
+kinds=plan.kinds;
+width=plan.width;
+end=text.length();
+at=from;
+found=-1;
+state=0;
+if(plan.prefix==""){
+state=this.start(plan.side_before(text,from));
+}else{
+state=this.start(3);
+place=inner.find_from(text,plan.prefix,from);
+if(place==null){
+return -1;
+}
+at=0+place;
+}
+while(true){
+rows=this.table;
+next=1;
+while(at<end){
+next=rows[state+kinds[inner.byte(text,at)]];
+if(next<=0){
+if(next==0||next==-2){
+break;
+}
+if(next==-1){
+return found;
+}
+found=at;
+next=-next;
+if(quick||next==width){
+return found;
+}
+}
+state=next;
+at=at+1;
+}
+kind=width-1;
+size=1;
+if(at<end){
+code=inner.code_at(text,at);
+size=inner.code_size(code);
+kind=plan.kind_of(code);
+}
+next=this.step(state,kind);
+if(next==-1){
+return found;
+}
+if(next==-2){
+further=inner.find_from(text,plan.prefix,at+size);
+if(further==null){
+return found;
+}
+at=0+further;
+state=this.start(3);
+}else{
+if(next<0){
+found=at;
+next=-next;
+if(quick||next==width){
+return found;
+}
+}
+state=next;
+at=at+size;
+}
+}
+}
+int run_back(string text,int from,int end){
+plan=this.program;
+kinds=plan.kinds;
+width=plan.width;
+at=end;
+found=end;
+state=this.start(plan.side_after(text,end));
+while(true){
+rows=this.table;
+next=1;
+while(at>from){
+next=rows[state+kinds[inner.byte(text,at-1)]];
+if(next<=0){
+if(next==0){
+break;
+}
+if(next==-1){
+return found;
+}
+found=at;
+next=-next;
+if(next==width){
+return found;
+}
+}
+state=next;
+at=at-1;
+}
+kind=width-1;
+size=1;
+if(at>0){
+code=inner.code_before(text,at);
+size=inner.code_size(code);
+kind=plan.kind_of(code);
+}
+next=this.step(state,kind);
+if(next==-1){
+return found;
+}
+if(next<0){
+found=at;
+next=-next;
+}
+if(next==width||at<=from){
+return found;
+}
+state=next;
+at=at-size;
+}
+}
+}

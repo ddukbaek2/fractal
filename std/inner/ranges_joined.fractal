@@ -1,0 +1,17 @@
+int[] ranges_joined(int[] ranges){
+order=[ranges[i*2]*2097152+ranges[i*2+1] for i in 0..ranges.length()/2];
+order.sort();
+all=[];
+for(x in order){
+from=x/2097152;
+to=x%2097152;
+last=all.length()-1;
+if(last>0&&from<=all[last]+1){
+all[last]=math.maximum(all[last],to);
+}else{
+all.push(from);
+all.push(to);
+}
+}
+return all;
+}

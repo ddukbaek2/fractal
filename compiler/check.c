@@ -779,6 +779,7 @@ static bool can_spill(Node *n) {
   for (int i = 0; i < n->n; i++) if (can_spill(n->kids[i])) return true;
   return can_spill(n->a) || can_spill(n->b) || can_spill(n->c);
 }
+#include "pattern.c"
 /* a function by name, given where w is wanted: called with the values w gives, it must give what w gives */
 static Node *imagined_call(Type *t, Type *w, int at) {
   Node *c = node(0, N_CALL, at);
@@ -946,6 +947,7 @@ static Type *check_build(Node *n) {
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
   if (d && c) fail(F, n->at, "%s is a struct and a case of %s: write %s.%s", name, owner->name, owner->name, name);
+  if (!d && !c && (eq(name, "Regex") || eq(name, "RegExp") || eq(name, "Regexp"))) fail(F, n->at, "%s is not a struct here: write Pattern(text:\"[0-9]+\")", name);
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
@@ -966,6 +968,13 @@ static Type *check_build(Node *n) {
   }
   if (d && needs_more(d)) fail(F, n->at, "%s has functions without a body: make a copy that has them, struct Name from %s{...}", name, name);
   give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0);
+  if (d && d->f->lib && !F->lib && eq(name, "Pattern")) {
+    Node *text = n->n ? n->kids[0] : 0;
+    while (text && text->k != N_TEXT) text = text->k == N_SOME ? text->a : text->value;
+    if (!text) fail(F, n->at, "Pattern(text:\"...\") takes a text that is written in the program. for any other: pattern.parse(text) gives a Result<Pattern,string>");
+    char *wrong = wrong_pattern(text->s, text->v);
+    if (wrong) fail(F, n->kids[0]->at, "%s", wrong);
+  }
   return c ? &owner->type : &d->type;
 }
 static Type *call_value(Node *n, Type *t) { /* a function kept in a variable or a field */
@@ -1066,6 +1075,8 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " encode to_bytes toBytes as_bytes getBytes GetBytes ", "s.bytes()"},
     {"string", " concat append concatenate push push_str Concat ", "$\"{a}{b}\". s=$\"{s}more\"; in a loop is fast"},
     {"string", " splitlines split_lines ", "s.lines()"},
+    {"string", " search matches match_all matchAll find_all findall ", "Pattern(text:\"[0-9]+\").find(s)   find_all(s)   is_in(s)"},
+    {"string", " replace_all replaceAll ReplaceAll ", "s.replace(old,new) replaces all"},
     {"string", " characters toCharArray ToCharArray to_chars ", "s.chars()"},
     {"map", " has has_key contains_key containsKey ContainsKey includes exists ", "m.contains(k)"},
     {"map", " get_or getOrDefault get_or_default getOrElse GetValueOrDefault setdefault entry unwrap_or ", "x=m.get(k);if(x==null){x=0;}"},
@@ -1128,6 +1139,8 @@ static void other_name(Node *n, char *space) { /* functions that other languages
     {"stringify", "write x.json()"}, {"dumps", "write x.json()"}, {"to_json", "write x.json()"}, {"toJson", "write x.json()"}, {"toJSON", "write x.json()"}, {"ToJson", "write x.json()"}, {"serialize", "write x.json()"}, {"Serialize", "write x.json()"},
     {"loads", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"deserialize", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"Deserialize", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"}, {"fromJson", "write Enemy.from_json(text)"}, {"FromJson", "write Enemy.from_json(text)"}, {"parse_json", "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known"},
     {"randint", "write dice=random.from_system(); and then 1+dice.below(6)"}, {"rand", "write dice=random.from_system(); and then dice.below(6) or dice.fraction()"}, {"randrange", "write dice=random.from_system(); and then dice.below(6)"}, {"nextInt", "write dice=random.from_system(); and then dice.below(6)"}, {"next_int", "write dice=random.from_system(); and then dice.below(6)"}, {"random", "write dice=random.from_system(); and then dice.below(6) or dice.fraction()"}, {"uniform", "write dice=random.from_system(); and then dice.fraction()"}, {"choice", "write dice=random.from_system(); and then dice.pick(xs)"}, {"seed", "write dice=random.from_seed(5);"},
+    {"findall", "write Pattern(text:\"[0-9]+\").find_all(s)"}, {"finditer", "write Pattern(text:\"[0-9]+\").find_all(s)"}, {"fullmatch", "write Pattern(text:\"^[0-9]+$\").is_in(s)"}, {"compile", "write p=Pattern(text:\"[0-9]+\");"},
+    {"compress", "write bytes.gzip() or bytes.zlib()"}, {"deflate", "write bytes.zlib()"}, {"decompress", "write bytes.from_gzip() or bytes.from_zlib()"}, {"inflate", "write bytes.from_zlib()"}, {"gunzip", "write bytes.from_gzip()"}, {"unzip", "write bytes.from_zip()"},
     {"shuffle", "write dice=random.from_system(); and then dice.shuffle(xs);"},
     {"popen", "write process.run(\"git\",[\"status\"])"}, {"Popen", "write process.run(\"git\",[\"status\"])"}, {"system", "write process.run(\"git\",[\"status\"])"}, {"exec", "write process.run(\"git\",[\"status\"])"}, {"execSync", "write process.run(\"git\",[\"status\"])"}, {"check_output", "write process.run(\"git\",[\"status\"])"},
     {"getenv", "write io.environment(name)"}, {"getEnv", "write io.environment(name)"}, {"listdir", "write file.list(folder)"}, {"readdir", "write file.list(folder)"}, {"open", "write file.read(path) or file.write(path,text)"}, {"readFile", "write file.read(path)"}, {"readFileSync", "write file.read(path)"}, {"read_text", "write file.read(path)"}, {"ReadAllText", "write file.read(path)"}, {"writeFile", "write file.write(path,text)"}, {"writeFileSync", "write file.write(path,text)"}, {"write_text", "write file.write(path,text)"}, {"WriteAllText", "write file.write(path,text)"},
@@ -1276,6 +1289,9 @@ static Type *check_call(Node *n) {
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+      char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
+      Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
+      if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space) other_form(n, space);
       if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");

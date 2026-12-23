@@ -1,0 +1,32 @@
+string unpack(string url,string accepts,string range){
+request=Request(url:url,headers:Map());
+if(accepts!=""){
+request.headers.put("Accept-Encoding",accepts);
+}
+if(range!=""){
+request.headers.put("Range",range);
+}
+match(request.send()){
+Ok(response){
+size=response.bytes.length();
+kind=kind_of(response.headers.get("content-encoding"));
+match(response.bytes.from_gzip()){
+Ok(bytes){
+return $"{response.status} {kind} {size<600} {bytes.length()} {[response.headers.get("vary")]}";
+}
+Err(wrong){
+return $"{response.status} {kind} {size} {[response.headers.get("vary")]}";
+}
+}
+}
+Err(e){
+return $"{e}";
+}
+}
+}
+test{ports=Channel();
+task=spawn pack(ports,9);
+home=$"http://127.0.0.1:{ports.receive()}";
+said=[unpack(home,"",""),unpack(home,"br, gzip",""),unpack(home,"gzip;q=0",""),unpack(home,"","bytes=1-5"),unpack($"{home}/own","",""),unpack($"{home}/noise","gzip",""),unpack($"{home}/image","gzip",""),unpack($"{home}/small","gzip",""),unpack($"{home}/damaged","","")];
+task.join();
+said==["200 none 6001 [\"accept-encoding\"]","200 gzip true 6001 [\"accept-encoding\"]","200 none 6001 [\"accept-encoding\"]","206 none 5 [null]","200 set 6001 [null]","200 none 3000 [\"accept-encoding\"]","200 none 6001 [null]","200 none 1000 [null]","Other(\"this answer cannot be unpacked: this is not gzip\")"];}

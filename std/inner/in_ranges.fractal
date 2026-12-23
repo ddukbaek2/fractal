@@ -1,0 +1,13 @@
+bool in_ranges(int[] ranges,int code){
+low=0;
+high=ranges.length()/2;
+while(low<high){
+middle=(low+high)/2;
+if(ranges[middle*2+1]<code){
+low=middle+1;
+}else{
+high=middle;
+}
+}
+return low*2<ranges.length()&&ranges[low*2]<=code;
+}

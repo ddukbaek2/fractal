@@ -1,0 +1,12 @@
+bool is_packable(Response response,bool is_text){
+if(inner.has_header(response.headers,["content-encoding","etag"])){
+return false;
+}
+type=inner.full_type(response.type,is_text).lower();
+for(part in ["text/","json","xml","javascript","wasm"]){
+if(type.contains(part)){
+return true;
+}
+}
+return false;
+}

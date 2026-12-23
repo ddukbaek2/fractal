@@ -1,0 +1,4 @@
+Result<Pattern,string> parse(string text){
+engine=try inner.read_engine(text);
+return Ok(Pattern(text:engine.program.text));
+}
