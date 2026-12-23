@@ -152,6 +152,19 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
+/* who uses what, for server.c: the name at (or near) at in f means what is declared at to_at in to */
+typedef struct { File *f, *to; int at, to_at; bool given; } Mention; /* given: the word stands in front of at: hp:value */
+static Mention *mentions;
+static int nmentions;
+static bool listening;
+static void mention(File *f, int at, File *to, int to_at, bool given) {
+  if (!listening || f->lib || to->lib) return;
+  Mention m = {f, to, at, to_at, given};
+  ADD(mentions, nmentions, m);
+}
+static int first_at(Node *n, int at);
+static void mention_field(File *f, int at, Field *x, bool given) { if (x && x->by) mention(f, at, x->by->f, x->at, given); }
+
 /* ---------- names ---------- */
 /* The path of a name says what it belongs to: folder.Enemy.State. What stands in a struct or enum is found from inside
    by its name alone, from outside through the type: Enemy.State. Everything else is found by name from anywhere;
@@ -222,7 +235,7 @@ static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) {
   for (Def *s = written, *h = home; s; s = s->outer, h = s) { /* from inside */
     Def *d = eq(s->name, head) ? s : member_of(h ? h : s, head);
     d = d ? descend(d, rest) : 0;
-    if (d && (d->k == k1 || d->k == k2)) return d;
+    if (d && (d->k == k1 || d->k == k2)) { mention(from, at, d->f, d->at, false); return d; }
   }
   for (int pass = 0; pass < 2 && !n; pass++) for (const char *part = name, *end; part; part = *end ? end + 1 : 0) {
     end = part + strcspn(part, ".");
@@ -236,7 +249,9 @@ static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) {
       if (e && (e->k == k1 || e->k == k2) && !(n && hit[n - 1] == e)) ADD(hit, n, e);
     }
   }
-  return only_one(from, at, name, hit, n);
+  Def *d = only_one(from, at, name, hit, n);
+  if (d) mention(from, at, d->f, d->at, false);
+  return d;
 }
 static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   Def *d = find_def(from, at, name, k1, k2);
@@ -624,6 +639,7 @@ static bool takes_null(Def *d, int i) { /* a function of the library takes null 
   return f->asks == 2;
 }
 static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
+  mention(F, n->at, d->f, d->at, false);
   int hidden_ = d->outer ? 1 : 0;
   Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
   if (n->n != d->nfields) fail(F, n->at, "%s%s takes %d values but got %d", copy && copy->family ? fmt("%s.", copy->name) : "", d->name, d->nfields - (hidden_ | n->i), n->n - (hidden_ | n->i));
@@ -716,12 +732,14 @@ static void not_constant(Node *n) { /* this is going to change n or something in
 }
 static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or Shape.Circle */
   char *name = last_part(path);
+  Field *hit = 0;
   if (name > path) {
     *owner = find_def(f, at, slice(path, 0, (int)(name - path) - 1), D_ENUM, D_ENUM);
-    return *owner ? field_of(*owner, name) : 0;
+    hit = *owner ? field_of(*owner, name) : 0;
+    mention_field(f, at, hit, false);
+    return hit;
   }
   Def **all = 0;
-  Field *hit = 0;
   int n = 0;
   for (Def *s = written, *h = home; s && !n; s = s->outer, h = s) { /* the enums of this struct first, then the project, then the library */
     Def *t = h ? h : s;
@@ -731,6 +749,7 @@ static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or
   for (int pass = 0; pass < 2 && !n; pass++) for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_ENUM && defs[i]->f->lib == (f->lib ? !pass : pass) && field_of(defs[i], name)) ADD(all, n, defs[i]);
   if (n > 1) fail(f, at, "%s is a case of %s and of %s: write %s.%s", name, full_name(all[0]), full_name(all[1]), all[0]->outer ? fmt("%s.%s", all[0]->outer->name, all[0]->name) : all[0]->name, name);
   if (n) { *owner = all[0]; hit = field_of(all[0], name); }
+  mention_field(f, at, hit, false);
   return hit;
 }
 static void give(Node *n, Field *all, int count, const char *what, Type *from) { /* the values of a struct or a case. what is left out is null */
@@ -759,6 +778,7 @@ static void give(Node *n, Field *all, int count, const char *what, Type *from) {
       fail(F, n->kids[i]->at, "%s has no field %s%s", what, n->names[i], has.n ? has.p : "");
     }
     for (int j = 0; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
+    if (listening && i < given) mention_field(F, first_at(n->kids[i], n->kids[i]->at), f, true);
     if (keep_field(n->kids[i], f)) dirty = true;
   }
   for (int i = 0; i < count; i++) {
@@ -1328,6 +1348,7 @@ static Type *check_(Node *n) {
     if (d && !member_of(d, n->s)) { /* State.Idle */
       Field *c = field_of(d, n->s);
       if (!c) fail(F, n->at, "%s has no case %s%s", d->name, n->s, names_of(d, false));
+      mention_field(F, n->at, c, false);
       if (c->nsub) fail(F, n->at, "%s holds values: write %s(%s)", n->s, n->s, c->sub[0].name);
       n->field = c;
       n->v = 1; /* not a field of an object */
@@ -1343,6 +1364,7 @@ static Type *check_(Node *n) {
     Field *f = field_of(t->def, n->s);
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
+    mention_field(F, n->at, f, false);
     n->field = f;
     if (t->def->nkept && !is_this(n->a)) field_in_all(n, t->def, f);
     return wide(f->t);
@@ -1503,6 +1525,7 @@ static void check_pattern(Node *p, Type *t, bool alone) {
     if (said && !copy_of(t->def, said)) fail(F, p->at, "this is %s, not %s", t->def->name, left);
     p->field = field_of(t->def, name);
     if (!p->field) fail(F, p->at, "%s has no case %s%s", t->def->name, name, names_of(t->def, false));
+    mention_field(F, p->at, p->field, false);
     if (!left && !p->v) fail(F, p->at, "write %s.%s", t->def->name, name);
     sub = p->field->sub;
     nsub = p->field->nsub;

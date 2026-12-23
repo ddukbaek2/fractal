@@ -15,10 +15,15 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <direct.h>
+#include <fcntl.h>
+#include <io.h>
 #else
 #include <dirent.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -1184,26 +1189,32 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #define CPU "x64"
 #endif
 
+#include "server.c"
+
 static int failed(void) { fputs(errors.p, stderr); return 1; }
 int main(int argc, char **argv) {
   const char *what = argc > 1 ? argv[1] : "", *root = 0, *target = HOST "-" CPU;
-  bool release = false, keep = false;
+  bool release = false, keep = false, asked = false, users = false; /* asked: by the server, see server.c. what it wants comes from the input */
   char **given = 0;
   for (int i = 2; i < argc && !given; i++) {
     if (eq(argv[i], "--")) given = argv + i + 1;
     else if (eq(argv[i], "--release")) release = true;
     else if (eq(argv[i], "--keep-c")) keep = true;
+    else if (eq(argv[i], "--asked")) asked = true;
+    else if (eq(argv[i], "--users")) users = true;
     else if (!strncmp(argv[i], "--target=", 9)) target = argv[i] + 9;
     else if (!strncmp(argv[i], "--", 2)) { fprintf(stderr, "fractal: there is no %s. what the program itself is given comes last, behind --: fractal run <project folder> -- %s\n", argv[i], argv[i]); return 2; }
     else if (root) { fprintf(stderr, "fractal: one project folder. what the program itself is given comes last, behind --: fractal run %s -- %s\n", root, argv[i]); return 2; }
     else root = argv[i];
   }
   bool test = eq(what, "test"), go = eq(what, "run") || test, show = eq(what, "show"), pack = eq(what, "pack");
-  if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check"))) {
+  if (eq(what, "serve")) return serve(root ? root : ".");
+  if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check") || (asked && (eq(what, "read") || eq(what, "rename"))))) {
     fputs("fractal show <file or project folder>   prints the code for people to read\n"
           "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
           "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n"
-          "fractal run <project folder> -- <what the program is given>\n", stderr);
+          "fractal run <project folder> -- <what the program is given>\n"
+          "fractal serve [project folder]   for AI tools: an MCP server on its input and output\n", stderr);
     return 2;
   }
   static const char *const targets[] = {"windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"};
@@ -1221,11 +1232,23 @@ int main(int argc, char **argv) {
     root = cut ? path : ".";
     add_file(root, cut ? cut + 1 : path);
   } else walk(root, "");
-  if (!nfiles) { fprintf(stderr, "fractal: no .fractal files in %s\n", root); return 2; }
+  char *text = 0;
+  if (asked && !eq(what, "run") && !eq(what, "build")) {
+#if defined(_WIN32)
+    _setmode(0, _O_BINARY);
+    _setmode(1, _O_BINARY);
+#endif
+    text = all_input();
+    if (test) change(text);
+    if (problems.p) { fputs(problems.p, stdout); fflush(stdout); }
+  }
+  if (!nfiles && !eq(what, "read")) { fprintf(stderr, "fractal: no .fractal files in %s\n", root); return 2; }
   qsort(files, (size_t)nfiles, sizeof *files, by_path);
   if (!show && !pack) read_library();
   for (volatile int i = 0; i < nfiles; i++) if (!setjmp(give_up)) parse_file(files[i]);
+  if (eq(what, "read")) return answer_read(text, users);
   if (nerrors) return failed();
+  if (eq(what, "rename")) return answer_rename(text);
   if (show || pack) {
 #if defined(_WIN32)
     SetConsoleOutputCP(65001);
@@ -1243,12 +1266,7 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
-  for (volatile int i = 0; i < ndefs; i++) if (!setjmp(give_up)) find_origins(defs[i]);
-  if (nerrors) return failed();
-  for (volatile int i = 0; i < ndefs; i++) if (is_type(defs[i]) && !setjmp(give_up)) resolve_type(defs[i]);
-  if (nerrors) return failed();
-  for (volatile int i = 0; i < ndefs; i++) if (is_type(defs[i]) && !setjmp(give_up)) field_types(defs[i]);
-  if (nerrors) return failed();
+  if (!settle_types()) return failed();
   Program program = write_program(test);
   if (nerrors) return failed();
   if (!program.entry && !test) { fprintf(stderr, "fractal: no main.fractal in %s\n", root); return 1; }
@@ -1315,7 +1333,8 @@ int main(int argc, char **argv) {
   if (!keep) remove(c);
   if (!go) return 0;
   if (!here) { printf("%s: %d tests for %s, not run: run this file there\n", exe, program.tests, target); return 0; }
+  if (asked) { putchar(1); fflush(stdout); } /* from here on the program speaks */
   r = given && *given ? run_with(exe, given) : run(fmt("\"%s\"", exe));
   if (test && !r) printf("%d tests passed\n", program.tests);
-  return r;
+  return r ? r : problems.p != 0;
 }

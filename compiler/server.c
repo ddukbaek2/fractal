@@ -1,0 +1,1330 @@
+/* fractal serve: an MCP server on stdin and stdout, so that an AI coding tool can use the language. included by fractal.c
+
+   What costs money is every word that the AI reads and writes, and each time it has to ask once more. So there are three tools with short
+   descriptions, an answer has only what is needed next, and write does everything that comes after a change: check, tests, run.
+
+   The server itself knows only the protocol. For each question it starts fractal again with --asked and passes on what that prints, so
+   a mistake in there or a program that hangs cannot hurt it. A compiler that keeps the project in memory can take the place of ask()
+   later: nothing else has to change. */
+
+/* ---------- the pieces of a file ---------- */
+/* The words alone say where a definition begins and ends. So this works on code with mistakes too: it is written into its file, and the check says what is wrong. */
+typedef struct { int from, to; char k; } Word; /* k: a = a name, 0 = a number, " = text, ' = a character, or the sign itself */
+typedef struct { char *s; Word *w; int n; } Words;
+typedef struct { char k; int a, b, open, path, name, second; } Piece;
+/* a..b: its words. open: its { or -1. path..name: the words of its name.
+   k: s struct, e enum, f function, c constant, v field, t test, - to be taken away, = gets another name, { something in it is replaced by what is in the second { }, / a folder, ? unknown */
+
+static bool name_sign(char c) { return isalnum((unsigned char)c) || c == '_'; }
+static int text_end(const char *s, int i) { /* behind the " that closes the text at i */
+  bool filled = s[i] == '$';
+  int in = 0;
+  for (i += filled ? 2 : 1; s[i] && s[i] != '\n'; i++) {
+    if (s[i] == '\\') { if (s[i + 1]) i++; continue; }
+    if (!in && s[i] == '"') return i + 1;
+    if (!filled) continue;
+    if (s[i] == '"') { for (i++; s[i] && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\' && s[i + 1]) i++; if (s[i] != '"') return i; continue; }
+    if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
+    if (s[i] == '{') in++;
+    if (s[i] == '}' && in) in--;
+  }
+  return i;
+}
+static Words words_of(char *s) { /* never fails. a comment becomes spaces: there are none in Fractal, and nothing is lost without it */
+  Words all = {.s = s};
+  for (int i = 0; s[i];) {
+    Word w = {i, i + 1, s[i]};
+    if (strchr(" \n\t\r", s[i])) { i++; continue; }
+    if (s[i] == '#' || (s[i] == '/' && s[i + 1] == '/')) { while (s[i] && s[i] != '\n') s[i++] = ' '; continue; }
+    if (s[i] == '/' && s[i + 1] == '*') {
+      char *end = strstr(s + i + 2, "*/");
+      for (int to = end ? (int)(end - s) + 2 : (int)strlen(s); i < to; i++) if (s[i] != '\n') s[i] = ' ';
+      continue;
+    }
+    if (name_sign(s[i])) { w.k = isdigit((unsigned char)s[i]) ? '0' : 'a'; while (name_sign(s[w.to])) w.to++; }
+    else if (s[i] == '"' || (s[i] == '$' && s[i + 1] == '"')) { w.k = '"'; w.to = text_end(s, i); }
+    else if (s[i] == '\'') {
+      int k = i + 1;
+      if (s[k] == '\\' && s[k + 1] == 'u') while (s[k] && s[k] != '}' && s[k] != '\n') k++;
+      else if (s[k] == '\\') k++;
+      if (s[k]) for (k++; (s[k] & 0xC0) == 0x80; k++) {}
+      if (s[k] == '\'') w.to = k + 1;
+    }
+    ADD(all.w, all.n, w);
+    i = w.to;
+  }
+  return all;
+}
+static bool sign(Words *w, int i, char c) { return i >= 0 && i < w->n && w->w[i].k == c; }
+static bool same_word(Words *w, int i, const char *s) { return i >= 0 && i < w->n && strlen(s) == (size_t)(w->w[i].to - w->w[i].from) && !memcmp(w->s + w->w[i].from, s, strlen(s)); }
+static char *word_at(Words *w, int i) { return slice(w->s, w->w[i].from, w->w[i].to); }
+static int closing(Words *w, int i, int end) { /* the ) ] or } that belongs to the one at i, or end */
+  int depth = 0;
+  for (; i < end; i++) {
+    if (strchr("([{", w->w[i].k)) depth++;
+    if (strchr(")]}", w->w[i].k) && !--depth) return i;
+  }
+  return end;
+}
+static int find_sign(Words *w, int i, int end, char c) { /* the next c that is not in ( ) [ ] { } */
+  for (; i < end && !sign(w, i, c); i++) if (strchr("([{", w->w[i].k)) i = closing(w, i, end);
+  return i < end ? i : end;
+}
+static int path_end(Words *w, int i) { while (sign(w, i + 1, '.') && sign(w, i + 2, 'a')) i += 2; return i; }
+static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside of a struct or enum */
+  Piece p = {.k = '?', .a = a, .b = end, .open = -1, .path = -1, .name = -1, .second = -1};
+#define UP_TO(I) ((I) < end ? (I) + 1 : end)
+  int i = a + same_word(w, a, "public");
+  if (same_word(w, i, "struct") || same_word(w, i, "enum")) {
+    p.k = w->s[w->w[i].from];
+    p.path = i + 1;
+    p.name = path_end(w, i + 1);
+    p.open = find_sign(w, i, end, '{');
+    if (p.open < end) p.b = UP_TO(closing(w, p.open, end));
+    else p.k = '?';
+    return p;
+  }
+  if (top && same_word(w, a, "test")) { p.k = 't'; p.b = UP_TO(sign(w, a + 1, '{') ? closing(w, a + 1, end) : find_sign(w, a, end, ';')); return p; }
+  if (sign(w, a, '-')) { p.k = '-'; p.path = a + 1; p.name = path_end(w, a + 1); p.b = sign(w, p.name + 1, ';') ? p.name + 2 : p.name + 1 < end ? p.name + 1 : end; return p; }
+  if (top) {
+    int j = a, q = path_end(w, a);
+    while (sign(w, j, 'a') && sign(w, j + 1, '/')) j += 2;
+    if (j == a && sign(w, a, '/')) j++;
+    p.k = '/';
+    if (sign(w, j, 'a') && sign(w, j + 1, '.') && same_word(w, j + 2, "fractal")) { p.b = j + 3; p.name = j; return p; } /* shop/total.fractal: the name says the rest */
+    if (j > a) { p.b = j; p.name = j; return p; }
+    p.k = '?';
+    p.path = a;
+    p.name = q;
+    if (sign(w, a, 'a') && sign(w, q + 1, '=') && sign(w, q + 2, 'a')) { p.k = '='; p.second = q + 2; i = path_end(w, q + 2); p.b = sign(w, i + 1, ';') ? i + 2 : i + 1; return p; }
+    if (sign(w, a, 'a') && sign(w, q + 1, '{')) {
+      p.open = q + 1;
+      i = closing(w, q + 1, end);
+      p.b = UP_TO(i);
+      if (sign(w, i + 1, '=') && sign(w, i + 2, '{')) { p.k = '{'; p.second = i + 2; i = closing(w, i + 2, end); p.b = UP_TO(i); if (sign(w, p.b, ';')) p.b++; }
+      return p;
+    }
+  }
+  for (; i < end; i++) {
+    if (sign(w, i, '(') || sign(w, i, '[')) { i = closing(w, i, end); continue; }
+    if (strchr("{=;}", w->w[i].k) || (same_word(w, i, "where") && sign(w, i - 1, ')'))) break;
+  }
+  if (i >= end || i == a) return p;
+  int e = i - 1;
+  if (sign(w, e, ')')) {
+    p.k = 'f';
+    for (int depth = 0; e > a; e--) { if (strchr(")]", w->w[e].k)) depth++; if (strchr("([", w->w[e].k) && !--depth) break; }
+    e--;
+    while (i < end && !sign(w, i, '{') && !sign(w, i, ';')) i++;
+    if (sign(w, i, '{')) { p.open = i; i = closing(w, i, end); }
+  } else if (sign(w, i, '=')) { p.k = 'c'; i = find_sign(w, i, end, ';'); }
+  else if (sign(w, i, ';')) p.k = 'v';
+  else if (sign(w, i, '{')) i = closing(w, i, end);
+  p.b = UP_TO(i);
+  p.name = p.path = e;
+  while (p.path - 2 > a && sign(w, p.path - 1, '.') && sign(w, p.path - 2, 'a')) p.path -= 2;
+  if (e <= a || !sign(w, e, 'a')) p.k = '?';
+  return p;
+}
+static int first_inside(Words *w, Piece *p) { /* what belongs to a struct begins behind its {, to an enum behind its cases */
+  if (p->k != 'e') return p->open + 1;
+  int i = find_sign(w, p->open + 1, p->b - 1, ';');
+  return i < p->b - 1 ? i + 1 : i;
+}
+static bool is_holder(Piece *p) { return p->k == 's' || p->k == 'e'; }
+static bool inside_named(Words *w, Piece *holder, const char *name, Piece *hit) {
+  for (int i = first_inside(w, holder); i < holder->b - 1; i = hit->b) {
+    *hit = piece_at(w, i, holder->b - 1, false);
+    if (hit->k != '?' && same_word(w, hit->name, name)) return true;
+  }
+  return false;
+}
+static void put_words(Buf *b, Words *w, int a, int end) { /* packed: a space only between two words */
+  for (int i = a; i < end; i++) {
+    bool wordy = strchr("a0\"'", w->w[i].k) != 0;
+    if (i > a && ((wordy && strchr("a0\"'", w->w[i - 1].k)) || (sign(w, i, '-') && sign(w, i - 1, '-')))) put(b, " ");
+    put(b, word_at(w, i));
+  }
+}
+static void signature(Buf *b, Words *w, Piece *p) { /* without bodies */
+  if (is_holder(p)) {
+    int i = first_inside(w, p);
+    put_words(b, w, p->a, i);
+    for (Piece in; i < p->b - 1; i = in.b) { in = piece_at(w, i, p->b - 1, false); signature(b, w, &in); }
+    put(b, "}");
+  } else if (p->k == 'f' && p->open >= 0) { put_words(b, w, p->a, p->open); put(b, ";"); }
+  else if (p->k == 'c' && w->w[p->b - 1].to - w->w[p->name].to > 80) { put_words(b, w, p->a, p->name + 1); put(b, "=...;"); }
+  else put_words(b, w, p->a, p->b);
+}
+
+/* ---------- names of the project ---------- */
+static char *dotted(File *f) { char *s = *f->dir ? fmt("%s.%s", f->dir, f->base) : fmt("%s", f->base); for (char *c = s; *c; c++) if (*c == '/') *c = '.'; return s; }
+static bool same_name(File *f) { for (int i = 0; i < nfiles; i++) if (files[i] != f && !files[i]->lib && eq(files[i]->base, f->base)) return true; return false; }
+static char *short_name(File *f) { return same_name(f) ? dotted(f) : f->base; } /* as code calls it */
+static char *begins_with(char *path, const char *name) { size_t k = strlen(name); return !strncmp(path, name, k) && (!path[k] || path[k] == '.') ? path + k + (path[k] != 0) : 0; }
+/* The file of shop.Order.total, and in rest what comes behind it: total. folder: where a name alone is looked for first. 0: there is none, why says more when there are several. */
+static File *locate(char *path, const char *folder, char **rest, char **why) {
+  File *hit = 0;
+  size_t longest = 0;
+  for (int i = 0; i < nfiles; i++) {
+    if (files[i]->lib) continue;
+    char *full = dotted(files[i]), *left = begins_with(path, full);
+    if (left && strlen(full) > longest) { hit = files[i]; longest = strlen(full); *rest = left; }
+    if (folder && *folder && eq(files[i]->dir, folder) && (left = begins_with(path, files[i]->base))) { *rest = left; return files[i]; }
+  }
+  if (hit || (folder && !strchr(path, '.'))) return hit;
+  int n = 0;
+  Buf all = {0};
+  for (int i = 0; i < nfiles; i++) {
+    char *left = files[i]->lib ? 0 : begins_with(path, files[i]->base);
+    if (!left) continue;
+    put(&all, fmt("%s%s", n++ ? " or " : "", dotted(files[i])));
+    hit = files[i];
+    *rest = left;
+  }
+  if (n > 1) { *why = fmt("%s is defined in %d places: write %s", hit->base, n, all.p); return 0; }
+  return hit;
+}
+static bool find_piece(Words *w, Piece *top, char *rest, Piece *hit) { /* rest: State.label, or nothing: the whole definition */
+  *hit = *top;
+  while (*rest) {
+    Piece holder = *hit;
+    size_t k = strcspn(rest, ".");
+    if (!is_holder(&holder) || !inside_named(w, &holder, slice(rest, 0, (int)k), hit) || hit->k == '-') return false;
+    rest += k + (rest[k] == '.');
+  }
+  return true;
+}
+static int by_folder(const void *a, const void *b) {
+  File *x = *(File *const *)a, *y = *(File *const *)b;
+  int d = strcmp(x->dir, y->dir);
+  return d ? d : strcmp(x->base, y->base);
+}
+static bool in_folder(File *f, const char *folder) { size_t k = strlen(folder); return !f->lib && (!k || (!strncmp(f->dir, folder, k) && (!f->dir[k] || f->dir[k] == '/'))); }
+
+/* ---------- read ---------- */
+#define SIGNATURES 12000 /* bytes. more than that costs more than asking again: then only the names */
+#define LONGEST 45000    /* bytes of one answer: AI tools take no more */
+static void heading(Buf *b, File *f, const char **folder) { if (!eq(f->dir, *folder)) put(b, fmt("%s/\n", f->dir)); *folder = f->dir; }
+static void signature_of(Buf *b, File *f) {
+  Words w = words_of(f->text);
+  Piece p = piece_at(&w, 0, w.n, true);
+  if (p.k == '?') put(b, f->base); /* it has a mistake */
+  else signature(b, &w, &p);
+  put(b, "\n");
+}
+static void outline(Buf *out, const char *folder) {
+  Buf b = {0};
+  const char *now = "";
+  for (int i = 0; i < nfiles && b.n < SIGNATURES; i++) if (in_folder(files[i], folder)) { heading(&b, files[i], &now); signature_of(&b, files[i]); }
+  if (b.n >= SIGNATURES) {
+    b = (Buf){0};
+    put(&b, "only names, there are too many: read a folder or some names");
+    now = 0;
+    for (int i = 0; i < nfiles; i++) if (in_folder(files[i], folder)) {
+      if (!eq(now, files[i]->dir)) put(&b, *files[i]->dir ? fmt("\n%s/", files[i]->dir) : "\n");
+      put(&b, fmt("%s%s", b.p[b.n - 1] == '\n' ? "" : " ", files[i]->base));
+      now = files[i]->dir;
+    }
+    put(&b, "\n");
+  }
+  if (b.p) put(out, b.p);
+}
+typedef struct { File *f; int from, to; bool whole; } Range;
+static Range *shown;
+static int nshown;
+static void show_piece(Buf *b, File *f, Words *w, Piece *p, char *rest, const char **folder) { /* a whole file as it is, a part of it with its full name */
+  if (b->n > LONGEST) { put(b, fmt("too long, ask for it alone: %s%s%s\n", short_name(f), *rest ? "." : "", rest)); return; }
+  Range r = {f, w->w[p->a].from, w->w[p->b - 1].to, !*rest};
+  if (r.whole) { r.from = 0; r.to = (int)strlen(f->text); }
+  for (int i = 0; i < nshown; i++) if (shown[i].f == f && shown[i].from <= r.from && shown[i].to >= r.to) return;
+  ADD(shown, nshown, r);
+  heading(b, f, folder);
+  if (r.whole) { put(b, f->text); if (b->p[b->n - 1] != '\n') put(b, "\n"); return; }
+  if (p->k == 't') { put(b, slice(f->text, r.from, r.to)); put(b, "\n"); return; }
+  put_words(b, w, p->a, p->path);
+  put(b, fmt(" %s.%s", f->base, rest));
+  put(b, slice(f->text, w->w[p->name].to, r.to));
+  put(b, "\n");
+}
+static bool show_named(Buf *b, char *path, const char **folder) { /* a definition, or something in it: also what came along from its original */
+  char *rest = "", *why = 0;
+  File *f = locate(path, 0, &rest, &why);
+  for (int depth = 0; f && depth < 50; depth++) {
+    Words w = words_of(f->text);
+    Piece top = piece_at(&w, 0, w.n, true), p;
+    if (find_piece(&w, &top, rest, &p)) { show_piece(b, f, &w, &p, rest, folder); return true; }
+    File *next = 0;
+    if (is_holder(&top)) for (int i = top.name + 1; i < top.open && !next; i++) if (sign(&w, i, 'a') && !same_word(&w, i, "from")) {
+      Buf from = {0};
+      int e = path_end(&w, i);
+      char *none;
+      put_words(&from, &w, i, e + 1);
+      File *o = locate(from.p, 0, &none, &why);
+      if (o) { Words ow = words_of(o->text); Piece ot = piece_at(&ow, 0, ow.n, true); if (find_piece(&ow, &ot, rest, &p) || ot.open > ot.name + 1) next = o; }
+      i = e;
+    }
+    f = next;
+  }
+  if (why) { put(b, fmt("%s\n", why)); return false; }
+  Buf alike = {0};
+  char *last = last_part(path);
+  int n = 0;
+  for (int i = 0; i < nfiles && n < 5; i++) if (!files[i]->lib) { /* does one contain the other? */
+    char *x = fmt("%s", files[i]->base), *y = fmt("%s", last);
+    for (char *c = x; *c; c++) *c = (char)tolower((unsigned char)*c);
+    for (char *c = y; *c; c++) *c = (char)tolower((unsigned char)*c);
+    if (strlen(x) > 2 && strlen(y) > 2 && (strstr(x, y) || strstr(y, x))) put(&alike, fmt("%s%s", n++ ? " " : ". there is ", short_name(files[i])));
+  }
+  put(b, fmt("%s is not defined%s\n", path, alike.p ? alike.p : ""));
+  return false;
+}
+static bool settle_types(void) { /* the names, fields and cases of all types */
+  for (volatile int i = 0; i < ndefs; i++) if (!setjmp(give_up)) find_origins(defs[i]);
+  if (nerrors) return false;
+  for (volatile int i = 0; i < ndefs; i++) if (is_type(defs[i]) && !setjmp(give_up)) resolve_type(defs[i]);
+  if (nerrors) return false;
+  for (volatile int i = 0; i < ndefs; i++) if (is_type(defs[i]) && !setjmp(give_up)) field_types(defs[i]);
+  return !nerrors;
+}
+static int find_mentions(void) { /* fills mentions. 1: the project has mistakes, so some may be missing. 0: nothing is known */
+  listening = true;
+  if (nerrors || !settle_types()) return 0;
+  write_program(true);
+  return nerrors ? 1 : 2;
+}
+static bool points_into(Mention *m, Range *r) { return m->to == r->f && m->to_at >= r->from && m->to_at < r->to; }
+static char *place_name(File *f, int at, Words *w, Piece *p, char **rest) { /* the definition that at stands in, or the function of a struct: Cart.add */
+  *w = words_of(f->text);
+  Piece top = *p = piece_at(w, 0, w->n, true);
+  *rest = "";
+  if (top.k == '?') return short_name(f);
+  if (w->w[top.b - 1].to <= at) {
+    for (int i = top.b; i < w->n; i = p->b) { *p = piece_at(w, i, w->n, true); if (w->w[p->b - 1].to > at) break; }
+    *rest = "test";
+    return short_name(f);
+  }
+  if (is_holder(&top)) for (int i = first_inside(w, &top); i < top.b - 1;) {
+    Piece in = piece_at(w, i, top.b - 1, false);
+    if (w->w[in.a].from <= at && w->w[in.b - 1].to > at && in.k != '?') { *p = in; *rest = word_at(w, in.name); return fmt("%s.%s", short_name(f), *rest); }
+    i = in.b;
+  }
+  return short_name(f);
+}
+static bool had(char ***all, int *n, char *s) { for (int i = 0; i < *n; i++) if (eq((*all)[i], s)) return true; ADD(*all, *n, s); return false; }
+static int answer_read(char *names, bool users) {
+  bool any = false;
+  for (int i = 0; i < nfiles; i++) any |= !files[i]->lib;
+  if (!any) { fputs("nothing is defined yet", stdout); return 0; }
+  qsort(files, (size_t)nfiles, sizeof *files, by_folder);
+  Buf b = {0};
+  put(&b, "");
+  const char *folder = "";
+  int asked = 0, found = 0;
+  for (char *name = strtok(names, " ,;\n\t\r"); name || !asked; name = strtok(0, " ,;\n\t\r")) {
+    asked++;
+    if (!name || eq(name, ".") || eq(name, "/") || eq(name, "*")) { outline(&b, ""); found++; break; }
+    char *path = fmt("%s", name);
+    size_t k = strlen(path);
+    if (k > 8 && eq(path + k - 8, ".fractal")) path[k -= 8] = 0;
+    if (path[k - 1] == '/') path[--k] = 0;
+    for (char *c = path; *c; c++) if (*c == '.' || *c == '\\') *c = '/';
+    bool is_folder = false;
+    for (int i = 0; i < nfiles; i++) is_folder |= *path && in_folder(files[i], path);
+    for (char *c = path; *c && !is_folder; c++) if (*c == '/') *c = '.';
+    if (is_folder) { outline(&b, path); folder = path; found++; } else found += show_named(&b, path, &folder);
+  }
+  fputs(b.p, stdout);
+  fflush(stdout); /* whatever comes next, this is there */
+  int wanted = nshown;
+  if (!wanted) return !found;
+  int known_ = find_mentions();
+  bool complete = known_ == 2;
+  if (!known_) { printf("what uses this is not known, there are mistakes:\n%s", errors.p); return 0; }
+  b = (Buf){0};
+  Words w;
+  Piece p;
+  char *rest, **seen = 0;
+  int nseen = 0;
+  if (users) {
+    folder = "?";
+    for (int i = 0; i < nmentions; i++) for (int j = 0; j < wanted; j++) {
+      Mention *m = &mentions[i];
+      if (!points_into(m, &shown[j]) || (m->f == shown[j].f && m->at >= shown[j].from && m->at < shown[j].to)) continue;
+      char *name = place_name(m->f, m->at, &w, &p, &rest);
+      if (had(&seen, &nseen, fmt("%s %d", name, w.w[p.a].from))) continue;
+      show_piece(&b, m->f, &w, &p, rest, &folder);
+    }
+    printf("%s%s%s", nseen ? "used by:\n" : "not used\n", nseen ? b.p : "", complete ? "" : "there are mistakes in the project: this may not be all\n");
+    return 0;
+  }
+  for (int j = 0; j < wanted; j++) {
+    int n = 0;
+    nseen = 0;
+    seen = 0;
+    b = (Buf){0};
+    for (int i = 0; i < nmentions; i++) {
+      Mention *m = &mentions[i];
+      if (!points_into(m, &shown[j]) || (m->f == shown[j].f && m->at >= shown[j].from && m->at < shown[j].to)) continue;
+      char *name = place_name(m->f, m->at, &w, &p, &rest);
+      if (!had(&seen, &nseen, name) && n++ < 20) put(&b, fmt(" %s", name));
+    }
+    char *name = place_name(shown[j].f, shown[j].whole ? 0 : shown[j].from, &w, &p, &rest);
+    if (shown[j].whole) name = short_name(shown[j].f);
+    if (n > 20) put(&b, fmt(" and %d more", n - 20));
+    if (n) printf("%s is used by%s\n", name, b.p);
+    else if (!eq(name, "main")) printf("%s is not used%s\n", name, complete ? "" : " (or in something with a mistake)");
+  }
+  b = (Buf){0};
+  folder = "?";
+  for (int i = 0; i < nfiles; i++) {
+    bool whole = false, used_ = false;
+    for (int j = 0; j < wanted; j++) {
+      whole |= shown[j].f == files[i] && shown[j].whole;
+      used_ |= shown[j].f == files[i];
+      for (int k = 0; k < nmentions && !used_; k++) used_ = mentions[k].to == files[i] && mentions[k].f == shown[j].f && mentions[k].at >= shown[j].from && mentions[k].at < shown[j].to;
+    }
+    if (used_ && !whole) { heading(&b, files[i], &folder); signature_of(&b, files[i]); }
+  }
+  if (b.n) printf("uses:\n%s", b.p);
+  return 0;
+}
+
+/* ---------- write ---------- */
+static char *packed_text(char *text) { /* in the form it is stored in, or as it came when there is a mistake in it */
+  static File f = {"", "", "", "", false};
+  f.text = text;
+  if (!setjmp(give_up)) { Buf b = {0}; look(&b, &f, 0, (int)strlen(text), false, false); return b.p; }
+  errors = (Buf){0};
+  nerrors = 0;
+  size_t n = strlen(text);
+  while (n && strchr(" \n\t", text[n - 1])) n--;
+  return fmt("%.*s\n", (int)n, text);
+}
+static char *splice(char *s, int from, int to, const char *in) { return fmt("%.*s%s%s", from, s, in, s + to); }
+static Buf problems; /* of the change itself. the check comes after it and finds the rest */
+static void problem(const char *f, ...) {
+  va_list a;
+  char s[600];
+  va_start(a, f);
+  vsnprintf(s, sizeof s, f, a);
+  va_end(a);
+  put(&problems, s);
+  put(&problems, "\n");
+}
+static char *beginning(Words *w, Piece *p) { Buf b = {0}; put_words(&b, w, p->a, p->b < p->a + 12 ? p->b : p->a + 12); return b.p ? b.p : ""; }
+static bool is_link(const char *path) {
+#if defined(_WIN32)
+  DWORD a = GetFileAttributesA(path);
+  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+  struct stat st;
+  return !lstat(path, &st) && S_ISLNK(st.st_mode);
+#endif
+}
+static bool save_file(File *f) { /* to the disk, never through a link that leads out of the project */
+  char *path = fmt("%s", f->path);
+  for (char *c = strchr(path, '/'); c; c = strchr(c + 1, '/')) {
+    *c = 0;
+#if defined(_WIN32)
+    _mkdir(path);
+#else
+    mkdir(path, 0777);
+#endif
+    if (is_link(path)) { problem("%s leads out of the project: nothing is written there", path); return false; }
+    *c = '/';
+  }
+  if (is_link(path)) { problem("%s leads out of the project: nothing is written there", path); return false; }
+  FILE *o = fopen(path, "wb");
+  if (!o || fputs(f->text, o) < 0 || fclose(o)) { problem("cannot write %s", path); return false; }
+  return true;
+}
+static void delete_file(File *f) { /* deletes it, and its folder when that is empty now */
+  for (int i = 0; i < nfiles; i++) if (files[i] == f) { files[i] = files[--nfiles]; break; }
+  if (is_link(f->path) || remove(f->path)) problem("cannot delete %s", f->path);
+  for (char *dir = fmt("%s", f->dir); *dir;) {
+#if defined(_WIN32)
+    if (_rmdir(dir)) break;
+#else
+    if (rmdir(dir)) break;
+#endif
+    char *cut = strrchr(dir, '/');
+    if (cut) *cut = 0; else break;
+  }
+}
+static File *new_file(char *dir, char *base) { /* 0: there is one that Windows and Mac cannot tell from it */
+  char *path = *dir ? fmt("%s/%s.fractal", dir, base) : fmt("%s.fractal", base);
+  if (eq(dir, "build") || !strncmp(dir, "build/", 6)) { problem("the folder build is for finished programs: give this folder another name"); return 0; }
+  for (int i = 0; i < nfiles; i++) {
+    size_t k = 0;
+    while (path[k] && tolower((unsigned char)path[k]) == tolower((unsigned char)files[i]->path[k])) k++;
+    if (!path[k] && !files[i]->path[k]) { problem("%s and %s cannot be in the same folder: for Windows and Mac that is one file", files[i]->base, base); return 0; }
+  }
+  File *f = need(sizeof *f);
+  *f = (File){path, dir, base, "", false};
+  ADD(files, nfiles, f);
+  return f;
+}
+static char *old_tests(char *text) { /* what stands behind the definition */
+  Words w = words_of(text);
+  Piece top = piece_at(&w, 0, w.n, true);
+  return top.b < w.n ? text + w.w[top.b].from : "";
+}
+static void put_inside(File *f, char *rest, Words *code, Piece *p) { /* a function, field, type or constant of a struct or enum: replaces the one with that name, or is new. p with the kind -: it goes */
+  Words w = words_of(f->text = fmt("%s", f->text));
+  char *dot = strrchr(rest, '.'), *name = dot ? dot + 1 : rest;
+  Piece top = piece_at(&w, 0, w.n, true), holder, old;
+  if (!find_piece(&w, &top, dot ? slice(rest, 0, (int)(dot - rest)) : "", &holder) || !is_holder(&holder) || !sign(&w, holder.b - 1, '}')) { problem("%s.%s is not defined", f->base, dot ? slice(rest, 0, (int)(dot - rest)) : rest); return; }
+  bool there = inside_named(&w, &holder, name, &old);
+  if (p->k == '-') {
+    if (there && old.k != '-') f->text = splice(f->text, w.w[old.a].from, w.w[old.b - 1].to, "");
+    else if (!there && holder.open > holder.name + 1) f->text = splice(f->text, w.w[holder.open].to, w.w[holder.open].to, fmt("-%s;", name)); /* it came along from the original */
+    else if (!there) problem("%s.%s is not defined", f->base, rest);
+    return;
+  }
+  Buf text = {0};
+  put(&text, slice(code->s, code->w[p->a].from, code->w[p->path].from));
+  put(&text, slice(code->s, code->w[p->name].from, code->w[p->b - 1].to));
+  if (there && old.k == p->k) { f->text = splice(f->text, w.w[old.a].from, w.w[old.b - 1].to, text.p); return; }
+  if (there) { f->text = splice(f->text, w.w[old.a].from, w.w[old.b - 1].to, ""); w = words_of(f->text); top = piece_at(&w, 0, w.n, true); find_piece(&w, &top, dot ? slice(rest, 0, (int)(dot - rest)) : "", &holder); }
+  if (p->k == 'v' && holder.k == 'e') { problem("an enum has no fields: write the whole enum to change its cases"); return; }
+  int at = first_inside(&w, &holder);
+  bool cases = holder.k == 'e' && !sign(&w, at - 1, ';');
+  if (p->k == 'v') { for (Piece in; at < holder.b - 1; at = in.b) { in = piece_at(&w, at, holder.b - 1, false); if (in.k != 'v' && in.k != '-') break; } at = w.w[at - 1].to; } /* fields come first */
+  else at = w.w[holder.b - 1].from;
+  f->text = splice(f->text, at, at, fmt("%s%s", cases ? ";" : "", text.p));
+}
+static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main{x=1;}={x=2;}: compared word by word, so spaces and lines do not matter */
+  Words w = words_of(f->text = fmt("%s", f->text));
+  Piece top = piece_at(&w, 0, w.n, true), in;
+  if (!find_piece(&w, &top, rest, &in)) { problem("%s.%s is not defined", f->base, rest); return; }
+  int from = p->open + 1, n = p->second - 2 - from, hits = 0, at = 0, a = *rest ? in.a : 0, end = *rest ? in.b : w.n;
+  for (int i = a; n > 0 && i + n <= end; i++) {
+    int k = 0;
+    while (k < n && same_word(&w, i + k, word_at(code, from + k))) k++;
+    if (k < n) continue;
+    hits++;
+    at = i;
+    i += n - 1;
+  }
+  if (hits != 1) {
+    Buf old = {0};
+    put(&old, "");
+    put_words(&old, code, from, n < 20 ? from + n : from + 20);
+    char *name = fmt("%s%s%s", f->base, *rest ? "." : "", rest);
+    if (n < 1) problem("%s{old}={new}: what is the old code?", name);
+    else if (hits) problem("%s has this %d times, write more of what is around it: %s", name, hits, old.p);
+    else problem("%s does not have this: %s", name, old.p);
+    return;
+  }
+  int end_ = closing(code, p->second, code->n);
+  f->text = splice(f->text, w.w[at].from, w.w[at + n - 1].to, slice(code->s, code->w[p->second].to, end_ < code->n ? code->w[end_].from : code->w[code->n - 1].to));
+}
+static void change(char *text) { /* what the AI wrote goes into the files */
+  Words w = words_of(text);
+  char *folder = 0, *path, *rest, *why;
+  File **changed = 0, *last = 0; /* last: tests that follow belong to it */
+  int nchanged = 0;
+  bool whole = false, first_test = false;
+#define TOUCHED(F) do { bool in_ = false; for (int c_ = 0; c_ < nchanged; c_++) in_ |= changed[c_] == (F); if (!in_) ADD(changed, nchanged, F); } while (0)
+  for (int i = 0; i < w.n;) {
+    Piece p = piece_at(&w, i, w.n, true);
+    i = p.b > i ? p.b : i + 1;
+    if (p.k == '=') continue; /* see answer_rename: that came first */
+    if (p.k == '/') {
+      Buf b = {0};
+      put(&b, "");
+      for (int k = p.a; k + 1 < p.name; k += 2) put(&b, fmt("%s%s", b.n ? "/" : "", word_at(&w, k)));
+      folder = b.p;
+      last = 0;
+      continue;
+    }
+    if (p.k == 't') {
+      char *one = slice(w.s, w.w[p.a].from, w.w[p.b - 1].to);
+      if (!last) { problem("a test stands behind its definition: %s", beginning(&w, &p)); continue; }
+      if (whole && first_test) last->text = slice(last->text, 0, (int)(strlen(last->text) - strlen(old_tests(last->text)))); /* new tests take the place of the old ones */
+      first_test = false;
+      Words have = words_of(fmt("%s", last->text)), mine = words_of(fmt("%s", one));
+      bool there = false;
+      for (int k = 0; k + mine.n <= have.n && !there; k++) { int m = 0; while (m < mine.n && same_word(&have, k + m, word_at(&mine, m))) m++; there = m == mine.n; }
+      if (!there) last->text = fmt("%s\n%s", last->text, one);
+      continue;
+    }
+    if (p.k == '?' || p.path < 0) { last = 0; problem("this is not a definition: %s", beginning(&w, &p)); continue; }
+    Buf b = {0};
+    put_words(&b, &w, p.path, p.name + 1);
+    path = b.p;
+    rest = "";
+    why = 0;
+    last = locate(path, folder, &rest, &why);
+    if (why) { problem("%s", why); continue; }
+    if (p.k == '-' || p.k == '{') {
+      if (!last && folder) last = locate(path, 0, &rest, &why);
+      if (!last) { problem("%s", why ? why : fmt("%s is not defined", path)); continue; }
+      if (p.k == '{') replace_inside(last, rest, &w, &p);
+      else if (*rest) put_inside(last, rest, &w, &p);
+      else { for (int k = 0; k < nchanged; k++) if (changed[k] == last) changed[k] = changed[--nchanged]; delete_file(last); last = 0; continue; }
+      TOUCHED(last);
+      whole = false;
+      continue;
+    }
+    if (p.k == 'v' && !*rest) { problem("this is not a definition: %s", beginning(&w, &p)); last = 0; continue; }
+    whole = !last || !*rest;
+    if (!whole) { put_inside(last, rest, &w, &p); TOUCHED(last); continue; }
+    if (!last) { /* new */
+      char *dot = strrchr(path, '.'), *dir = dot ? slice(path, 0, (int)(dot - path)) : folder ? folder : "";
+      for (char *c = dir; *c; c++) if (*c == '.') *c = '/';
+      bool holder = false;
+      for (char *c = dir; *c; c++) holder |= isupper((unsigned char)*c) && (c == dir || c[-1] == '/');
+      if (dot && holder) { problem("%s is not defined", slice(path, 0, (int)(dot - path))); continue; }
+      last = new_file(dir, word_at(&w, p.name));
+      if (!last) continue;
+    }
+    char *tests = old_tests(last->text);
+    last->text = fmt("%s%s%s%s", slice(w.s, w.w[p.a].from, w.w[p.path].from), slice(w.s, w.w[p.name].from, w.w[p.b - 1].to), *tests ? "\n" : "", tests);
+    first_test = true;
+    TOUCHED(last);
+  }
+  for (int i = 0; i < nchanged; i++) { changed[i]->text = packed_text(changed[i]->text); save_file(changed[i]); }
+}
+
+/* ---------- another name ---------- */
+typedef struct { File *f; char *to; } Move;
+static Move *moves_;
+static int nmoves;
+typedef struct { File *f; int from, to; char *text; } Spot;
+static Spot *spots; /* every word that gets a new name */
+static int nspots;
+static int by_spot(const void *a, const void *b) { const Spot *x = a, *y = b; return x->f != y->f ? strcmp(x->f->path, y->f->path) : y->from - x->from; }
+static int word_near(Words *w, int at, const char *name, bool given) { /* the word `name` in the a.b.c at this place. given: in front of it, hp:value */
+  int i = 0;
+  while (i < w->n && w->w[i].to <= at) i++;
+  if (given) { for (; i > 1 && !sign(w, i - 1, ';'); i--) if (sign(w, i - 1, ':') && same_word(w, i - 2, name)) return i - 2; return -1; }
+  if (sign(w, i, '.')) i++;
+  for (int k = i; k < w->n; k += 2) { if (same_word(w, k, name)) return k; if (!sign(w, k + 1, '.')) break; }
+  for (int k = i; k > 1 && sign(w, k - 1, '.'); k -= 2) if (same_word(w, k - 2, name)) return k - 2;
+  return -1;
+}
+static void spot(File *f, int at, bool given, const char *name, const char *space, char *new_name, char *full) { /* space: the codespace that may stand in front of the name, then full is written instead */
+  static File *was;
+  static Words w;
+  if (was != f) { was = f; w = words_of(f->text); }
+  Words in = w;
+  for (int i = 0; i < w.n; i++) if (w.w[i].k == '"' && w.w[i].from < at && w.w[i].to > at) { /* in $"...": the words in it, at their places in the file */
+    char *s = need(strlen(f->text) + 1);
+    memset(s, ' ', strlen(f->text));
+    memcpy(s + w.w[i].from + 2, f->text + w.w[i].from + 2, (size_t)(w.w[i].to - w.w[i].from - 3));
+    in = words_of(s);
+  }
+  int k = word_near(&in, at, name, given);
+  if (k < 0) return;
+  Spot s = {f, in.w[k].from, in.w[k].to, new_name};
+  for (int j = k; *space && sign(&in, j - 1, '.') && sign(&in, j - 2, 'a');) {
+    j -= 2;
+    if (eq(slice(in.s, in.w[j].from, in.w[k].from - 1), space)) { s.from = in.w[j].from; s.text = full; break; }
+  }
+  for (int i = 0; i < nspots; i++) if (spots[i].f == f && spots[i].to == s.to) return;
+  ADD(spots, nspots, s);
+}
+static bool own_member(Def *d, const char *name, int *at) { /* written in d itself. at: where its name stands */
+  for (int i = 0; i < d->nmembers; i++) if (eq(d->members[i]->name, name)) { *at = d->members[i]->at; return true; }
+  for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, name) && d->fields[i].by == d) { *at = d->fields[i].at; return true; }
+  return false;
+}
+static void rename_inside(Def *d, char *rest, char *to, char *path) { /* a function, field, type, constant or case: also in all copies and originals, they mean the same */
+  char *old = last_part(rest);
+  for (char *s = rest, *dot; d && (dot = strchr(s, '.')); s = dot + 1) {
+    Def *in = 0;
+    for (int i = 0; i < d->nmembers; i++) if (is_type(d->members[i]) && eq(d->members[i]->name, slice(s, 0, (int)(dot - s)))) in = d->members[i];
+    d = in;
+  }
+  if (!d || !is_type(d) || !(member_of(d, old) || field_of(d, old))) { problem("%s is not defined", path); return; }
+  Def **family = 0;
+  int n = 0, at;
+  ADD(family, n, d);
+  for (int i = 0; i < n; i++) for (int j = 0; j < ndefs; j++) {
+    bool in = false;
+    for (int k = 0; k < n; k++) in |= family[k] == defs[j];
+    if (!in && !defs[j]->f->lib && defs[j]->k == d->k && (copy_of(defs[j], family[i]) || copy_of(family[i], defs[j])) && (member_of(defs[j], old) || field_of(defs[j], old))) ADD(family, n, defs[j]);
+  }
+  for (int i = 0; i < n; i++) if (field_of(family[i], to) || member_of(family[i], to)) { problem("%s has a %s already", family[i]->name, to); return; }
+  for (int i = 0; i < n; i++) if (own_member(family[i], old, &at)) {
+    spot(family[i]->f, at, false, old, "", to, 0);
+    for (int k = 0; k < nmentions; k++) if (mentions[k].to == family[i]->f && mentions[k].to_at == at) spot(mentions[k].f, mentions[k].at, mentions[k].given, old, "", to, 0);
+  }
+}
+static void rename_file(File *f, Def *d, char *to) {
+  char *space = slice(dotted(f), 0, (int)strlen(f->dir)), *full = strchr(to, '.') || !*space ? to : fmt("%s.%s", space, to), *name = last_part(to);
+  for (int i = 0; i < nfiles; i++) if (files[i] != f && !files[i]->lib && eq(files[i]->base, name)) { problem("%s is there already", dotted(files[i])); return; }
+  spot(f, d->at, false, f->base, "", name, 0);
+  for (int k = 0; k < nmentions; k++) if (mentions[k].to == f) spot(mentions[k].f, mentions[k].at, mentions[k].given, f->base, space, name, full);
+  for (int i = 0; i < ndefs; i++) for (int j = 0; j < defs[i]->nfrom; j++) if (!defs[i]->f->lib && defs[i]->origin[j]->f == f) { /* struct Boss from Enemy */
+    Words w = words_of(defs[i]->f->text);
+    for (int k = 0; k < w.n; k++) if (w.w[k].from == defs[i]->at) for (k++; k < w.n && !sign(&w, k, '{'); k++) if (same_word(&w, k, f->base)) spot(defs[i]->f, w.w[k].from, false, f->base, space, name, full);
+  }
+  ADD(moves_, nmoves, ((Move){f, full}));
+}
+static int answer_rename(char *text) { /* shop.total=shop.sum; Enemy.hit=strike; */
+  Words w = words_of(text);
+  for (int i = 0; i < w.n;) {
+    Piece p = piece_at(&w, i, w.n, true);
+    i = p.b > i ? p.b : i + 1;
+    if (p.k != '=') continue;
+    Buf from = {0}, to = {0};
+    char *rest = "", *why = 0;
+    put_words(&from, &w, p.path, p.name + 1);
+    put_words(&to, &w, p.second, path_end(&w, p.second) + 1);
+    if (!listening && find_mentions() < 2) { puts("no new names while there are mistakes"); return 1; } /* the check says which */
+    File *f = locate(from.p, 0, &rest, &why);
+    for (int k = 0; k < nmoves && !f; k++) { rest = begins_with(from.p, last_part(moves_[k].to)); f = rest ? moves_[k].f : 0; } /* Item=Thing; Thing.hit=strike; */
+    Def *d = 0;
+    for (int k = 0; k < ndefs && f; k++) if (defs[k]->f == f && !defs[k]->outer) d = defs[k];
+    if (!d) problem("%s", why ? why : fmt("%s is not defined", from.p));
+    else if (*rest) rename_inside(d, rest, last_part(to.p), from.p);
+    else rename_file(f, d, to.p);
+  }
+  qsort(spots, (size_t)nspots, sizeof *spots, by_spot);
+  for (int i = 0; i < nspots; i++) spots[i].f->text = splice(spots[i].f->text, spots[i].from, spots[i].to, spots[i].text);
+  for (int i = 0; i < nmoves; i++) {
+    File *f = moves_[i].f;
+    char *name = last_part(moves_[i].to), *dir = name > moves_[i].to ? slice(moves_[i].to, 0, (int)(name - moves_[i].to) - 1) : "", *path = f->path;
+    for (char *c = dir; *c; c++) if (*c == '.') *c = '/';
+    delete_file(f);
+    File *now = new_file(dir, name);
+    f->path = now ? now->path : path; /* the spots know f */
+  }
+  for (int i = 0; i < nspots; i++) if (!i || spots[i].f != spots[i - 1].f) save_file(spots[i].f);
+  if (problems.p) fputs(problems.p, stdout);
+  return problems.p != 0;
+}
+static bool renames(char *text) {
+  Words w = words_of(text);
+  bool any = false;
+  for (int i = 0; i < w.n && !any;) { Piece p = piece_at(&w, i, w.n, true); any = p.k == '='; i = p.b > i ? p.b : i + 1; }
+  free(w.w);
+  return any;
+}
+static char *all_input(void) {
+  Buf b = {0};
+  put(&b, "");
+  char t[4096];
+  for (size_t n; (n = fread(t, 1, sizeof t - 1, stdin)) > 0;) { t[n] = 0; put(&b, t); }
+  return b.p;
+}
+
+/* ---------- JSON ---------- */
+/* From here on it is the server, which runs for days: what it takes it gives back. */
+typedef struct Value { char k; char *s; size_t n; int from, to; struct Value *in, *next; char *name; } Value; /* k: s 0 t f n [ {. in: what is in a list or an object, one after the other. from..to: its place in the text */
+typedef struct { char *s; int i, n; Value *all; } Reader;
+static void blank(Reader *r) { while (r->s[r->i] && strchr(" \t\r\n", r->s[r->i])) r->i++; }
+static int hex4(const char *s) {
+  int v = 0;
+  for (int i = 0; i < 4; i++) { if (!isxdigit((unsigned char)s[i])) return -1; v = v * 16 + (isdigit((unsigned char)s[i]) ? s[i] - '0' : (s[i] | 32) - 'a' + 10); }
+  return v;
+}
+static bool json_text(Reader *r, char **out, size_t *n) { /* written over itself: it never gets longer */
+  char *s = r->s, *w = s + r->i + 1;
+  *out = w;
+  for (r->i++; s[r->i] != '"'; r->i++) {
+    if ((unsigned char)s[r->i] < 32) return false;
+    if (s[r->i] != '\\') { *w++ = s[r->i]; continue; }
+    char c = s[++r->i];
+    const char *at = c ? strchr("\"\\/bfnrt", c) : 0;
+    if (at) { *w++ = "\"\\/\b\f\n\r\t"[at - strchr("\"\\/bfnrt", '"')]; continue; }
+    int v = c == 'u' ? hex4(s + r->i + 1) : -1;
+    if (v < 0) return false;
+    r->i += 4;
+    if (v >= 0xD800 && v < 0xDC00 && s[r->i + 1] == '\\' && s[r->i + 2] == 'u') {
+      int low = hex4(s + r->i + 3);
+      if (low >= 0xDC00 && low < 0xE000) { v = 0x10000 + ((v - 0xD800) << 10) + (low - 0xDC00); r->i += 6; }
+    }
+    if (!v || (v >= 0xD800 && v < 0xE000)) v = 0xFFFD;
+    if (v < 0x80) *w++ = (char)v;
+    else if (v < 0x800) { *w++ = (char)(0xC0 | v >> 6); *w++ = (char)(0x80 | (v & 63)); }
+    else if (v < 0x10000) { *w++ = (char)(0xE0 | v >> 12); *w++ = (char)(0x80 | (v >> 6 & 63)); *w++ = (char)(0x80 | (v & 63)); }
+    else { *w++ = (char)(0xF0 | v >> 18); *w++ = (char)(0x80 | (v >> 12 & 63)); *w++ = (char)(0x80 | (v >> 6 & 63)); *w++ = (char)(0x80 | (v & 63)); }
+  }
+  *n = (size_t)(w - *out);
+  *w = 0;
+  r->i++;
+  return true;
+}
+static Value *json_value(Reader *r, int depth) { /* 0: this is not JSON */
+  blank(r);
+  Value *v = &r->all[r->n++];
+  *v = (Value){.k = r->s[r->i], .from = r->i};
+  const char *word_ = v->k == 't' ? "true" : v->k == 'f' ? "false" : v->k == 'n' ? "null" : 0;
+  if (depth > 60) return 0;
+  if (v->k == '"') { v->k = 's'; if (!json_text(r, &v->s, &v->n)) return 0; }
+  else if (v->k == '{' || v->k == '[') {
+    char end = v->k == '{' ? '}' : ']', c = ',';
+    Value **last = &v->in;
+    r->i++;
+    blank(r);
+    if (r->s[r->i] == end) c = r->s[r->i++];
+    while (c == ',') {
+      char *name = 0;
+      size_t n;
+      blank(r);
+      if (v->k == '{') { if (r->s[r->i] != '"' || !json_text(r, &name, &n)) return 0; blank(r); if (r->s[r->i++] != ':') return 0; }
+      Value *x = json_value(r, depth + 1);
+      if (!x) return 0;
+      x->name = name;
+      *last = x;
+      last = &x->next;
+      blank(r);
+      c = r->s[r->i];
+      if (c != ',' && c != end) return 0;
+      r->i++;
+    }
+  } else if (word_ && !strncmp(r->s + r->i, word_, strlen(word_))) r->i += (int)strlen(word_);
+  else if (v->k == '-' || isdigit((unsigned char)v->k)) { v->k = '0'; r->i++; while (r->s[r->i] && strchr("0123456789.eE+-", r->s[r->i])) r->i++; }
+  else return 0;
+  v->to = r->i;
+  return v;
+}
+static Value *get(Value *v, const char *name) { if (v && v->k == '{') for (Value *x = v->in; x; x = x->next) if (eq(x->name, name)) return x; return 0; }
+static void put_n(Buf *b, const char *s, size_t n) {
+  if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2; b->p = realloc(b->p, b->cap); if (!b->p) exit(2); }
+  memcpy(b->p + b->n, s, n);
+  b->p[b->n += n] = 0;
+}
+static void put_quoted(Buf *b, const char *s, size_t n) { /* what is no UTF-8 becomes U+FFFD */
+  put(b, "\"");
+  for (size_t i = 0; i < n;) {
+    unsigned char c = (unsigned char)s[i], d = i + 1 < n ? (unsigned char)s[i + 1] : 0;
+    if (c < 128) {
+      char t[8] = {(char)c, 0};
+      if (c == '"' || c == '\\') snprintf(t, sizeof t, "\\%c", c);
+      else if (c == '\n' || c == '\t' || c == '\r') snprintf(t, sizeof t, "\\%c", c == '\n' ? 'n' : c == '\t' ? 't' : 'r');
+      else if (c < 32 || c == 127) snprintf(t, sizeof t, "\\u%04x", c);
+      put(b, t);
+      i++;
+      continue;
+    }
+    size_t k = c >= 0xC2 && c < 0xE0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+    bool ok = k && i + k <= n && !(c == 0xE0 && d < 0xA0) && !(c == 0xED && d > 0x9F) && !(c == 0xF0 && d < 0x90) && !(c == 0xF4 && d > 0x8F);
+    for (size_t j = 1; ok && j < k; j++) ok = ((unsigned char)s[i + j] & 0xC0) == 0x80;
+    if (ok) put_n(b, s + i, k); else { put(b, "\xEF\xBF\xBD"); k = 1; }
+    i += k;
+  }
+  put(b, "\"");
+}
+
+/* ---------- the operating system ---------- */
+/* One process at a time, with all that it starts. Its output, and what the AI tool sends, come in while we wait. */
+#define FIRST 2000 /* bytes of the output of a program: its beginning and its end say most */
+#define LAST 2000
+typedef struct { Buf first; char last[LAST]; size_t all, room; } Said;
+static struct { Said compiler, program; bool runs; uint64_t since; } heard; /* runs: the byte 1 came, from then on it is the program that speaks */
+static void hear(Said *s, const char *p, size_t n) {
+  size_t k = s->first.n < s->room ? s->room - s->first.n : 0;
+  if (k > n) k = n;
+  put_n(&s->first, p, k);
+  s->all += n;
+  for (size_t i = n - k > LAST ? n - LAST : k; i < n; i++) s->last[(s->all - n + i) % LAST] = p[i];
+}
+static uint64_t now_ms(void) {
+#if defined(_WIN32)
+  return GetTickCount64();
+#else
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+#endif
+}
+static void hear_all(const char *p, size_t n) {
+  const char *mark = heard.runs ? 0 : memchr(p, 1, n);
+  if (!heard.runs) hear(&heard.compiler, p, mark ? (size_t)(mark - p) : n);
+  if (mark) { heard.runs = true; heard.since = now_ms(); n -= (size_t)(mark + 1 - p); p = mark + 1; }
+  if (heard.runs) hear(&heard.program, p, n);
+}
+static Buf input; /* what came from the AI tool and was not looked at yet */
+static bool input_ended;
+#if defined(_WIN32)
+static CRITICAL_SECTION pump_lock;
+static HANDLE something, job, process_, out_pump, out_pipe;
+static Buf pumped;
+static bool pump_ended;
+static DWORD WINAPI pump_input(void *x) {
+  char t[65536];
+  DWORD n;
+  (void)x;
+  for (bool more = true; more;) {
+    more = ReadFile(GetStdHandle(STD_INPUT_HANDLE), t, sizeof t, &n, 0) && n;
+    EnterCriticalSection(&pump_lock);
+    if (more) put_n(&pumped, t, n); else pump_ended = true;
+    LeaveCriticalSection(&pump_lock);
+    SetEvent(something);
+  }
+  return 0;
+}
+static DWORD WINAPI pump_output(void *from) {
+  char t[65536];
+  DWORD n;
+  while (ReadFile(from, t, sizeof t, &n, 0)) { EnterCriticalSection(&pump_lock); hear_all(t, n); LeaveCriticalSection(&pump_lock); }
+  return 0;
+}
+static void os_begin(void) {
+  _setmode(1, _O_BINARY);
+  SetHandleInformation(GetStdHandle(STD_INPUT_HANDLE), HANDLE_FLAG_INHERIT, 0); /* nothing that we start may hold these */
+  SetHandleInformation(GetStdHandle(STD_OUTPUT_HANDLE), HANDLE_FLAG_INHERIT, 0);
+  InitializeCriticalSection(&pump_lock);
+  something = CreateEventW(0, FALSE, FALSE, 0);
+  CreateThread(0, 0, pump_input, 0, 0, 0);
+}
+static void put_argument(Buf *b, const char *a) { /* as programs take their line apart: \ counts only in front of " */
+  if (b->n) put(b, " ");
+  if (*a && !strpbrk(a, " \t\"\n\v")) { put(b, a); return; }
+  int back = 0;
+  put(b, "\"");
+  for (; *a; a++) {
+    if (*a == '\\') { back++; continue; }
+    for (int i = *a == '"' ? back * 2 + 1 : back; i; i--) put(b, "\\");
+    back = 0;
+    put_n(b, a, 1);
+  }
+  for (int i = back * 2; i; i--) put(b, "\\");
+  put(b, "\"");
+}
+static bool os_start(char **a, const char *in, size_t n) {
+  SECURITY_ATTRIBUTES given = {sizeof given, 0, TRUE};
+  HANDLE in_read, in_write, out_write;
+  if (!CreatePipe(&in_read, &in_write, &given, (DWORD)n + 4096) || !CreatePipe(&out_pipe, &out_write, &given, 1 << 16)) return false;
+  SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(out_pipe, HANDLE_FLAG_INHERIT, 0);
+  wchar_t self[4096];
+  GetModuleFileNameW(0, self, 4096);
+  Buf b = {0};
+  put_argument(&b, "fractal");
+  for (int i = 0; a[i]; i++) put_argument(&b, a[i]);
+  int wide = MultiByteToWideChar(CP_UTF8, 0, b.p, -1, 0, 0);
+  wchar_t *line_ = calloc((size_t)wide + 1, sizeof *line_);
+  if (!line_) exit(2);
+  MultiByteToWideChar(CP_UTF8, 0, b.p, -1, line_, wide);
+  free(b.p);
+  STARTUPINFOW start = {.cb = sizeof start, .dwFlags = STARTF_USESTDHANDLES, .hStdInput = in_read, .hStdOutput = out_write, .hStdError = out_write};
+  PROCESS_INFORMATION made;
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit = {.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
+  job = CreateJobObjectW(0, 0);
+  SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit); /* when the server ends, for whatever reason, all this ends too */
+  bool ok = CreateProcessW(self, line_, 0, 0, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, 0, 0, &start, &made);
+  free(line_);
+  CloseHandle(in_read);
+  CloseHandle(out_write);
+  if (!ok) { CloseHandle(in_write); CloseHandle(out_pipe); CloseHandle(job); return false; }
+  AssignProcessToJobObject(job, made.hProcess);
+  DWORD written;
+  if (n) WriteFile(in_write, in, (DWORD)n, &written, 0); /* the pipe has room for all of it */
+  CloseHandle(in_write);
+  process_ = made.hProcess;
+  out_pump = CreateThread(0, 0, pump_output, out_pipe, 0, 0);
+  ResumeThread(made.hThread);
+  CloseHandle(made.hThread);
+  return true;
+}
+static bool os_wait(int ms) { /* until something came, the time is over, or the process ended: true */
+  HANDLE both[2] = {something, process_};
+  bool ended = WaitForMultipleObjects(process_ ? 2 : 1, both, FALSE, ms < 0 ? INFINITE : (DWORD)ms) == WAIT_OBJECT_0 + 1;
+  EnterCriticalSection(&pump_lock);
+  if (pumped.n) put_n(&input, pumped.p, pumped.n);
+  pumped.n = 0;
+  input_ended = pump_ended;
+  LeaveCriticalSection(&pump_lock);
+  return ended;
+}
+static bool program_runs(uint64_t *since) { EnterCriticalSection(&pump_lock); bool r = heard.runs; *since = heard.since; LeaveCriticalSection(&pump_lock); return r; }
+static int os_finish(void) { /* ends the process and everything it started. its exit code */
+  DWORD code = 0;
+  GetExitCodeProcess(process_, &code);
+  TerminateJobObject(job, 1);
+  WaitForSingleObject(process_, INFINITE);
+  WaitForSingleObject(out_pump, INFINITE);
+  CloseHandle(out_pump);
+  CloseHandle(out_pipe);
+  CloseHandle(process_);
+  CloseHandle(job);
+  process_ = 0;
+  return (int)code;
+}
+#else
+static pid_t process_;
+static int out_pipe = -1, exit_code;
+static bool exited;
+static void on_signal(int s) { if (process_ > 0) kill(-process_, SIGKILL); _exit(128 + s); }
+static void os_begin(void) { signal(SIGPIPE, SIG_IGN); signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGHUP, on_signal); }
+static bool os_start(char **a, const char *in, size_t n) {
+  char self[4096] = "/proc/self/exe";
+#if defined(__APPLE__)
+  uint32_t size = sizeof self;
+  _NSGetExecutablePath(self, &size);
+#endif
+  int out[2], count = 0;
+  while (a[count]) count++;
+  char **all = calloc((size_t)count + 2, sizeof *all);
+  FILE *from = tmpfile();
+  if (!all || !from || pipe(out)) return false;
+  all[0] = "fractal";
+  memcpy(all + 1, a, sizeof *a * (size_t)count);
+  fwrite(in, 1, n, from);
+  fflush(from);
+  lseek(fileno(from), 0, SEEK_SET);
+  exited = false;
+  process_ = fork();
+  if (!process_) {
+    setpgid(0, 0);
+    signal(SIGPIPE, SIG_DFL);
+    dup2(fileno(from), 0);
+    dup2(out[1], 1);
+    dup2(out[1], 2);
+    close(fileno(from));
+    close(out[0]);
+    close(out[1]);
+    execv(self, all);
+    _exit(127);
+  }
+  free(all);
+  fclose(from);
+  close(out[1]);
+  out_pipe = out[0];
+  if (process_ < 0) { process_ = 0; close(out_pipe); out_pipe = -1; return false; }
+  setpgid(process_, process_);
+  return true;
+}
+static bool take_output(void) { /* false: nobody has the other end any more */
+  char t[65536];
+  ssize_t n = read(out_pipe, t, sizeof t);
+  if (n > 0) hear_all(t, (size_t)n);
+  if (n > 0 || (n < 0 && errno == EINTR)) return true;
+  close(out_pipe);
+  out_pipe = -1;
+  return false;
+}
+static bool os_wait(int ms) {
+  struct pollfd p[2] = {{.fd = input_ended ? -1 : 0, .events = POLLIN}, {.fd = out_pipe, .events = POLLIN}};
+  if (process_ > 0 && (ms < 0 || ms > 20)) ms = out_pipe < 0 ? 2 : 20;
+  if (poll(p, 2, ms) > 0) {
+    if (p[1].revents) take_output();
+    if (p[0].revents) { char t[65536]; ssize_t n = read(0, t, sizeof t); if (n > 0) put_n(&input, t, (size_t)n); else if (n == 0 || errno != EINTR) input_ended = true; }
+  }
+  int s;
+  if (process_ > 0 && !exited && waitpid(process_, &s, WNOHANG) == process_) { exited = true; exit_code = WIFEXITED(s) ? WEXITSTATUS(s) : 128 + WTERMSIG(s); }
+  return process_ > 0 && exited;
+}
+static bool program_runs(uint64_t *since) { *since = heard.since; return heard.runs; }
+static int os_finish(void) {
+  kill(-process_, SIGKILL);
+  int s;
+  if (!exited) waitpid(process_, &s, 0);
+  process_ = 0;
+  for (struct pollfd p = {.fd = out_pipe, .events = POLLIN}; out_pipe >= 0 && poll(&p, 1, 200) > 0 && take_output();) {}
+  if (out_pipe >= 0) close(out_pipe);
+  out_pipe = -1;
+  return exited ? exit_code : 1;
+}
+#endif
+
+/* ---------- the tools ---------- */
+/* Every word here is paid for in every request of every session. */
+static const char keyword_table[] = {
+#embed "../spec/keyword-table.md"
+    , 0};
+static const char library_table[] = {
+#embed "../spec/std.md"
+    , 0};
+#define TOOLS(LOADED) "{\"tools\":[" \
+  "{\"name\":\"language\",\"description\":\"All of Fractal, a new language that you do not know: two tables. Call it once, before the first Fractal code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}" LOADED "}," \
+  "{\"name\":\"read\",\"description\":\"Definitions by name, with who uses them and the signatures of what they use. Of a folder, or without names of the whole project: all signatures.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{" \
+    "\"names\":{\"type\":\"string\",\"description\":\"total shop.Order Enemy.hit shop/\"}," \
+    "\"users\":{\"type\":\"boolean\",\"description\":\"with the code that uses them\"}}},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}" LOADED "}," \
+  "{\"name\":\"write\",\"description\":\"Changes the code, checks everything, runs the tests, then the program if you ask for it. One answer: what is wrong, or what came out.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{" \
+    "\"code\":{\"type\":\"string\",\"description\":\"any of these, one after the other:\\n" \
+      "a whole definition, new or in place of the old one. its tests stay unless new ones follow it\\n" \
+      "shop/ in front of new definitions: their folder\\n" \
+      "void Enemy.hit(int damage){...} int Enemy.hp; one part of a struct\\n" \
+      "main{x=1;}={x=2;} replaces a piece of the code of main\\n" \
+      "-total; -Enemy.hit; deletes\\n" \
+      "total=sum; Enemy.hit=strike; new names, everywhere. done first: all else uses them\"}," \
+    "\"run\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"run the program with these arguments\"}," \
+    "\"input\":{\"type\":\"string\",\"description\":\"what it reads\"}," \
+    "\"release\":{\"type\":\"boolean\",\"description\":\"make the fast program, in build/\"}}}" LOADED "}]"
+#define INSTRUCTIONS "For everything in .fractal files. Begin with language and read together."
+#define NEWEST "2026-07-28" /* no handshake any more: each request says its version */
+static const char *const with_handshake[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", 0};
+#define BUILD_TIME 600000 /* milliseconds */
+#define RUN_TIME 20000
+
+typedef struct Asked { struct Asked *next; char *id, tool, *text, *input, **arguments; size_t ninput; int narguments; bool newest, users, runs, release; } Asked; /* a call that waits for its turn. tool: l r w */
+static Asked *waiting, *working;
+static bool cancelled;
+static void take_lines(void);
+
+static void send_line(Buf *b) { /* when nobody listens any more, this is over */
+  put(b, "\n");
+  if (fwrite(b->p, 1, b->n, stdout) != b->n || fflush(stdout)) exit(0);
+  free(b->p);
+}
+static void send_result(const char *id, bool newest, const char *body) { /* body: an object without its last } */
+  Buf b = {0};
+  put(&b, "{\"jsonrpc\":\"2.0\",\"id\":");
+  put(&b, id);
+  put(&b, ",\"result\":");
+  put(&b, body);
+  if (newest) put(&b, body[1] ? ",\"resultType\":\"complete\"" : "\"resultType\":\"complete\"");
+  put(&b, "}}");
+  send_line(&b);
+}
+static void send_error(const char *id, int code, const char *text, const char *data) {
+  char t[32];
+  Buf b = {0};
+  snprintf(t, sizeof t, ",\"error\":{\"code\":%d", code);
+  put(&b, "{\"jsonrpc\":\"2.0\",\"id\":");
+  put(&b, id);
+  put(&b, t);
+  put(&b, ",\"message\":");
+  put_quoted(&b, text, strlen(text));
+  if (data) { put(&b, ",\"data\":"); put(&b, data); }
+  put(&b, "}}");
+  send_line(&b);
+}
+static Buf said(Said *s) { /* without the \r that Windows puts in front of \n */
+  char t[80];
+  Buf b = {0};
+  put(&b, "");
+  if (s->first.n) put_n(&b, s->first.p, s->first.n);
+  size_t more = s->all - s->first.n, kept = more > LAST ? LAST : more, w = 0;
+  if (more > kept) { snprintf(t, sizeof t, "\n[%llu bytes left out]\n", (unsigned long long)(more - kept)); put(&b, t); }
+  for (size_t i = s->all - kept; i < s->all; i++) put_n(&b, &s->last[i % LAST], 1);
+  for (size_t i = 0; i < b.n; i++) if (b.p[i] != '\r' || b.p[i + 1] != '\n') b.p[w++] = b.p[i];
+  b.p[b.n = w] = 0;
+  return b;
+}
+static int ask(char **arguments, const char *in, size_t n, bool *late) { /* fractal once more, in the same folder: heard is what it said */
+  free(heard.compiler.first.p);
+  free(heard.program.first.p);
+  memset(&heard, 0, sizeof heard);
+  heard.compiler.room = 1 << 20;
+  heard.program.room = FIRST;
+  *late = false;
+  if (!os_start(arguments, in, n)) { hear(&heard.compiler, "fractal cannot start itself again\n", 34); return 2; }
+  uint64_t begin = now_ms(), since;
+  for (bool ended = false; !ended && !cancelled;) {
+    uint64_t end = program_runs(&since) ? since + RUN_TIME : begin + BUILD_TIME, now = now_ms();
+    *late = now >= end;
+    if (*late) break;
+    ended = os_wait(end - now > 500 ? 500 : (int)(end - now)); /* now and then: the program may have begun */
+    take_lines();
+  }
+  int code = os_finish();
+  return *late ? 1 : code;
+}
+static void put_places(Buf *out, Buf *text, int most) { /* shop/total.fractal:3:5: error: message, with the line itself: then nobody has to look for it */
+  int n = 0;
+  char t[40], path[1000];
+  for (char *s = text->p, *end; *s; s = *end ? end + 1 : end) {
+    end = s + strcspn(s, "\n");
+    if (++n > most) continue;
+    char *p = !strncmp(s, "FAIL ", 5) ? s + 5 : s, *q = p, *rest;
+    while (name_sign(*q) || (*q == '/' && q > p)) q++;
+    if (strncmp(q, ".fractal:", 9) || !isdigit((unsigned char)q[9]) || q == p || q - p > 900) { put_n(out, s, (size_t)(end - s)); put(out, "\n"); continue; }
+    int line_ = (int)strtol(q + 9, &rest, 10), c = 0;
+    put_n(out, s, (size_t)(rest - s));
+    if (*rest == ':' && isdigit((unsigned char)rest[1])) { rest++; while (isdigit((unsigned char)*rest)) rest++; }
+    if (!strncmp(rest, ": error:", 8)) rest += 7;
+    put_n(out, rest, (size_t)(end - rest));
+    snprintf(path, sizeof path, "%.*s.fractal", (int)(q - p), p);
+    FILE *f = is_link(path) ? 0 : fopen(path, "rb");
+    while (f && line_ > 1 && (c = fgetc(f)) != EOF) line_ -= c == '\n';
+    for (int i = 0; f && c != EOF && i < 120 && (c = fgetc(f)) != EOF && c != '\n'; i++) if (c != '\r') { if (!i) put(out, " | "); put_n(out, (char[]){(char)c}, 1); }
+    if (f) fclose(f);
+    put(out, "\n");
+  }
+  if (n > most) { snprintf(t, sizeof t, "and %d more\n", n - most); put(out, t); }
+}
+static bool step(Buf *out, char **arguments, const char *in, size_t n, bool with_code) { /* one part of an answer. false: it did not go well */
+  bool late;
+  char t[80] = "";
+  int code = ask(arguments, in, n, &late);
+  Buf compiler = said(&heard.compiler), program = said(&heard.program);
+  put_places(out, &compiler, eq(arguments[0], "read") ? 1 << 30 : 20);
+  put_places(out, &program, 1 << 30);
+  if (out->n && out->p[out->n - 1] != '\n') put(out, "\n");
+  if (late) snprintf(t, sizeof t, "stopped after %d seconds\n", (heard.runs ? RUN_TIME : BUILD_TIME) / 1000);
+  else if (code && !heard.runs && !compiler.n) snprintf(t, sizeof t, "fractal itself ended with %d: this is a bug in it\n", code);
+  else if (code && heard.runs && (with_code || !program.n)) snprintf(t, sizeof t, "exit code %d\n", code);
+  put(out, t);
+  free(compiler.p);
+  free(program.p);
+  return !code;
+}
+static void work(Asked *a) {
+  Buf out = {0}, b = {0};
+  bool wrong = false;
+  put(&out, "");
+  if (a->tool == 'l') { /* the part about the command line is not needed here */
+    const char *cut = strstr(keyword_table, "## Commands"), *rest = strstr(cut, "\n## ") + 1;
+    put_n(&out, keyword_table, (size_t)(cut - keyword_table));
+    put(&out, rest);
+    put(&out, "\n");
+    put(&out, library_table);
+  } else if (a->tool == 'r') wrong = !step(&out, (char *[]){"read", ".", "--asked", a->users ? "--users" : 0, 0}, a->text, strlen(a->text), false);
+  else {
+    bool ok = !renames(a->text) || step(&out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
+    if (!cancelled) ok &= step(&out, (char *[]){"test", ".", "--asked", 0}, a->text, strlen(a->text), false);
+    if (!cancelled && ok && (a->runs || a->release)) {
+      char **all = calloc((size_t)a->narguments + 6, sizeof *all);
+      int n = 3;
+      if (!all) exit(2);
+      all[0] = a->runs ? "run" : "build";
+      all[1] = ".";
+      all[2] = "--asked";
+      if (a->release) all[n++] = "--release";
+      if (a->runs) all[n++] = "--";
+      for (int i = 0; i < a->narguments; i++) all[n++] = a->arguments[i];
+      step(&out, all, a->input ? a->input : "", a->ninput, true);
+      free(all);
+    }
+  }
+  while (out.n && strchr(" \n", out.p[out.n - 1])) out.n--;
+  put(&b, "{\"content\":[{\"type\":\"text\",\"text\":");
+  put_quoted(&b, out.p, out.n);
+  put(&b, wrong ? "}],\"isError\":true" : "}]");
+  if (!cancelled) send_result(a->id, a->newest, b.p);
+  free(b.p);
+  free(out.p);
+}
+
+/* ---------- the protocol ---------- */
+static char *copied(const char *s, size_t n) { char *r = malloc(n + 1); if (!r) exit(2); memcpy(r, s, n); r[n] = 0; return r; }
+static void end_call(Asked *a) {
+  for (int i = 0; i < a->narguments; i++) free(a->arguments[i]);
+  free(a->arguments);
+  free(a->input);
+  free(a->text);
+  free(a->id);
+  free(a);
+}
+static bool yes(Value *v) { return v && (v->k == 't' || (v->k == 's' && eq(v->s, "true"))); }
+static void call(const char *id, bool newest, Value *params) {
+  Value *name = get(params, "name"), *given = get(params, "arguments"), *v;
+  char tool = !name || name->k != 's' ? 0 : eq(name->s, "language") ? 'l' : eq(name->s, "read") ? 'r' : eq(name->s, "write") ? 'w' : 0;
+  if (!tool) { send_error(id, -32602, "Unknown tool", 0); return; }
+  Asked *a = calloc(1, sizeof *a), **last = &waiting;
+  if (!a) exit(2);
+  Buf text = {0};
+  put(&text, "");
+  v = get(given, tool == 'r' ? "names" : "code");
+  if (v && v->k == 's') put(&text, v->s);
+  for (Value *x = v && v->k == '[' ? v->in : 0; x; x = x->next) if (x->k == 's') { put(&text, x->s); put(&text, "\n"); } /* a list says the same */
+  *a = (Asked){.id = copied(id, strlen(id)), .tool = tool, .text = text.p, .newest = newest, .users = yes(get(given, "users")), .release = yes(get(given, "release"))};
+  if ((v = get(given, "input")) && v->k == 's') { a->input = copied(v->s, v->n); a->ninput = v->n; a->runs = true; }
+  if ((v = get(given, "run")) && v->k != 'n' && v->k != 'f') {
+    int n = 0;
+    a->runs = true;
+    for (Value *x = v->in; x; x = x->next) n++;
+    a->arguments = calloc((size_t)n + 2, sizeof *a->arguments);
+    if (!a->arguments) exit(2);
+    if (v->k == 's' && v->n) a->arguments[a->narguments++] = copied(v->s, v->n);
+    for (Value *x = v->in; x; x = x->next) if (x->k == 's') a->arguments[a->narguments++] = copied(x->s, x->n);
+  }
+  while (*last) last = &(*last)->next;
+  *last = a;
+}
+static void put_strings(Buf *b, const char *first, const char *const *more) { put(b, "[\""); put(b, first); for (; *more; more++) { put(b, "\",\""); put(b, *more); } put(b, "\"]"); }
+static void put_about(Buf *b) { /* the version of the language is the one of the table */
+  const char *v = strstr(keyword_table, "table ") + 6;
+  put(b, ",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fractal\",\"version\":\"");
+  put_n(b, v, strcspn(v, "\r\n"));
+  put(b, "\"},\"instructions\":\"" INSTRUCTIONS "\"");
+}
+static void message(const char *text, Value *m) {
+  Value *method = get(m, "method"), *id_ = get(m, "id"), *params = get(m, "params"), *version = get(get(params, "_meta"), "io.modelcontextprotocol/protocolVersion");
+  if (m->k != '{' || (method && method->k != 's') || (id_ && !strchr("s0n", id_->k)) || (!method && !id_)) { send_error("null", -32600, "Invalid Request", 0); return; }
+  if (!method) return; /* an answer, but nothing was asked */
+  if (!id_) {
+    Value *which = eq(method->s, "notifications/cancelled") ? get(params, "requestId") : 0;
+    char *id = which ? copied(text + which->from, (size_t)(which->to - which->from)) : 0;
+    if (id && working && eq(working->id, id)) cancelled = true;
+    for (Asked **a = &waiting; id && *a; a = &(*a)->next) if (eq((*a)->id, id)) { Asked *gone = *a; *a = gone->next; end_call(gone); break; }
+    free(id);
+    return;
+  }
+  char *id = copied(text + id_->from, (size_t)(id_->to - id_->from));
+  bool newest = version != 0;
+  Buf b = {0};
+  if (version && !eq(version->s, NEWEST)) {
+    put(&b, "{\"supported\":[\"" NEWEST "\"],\"requested\":");
+    put_quoted(&b, version->s ? version->s : "", version->n);
+    put(&b, "}");
+    send_error(id, -32022, "Unsupported protocol version", b.p);
+  } else if (eq(method->s, "ping")) send_result(id, newest, "{");
+  else if (eq(method->s, "initialize")) {
+    Value *wanted = get(params, "protocolVersion");
+    const char *v = with_handshake[0];
+    for (int i = 0; with_handshake[i]; i++) if (wanted && eq(wanted->s, with_handshake[i])) v = with_handshake[i];
+    put(&b, "{\"protocolVersion\":\"");
+    put(&b, v);
+    put(&b, "\"");
+    put_about(&b);
+    send_result(id, false, b.p);
+  } else if (eq(method->s, "server/discover")) {
+    put(&b, "{\"supportedVersions\":");
+    put_strings(&b, NEWEST, with_handshake);
+    put_about(&b);
+    put(&b, ",\"ttlMs\":3600000,\"cacheScope\":\"public\"");
+    send_result(id, true, b.p);
+  } else if (eq(method->s, "tools/list")) {
+    static int project; /* in a Fractal project they are needed for sure: with this, Claude Code does not make the AI look for them first */
+    if (!project) { FILE *f = fopen("main.fractal", "rb"); project = f ? 2 : 1; if (f) fclose(f); }
+    put(&b, project == 2 ? TOOLS(",\"_meta\":{\"anthropic/alwaysLoad\":true}") : TOOLS(""));
+    if (newest) put(&b, ",\"ttlMs\":3600000,\"cacheScope\":\"private\"");
+    send_result(id, newest, b.p);
+  } else if (eq(method->s, "tools/call")) call(id, newest, params);
+  else send_error(id, -32601, "Method not found", 0);
+  free(b.p);
+  free(id);
+}
+static void take_lines(void) { /* everything that is complete. calls wait for their turn, all else is answered at once */
+  size_t from = 0;
+  for (size_t i = 0; i <= input.n; i++) {
+    if (i == input.n ? !input_ended || i == from : input.p[i] != '\n') continue;
+    char *text = copied(input.p + from, i - from), *s = copied(text, i - from); /* s is changed by reading it */
+    size_t n = 2;
+    for (char *c = s; *c; c++) n += strchr(",[{:", *c) != 0;
+    Reader r = {.s = s, .all = calloc(n, sizeof(Value))};
+    if (!r.all) exit(2);
+    blank(&r);
+    if (s[r.i]) {
+      Value *m = json_value(&r, 0);
+      if (m) blank(&r);
+      if (!m || s[r.i]) send_error("null", -32700, "Parse error", 0);
+      else if (m->k == '[' && m->in) for (Value *x = m->in; x; x = x->next) message(text, x); /* several at once: 2025-03-26 had that */
+      else message(text, m);
+    }
+    free(r.all);
+    free(s);
+    free(text);
+    from = i < input.n ? i + 1 : i;
+  }
+  if (from) memmove(input.p, input.p + from, input.n -= from);
+}
+static int serve(const char *folder) {
+#if defined(_WIN32)
+  if (_chdir(folder)) { fprintf(stderr, "fractal: there is no folder %s\n", folder); return 2; }
+#else
+  if (chdir(folder)) { fprintf(stderr, "fractal: there is no folder %s\n", folder); return 2; }
+#endif
+  os_begin();
+  for (;;) {
+    take_lines();
+    if (waiting) {
+      working = waiting;
+      waiting = waiting->next;
+      cancelled = false;
+      work(working);
+      end_call(working);
+      working = 0;
+    } else if (input_ended) return 0; /* what was asked before the end got its answer */
+    else os_wait(-1);
+  }
+}

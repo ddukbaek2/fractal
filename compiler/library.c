@@ -301,6 +301,7 @@ static Type *check_built(Node *n, int at) {
       Field *f = n->names[i] ? field_of(t->def, n->names[i]) : 0;
       if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i], names_of(t->def, false));
       for (int j = 1; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
+      if (listening) mention_field(F, first_at(n->kids[i], n->kids[i]->at), f, true);
       if (keep(n->kids[i], &f->t, f->name)) dirty = true;
       if (t->def->nkept && !is_this(n->kids[0])) field_in_all(n, t->def, f);
     }
