@@ -1,5 +1,0 @@
-Enemy add(World w){
-e=Enemy(hp:7,name:"boss");
-w.enemies.push(e);
-return e;
-}

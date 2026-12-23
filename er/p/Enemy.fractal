@@ -1,1 +1,0 @@
-struct Enemy{int hp;string name;}

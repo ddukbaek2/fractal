@@ -26,8 +26,8 @@ int main() {
 ```
 
 - **One way to do each thing.** Nothing to choose between, so small and cheap models can use it too.
-- **One page to begin with**, about 1,400 tokens: [what is different from C#](spec/start.md), printed by `fractal language`. The rest is looked up when it is needed: the whole language is two tables, about 7,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
-- **Habits are put right.** `int x=5;`, `x+=2;`, `new Item(...)`, comments, several definitions in one file: the compiler puts them into the one form instead of refusing them.
+- **One page to begin with**, about 1,900 tokens: [what is different from C#](spec/start.md), printed by `fractal language`. The rest is looked up when it is needed: the whole language is two tables, about 7,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
+- **Habits are put right.** What can only mean one thing is not refused but put into the one form, in the file itself: `int x=5;`, `new Item(...)`, `foreach`, `switch`, `a?b:c`, `"a"+b`, `m["k"]=1`, `items.Where(x=>x.price>5)`, `Console.WriteLine(x)`, several definitions in one file. What would mean something else is said, never changed silently.
 - **High-level surface, low-level inside.** Memory layout and checks are the compiler's work and never appear in the code. Nobody writes how long an object lives: the compiler reads the whole program and puts the code that ends each object into it. No garbage collector, no reference counting, no owners, no moving.
 - **Template effect without templates.** Copy a struct, change a field, and the original's functions work on the copy: `struct SpecificCache from Cache{SpecificData data;}`.
 - **Nothing hidden.** No decorators, no attributes, no operator tricks. What a line does can be read in that line.
