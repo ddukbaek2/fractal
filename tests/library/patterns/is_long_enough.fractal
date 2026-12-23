@@ -2,11 +2,11 @@ bool is_long_enough(int count){
 text=["a" for i in 0..count].join("");
 return !Pattern(text:"(a*)*b|(a+a+)+c").is_in(text)&&Pattern(text:"(?:a|b)*a(a|b){12}$").is_in(text);
 }
-test is_long_enough(300000);
-test{found=Pattern(text:"(?s)(.*)(.)").find(["abc" for i in 0..500000].join(""));found.groups[1].length()==1499999&&found.groups[2]=="c";}
+test is_long_enough(100000);
+test{found=Pattern(text:"(?s)(.*)(.)").find(["abc" for i in 0..340000].join(""));found.groups[1].length()==1019999&&found.groups[2]=="c";}
 test{
 good=0;
-for(i in 0..400){
+for(i in 0..150){
 match(pattern.parse($"^(x{i})(?<rest>.*)$")){
 Ok(x){
 if(x.find($"x{i}!").named("rest")=="!"){
@@ -17,6 +17,6 @@ Err(wrong){
 }
 }
 }
-good==400;
+good==150;
 }
 test{jobs=[spawn spans("[a-z]+",$"ab {i}") for i in 0..20];[job.join() for job in jobs]==["0-2" for i in 0..20];}

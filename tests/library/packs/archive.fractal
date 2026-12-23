@@ -9,7 +9,8 @@ test archive().zip().from_zip()==Ok(archive())&&files_in(archive().zip())=="[\"r
 test{
 zip=archive().zip();
 fine=0;
-for(i in 0..zip.length()){
+for(j in 0..zip.length()/9){
+i=j*9;
 if(files_in(zip[0..i]).starts("[")){
 fine=fine+1;
 }

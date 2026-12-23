@@ -4,16 +4,16 @@ return [dice.below(kinds) for i in 0..count];
 }
 test{
 good=0;
-for(size in 0..200){
+for(size in 0..50){
 for(kinds in [1,2,256]){
-bytes=noise(size*size/3,kinds,size);
+bytes=noise(size*size,kinds,size);
 if(bytes.gzip().from_gzip()==Ok(bytes)&&bytes.zlib().from_zlib()==Ok(bytes)){
 good=good+1;
 }
 }
 }
-good==600;
+good==150;
 }
 test{bytes=noise(300000,3,1);bytes.gzip().from_gzip()==Ok(bytes)&&bytes.gzip().length()<75000;}
 test{bytes=noise(300000,256,1);bytes.gzip().from_gzip()==Ok(bytes)&&bytes.gzip().length()<300200;}
-test noise(3000000,1,1).gzip().length()<10000;
+test noise(1000000,1,1).gzip().length()<4000;

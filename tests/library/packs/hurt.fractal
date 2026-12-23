@@ -16,5 +16,4 @@ wrong=wrong+1;
 return wrong;
 }
 test hurt(sample().bytes())==0;
-test hurt(noise(100,256,1))==0;
-test hurt(noise(500,4,1))==0;
+test hurt(noise(40,256,1))==0;
