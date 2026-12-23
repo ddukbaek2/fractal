@@ -1,0 +1,21 @@
+Result<u8[],string> from_zlib(u8[] bytes){
+if(bytes.length()<2||bits.and(bytes[0],15)!=8||bytes[0]>=128||bytes.u16_be(0)%31!=0||bits.and(bytes[1],32)!=0){
+return Err("this is not zlib");
+}
+work=inner.Inflater(source:bytes,at:2,waiting:0,count:0,made:inner.inflate_room(bytes,bytes.length()*3),start:0,length:0,limit:2147483647);
+wrong=work.run();
+if(wrong==null&&work.at+4>bytes.length()){
+wrong="is cut off";
+}
+if(wrong!=null){
+return Err($"the zlib {wrong}");
+}
+made=work.result();
+if(bytes.u32_be(work.at)!=inner.adler32(made)){
+return Err("the zlib is damaged");
+}
+if(work.at+4<bytes.length()){
+return Err("something follows the zlib");
+}
+return Ok(made);
+}

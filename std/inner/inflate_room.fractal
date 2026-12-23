@@ -1,0 +1,3 @@
+u8[] inflate_room(u8[] source,int size){
+return [0 for i in 0..math.minimum(size,source.length()*1032)+3000];
+}

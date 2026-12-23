@@ -1,0 +1,8 @@
+u8[] zlib(u8[] bytes){
+made=inner.deflated(bytes,[120,156]);
+sum=inner.adler32(bytes);
+for(i in 0..4){
+made.push(bits.shift_right(sum,24-i*8));
+}
+return made;
+}

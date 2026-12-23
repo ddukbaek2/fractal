@@ -1,0 +1,56 @@
+int[] code_table(int[] lengths,int[] meanings,int width){
+counts=[0 for i in 0..16];
+for(length in lengths){
+counts[length]=counts[length]+1;
+}
+longest=15;
+while(longest>0&&counts[longest]==0){
+longest=longest-1;
+}
+left=1;
+next=[0,0];
+for(i in 1..16){
+left=left*2-counts[i];
+if(left<0){
+return null;
+}
+if(i<15){
+next.push((next[i]+counts[i])*2);
+}
+}
+if(left>0&&longest>1){
+return null;
+}
+size=bits.shift_left(1,width);
+table=[524289 for i in 0..size];
+more=longest-width;
+for(symbol in 0..lengths.length()){
+length=lengths[symbol];
+if(length>0){
+code=inner.bits_turned(next[length],length);
+next[length]=next[length]+1;
+step=bits.shift_left(1,length);
+start=0;
+end=size;
+if(length>width){
+place=bits.and(code,size-1);
+if(table[place]==524289){
+table[place]=table.length()*1048576+262144+(bits.shift_left(1,more)-1)*256;
+for(i in 0..bits.shift_left(1,more)){
+table.push(524289);
+}
+}
+start=bits.shift_right(table[place],20);
+code=bits.shift_right(code,width);
+step=bits.shift_left(1,length-width);
+end=bits.shift_left(1,more);
+}
+entry=meanings[symbol]+length;
+while(code<end){
+table[start+code]=entry;
+code=code+step;
+}
+}
+}
+return table;
+}

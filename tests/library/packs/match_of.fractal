@@ -1,0 +1,10 @@
+string match_of(Result<u8[],string> result){
+match(result){
+Ok(bytes){
+return bytes.text();
+}
+Err(wrong){
+return $"error: {wrong}";
+}
+}
+}

@@ -1,0 +1,21 @@
+int[] codes_of(int[] lengths){
+counts=[0 for i in 0..17];
+for(length in lengths){
+counts[length+1]=counts[length+1]+1;
+}
+counts[1]=0;
+next=[0];
+for(i in 1..16){
+next.push((next[i-1]+counts[i])*2);
+}
+codes=[];
+for(length in lengths){
+if(length==0){
+codes.push(0);
+}else{
+codes.push(inner.bits_turned(next[length],length)*64+length);
+next[length]=next[length]+1;
+}
+}
+return codes;
+}

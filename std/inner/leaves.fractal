@@ -1,0 +1,3 @@
+bool leaves(string name){
+return name.starts("/")||name.contains(":")||name.split("/").contains("..");
+}

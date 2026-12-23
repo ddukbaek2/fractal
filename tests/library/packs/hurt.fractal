@@ -1,0 +1,20 @@
+int hurt(u8[] bytes){
+wrong=0;
+packed=bytes.gzip();
+for(i in 0..packed.length()){
+if(gives_other(packed[0..i],bytes)){
+wrong=wrong+1;
+}
+for(j in 0..8){
+other=packed.clone();
+other[i]=bits.xor(other[i],bits.shift_left(1,j));
+if(gives_other(other,bytes)){
+wrong=wrong+1;
+}
+}
+}
+return wrong;
+}
+test hurt(sample().bytes())==0;
+test hurt(noise(100,256,1))==0;
+test hurt(noise(500,4,1))==0;

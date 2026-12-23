@@ -1,0 +1,10 @@
+bool gives_other(u8[] packed,u8[] bytes){
+match(packed.from_gzip()){
+Ok(made){
+return made!=bytes;
+}
+Err(wrong){
+return false;
+}
+}
+}

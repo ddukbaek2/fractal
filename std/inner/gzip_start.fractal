@@ -1,0 +1,28 @@
+int gzip_start(u8[] bytes,int from){
+if(from+18>bytes.length()||bytes[from]!=31||bytes[from+1]!=139||bytes[from+2]!=8||bytes[from+3]>31){
+return null;
+}
+flags=bytes[from+3];
+at=from+10;
+if(bits.and(flags,4)!=0){
+at=at+2+bytes.u16_le(at);
+}
+for(flag in [8,16]){
+if(bits.and(flags,flag)!=0){
+while(at<bytes.length()&&bytes[at]!=0){
+at=at+1;
+}
+at=at+1;
+}
+}
+if(bits.and(flags,2)!=0){
+if(at+2>bytes.length()||bytes.u16_le(at)!=bits.and(inner.crc(bytes,from,at),65535)){
+return null;
+}
+at=at+2;
+}
+if(at>bytes.length()){
+return null;
+}
+return at;
+}

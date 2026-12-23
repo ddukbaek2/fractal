@@ -1,0 +1,5 @@
+void push_all(u8[] bytes,u8[] more){
+for(byte in more){
+bytes.push(byte);
+}
+}

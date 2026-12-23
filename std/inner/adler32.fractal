@@ -1,0 +1,16 @@
+int adler32(u8[] bytes){
+a=1;
+b=0;
+at=0;
+while(at<bytes.length()){
+end=math.minimum(at+5552,bytes.length());
+for(i in at..end){
+a=a+bytes[i];
+b=b+a;
+}
+a=a%65521;
+b=b%65521;
+at=end;
+}
+return b*65536+a;
+}

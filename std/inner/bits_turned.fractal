@@ -1,0 +1,7 @@
+int bits_turned(int code,int length){
+turned=0;
+for(i in 0..length){
+turned=turned*2+bits.and(bits.shift_right(code,i),1);
+}
+return turned;
+}

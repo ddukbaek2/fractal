@@ -1,0 +1,11 @@
+int zip_large(u8[] bytes,int from,int to,int nth){
+at=from;
+while(at+4<=to){
+size=bytes.u16_le(at+2);
+if(bytes.u16_le(at)==1&&size>=nth*8+8&&at+4+size<=to){
+return bytes.i64_le(at+4+nth*8);
+}
+at=at+4+size;
+}
+return null;
+}

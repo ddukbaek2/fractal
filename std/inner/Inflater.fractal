@@ -1,0 +1,245 @@
+struct Inflater{
+u8[] source;
+int at;
+int waiting;
+int count;
+u8[] made;
+int start;
+int length;
+int limit;
+string run(){
+while(true){
+this.fill();
+last=this.take(1);
+kind=this.take(2);
+wrong=null;
+if(kind==0){
+wrong=this.stored();
+}else if(kind==1){
+wrong=this.codes(inner.code_table(inner.fixed_lengths(),inner.letter_meanings(),10),inner.code_table([5 for i in 0..32],inner.distance_meanings(),9));
+}else if(kind==2){
+wrong=this.tables();
+}else{
+wrong="is damaged";
+}
+if(this.count<0){
+wrong="is cut off";
+}
+if(this.length>this.limit){
+wrong="is too large";
+}
+if(wrong!=null){
+return wrong;
+}
+if(last==1){
+this.align();
+return null;
+}
+}
+}
+void fill(){
+while(this.count<=48&&this.at<this.source.length()){
+this.waiting=bits.or(this.waiting,bits.shift_left(this.source[this.at],this.count));
+this.at=this.at+1;
+this.count=this.count+8;
+}
+}
+int take(int size){
+value=bits.and(this.waiting,bits.shift_left(1,size)-1);
+this.waiting=bits.shift_right(this.waiting,size);
+this.count=this.count-size;
+return value;
+}
+void align(){
+this.at=this.at-this.count/8;
+this.count=0;
+this.waiting=0;
+}
+bool room(int size){
+if(this.length>this.limit){
+return false;
+}
+if(this.length+size>this.made.length()){
+for(i in 0..this.made.length()+size){
+this.made.push(0);
+}
+}
+return true;
+}
+string stored(){
+if(this.count<0){
+return "is cut off";
+}
+this.align();
+if(this.at+4>this.source.length()){
+return "is cut off";
+}
+size=this.source.u16_le(this.at);
+if(this.source.u16_le(this.at+2)!=65535-size){
+return "is damaged";
+}
+this.at=this.at+4;
+if(this.at+size>this.source.length()){
+return "is cut off";
+}
+if(!this.room(size)){
+return "is too large";
+}
+input=this.source;
+output=this.made;
+shift=this.at-this.length;
+for(i in this.length..this.length+size){
+output[i]=input[i+shift];
+}
+this.length=this.length+size;
+this.at=this.at+size;
+return null;
+}
+string tables(){
+letters=this.take(5)+257;
+distances=this.take(5)+1;
+codes=this.take(4)+4;
+if(letters>286||distances>30){
+return "is damaged";
+}
+lengths=[0 for i in 0..19];
+for(i in 0..codes){
+this.fill();
+lengths[inner.LENGTH_ORDER[i]]=this.take(3);
+}
+table=inner.code_table(lengths,[i*256 for i in 0..19],7);
+if(table==null||lengths.sum()<2){
+return "is damaged";
+}
+all=[];
+while(all.length()<letters+distances){
+this.fill();
+entry=table[bits.and(this.waiting,127)];
+this.take(bits.and(entry,63));
+symbol=entry/256;
+if(symbol<16){
+all.push(symbol);
+}else{
+again=0;
+value=0;
+if(symbol==16){
+if(all.length()==0){
+return "is damaged";
+}
+value=all[all.length()-1];
+again=3+this.take(2);
+}else if(symbol==17){
+again=3+this.take(3);
+}else{
+again=11+this.take(7);
+}
+for(i in 0..again){
+all.push(value);
+}
+}
+if(this.count<0){
+return "is cut off";
+}
+}
+if(all.length()>letters+distances||all[256]==0){
+return "is damaged";
+}
+first=inner.code_table(all[0..letters],inner.letter_meanings(),10);
+second=inner.code_table(all[letters..],inner.distance_meanings(),9);
+if(first==null||second==null){
+return "is damaged";
+}
+return this.codes(first,second);
+}
+string codes(int[] letters,int[] distances){
+input=this.source;
+output=this.made;
+place=this.at;
+buffer=this.waiting;
+ready=this.count;
+filled=this.length;
+fast=input.length()-8;
+while(true){
+if(ready<48){
+if(place<=fast){
+buffer=bits.or(buffer,bits.shift_left(input.i64_le(place),bits.and(ready,63)));
+place=place+bits.shift_right(63-ready,3);
+ready=bits.or(ready,56);
+}else{
+if(ready<0){
+return "is cut off";
+}
+while(ready<=48&&place<input.length()){
+buffer=bits.or(buffer,bits.shift_left(input[place],ready));
+place=place+1;
+ready=ready+8;
+}
+}
+if(filled+3000>output.length()){
+this.length=filled;
+if(!this.room(3000)){
+return "is too large";
+}
+}
+}
+entry=letters[bits.and(buffer,1023)];
+if(entry>=131072){
+if(bits.and(entry,262144)!=0){
+entry=letters[bits.shift_right(entry,20)+bits.and(bits.shift_right(buffer,10),bits.and(bits.shift_right(entry,8),255))];
+}
+if(bits.and(entry,655360)!=0){
+if(bits.and(entry,524288)!=0){
+return "is damaged";
+}
+used=bits.and(entry,63);
+this.waiting=bits.shift_right(buffer,used);
+this.count=ready-used;
+this.at=place;
+this.length=filled;
+return null;
+}
+}
+used=bits.and(entry,63);
+buffer=bits.shift_right(buffer,used);
+ready=ready-used;
+if(entry<65536){
+output[filled]=bits.shift_right(entry,8);
+filled=filled+1;
+}else{
+more=bits.and(bits.shift_right(entry,8),63);
+size=bits.shift_right(entry,20)+bits.and(buffer,bits.shift_left(1,more)-1);
+buffer=bits.shift_right(buffer,more);
+ready=ready-more;
+entry=distances[bits.and(buffer,511)];
+if(bits.and(entry,262144)!=0){
+entry=distances[bits.shift_right(entry,20)+bits.and(bits.shift_right(buffer,9),bits.and(bits.shift_right(entry,8),255))];
+}
+if(bits.and(entry,524288)!=0){
+return "is damaged";
+}
+used=bits.and(entry,63);
+buffer=bits.shift_right(buffer,used);
+more=bits.and(bits.shift_right(entry,8),63);
+distance=bits.shift_right(entry,20)+bits.and(buffer,bits.shift_left(1,more)-1);
+buffer=bits.shift_right(buffer,more);
+ready=ready-more-used;
+if(distance>filled-this.start){
+return "is damaged";
+}
+for(i in filled..filled+size){
+output[i]=output[i-distance];
+}
+filled=filled+size;
+}
+}
+}
+u8[] result(){
+if(this.made.length()-this.length>4000){
+return this.made[0..this.length];
+}
+while(this.made.length()>this.length){
+this.made.pop();
+}
+return this.made;
+}
+}

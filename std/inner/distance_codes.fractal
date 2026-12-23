@@ -1,0 +1,18 @@
+int[] distance_codes(){
+all=[];
+code=0;
+for(i in 0..256){
+if(code<29&&i+1>=inner.DISTANCES[code+1]){
+code=code+1;
+}
+all.push(code);
+}
+code=14;
+for(i in 0..256){
+while(code<29&&i*128+1>=inner.DISTANCES[code+1]){
+code=code+1;
+}
+all.push(code);
+}
+return all;
+}

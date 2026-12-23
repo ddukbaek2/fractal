@@ -1,0 +1,8 @@
+u32[] crc_tables(){
+all=inner.CRC32;
+for(i in 256..2048){
+last=all[i-256];
+all.push(bits.xor(bits.shift_right(last,8),all[bits.and(last,255)]));
+}
+return all;
+}

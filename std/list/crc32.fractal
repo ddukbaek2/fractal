@@ -1,0 +1,3 @@
+int crc32(u8[] bytes){
+return inner.crc(bytes,0,bytes.length());
+}

@@ -1,0 +1,6 @@
+int[] distance_meanings(){
+all=[inner.DISTANCES[i]*1048576+65536+inner.distance_bits(i)*256 for i in 0..30];
+all.push(524288);
+all.push(524288);
+return all;
+}

@@ -1,0 +1,28 @@
+Map<string,u8[]> archive(){
+files=Map();
+files.put("readme.txt",sample().bytes());
+files.put("folder/가.txt",noise(1000,256,1));
+files.put("nothing",[]);
+return files;
+}
+test archive().zip().from_zip()==Ok(archive())&&files_in(archive().zip())=="[\"readme.txt: 335\",\"folder/가.txt: 1000\",\"nothing: 0\"]";
+test{
+zip=archive().zip();
+fine=0;
+for(i in 0..zip.length()){
+if(files_in(zip[0..i]).starts("[")){
+fine=fine+1;
+}
+other=zip.clone();
+other[i]=255-other[i];
+files_in(other);
+}
+fine==0;
+}
+test{
+many=Map();
+for(i in 0..66000){
+many.put($"{i}",[]);
+}
+many.zip().from_zip()==Ok(many);
+}

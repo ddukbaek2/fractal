@@ -1,0 +1,13 @@
+int[] fixed_lengths(){
+all=[8 for i in 0..144];
+for(i in 144..288){
+if(i<256){
+all.push(9);
+}else if(i<280){
+all.push(7);
+}else{
+all.push(8);
+}
+}
+return all;
+}

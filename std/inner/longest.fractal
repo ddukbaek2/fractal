@@ -1,0 +1,38 @@
+int longest(u8[] source,u32[] chains,int at,int from,int best,int tries){
+size=source.length()-at;
+if(best>=size){
+return 0;
+}
+first=source.u32_le(at);
+mask=chains.length()-1;
+oldest=math.maximum(at-mask-1,0);
+found=0;
+place=from;
+while(place>=oldest&&tries>0){
+if(source[place+best]==source[at+best]&&source.u32_le(place)==first){
+length=4;
+while(length+8<=size&&length<256&&source.i64_le(place+length)==source.i64_le(at+length)){
+length=length+8;
+}
+while(length<size&&length<258&&source[place+length]==source[at+length]){
+length=length+1;
+}
+if(length>258){
+length=258;
+}
+if(length>best){
+best=length;
+found=at-place;
+if(best>=128||best>=size){
+return found*512+best;
+}
+}
+}
+place=chains[bits.and(place,mask)]-1;
+tries=tries-1;
+}
+if(found==0){
+return 0;
+}
+return found*512+best;
+}

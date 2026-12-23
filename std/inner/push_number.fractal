@@ -1,0 +1,5 @@
+void push_number(u8[] bytes,int value,int size){
+for(i in 0..size){
+bytes.push(bits.shift_right(value,i*8));
+}
+}

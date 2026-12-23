@@ -1,0 +1,9 @@
+string sample(){
+return $"{["The quick brown fox jumps over the lazy dog. " for i in 0..6].join("")}{["가나다라 " for i in 0..5].join("")}";
+}
+test match_of("H4sIAAAAAAAC/wvJSFUoLM1MzlZIKsovz1NIy69QyCrNLShWyC9LLVIoAUrnJFZVKqTkp+sphAx3xa82NLxumvG6e8nruXvI4gAARr3uj08BAAA=".from_base64().from_gzip())==sample();
+test match_of("eNoLyUhVKCzNTM5WSCrKL89TSMuvUMgqzS0oVsgvSy1SKAFK5yRWVSqk5KfrKYQMd8WvNjS8bprxunvJ67l7yOIAAL+Hi/w=".from_base64().from_zlib())==sample();
+test{plain=sample().bytes();match_of(plain.gzip().from_gzip())==sample()&&match_of(plain.zlib().from_zlib())==sample()&&plain.gzip().length()<100;}
+test{two=[sample().bytes().gzip(),"!".bytes().gzip()].flatten();match_of(two.from_gzip())==$"{sample()}!";}
+test match_of(sample().bytes().from_gzip())=="error: this is not gzip"&&match_of([].from_gzip())=="error: this is not gzip"&&match_of("PK".bytes().from_zlib())=="error: this is not zlib";
+test "hello".bytes().crc32()==907060870&&[].crc32()==0;

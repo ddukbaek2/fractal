@@ -1,0 +1,6 @@
+u8[] gzip(u8[] bytes){
+made=inner.deflated(bytes,[31,139,8,0,0,0,0,0,0,255]);
+inner.push_number(made,bytes.crc32(),4);
+inner.push_number(made,bytes.length(),4);
+return made;
+}

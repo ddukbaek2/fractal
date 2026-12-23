@@ -1,0 +1,67 @@
+int[] code_lengths(int[] counts,int limit){
+lengths=[0 for i in 0..counts.length()];
+order=[counts[i]*512+i for i in 0..counts.length() if counts[i]>0];
+for(i in 0..2){
+if(order.length()<2&&counts[i]==0){
+order.push(512+i);
+}
+}
+order.sort();
+weights=[bits.shift_right(x,9) for x in order];
+parents=[0];
+first=0;
+second=order.length();
+while(weights.length()<order.length()*2-1){
+sum=0;
+for(turn in 0..2){
+pick=second;
+if(second>=weights.length()||first<order.length()&&weights[first]<=weights[second]){
+pick=first;
+first=first+1;
+}else{
+second=second+1;
+}
+sum=sum+weights[pick];
+while(parents.length()<=pick){
+parents.push(0);
+}
+parents[pick]=weights.length();
+}
+weights.push(sum);
+}
+depths=[0 for x in weights];
+amounts=[0 for i in 0..limit+1];
+i=weights.length()-2;
+while(i>=0){
+depths[i]=depths[parents[i]]+1;
+if(i<order.length()){
+depth=math.minimum(depths[i],limit);
+amounts[depth]=amounts[depth]+1;
+}
+i=i-1;
+}
+used=0;
+for(depth in 1..limit+1){
+used=used+bits.shift_left(amounts[depth],limit-depth);
+}
+while(used>bits.shift_left(1,limit)){
+depth=limit-1;
+while(amounts[depth]==0){
+depth=depth-1;
+}
+amounts[depth]=amounts[depth]-1;
+amounts[depth+1]=amounts[depth+1]+2;
+amounts[limit]=amounts[limit]-1;
+used=used-1;
+}
+place=0;
+depth=limit;
+while(depth>0){
+for(turn in 0..amounts[depth]){
+lengths[bits.and(order[place],511)]=depth;
+place=place+1;
+}
+depth=depth-1;
+}
+return lengths;
+}

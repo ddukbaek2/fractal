@@ -1,0 +1,10 @@
+int[] letter_meanings(){
+all=[i*256 for i in 0..256];
+all.push(131072);
+for(i in 0..29){
+all.push(inner.LENGTHS[i]*1048576+65536+inner.length_bits(i)*256);
+}
+all.push(524288);
+all.push(524288);
+return all;
+}

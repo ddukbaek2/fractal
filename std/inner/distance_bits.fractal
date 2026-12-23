@@ -1,0 +1,6 @@
+int distance_bits(int code){
+if(code<4){
+return 0;
+}
+return code/2-1;
+}

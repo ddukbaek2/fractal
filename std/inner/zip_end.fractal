@@ -1,0 +1,10 @@
+int zip_end(u8[] bytes){
+at=bytes.length()-22;
+while(at>=0&&at>=bytes.length()-65557){
+if(bytes.u32_le(at)==0x06054b50&&at+22+bytes.u16_le(at+20)<=bytes.length()){
+return at;
+}
+at=at-1;
+}
+return null;
+}

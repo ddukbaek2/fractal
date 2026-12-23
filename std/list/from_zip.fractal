@@ -1,0 +1,66 @@
+Result<Map<string,u8[]>,string> from_zip(u8[] bytes){
+end=inner.zip_end(bytes);
+if(end==null){
+return Err("this is not zip");
+}
+count=bytes.u16_le(end+10);
+at=bytes.u32_le(end+16);
+if(end>=20&&bytes.u32_le(end-20)==0x07064b50){
+place=bytes.i64_le(end-12);
+if(place<0||place>end-76||bytes.u32_le(place)!=0x06064b50){
+return Err("the zip is damaged");
+}
+count=bytes.i64_le(place+32);
+at=bytes.i64_le(place+48);
+}
+files=Map();
+left=2147483647;
+for(i in 0..count){
+if(at<0||at>end-46||bytes.u32_le(at)!=0x02014b50){
+return Err("the zip is damaged");
+}
+stop=at+46+bytes.u16_le(at+28);
+last=stop+bytes.u16_le(at+30);
+if(last>end){
+return Err("the zip is damaged");
+}
+name=inner.any_text(bytes[at+46..stop]).replace("\\","/");
+size=bytes.u32_le(at+24);
+packed=bytes.u32_le(at+20);
+start=bytes.u32_le(at+42);
+nth=0;
+if(size==0xffffffff){
+size=inner.zip_large(bytes,stop,last,nth);
+nth=nth+1;
+}
+if(packed==0xffffffff){
+packed=inner.zip_large(bytes,stop,last,nth);
+nth=nth+1;
+}
+if(start==0xffffffff){
+start=inner.zip_large(bytes,stop,last,nth);
+}
+if(size==null||packed==null||start==null||size<0){
+return Err("the zip is damaged");
+}
+if(bits.and(bytes[at+8],1)!=0){
+return Err($"{name} in the zip is encrypted");
+}
+if(inner.leaves(name)){
+return Err($"{name} in the zip would leave the folder");
+}
+if(!name.ends("/")){
+match(inner.zip_member(bytes,start,packed,size,bytes.u16_le(at+10),bytes.u32_le(at+16),left)){
+Ok(made){
+files.put(name,made);
+left=left-made.length();
+}
+Err(wrong){
+return Err($"{name} in the zip {wrong}");
+}
+}
+}
+at=last+bytes.u16_le(at+32);
+}
+return Ok(files);
+}

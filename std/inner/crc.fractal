@@ -1,0 +1,17 @@
+int crc(u8[] bytes,int from,int to){
+crc=0xffffffff;
+at=from;
+if(to-from>4000){
+tables=inner.crc_tables();
+while(at+8<=to){
+x=bits.xor(bytes.i64_le(at),crc);
+crc=bits.xor(bits.xor(bits.xor(tables[1792+bits.and(x,255)],tables[1536+bits.and(bits.shift_right(x,8),255)]),bits.xor(tables[1280+bits.and(bits.shift_right(x,16),255)],tables[1024+bits.and(bits.shift_right(x,24),255)])),bits.xor(bits.xor(tables[768+bits.and(bits.shift_right(x,32),255)],tables[512+bits.and(bits.shift_right(x,40),255)]),bits.xor(tables[256+bits.and(bits.shift_right(x,48),255)],tables[bits.shift_right(x,56)])));
+at=at+8;
+}
+}
+while(at<to){
+crc=bits.xor(bits.shift_right(crc,8),inner.CRC32[bits.and(bits.xor(crc,bytes[at]),255)]);
+at=at+1;
+}
+return bits.xor(crc,0xffffffff);
+}

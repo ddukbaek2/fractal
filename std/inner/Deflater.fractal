@@ -1,0 +1,253 @@
+struct Deflater{
+u8[] source;
+u8[] made;
+int waiting;
+int count;
+int[] near;
+int[] sizes;
+void put(int value,int size){
+this.waiting=bits.or(this.waiting,bits.shift_left(value,this.count));
+this.count=this.count+size;
+while(this.count>=8){
+this.made.push(this.waiting);
+this.waiting=bits.shift_right(this.waiting,8);
+this.count=this.count-8;
+}
+}
+void align(){
+if(this.count>0){
+this.put(0,8-this.count);
+}
+}
+void run(){
+input=this.source;
+size=input.length();
+if(size==0){
+this.put(3,10);
+this.align();
+return;
+}
+this.near=inner.distance_codes();
+this.sizes=inner.size_codes();
+slots=64;
+while(slots<32768&&slots<size){
+slots=slots*2;
+}
+heads=inner.numbers(slots);
+chains=inner.numbers(slots);
+symbols=inner.numbers(0);
+begun=0;
+at=0;
+open=false;
+last=0;
+while(at<size){
+now=0;
+if(at+4<=size){
+slot=bits.and(bits.shift_right(input.u32_le(at)*2654435761,17),slots-1);
+before=heads[slot];
+heads[slot]=at+1;
+chains[bits.and(at,slots-1)]=before;
+had=bits.and(last,511);
+if(before>0&&had<16){
+tries=128;
+if(had>=8){
+tries=32;
+}
+now=inner.longest(input,chains,at,before-1,math.maximum(had,3),tries);
+}
+}
+if(last>0&&now==0){
+symbols.push(last);
+end=at+bits.and(last,511)-1;
+for(i in at+1..math.minimum(end,size-3)){
+slot=bits.and(bits.shift_right(input.u32_le(i)*2654435761,17),slots-1);
+chains[bits.and(i,slots-1)]=heads[slot];
+heads[slot]=i+1;
+}
+at=end;
+open=false;
+}else{
+if(open){
+symbols.push(input[at-1]);
+}
+open=true;
+at=at+1;
+}
+last=now;
+if(symbols.length()>=16384){
+end=at;
+if(open){
+end=at-1;
+}
+this.block(symbols,begun,end,false);
+begun=end;
+symbols=inner.numbers(0);
+}
+}
+if(open){
+symbols.push(input[at-1]);
+}
+this.block(symbols,begun,size,true);
+this.align();
+}
+void block(u32[] symbols,int from,int to,bool is_last){
+last=0;
+if(is_last){
+last=1;
+}
+short=this.sizes;
+far=this.near;
+letters=[0 for i in 0..286];
+distances=[0 for i in 0..30];
+letters[256]=1;
+extra=0;
+for(symbol in symbols){
+if(symbol<256){
+letters[symbol]=letters[symbol]+1;
+}else{
+code=short[bits.and(symbol,511)]+257;
+letters[code]=letters[code]+1;
+distance=bits.shift_right(symbol,9)-1;
+if(distance>=256){
+distance=256+bits.shift_right(distance,7);
+}
+code=far[distance];
+distances[code]=distances[code]+1;
+}
+}
+for(i in 0..29){
+extra=extra+letters[257+i]*inner.length_bits(i);
+}
+for(i in 0..30){
+extra=extra+distances[i]*inner.distance_bits(i);
+}
+first=inner.code_lengths(letters,15);
+second=inner.code_lengths(distances,15);
+fixed=inner.fixed_lengths();
+most=[i for i in 0..286 if i>255&&first[i]>0].maximum()+1;
+farthest=[i for i in 0..30 if second[i]>0].maximum()+1;
+all=first[0..most].concatenate(second[0..farthest]);
+packed=inner.packed_lengths(all);
+amounts=[0 for i in 0..19];
+for(x in packed){
+amounts[bits.and(x,31)]=amounts[bits.and(x,31)]+1;
+}
+third=inner.code_lengths(amounts,7);
+used=19;
+while(third[inner.LENGTH_ORDER[used-1]]==0){
+used=used-1;
+}
+cost=14+used*3+extra;
+plain=extra;
+for(i in 0..19){
+cost=cost+amounts[i]*third[i];
+}
+cost=cost+amounts[16]*2+amounts[17]*3+amounts[18]*7;
+for(i in 0..286){
+cost=cost+letters[i]*first[i];
+plain=plain+letters[i]*fixed[i];
+}
+for(i in 0..30){
+cost=cost+distances[i]*second[i];
+plain=plain+distances[i]*5;
+}
+raw=(to-from)*8+((to-from)/65535+1)*40;
+if(raw<=cost&&raw<=plain){
+this.stored(from,to,last);
+return;
+}
+this.put(last,1);
+if(plain<=cost){
+this.put(1,2);
+this.codes(symbols,inner.codes_of(fixed),inner.codes_of([5 for i in 0..30]));
+return;
+}
+this.put(2,2);
+this.put(most-257,5);
+this.put(farthest-1,5);
+this.put(used-4,4);
+for(i in 0..used){
+this.put(third[inner.LENGTH_ORDER[i]],3);
+}
+coded=inner.codes_of(third);
+for(x in packed){
+code=bits.and(x,31);
+this.put(bits.shift_right(coded[code],6),bits.and(coded[code],63));
+if(code==16){
+this.put(bits.shift_right(x,5),2);
+}else if(code==17){
+this.put(bits.shift_right(x,5),3);
+}else if(code==18){
+this.put(bits.shift_right(x,5),7);
+}
+}
+this.codes(symbols,inner.codes_of(first),inner.codes_of(second));
+}
+void stored(int from,int to,int last){
+at=from;
+while(true){
+size=math.minimum(to-at,65535);
+if(at+size==to){
+this.put(last,3);
+}else{
+this.put(0,3);
+}
+this.align();
+this.put(size,16);
+this.put(65535-size,16);
+for(byte in this.source[at..at+size]){
+this.made.push(byte);
+}
+at=at+size;
+if(at==to){
+return;
+}
+}
+}
+void codes(u32[] symbols,int[] letters,int[] distances){
+output=this.made;
+buffer=this.waiting;
+ready=this.count;
+close=this.near;
+both=[0,0,0];
+for(length in 3..259){
+code=this.sizes[length];
+entry=letters[257+code];
+used=bits.and(entry,63);
+both.push((bits.shift_right(entry,6)+bits.shift_left(length-inner.LENGTHS[code],used))*64+used+inner.length_bits(code));
+}
+more=[inner.distance_bits(i) for i in 0..30];
+starts=[x for x in inner.DISTANCES];
+for(symbol in symbols){
+if(symbol<256){
+entry=letters[symbol];
+buffer=bits.or(buffer,bits.shift_left(bits.shift_right(entry,6),bits.and(ready,63)));
+ready=ready+bits.and(entry,63);
+}else{
+entry=both[bits.and(symbol,511)];
+buffer=bits.or(buffer,bits.shift_left(bits.shift_right(entry,6),bits.and(ready,63)));
+ready=ready+bits.and(entry,63);
+distance=bits.shift_right(symbol,9);
+place=distance-1;
+if(place>=256){
+place=256+bits.shift_right(place,7);
+}
+code=close[place];
+entry=distances[code];
+buffer=bits.or(buffer,bits.shift_left(bits.shift_right(entry,6),bits.and(ready,63)));
+ready=ready+bits.and(entry,63);
+buffer=bits.or(buffer,bits.shift_left(distance-starts[code],bits.and(ready,63)));
+ready=ready+more[code];
+}
+while(ready>=8){
+output.push(buffer);
+buffer=bits.shift_right(buffer,8);
+ready=ready-8;
+}
+}
+this.waiting=buffer;
+this.count=ready;
+entry=letters[256];
+this.put(bits.shift_right(entry,6),bits.and(entry,63));
+}
+}

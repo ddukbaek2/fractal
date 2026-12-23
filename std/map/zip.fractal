@@ -1,0 +1,62 @@
+u8[] zip(Map<string,u8[]> files){
+now=date.now();
+day=(math.clamp(now.year,1980,2107)-1980)*512+now.month*32+now.day;
+moment=now.hour*2048+now.minute*32+now.second/2;
+made=[];
+listed=[];
+for(name in files){
+bytes=files.get(name);
+packed=inner.deflated(bytes,[]);
+method=8;
+if(packed.length()>=bytes.length()){
+packed=bytes;
+method=0;
+}
+head=[];
+for(part in [20,2048,method,moment,day]){
+inner.push_number(head,part,2);
+}
+for(part in [bytes.crc32(),packed.length(),bytes.length(),name.length()]){
+inner.push_number(head,part,4);
+}
+start=made.length();
+inner.push_number(made,0x04034b50,4);
+inner.push_all(made,head);
+inner.push_all(made,name.bytes());
+inner.push_all(made,packed);
+inner.push_number(listed,0x02014b50,4);
+inner.push_number(listed,20,2);
+inner.push_all(listed,head);
+inner.push_number(listed,0,10);
+inner.push_number(listed,start,4);
+inner.push_all(listed,name.bytes());
+}
+start=made.length();
+inner.push_all(made,listed);
+count=files.length();
+if(count>65534){
+at=made.length();
+inner.push_number(made,0x06064b50,4);
+inner.push_number(made,44,8);
+inner.push_number(made,45,2);
+inner.push_number(made,45,2);
+inner.push_number(made,0,8);
+inner.push_number(made,count,8);
+inner.push_number(made,count,8);
+inner.push_number(made,listed.length(),8);
+inner.push_number(made,start,8);
+inner.push_number(made,0x07064b50,4);
+inner.push_number(made,0,4);
+inner.push_number(made,at,8);
+inner.push_number(made,1,4);
+count=65535;
+}
+inner.push_number(made,0x06054b50,4);
+inner.push_number(made,0,4);
+inner.push_number(made,count,2);
+inner.push_number(made,count,2);
+inner.push_number(made,listed.length(),4);
+inner.push_number(made,start,4);
+inner.push_number(made,0,2);
+return made;
+}

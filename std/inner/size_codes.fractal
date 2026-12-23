@@ -1,0 +1,10 @@
+int[] size_codes(){
+all=[0,0,0];
+for(code in 0..28){
+while(all.length()<inner.LENGTHS[code+1]){
+all.push(code);
+}
+}
+all.push(28);
+return all;
+}
