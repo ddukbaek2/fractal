@@ -1,0 +1,6 @@
+struct Picture from foreign.CStruct{
+Ptr<u32>dots;
+i32 columns;
+i32 rows;
+bool fixed;
+}

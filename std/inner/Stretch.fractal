@@ -1,0 +1,88 @@
+struct Stretch{
+u32[]dots;
+int width;
+inner.Shares across;
+inner.Shares down;
+int[][]lines;
+int[]have;
+int[]source;
+int[]sums;
+u32[]row;
+int alone;
+int[]line(int place){
+for(i in 0..2){
+if(this.have[i]==place){
+return this.lines[i];
+}
+}
+this.have.reverse();
+this.lines.reverse();
+this.have[1]=place;
+made=this.lines[1];
+from=this.source;
+all=this.dots;
+starts=this.across.starts;
+places=this.across.places;
+weights=this.across.weights;
+start=place*this.width;
+gone=0;
+for(i in 0..from.length()){
+color=all[start+i];
+gone=bits.or(gone,color);
+from[i]=bits.or(bits.or(bits.shift_left(bits.and(color,0xFF0000),16),bits.shift_left(bits.and(color,0xFF00),8)),bits.and(color,255));
+}
+if(gone>=0x1000000){
+for(i in 0..from.length()){
+from[i]=inner.spread(all[start+i]);
+}
+}
+for(i in 0..made.length()){
+sum=0;
+for(j in starts[i]..starts[i+1]){
+sum=sum+from[places[j]]*weights[j];
+}
+made[i]=bits.and(bits.shift_right(sum,8),0xFF00FF00FF00FF);
+}
+return made;
+}
+void make(int at){
+from=this.down.starts[at];
+to=this.down.starts[at+1];
+all=this.line(this.down.places[from]);
+if(to==from+1){
+if(this.alone==this.down.places[from]){
+return;
+}
+this.alone=this.down.places[from];
+}else{
+this.alone=-1;
+sum=this.sums;
+for(i in 0..sum.length()){
+sum[i]=0;
+}
+for(j in from..to){
+more=this.line(this.down.places[j]);
+weight=this.down.weights[j];
+for(i in 0..sum.length()){
+sum[i]=sum[i]+more[i]*weight;
+}
+}
+for(i in 0..sum.length()){
+sum[i]=bits.and(bits.shift_right(sum[i],8),0xFF00FF00FF00FF);
+}
+all=sum;
+}
+made=this.row;
+gone=0;
+for(i in 0..made.length()){
+lanes=all[i];
+gone=bits.or(gone,lanes);
+made[i]=bits.or(bits.or(bits.and(bits.shift_right(lanes,16),0xFF0000),bits.and(bits.shift_right(lanes,8),0xFF00)),bits.and(lanes,255));
+}
+if(bits.shift_right(gone,48)>0){
+for(i in 0..made.length()){
+made[i]=inner.joined(all[i]);
+}
+}
+}
+}

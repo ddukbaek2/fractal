@@ -1,0 +1,21 @@
+inner.Shares share_out(int size,int wanted,int from,int to){
+made=inner.Shares(starts:[],places:[],weights:[]);
+for(i in from..to){
+made.starts.push(made.places.length());
+start=i*size;
+end=start+size;
+place=start/wanted;
+given=0;
+while(place*wanted<end){
+until=(math.minimum((place+1)*wanted,end)-start)*256/size;
+if(until>given){
+made.places.push(place);
+made.weights.push(until-given);
+given=until;
+}
+place=place+1;
+}
+}
+made.starts.push(made.places.length());
+return made;
+}

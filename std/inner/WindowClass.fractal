@@ -1,0 +1,14 @@
+struct WindowClass from foreign.CStruct{
+u32 size;
+u32 style;
+Ptr answers;
+i32 room;
+i32 more_room;
+i64 program;
+i64 icon;
+i64 pointer;
+i64 brush;
+i64 menu;
+Ptr<u16>name;
+i64 small_icon;
+}

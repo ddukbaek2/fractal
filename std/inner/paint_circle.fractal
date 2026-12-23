@@ -1,0 +1,24 @@
+void paint_circle(u32[]dots,int columns,int rows,float x,float y,float radius,int color){
+outer=radius+0.5;
+for(row in math.maximum(math.floor(y-outer),0)..math.minimum(math.ceiling(y+outer),rows)){
+down=row+0.5-y;
+rest=outer*outer-down*down;
+if(rest>0&&radius>0){
+half=math.square_root(rest);
+start=row*columns;
+from=math.maximum(math.floor(x-half),0);
+to=math.minimum(math.ceiling(x+half),columns);
+rest=(radius-0.5)*(radius-0.5)-down*down;
+if(radius>0.5&&rest>0&&from<to){
+half=math.square_root(rest);
+first=math.clamp(math.ceiling(x-half-0.5),from,to);
+last=math.clamp(math.floor(x+half-0.5)+1,first,to);
+inner.paint_rim(dots,start,from,first,x,down,outer,color);
+inner.paint_span(dots,start+first,start+last,color);
+inner.paint_rim(dots,start,last,to,x,down,outer,color);
+}else{
+inner.paint_rim(dots,start,from,to,x,down,outer,color);
+}
+}
+}
+}

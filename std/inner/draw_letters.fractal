@@ -1,0 +1,46 @@
+void draw_letters(inner.Face face,char[]letters){
+size=face.font.size;
+name="Segoe UI";
+if(face.font.name=="monospace"){
+name="Consolas";
+}else if(face.font.name!=null){
+name=face.font.name;
+}
+weight=400;
+if(face.font.bold){
+weight=700;
+}
+facts=[0 for i in 0..20];
+extent=[0,0];
+place=[0];
+pixels=math.floor(size);
+beside=pixels/2+2;
+raw{
+device=inner.Gdi32.CreateCompatibleDC(0);
+font=inner.Gdi32.CreateFontW(-pixels,0,0,0,weight,0,0,0,1,0,0,4,0,foreign.pointer(foreign.wide_string(name)));
+old_font=inner.Gdi32.SelectObject(device,font);
+inner.Gdi32.GetTextMetricsW(device,foreign.pointer(facts));
+face.height=facts[0];
+width=pixels*4+2*beside;
+height=facts[0]+2*beside;
+dots=[0 for i in 0..width*height];
+section=inner.Gdi32.CreateDIBSection(device,foreign.pointer(inner.dib_facts(width,height)),0,foreign.pointer(place),0,0);
+old_section=inner.Gdi32.SelectObject(device,section);
+inner.Gdi32.SetTextColor(device,0xFFFFFF);
+inner.Gdi32.SetBkMode(device,1);
+for(letter in letters){
+units=[letter].text().utf16();
+inner.Gdi32.GetTextExtentPoint32W(device,foreign.pointer(units),units.length(),foreign.pointer(extent));
+inner.Gdi32.PatBlt(device,0,0,width,height,0x42);
+inner.Gdi32.TextOutW(device,beside,beside,foreign.pointer(units),units.length());
+inner.Gdi32.GdiFlush();
+inner.Kernel32.RtlMoveMemory(foreign.pointer(dots),place[0],width*height*4);
+face.glyphs.put(letter,inner.cut_glyph(dots,width,height,beside,extent[0]));
+}
+inner.Gdi32.SelectObject(device,old_section);
+inner.Gdi32.DeleteObject(section);
+inner.Gdi32.SelectObject(device,old_font);
+inner.Gdi32.DeleteObject(font);
+inner.Gdi32.DeleteDC(device);
+}
+}

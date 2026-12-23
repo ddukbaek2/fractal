@@ -1,0 +1,20 @@
+void paint_row(u32[]dots,int at,u32[]row,int from,int count){
+gone=0;
+for(i in 0..count){
+gone=bits.or(gone,row[from+i]);
+}
+if(gone<0x1000000){
+for(i in 0..count){
+dots[at+i]=row[from+i];
+}
+return;
+}
+for(i in 0..count){
+color=row[from+i];
+if(color<0x1000000){
+dots[at+i]=color;
+}else if(color<0xFF000000){
+dots[at+i]=inner.over(dots[at+i],color,255);
+}
+}
+}

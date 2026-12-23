@@ -1,0 +1,19 @@
+string paste_text(int window){
+raw{
+if(!inner.has_clipboard(window)){
+return null;
+}
+text=null;
+memory=inner.User32.GetClipboardData(13);
+if(memory!=0){
+place=inner.Kernel32.GlobalLock(memory);
+text=place.text();
+inner.Kernel32.GlobalUnlock(memory);
+}
+inner.User32.CloseClipboard();
+if(text==null){
+return null;
+}
+return text.replace("\r\n","\n");
+}
+}

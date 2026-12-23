@@ -1,0 +1,8 @@
+struct Glyph{
+int advance;
+int left;
+int top;
+int width;
+int height;
+u8[]cover;
+}

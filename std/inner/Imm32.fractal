@@ -1,0 +1,7 @@
+struct Imm32 from foreign.Library{
+string FILE="imm32";
+i64 ImmGetContext(i64 window);
+i32 ImmReleaseContext(i64 window,i64 input);
+i32 ImmSetCompositionWindow(i64 input,Ptr<i32>place);
+i32 ImmSetCompositionFontW(i64 input,Ptr<u8>font);
+}

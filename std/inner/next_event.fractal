@@ -1,0 +1,63 @@
+Event next_event(Window window){
+stage=window.stage;
+if(stage.handle==0){
+return Event.Close;
+}
+raw{
+picture=inner.Picture(dots:foreign.pointer(window.pixels),columns:stage.columns,rows:stage.rows,fixed:window.fixed==true);
+if(window.title!=stage.title){
+stage.title=window.title;
+inner.User32.SetWindowTextW(stage.handle,foreign.pointer(foreign.wide_string(stage.title)));
+}
+if(stage.drawn){
+stage.drawn=false;
+if(!stage.seen){
+stage.seen=true;
+inner.User32.ShowWindow(stage.handle,5);
+}
+device=inner.User32.GetDC(stage.handle);
+inner.show_picture(stage.handle,device,picture);
+inner.User32.ReleaseDC(stage.handle,device);
+}
+while(true){
+now=inner.clock();
+ready=stage.asked&&now>=stage.due;
+if((!ready||stage.since<32)&&inner.User32.PeekMessageW(foreign.pointer(stage.message),0,0,0,1)!=0){
+stage.since=stage.since+1;
+event=inner.understood(stage);
+inner.User32.SetWindowLongPtrW(stage.handle,-21,foreign.pointer(picture));
+inner.User32.TranslateMessage(foreign.pointer(stage.message));
+inner.User32.DispatchMessageW(foreign.pointer(stage.message));
+inner.User32.SetWindowLongPtrW(stage.handle,-21,null);
+if(event!=null){
+stage.asked=true;
+return event;
+}
+if(inner.fit_window(window)){
+if(window.fixed!=true){
+return Event.Resize;
+}
+picture=inner.Picture(dots:foreign.pointer(window.pixels),columns:stage.columns,rows:stage.rows,fixed:true);
+}
+}else if(ready){
+stage.since=0;
+stage.drawn=true;
+if(window.frames!=null&&window.frames>0){
+step=1000000000/window.frames;
+stage.due=math.maximum(stage.due+step,now-step);
+}else{
+stage.due=now+16000000;
+stage.asked=false;
+}
+return Event.Frame;
+}else{
+count=0;
+if(stage.asked){
+count=1;
+inner.Kernel32.SetWaitableTimer(stage.timer,foreign.pointer([(now-stage.due)/100]),0,null,null,0);
+}
+inner.User32.MsgWaitForMultipleObjectsEx(count,foreign.pointer([stage.timer]),0xFFFFFFFF,0x4FF,4);
+}
+}
+}
+}

@@ -1,0 +1,23 @@
+struct Stage{
+int handle;
+int timer;
+float scale;
+int columns;
+int rows;
+int left;
+int top;
+int wide;
+int high;
+string title;
+Set<Key>down;
+bool seen;
+bool drawn;
+bool asked;
+int since;
+int due;
+int half;
+int turned;
+int mouse;
+i32[]input;
+inner.Message message;
+}

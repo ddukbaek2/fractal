@@ -1,0 +1,39 @@
+void paint_line(u32[]dots,int columns,int rows,float x,float y,float to_x,float to_y,float width,int color){
+across=to_x-x;
+down=to_y-y;
+if(across==0||down==0){
+whole=inner.edge(width);
+left=inner.edge(math.minimum(x,to_x)-whole/2.0);
+top=inner.edge(math.minimum(y,to_y)-whole/2.0);
+inner.paint_box(dots,columns,rows,left,top,left+inner.edge(math.absolute(across))+whole,top+inner.edge(math.absolute(down))+whole,color);
+return;
+}
+length=math.square_root(across*across+down*down);
+across=across/length;
+down=down/length;
+half=width/2+0.5;
+for(row in math.maximum(math.floor(math.minimum(y,to_y)-half),0)..math.minimum(math.ceiling(math.maximum(y,to_y)+half),rows)){
+below=row+0.5-y;
+middle=x+below*across/down;
+reach=half/math.absolute(down);
+from=math.maximum(math.floor(math.maximum(middle-reach,math.minimum(x,to_x)-half)),0);
+to=math.minimum(math.ceiling(math.minimum(middle+reach,math.maximum(x,to_x)+half)),columns);
+for(column in from..to){
+beside=column+0.5-x;
+along=beside*across+below*down;
+away=0.0;
+if(along<0){
+away=math.square_root(beside*beside+below*below);
+}else if(along>length){
+away=math.square_root((column+0.5-to_x)*(column+0.5-to_x)+(row+0.5-to_y)*(row+0.5-to_y));
+}else{
+away=math.absolute(beside*down-below*across);
+}
+part=half-away;
+if(part>0){
+i=row*columns+column;
+dots[i]=inner.over(dots[i],color,math.floor(math.minimum(part,1.0)*255));
+}
+}
+}
+}

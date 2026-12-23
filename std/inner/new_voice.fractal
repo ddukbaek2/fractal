@@ -1,0 +1,15 @@
+inner.Voice new_voice(Sound sound){
+handle=[0];
+size=sound.samples.length();
+raw{
+if(sound.voices.length()>=16||inner.Winmm.waveOutOpen(foreign.pointer(handle),0xFFFFFFFF,foreign.pointer(sound.kind),0,0,0)!=0){
+return null;
+}
+place=inner.Kernel32.GlobalLock(inner.Kernel32.GlobalAlloc(0,48+size));
+samples=inner.Ntdll.memmove(place.offset(24),foreign.pointer(sound.samples),size);
+header=inner.Ntdll.memmove(place,foreign.pointer(inner.WaveHeader(samples:samples,size:size)),48);
+inner.Winmm.waveOutPrepareHeader(handle[0],header,48);
+place.offset(12).store(3);
+return inner.Voice(handle:handle[0],header:header);
+}
+}

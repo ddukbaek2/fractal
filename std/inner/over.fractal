@@ -1,0 +1,23 @@
+int over(int under,int color,int part){
+solid=((255-bits.and(bits.shift_right(color,24),255))*part+127)/255;
+gone=bits.shift_right(under,24);
+if(gone==0){
+weight=solid+bits.shift_right(solid,7);
+rest=256-weight;
+sides=bits.and(under,0xFF00FF)*rest+bits.and(color,0xFF00FF)*weight;
+middle=bits.and(under,0xFF00)*rest+bits.and(color,0xFF00)*weight;
+return bits.or(bits.and(bits.shift_right(sides,8),0xFF00FF),bits.and(bits.shift_right(middle,8),0xFF00));
+}
+below=((255-gone)*(255-solid)+127)/255;
+all=solid+below;
+if(all==0){
+return under;
+}
+made=255-all;
+for(i in 0..3){
+shift=16-i*8;
+value=(bits.and(bits.shift_right(color,shift),255)*solid+bits.and(bits.shift_right(under,shift),255)*below)/all;
+made=made*256+value;
+}
+return made;
+}

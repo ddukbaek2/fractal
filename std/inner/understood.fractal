@@ -1,0 +1,85 @@
+Event understood(inner.Stage stage){
+message=stage.message;
+if(message.window!=stage.handle){
+return null;
+}
+kind=message.kind;
+first=message.first;
+x=bits.and(message.second,65535);
+y=bits.and(bits.shift_right(message.second,16),65535);
+if(x>=32768){
+x=x-65536;
+}
+if(y>=32768){
+y=y-65536;
+}
+across=math.floor((x-stage.left)/stage.scale);
+down=math.floor((y-stage.top)/stage.scale);
+if(kind==0x100||kind==0x104){
+if(first==229){
+return null;
+}
+key=inner.key_of(first);
+stage.down.add(key);
+return Event.KeyDown(key);
+}
+if(kind==0x101||kind==0x105){
+key=inner.key_of(first);
+stage.down.remove(key);
+return Event.KeyUp(key);
+}
+if(kind==0x102){
+if(first>=0xD800&&first<0xDC00){
+stage.half=first;
+return null;
+}
+if(first>=0xDC00&&first<0xE000){
+first=0x10000+(stage.half-0xD800)*1024+first-0xDC00;
+}
+if(first<32||first==127){
+return null;
+}
+return Event.Text($"{char.from_code(first)}");
+}
+if(kind==0x200){
+if(message.second==stage.mouse){
+return null;
+}
+stage.mouse=message.second;
+return Event.MouseMove(across,down);
+}
+if(kind>=0x201&&kind<=0x208){
+key=[Key.MouseLeft,Key.MouseRight,Key.MouseMiddle][(kind-0x201)/3];
+raw{
+if((kind-0x201)%3==1){
+stage.down.remove(key);
+inner.User32.ReleaseCapture();
+return Event.MouseUp(key,across,down);
+}
+stage.down.add(key);
+inner.User32.SetCapture(stage.handle);
+return Event.MouseDown(key,across,down);
+}
+}
+if(kind==0x20A){
+turn=bits.and(bits.shift_right(first,16),65535);
+if(turn>=32768){
+turn=turn-65536;
+}
+stage.turned=stage.turned-turn*3;
+lines=stage.turned/120;
+stage.turned=stage.turned-lines*120;
+if(lines==0){
+return null;
+}
+return Event.Wheel(lines);
+}
+if(kind==0x8002){
+stage.down=Set();
+return null;
+}
+if(kind==0x8001){
+return Event.Close;
+}
+return null;
+}

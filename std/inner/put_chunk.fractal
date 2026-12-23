@@ -1,0 +1,11 @@
+void put_chunk(u8[]bytes,string name,u8[]content){
+inner.put_u32(bytes,content.length());
+start=bytes.length();
+for(byte in name.bytes()){
+bytes.push(byte);
+}
+for(byte in content){
+bytes.push(byte);
+}
+inner.put_u32(bytes,bytes[start..].crc32());
+}

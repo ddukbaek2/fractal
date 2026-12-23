@@ -1,0 +1,51 @@
+Image bmp_image(u8[]bytes){
+if(bytes.length()<54){
+return null;
+}
+start=bytes.u32_le(10);
+head=bytes.u32_le(14);
+width=bytes.i32_le(18);
+height=bytes.i32_le(22);
+depth=bytes.u16_le(28);
+packed=bytes.u32_le(30);
+turned=height>0;
+height=math.absolute(height);
+long=(width*depth+31)/32*4;
+if(head<40||width<1||height<1||width>65535||height>65535||![1,4,8,24,32].contains(depth)||start+long*height>bytes.length()){
+return null;
+}
+seen=false;
+if(packed==3&&depth==32&&bytes.length()>=70&&bytes.u32_le(54)==0xFF0000&&bytes.u32_le(58)==0xFF00&&bytes.u32_le(62)==0xFF){
+seen=head>=56&&bytes.u32_le(66)==0xFF000000;
+}else if(packed!=0){
+return null;
+}
+made=image.empty(width,height);
+for(row in 0..height){
+at=start+row*long;
+to=row*width;
+if(turned){
+to=(height-1-row)*width;
+}
+for(i in 0..width){
+if(depth==32){
+made.pixels[to+i]=bytes.u32_le(at+i*4);
+if(seen){
+made.pixels[to+i]=bits.xor(made.pixels[to+i],0xFF000000);
+}else{
+made.pixels[to+i]=bits.and(made.pixels[to+i],0xFFFFFF);
+}
+}else if(depth==24){
+made.pixels[to+i]=bytes[at+i*3]+bytes[at+i*3+1]*256+bytes[at+i*3+2]*65536;
+}else{
+value=bits.and(bits.shift_right(bytes[at+i*depth/8],8-depth-i*depth%8),bits.shift_left(1,depth)-1);
+place=14+head+value*4;
+if(place+4>start){
+return null;
+}
+made.pixels[to+i]=bits.and(bytes.u32_le(place),0xFFFFFF);
+}
+}
+}
+return made;
+}

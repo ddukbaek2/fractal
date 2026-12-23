@@ -1,0 +1,46 @@
+struct Window from Image{
+string title;
+int frames;
+bool fixed;
+inner.Stage stage;
+float factor(){
+return this.stage.scale;
+}
+int columns(){
+return this.stage.columns;
+}
+int rows(){
+return this.stage.rows;
+}
+Result<Window,IoError>open(){
+if(process.platform()!=Platform.Windows){
+return Err(IoError.Other("windows work only on Windows so far"));
+}
+if(!inner.open_window(this)){
+return Err(IoError.Other("the system gave no window"));
+}
+return Ok(this);
+}
+Event next(){
+return inner.next_event(this);
+}
+bool is_down(Key key){
+return this.stage.down.contains(key);
+}
+void caret(float x,float y,Font font,int color){
+base.caret(x,y,font,color);
+inner.place_input(this,x,y,font);
+}
+Result<bool,IoError>copy(string text){
+if(!inner.copy_text(this.stage.handle,text)){
+return Err(IoError.Other("another program keeps the clipboard"));
+}
+return Ok(true);
+}
+string paste(){
+return inner.paste_text(this.stage.handle);
+}
+void close(){
+inner.close_window(this);
+}
+}

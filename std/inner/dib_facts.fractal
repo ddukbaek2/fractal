@@ -1,0 +1,3 @@
+i32[]dib_facts(int width,int height){
+return[40,width,-height,0x200001,0,0,0,0,0,0];
+}

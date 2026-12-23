@@ -1,0 +1,25 @@
+bool open_window(Window window){
+style=0xCF0000;
+raw{
+inner.User32.SetProcessDpiAwarenessContext(-4);
+name=foreign.wide_string("Fractal");
+program=inner.Kernel32.GetModuleHandleW(null);
+kind=inner.WindowClass(size:80,style:3,answers:foreign.pointer(inner.window_message),program:program,pointer:inner.User32.LoadCursorW(0,32512),name:foreign.pointer(name));
+inner.User32.RegisterClassExW(foreign.pointer(kind));
+handle=inner.User32.CreateWindowExW(0,foreign.pointer(name),foreign.pointer(foreign.wide_string(window.title)),style,-0x80000000,-0x80000000,100,100,0,0,program,null);
+if(handle==0){
+return false;
+}
+dpi=inner.User32.GetDpiForWindow(handle);
+box=[0,0,(window.width*dpi+48)/96,(window.height*dpi+48)/96];
+inner.User32.AdjustWindowRectExForDpi(foreign.pointer(box),style,0,0,dpi);
+inner.User32.SetWindowPos(handle,0,0,0,box[2]-box[0],box[3]-box[1],0x16);
+timer=inner.Kernel32.CreateWaitableTimerExW(null,null,2,0x1F0003);
+if(timer==0){
+timer=inner.Kernel32.CreateWaitableTimerExW(null,null,0,0x1F0003);
+}
+window.stage=inner.Stage(handle:handle,timer:timer,scale:1.0,columns:0,rows:0,left:0,top:0,wide:0,high:0,title:window.title,down:Set(),seen:false,drawn:false,asked:true,since:0,due:0,half:0,turned:0,mouse:-1,input:[],message:inner.Message());
+}
+inner.fit_window(window);
+return true;
+}

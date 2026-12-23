@@ -1,0 +1,4 @@
+struct Voice{
+int handle;
+Ptr<inner.WaveHeader>header;
+}

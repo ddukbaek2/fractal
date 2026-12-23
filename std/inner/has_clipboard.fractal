@@ -1,0 +1,11 @@
+bool has_clipboard(int window){
+raw{
+for(i in 0..50){
+if(inner.User32.OpenClipboard(window)!=0){
+return true;
+}
+time.sleep(time.milliseconds(10));
+}
+return false;
+}
+}

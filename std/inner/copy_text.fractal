@@ -1,0 +1,22 @@
+bool copy_text(int window,string text){
+units=foreign.wide_string(text.replace("\r\n","\n").replace("\n","\r\n"));
+size=units.length()*2;
+raw{
+memory=inner.Kernel32.GlobalAlloc(2,size);
+place=inner.Kernel32.GlobalLock(memory);
+for(i in 0..units.length()){
+place.offset(i).store(units[i]);
+}
+inner.Kernel32.GlobalUnlock(memory);
+if(inner.has_clipboard(window)){
+inner.User32.EmptyClipboard();
+done=inner.User32.SetClipboardData(13,memory)!=0;
+inner.User32.CloseClipboard();
+if(done){
+return true;
+}
+}
+inner.Kernel32.GlobalFree(memory);
+return false;
+}
+}

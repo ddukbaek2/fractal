@@ -1,0 +1,38 @@
+i64 window_message(i64 window,u32 kind,i64 first,Ptr<i32>second){
+raw{
+match(kind){
+0x10{
+inner.User32.PostMessageW(window,0x8001,0,0);
+return 0;
+}
+8{
+inner.User32.PostMessageW(window,0x8002,0,0);
+return 0;
+}
+0x14{
+return 1;
+}
+15{
+picture=inner.User32.GetWindowLongPtrW(window,-21);
+if(picture!=null){
+facts=[0 for i in 0..18];
+inner.show_picture(window,inner.User32.BeginPaint(window,foreign.pointer(facts)),picture.load());
+inner.User32.EndPaint(window,foreign.pointer(facts));
+return 0;
+}
+}
+0x2E0{
+box=second.list(4);
+inner.User32.SetWindowPos(window,0,box[0],box[1],box[2]-box[0],box[3]-box[1],0x14);
+return 0;
+}
+0x112{
+if(bits.and(first,0xFFF0)==0xF100&&second==null){
+return 0;
+}
+}
+_{}
+}
+return inner.User32.DefWindowProcW(window,kind,first,second);
+}
+}

@@ -1,0 +1,10 @@
+void close_window(Window window){
+stage=window.stage;
+if(stage!=null&&stage.handle!=0){
+raw{
+inner.User32.DestroyWindow(stage.handle);
+inner.Kernel32.CloseHandle(stage.timer);
+}
+stage.handle=0;
+}
+}

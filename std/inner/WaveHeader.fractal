@@ -1,0 +1,10 @@
+struct WaveHeader from foreign.CStruct{
+Ptr samples;
+u32 size;
+u32 recorded;
+i64 mine;
+u32 how;
+u32 times;
+i64 next;
+i64 more;
+}

@@ -1,0 +1,10 @@
+struct Message from foreign.CStruct{
+i64 window;
+u32 kind;
+i64 first;
+i64 second;
+u32 time;
+i32 x;
+i32 y;
+u32 more;
+}

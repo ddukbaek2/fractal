@@ -1,0 +1,78 @@
+struct Image{
+int width;
+int height;
+u32[]pixels;
+inner.Letters letters;
+float factor(){
+return 1.0;
+}
+int columns(){
+return this.width;
+}
+int rows(){
+return this.height;
+}
+void fill(int color){
+dots=this.pixels;
+for(i in 0..dots.length()){
+dots[i]=color;
+}
+}
+void rectangle(float x,float y,float width,float height,int color){
+factor=this.factor();
+inner.paint_box(this.pixels,this.columns(),this.rows(),inner.edge(x*factor),inner.edge(y*factor),inner.edge((x+width)*factor),inner.edge((y+height)*factor),color);
+}
+void circle(float x,float y,float radius,int color){
+factor=this.factor();
+inner.paint_circle(this.pixels,this.columns(),this.rows(),x*factor,y*factor,radius*factor,color);
+}
+void line(float x,float y,float to_x,float to_y,float width,int color){
+factor=this.factor();
+inner.paint_line(this.pixels,this.columns(),this.rows(),(x+0.5)*factor,(y+0.5)*factor,(to_x+0.5)*factor,(to_y+0.5)*factor,math.maximum(width*factor,1.0),color);
+}
+void image(Image other,float x,float y,float width,float height){
+factor=this.factor();
+inner.paint_image(this.pixels,this.columns(),this.rows(),other,inner.edge(x*factor),inner.edge(y*factor),inner.edge((x+width)*factor),inner.edge((y+height)*factor));
+}
+void text(string text,float x,float y,Font font,int color){
+factor=this.factor();
+face=this.face(font);
+top=inner.edge(y*factor);
+for(line in text.split("\n")){
+face.paint(this.pixels,this.columns(),this.rows(),line,inner.edge(x*factor),top,color);
+top=top+face.height;
+}
+}
+void caret(float x,float y,Font font,int color){
+this.rectangle(x,y,1,this.text_height(font),color);
+}
+int text_width(string text,Font font){
+face=this.face(font);
+most=0;
+for(line in text.split("\n")){
+most=math.maximum(most,face.width(line));
+}
+return math.ceiling(most/this.factor());
+}
+int text_height(Font font){
+return math.ceiling(this.face(font).height/this.factor());
+}
+inner.Face face(Font font){
+if(this.letters==null){
+this.letters=inner.Letters(faces:Map());
+}
+return this.letters.face(font,this.factor());
+}
+Image part(int x,int y,int width,int height){
+made=image.empty(width,height);
+for(row in math.maximum(0,-y)..math.minimum(height,this.rows()-y)){
+for(column in math.maximum(0,-x)..math.minimum(width,this.columns()-x)){
+made.pixels[row*width+column]=this.pixels[(row+y)*this.columns()+column+x];
+}
+}
+return made;
+}
+Result<bool,IoError>write(string path){
+return file.write_bytes(path,inner.png_bytes(this.pixels,this.columns(),this.rows()));
+}
+}

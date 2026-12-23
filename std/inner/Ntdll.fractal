@@ -1,0 +1,4 @@
+struct Ntdll from foreign.Library{
+string FILE="ntdll";
+Ptr memmove(Ptr to,Ptr from,u64 size);
+}

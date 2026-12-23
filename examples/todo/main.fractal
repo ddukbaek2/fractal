@@ -1,0 +1,11 @@
+int main(){
+match(show("todo.json")){
+Ok(_){
+return 0;
+}
+Err(error){
+io.print_error($"{error}");
+return 1;
+}
+}
+}

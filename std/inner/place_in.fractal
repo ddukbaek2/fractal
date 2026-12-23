@@ -1,0 +1,10 @@
+int[]place_in(int width,int height,int wide,int high){
+across=wide;
+down=high;
+if(width*high>height*wide){
+down=math.maximum((height*wide+width/2)/width,1);
+}else{
+across=math.maximum((width*high+height/2)/height,1);
+}
+return[(wide-across)/2,(high-down)/2,across,down];
+}

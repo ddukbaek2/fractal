@@ -1,0 +1,3 @@
+enum Event{
+Frame,KeyDown(Key key),KeyUp(Key key),Text(string text),MouseDown(Key button,int x,int y),MouseUp(Key button,int x,int y),MouseMove(int x,int y),Wheel(int lines),Resize,Close
+}

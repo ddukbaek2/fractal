@@ -1,0 +1,31 @@
+bool fit_window(Window window){
+stage=window.stage;
+box=[0,0,0,0];
+dpi=96;
+raw{
+inner.User32.GetClientRect(stage.handle,foreign.pointer(box));
+dpi=inner.User32.GetDpiForWindow(stage.handle);
+}
+if(box[2]<1||box[3]<1||(box[2]==stage.wide&&box[3]==stage.high&&(window.fixed==true||stage.scale==dpi/96.0))){
+return false;
+}
+stage.wide=box[2];
+stage.high=box[3];
+if(window.fixed==true){
+place=inner.place_in(window.width,window.height,box[2],box[3]);
+stage.left=place[0];
+stage.top=place[1];
+stage.columns=place[2];
+stage.rows=place[3];
+stage.scale=place[2]/(window.width*1.0);
+}else{
+stage.columns=box[2];
+stage.rows=box[3];
+stage.scale=dpi/96.0;
+window.width=math.ceiling(box[2]/stage.scale);
+window.height=math.ceiling(box[3]/stage.scale);
+}
+window.pixels=[0 for i in 0..stage.columns*stage.rows];
+stage.asked=true;
+return true;
+}

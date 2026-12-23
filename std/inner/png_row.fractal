@@ -1,0 +1,59 @@
+bool png_row(u8[]bytes,int start,int count,int kind,int depth,int[]palette,u8[]clear,u32[]dots,int to,int step){
+if(depth==8&&kind==6){
+for(i in 0..count){
+at=start+i*4;
+dots[to+i*step]=(255-bytes[at+3])*0x1000000+bytes[at]*65536+bytes[at+1]*256+bytes[at+2];
+}
+return true;
+}
+if(depth==8&&kind==2&&clear.length()<6){
+for(i in 0..count){
+at=start+i*3;
+dots[to+i*step]=bytes[at]*65536+bytes[at+1]*256+bytes[at+2];
+}
+return true;
+}
+if(kind==3){
+for(i in 0..count){
+value=bits.and(bits.shift_right(bytes[start+i*depth/8],8-depth-i*depth%8),bits.shift_left(1,depth)-1);
+if(value>=palette.length()){
+return false;
+}
+color=palette[value];
+if(value<clear.length()){
+color=color+(255-clear[value])*0x1000000;
+}
+dots[to+i*step]=color;
+}
+return true;
+}
+samples=[1,0,3,0,2,0,4][kind];
+most=bits.shift_left(1,depth)-1;
+for(i in 0..count){
+values=[];
+for(j in i*samples..(i+1)*samples){
+if(depth==16){
+values.push(bytes.u16_be(start+j*2));
+}else{
+values.push(bits.and(bits.shift_right(bytes[start+j*depth/8],8-depth-j*depth%8),most));
+}
+}
+gone=0;
+if(kind>=4){
+gone=255-values[samples-1]*255/most;
+}else if(clear.length()>=samples*2){
+same=true;
+for(j in 0..samples){
+same=same&&clear.u16_be(j*2)==values[j];
+}
+if(same){
+gone=255;
+}
+}
+if(samples<3){
+values=[values[0],values[0],values[0]];
+}
+dots[to+i*step]=((gone*256+values[0]*255/most)*256+values[1]*255/most)*256+values[2]*255/most;
+}
+return true;
+}

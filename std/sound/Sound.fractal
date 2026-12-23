@@ -1,0 +1,37 @@
+struct Sound{
+u8[]kind;
+u8[]samples;
+inner.Voice[]voices;
+void play(){
+this.start(2,0);
+}
+void repeat(){
+this.start(14,0xFFFFFFFF);
+}
+void stop(){
+raw{
+for(voice in this.voices){
+inner.Winmm.waveOutReset(voice.handle);
+}
+}
+}
+void start(int how,int times){
+raw{
+for(voice in this.voices){
+header=voice.header.load();
+if(bits.and(header.how,1)==1){
+header.how=how;
+header.times=times;
+voice.header.store(header);
+inner.Winmm.waveOutWrite(voice.handle,voice.header,48);
+return;
+}
+}
+voice=inner.new_voice(this);
+if(voice!=null){
+this.voices.push(voice);
+this.start(how,times);
+}
+}
+}
+}

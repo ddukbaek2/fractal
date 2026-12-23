@@ -1,0 +1,71 @@
+struct Todo{
+int ROW=32;
+int START=60;
+string typed;
+Entry[]entries;
+int top;
+void press(Key key){
+if(key==Key.Enter&&this.typed.trim()!=""){
+this.entries.push(Entry(text:this.typed.trim(),done:false));
+this.typed="";
+}else if(key==Key.Backspace&&this.typed!=""){
+letters=this.typed.chars();
+letters.pop();
+this.typed=letters.text();
+}
+}
+void click(int x,int y,int width){
+row=(y-Todo.START)/Todo.ROW+this.top;
+if(y<Todo.START||row>=this.entries.length()){
+return;
+}
+if(x>width-44){
+entry=this.entries.remove(row);
+destroy(entry);
+this.scroll(0);
+}else{
+this.entries[row].done=!this.entries[row].done;
+}
+}
+void scroll(int lines){
+this.top=math.clamp(this.top+lines,0,math.maximum(this.entries.length()-1,0));
+}
+void draw(Image screen){
+font=Font(size:16);
+screen.fill(0xF4F5F7);
+screen.rectangle(12,12,screen.width-24,36,0x3B82F6);
+screen.rectangle(13,13,screen.width-26,34,0xFFFFFF);
+if(this.typed==""){
+screen.text("What is to do? Press Enter",22,20,font,0x9CA3AF);
+}
+screen.text(this.typed,22,20,font,0x111827);
+screen.caret(22+screen.text_width(this.typed,font),20,font,0x111827);
+for(i in this.top..this.entries.length()){
+entry=this.entries[i];
+y=Todo.START+(i-this.top)*Todo.ROW;
+screen.rectangle(12,y,screen.width-24,Todo.ROW-2,0xFFFFFF);
+screen.circle(30,y+15,8,0x3B82F6);
+color=0x111827;
+if(entry.done){
+color=0x9CA3AF;
+}else{
+screen.circle(30,y+15,6,0xFFFFFF);
+}
+screen.text(entry.text,48,y+4,font,color);
+if(entry.done){
+screen.line(48,y+15,48+screen.text_width(entry.text,font),y+15,1,color);
+}
+screen.text("×",screen.width-34,y+4,font,0xEF4444);
+}
+}
+}
+test{
+todo=Todo(typed:" milkk",entries:[],top:0);
+todo.press(Key.Backspace);
+todo.press(Key.Enter);
+todo.press(Key.Enter);
+todo.click(100,70,420);
+first=todo.entries.json();
+todo.click(410,70,420);
+first=="[{\"text\":\"milk\",\"done\":true}]"&&todo.entries.length()==0&&todo.typed=="";
+}

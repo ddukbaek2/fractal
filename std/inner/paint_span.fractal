@@ -1,0 +1,27 @@
+void paint_span(u32[]dots,int from,int to,int color){
+solid=255-bits.and(bits.shift_right(color,24),255);
+if(solid==255){
+for(i in from..to){
+dots[i]=color;
+}
+return;
+}
+gone=0;
+for(i in from..to){
+gone=bits.or(gone,dots[i]);
+}
+if(gone>=0x1000000){
+for(i in from..to){
+dots[i]=inner.over(dots[i],color,255);
+}
+return;
+}
+weight=solid+bits.shift_right(solid,7);
+rest=256-weight;
+sides=bits.and(color,0xFF00FF)*weight;
+middle=bits.and(color,0xFF00)*weight;
+for(i in from..to){
+under=dots[i];
+dots[i]=bits.or(bits.and(bits.shift_right(bits.and(under,0xFF00FF)*rest+sides,8),0xFF00FF),bits.and(bits.shift_right(bits.and(under,0xFF00)*rest+middle,8),0xFF00));
+}
+}

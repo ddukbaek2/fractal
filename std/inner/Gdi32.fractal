@@ -1,0 +1,18 @@
+struct Gdi32 from foreign.Library{
+string FILE="gdi32";
+i64 CreateCompatibleDC(i64 device);
+i32 DeleteDC(i64 device);
+i64 CreateFontW(i32 height,i32 width,i32 angle,i32 turn,i32 weight,u32 slanted,u32 underlined,u32 struck,u32 letters,u32 output,u32 clip,u32 quality,u32 family,Ptr<u16>name);
+i64 CreateDIBSection(i64 device,Ptr<i32>facts,u32 usage,Ptr<i64>dots,i64 section,u32 offset);
+i64 SelectObject(i64 device,i64 what);
+i32 DeleteObject(i64 what);
+u32 SetTextColor(i64 device,u32 color);
+i32 SetBkMode(i64 device,i32 mode);
+i32 GetTextExtentPoint32W(i64 device,Ptr<u16>text,i32 count,Ptr<i32>size);
+i32 GetTextMetricsW(i64 device,Ptr<i32>facts);
+i32 TextOutW(i64 device,i32 x,i32 y,Ptr<u16>text,i32 count);
+i32 PatBlt(i64 device,i32 x,i32 y,i32 width,i32 height,u32 how);
+i32 GdiFlush();
+i32 SetStretchBltMode(i64 device,i32 mode);
+i32 StretchDIBits(i64 device,i32 x,i32 y,i32 width,i32 height,i32 from_x,i32 from_y,i32 from_width,i32 from_height,Ptr dots,Ptr<i32>facts,u32 usage,u32 how);
+}

@@ -1,0 +1,5 @@
+struct Shares{
+int[]starts;
+int[]places;
+int[]weights;
+}

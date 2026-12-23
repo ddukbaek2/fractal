@@ -1,0 +1,83 @@
+Image png_image(u8[]bytes){
+packed=[];
+palette=[];
+clear=[];
+width=0;
+height=0;
+depth=0;
+kind=0;
+woven=0;
+at=8;
+while(at+12<=bytes.length()){
+length=bytes.u32_be(at);
+name=bytes.u32_be(at+4);
+at=at+8;
+if(at+length+4>bytes.length()){
+return null;
+}
+if(name==0x49484452&&length>=13){
+width=bytes.u32_be(at);
+height=bytes.u32_be(at+4);
+depth=bytes[at+8];
+kind=bytes[at+9];
+woven=bytes[at+12];
+}else if(name==0x504C5445){
+for(i in 0..length/3){
+palette.push(bytes[at+i*3]*65536+bytes[at+i*3+1]*256+bytes[at+i*3+2]);
+}
+}else if(name==0x74524E53){
+clear=bytes[at..at+length];
+}else if(name==0x49444154){
+for(i in at..at+length){
+packed.push(bytes[i]);
+}
+}
+at=at+length+4;
+}
+if(width<1||height<1||width>65535||height>65535||width*height>0x10000000||woven>1||kind>6||packed.length()<2){
+return null;
+}
+samples=[1,0,3,1,2,0,4][kind];
+if(samples==0||![1,2,4,8,16].contains(depth)||(depth<8&&samples>1)||(depth==16&&kind==3)){
+return null;
+}
+steps=[[0,0,1,1]];
+if(woven==1){
+steps=[[0,0,8,8],[4,0,8,8],[0,4,4,8],[2,0,4,4],[0,2,2,4],[1,0,2,2],[0,1,1,2]];
+}
+size=0;
+for(step in steps){
+across=(width-step[0]+step[2]-1)/step[2];
+down=(height-step[1]+step[3]-1)/step[3];
+if(across>0&&down>0){
+size=size+down*(1+(across*samples*depth+7)/8);
+}
+}
+work=inner.Inflater(source:packed,at:2,waiting:0,count:0,made:inner.inflate_room(packed,size),start:0,length:0,limit:size);
+if(work.run()!=null){
+return null;
+}
+raw_bytes=work.result();
+if(raw_bytes.length()<size){
+return null;
+}
+made=image.empty(width,height);
+start=0;
+for(step in steps){
+across=(width-step[0]+step[2]-1)/step[2];
+down=(height-step[1]+step[3]-1)/step[3];
+if(across>0&&down>0){
+long=(across*samples*depth+7)/8;
+if(!inner.unfilter(raw_bytes,start,long,down,math.maximum(samples*depth/8,1))){
+return null;
+}
+for(row in 0..down){
+if(!inner.png_row(raw_bytes,start+row*(long+1)+1,across,kind,depth,palette,clear,made.pixels,(step[1]+row*step[3])*width+step[0],step[2])){
+return null;
+}
+}
+start=start+down*(long+1);
+}
+}
+return made;
+}

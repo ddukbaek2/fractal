@@ -1,0 +1,34 @@
+struct User32 from foreign.Library{
+string FILE="user32";
+i32 SetProcessDpiAwarenessContext(i64 context);
+u32 GetDpiForSystem();
+u32 GetDpiForWindow(i64 window);
+i32 AdjustWindowRectExForDpi(Ptr<i32>box,u32 style,i32 menu,u32 more_style,u32 dpi);
+i64 LoadCursorW(i64 program,i64 name);
+u16 RegisterClassExW(Ptr<inner.WindowClass>facts);
+i64 CreateWindowExW(u32 more_style,Ptr<u16>kind,Ptr<u16>title,u32 style,i32 x,i32 y,i32 width,i32 height,i64 parent,i64 menu,i64 program,Ptr with);
+i64 DefWindowProcW(i64 window,u32 kind,i64 first,Ptr<i32>second);
+i32 DestroyWindow(i64 window);
+i32 ShowWindow(i64 window,i32 how);
+i32 SetWindowPos(i64 window,i64 after,i32 x,i32 y,i32 width,i32 height,u32 how);
+i32 SetWindowTextW(i64 window,Ptr<u16>text);
+Ptr<inner.Picture>SetWindowLongPtrW(i64 window,i32 place,Ptr<inner.Picture>value);
+Ptr<inner.Picture>GetWindowLongPtrW(i64 window,i32 place);
+i32 GetClientRect(i64 window,Ptr<i32>box);
+i32 PeekMessageW(Ptr<inner.Message>message,i64 window,u32 from,u32 to,u32 how);
+i32 PostMessageW(i64 window,u32 kind,i64 first,i64 second);
+i32 TranslateMessage(Ptr<inner.Message>message);
+i64 DispatchMessageW(Ptr<inner.Message>message);
+u32 MsgWaitForMultipleObjectsEx(u32 count,Ptr<i64>handles,u32 milliseconds,u32 what,u32 how);
+i64 SetCapture(i64 window);
+i32 ReleaseCapture();
+i64 GetDC(i64 window);
+i32 ReleaseDC(i64 window,i64 device);
+i64 BeginPaint(i64 window,Ptr<i32>facts);
+i32 EndPaint(i64 window,Ptr<i32>facts);
+i32 OpenClipboard(i64 window);
+i32 EmptyClipboard();
+i32 CloseClipboard();
+i64 SetClipboardData(u32 kind,i64 memory);
+i64 GetClipboardData(u32 kind);
+}

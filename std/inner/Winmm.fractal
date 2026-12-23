@@ -1,0 +1,7 @@
+struct Winmm from foreign.Library{
+string FILE="winmm";
+u32 waveOutOpen(Ptr<i64>handle,u32 device,Ptr<u8>kind,i64 answers,i64 mine,u32 how);
+u32 waveOutPrepareHeader(i64 handle,Ptr header,u32 size);
+u32 waveOutWrite(i64 handle,Ptr header,u32 size);
+u32 waveOutReset(i64 handle);
+}

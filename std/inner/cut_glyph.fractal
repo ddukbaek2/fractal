@@ -1,0 +1,26 @@
+inner.Glyph cut_glyph(u32[]dots,int width,int height,int beside,int advance){
+left=width;
+right=0;
+top=height;
+bottom=0;
+for(row in 0..height){
+for(column in 0..width){
+if(bits.and(dots[row*width+column],255)>0){
+left=math.minimum(left,column);
+right=math.maximum(right,column+1);
+top=math.minimum(top,row);
+bottom=row+1;
+}
+}
+}
+if(right==0){
+return inner.Glyph(advance:advance,left:0,top:0,width:0,height:0,cover:[]);
+}
+cover=[];
+for(row in top..bottom){
+for(column in left..right){
+cover.push(bits.and(dots[row*width+column],255));
+}
+}
+return inner.Glyph(advance:advance,left:left-beside,top:top-beside,width:right-left,height:bottom-top,cover:cover);
+}

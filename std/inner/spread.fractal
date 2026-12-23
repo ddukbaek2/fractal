@@ -1,0 +1,12 @@
+int spread(int color){
+if(color<0x1000000){
+return bits.or(bits.or(bits.shift_left(bits.and(color,0xFF0000),16),bits.shift_left(bits.and(color,0xFF00),8)),bits.and(color,255));
+}
+solid=255-bits.shift_right(color,24);
+sum=255-solid;
+for(i in 0..3){
+shift=16-i*8;
+sum=sum*65536+(bits.and(bits.shift_right(color,shift),255)*solid+127)/255;
+}
+return sum;
+}

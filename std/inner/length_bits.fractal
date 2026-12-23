@@ -1,6 +1,0 @@
-int length_bits(int code){
-if(code<8||code==28){
-return 0;
-}
-return code/4-1;
-}

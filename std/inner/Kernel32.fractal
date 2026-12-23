@@ -1,0 +1,12 @@
+struct Kernel32 from foreign.Library{
+string FILE="kernel32";
+void RtlMoveMemory(Ptr to,i64 from,u64 size);
+i64 GetModuleHandleW(Ptr<u16>name);
+i64 CreateWaitableTimerExW(Ptr facts,Ptr<u16>name,u32 how,u32 rights);
+i32 SetWaitableTimer(i64 timer,Ptr<i64>due,i32 again,Ptr then,Ptr with,i32 wake);
+i32 CloseHandle(i64 handle);
+i64 GlobalAlloc(u32 how,u64 size);
+Ptr<u16>GlobalLock(i64 memory);
+i32 GlobalUnlock(i64 memory);
+i64 GlobalFree(i64 memory);
+}

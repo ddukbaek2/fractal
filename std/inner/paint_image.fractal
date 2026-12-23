@@ -1,0 +1,22 @@
+void paint_image(u32[]dots,int columns,int rows,Image other,int left,int top,int right,int bottom){
+from=math.maximum(left,0);
+to=math.minimum(right,columns);
+width=other.columns();
+height=other.rows();
+if(from>=to||width==0||height==0){
+return;
+}
+first=math.maximum(top,0);
+last=math.minimum(bottom,rows);
+if(width==right-left&&height==bottom-top){
+for(row in first..last){
+inner.paint_row(dots,row*columns+from,other.pixels,(row-top)*width+from-left,to-from);
+}
+return;
+}
+stretch=inner.Stretch(dots:other.pixels,width:width,across:inner.share_out(width,right-left,from-left,to-left),down:inner.share_out(height,bottom-top,first-top,last-top),lines:[[0 for i in from..to],[0 for i in from..to]],have:[-1,-1],alone:-1,source:[0 for i in 0..width],sums:[0 for i in from..to],row:[0 for i in from..to]);
+for(row in first..last){
+stretch.make(row-first);
+inner.paint_row(dots,row*columns+from,stretch.row,0,to-from);
+}
+}

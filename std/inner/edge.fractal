@@ -1,0 +1,3 @@
+int edge(float place){
+return math.floor(place+0.5);
+}

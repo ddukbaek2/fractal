@@ -1,0 +1,47 @@
+Result<bool,IoError>show(string path){
+todo=Todo(typed:"",entries:[],top:0);
+if(file.exists(path)){
+match(Entry[].from_json(try file.read(path))){
+Ok(entries){
+todo.entries=entries;
+}
+Err(problem){
+return Err(IoError.Other($"{path}: {problem}"));
+}
+}
+}
+screen=try Window(title:"To do",width:420,height:520).open();
+while(true){
+match(screen.next()){
+Event.Frame{
+todo.draw(screen);
+}
+KeyDown(key){
+if(screen.is_down(Key.Control)&&key==Key.V){
+text=screen.paste();
+if(text!=null){
+todo.typed=$"{todo.typed}{text.replace("\n"," ")}";
+}
+}else if(screen.is_down(Key.Control)&&key==Key.C){
+try screen.copy([entry.text for entry in todo.entries].join("\n"));
+}else{
+todo.press(key);
+}
+}
+Text(text){
+todo.typed=$"{todo.typed}{text}";
+}
+MouseDown(button,x,y){
+todo.click(x,y,screen.width);
+}
+Wheel(lines){
+todo.scroll(lines);
+}
+Event.Close{
+try file.write(path,todo.entries.pretty_json());
+return Ok(true);
+}
+_{}
+}
+}
+}

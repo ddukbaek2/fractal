@@ -1,0 +1,9 @@
+Game new_game(){
+bricks=[];
+for(row in 0..5){
+for(column in 0..10){
+bricks.push(Brick(x:column*62+12,y:row*24+48,row:row));
+}
+}
+return Game(paddle:320,x:320.0,y:300.0,speed_x:2.5,speed_y:4.0,balls:3,score:0,bricks:bricks);
+}

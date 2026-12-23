@@ -1,0 +1,15 @@
+Result<Image,IoError>read(string path){
+bytes=try file.read_bytes(path);
+found=null;
+if(bytes.length()>8&&bytes.u32_be(0)==0x89504E47){
+found=inner.png_image(bytes);
+}else if(bytes.length()>2&&bytes.u16_be(0)==0x424D){
+found=inner.bmp_image(bytes);
+}else{
+return Err(IoError.Other($"{path} is not a PNG and not a BMP"));
+}
+if(found==null){
+return Err(IoError.Other($"{path} is damaged, or of a kind of PNG or BMP that is not known"));
+}
+return Ok(found);
+}

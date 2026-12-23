@@ -1,0 +1,22 @@
+void place_input(Window window,float x,float y,Font font){
+stage=window.stage;
+size=math.maximum(inner.edge(font.size*stage.scale),1);
+wanted=[2,stage.left+inner.edge(x*stage.scale),stage.top+inner.edge(y*stage.scale),0,0,0,0,size];
+if(stage.input==wanted){
+return;
+}
+stage.input=wanted;
+facts=[0 for i in 0..92];
+for(i in 0..4){
+facts[i]=bits.shift_right(-size,i*8);
+}
+facts[23]=1;
+raw{
+input=inner.Imm32.ImmGetContext(stage.handle);
+if(input!=0){
+inner.Imm32.ImmSetCompositionWindow(input,foreign.pointer(wanted));
+inner.Imm32.ImmSetCompositionFontW(input,foreign.pointer(facts));
+inner.Imm32.ImmReleaseContext(stage.handle,input);
+}
+}
+}

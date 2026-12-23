@@ -1,0 +1,47 @@
+struct Face{
+Font font;
+int height;
+Map<char,inner.Glyph>glyphs;
+void learn(string text){
+if(this.glyphs.length()>4096){
+this.glyphs=Map();
+}
+missing=[];
+for(letter in text){
+if(!this.glyphs.contains(letter)&&!missing.contains(letter)){
+missing.push(letter);
+}
+}
+if(missing.length()>0){
+inner.draw_letters(this,missing);
+}
+}
+int width(string text){
+this.learn(text);
+sum=0;
+for(letter in text){
+sum=sum+this.glyphs.get(letter).advance;
+}
+return sum;
+}
+void paint(u32[]dots,int columns,int rows,string text,int left,int top,int color){
+this.learn(text);
+x=left;
+for(letter in text){
+glyph=this.glyphs.get(letter);
+cover=glyph.cover;
+first=x+glyph.left;
+for(row in math.maximum(0,-top-glyph.top)..math.minimum(glyph.height,rows-top-glyph.top)){
+start=(top+glyph.top+row)*columns+first;
+place=row*glyph.width;
+for(i in math.maximum(0,-first)..math.minimum(glyph.width,columns-first)){
+part=cover[place+i];
+if(part>0){
+dots[start+i]=inner.over(dots[start+i],color,part);
+}
+}
+}
+x=x+glyph.advance;
+}
+}
+}

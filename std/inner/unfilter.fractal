@@ -1,0 +1,49 @@
+bool unfilter(u8[]bytes,int start,int long,int rows,int step){
+for(row in 0..rows){
+first=start+row*(long+1)+1;
+how=bytes[first-1];
+if(how==1||(how==4&&row==0)){
+for(i in first+step..first+long){
+bytes[i]=bytes[i]+bytes[i-step];
+}
+}else if(how==2&&row>0){
+back=long+1;
+for(i in first..first+long){
+bytes[i]=bytes[i]+bytes[i-back];
+}
+}else if(how==3||how==4){
+back=long+1;
+for(i in 0..long){
+left=0;
+above=0;
+corner=0;
+if(i>=step){
+left=bytes[first+i-step];
+}
+if(row>0){
+above=bytes[first+i-back];
+if(i>=step){
+corner=bytes[first+i-back-step];
+}
+}
+add=(left+above)/2;
+if(how==4){
+by_left=math.absolute(above-corner);
+by_above=math.absolute(left-corner);
+by_corner=math.absolute(left+above-corner-corner);
+if(by_left<=by_above&&by_left<=by_corner){
+add=left;
+}else if(by_above<=by_corner){
+add=above;
+}else{
+add=corner;
+}
+}
+bytes[first+i]=bytes[first+i]+add;
+}
+}else if(how>4){
+return false;
+}
+}
+return true;
+}

@@ -1,0 +1,10 @@
+void paint_box(u32[]dots,int columns,int rows,int left,int top,int right,int bottom,int color){
+from=math.maximum(left,0);
+to=math.minimum(right,columns);
+if(from>=to){
+return;
+}
+for(row in math.maximum(top,0)..math.minimum(bottom,rows)){
+inner.paint_span(dots,row*columns+from,row*columns+to,color);
+}
+}

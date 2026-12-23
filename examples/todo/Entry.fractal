@@ -1,0 +1,4 @@
+struct Entry{
+string text;
+bool done;
+}

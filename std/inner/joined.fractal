@@ -1,0 +1,16 @@
+int joined(int lanes){
+gone=bits.shift_right(lanes,48);
+if(gone==0){
+return bits.or(bits.or(bits.and(bits.shift_right(lanes,16),0xFF0000),bits.and(bits.shift_right(lanes,8),0xFF00)),bits.and(lanes,255));
+}
+if(gone==255){
+return 0xFF000000;
+}
+solid=255-gone;
+made=gone;
+for(i in 0..3){
+shift=32-i*16;
+made=made*256+math.minimum((bits.and(bits.shift_right(lanes,shift),255)*255+solid/2)/solid,255);
+}
+return made;
+}

@@ -1,0 +1,91 @@
+struct Game{
+int paddle;
+float x;
+float y;
+float speed_x;
+float speed_y;
+int balls;
+int score;
+Brick[]bricks;
+void step(bool left,bool right){
+if(this.balls==0||this.bricks.length()==0){
+return;
+}
+if(left){
+this.paddle=this.paddle-7;
+}
+if(right){
+this.paddle=this.paddle+7;
+}
+this.paddle=math.clamp(this.paddle,45,595);
+this.x=this.x+this.speed_x;
+this.y=this.y+this.speed_y;
+if(this.x<6||this.x>634){
+this.speed_x=-this.speed_x;
+this.x=math.clamp(this.x,6.0,634.0);
+}
+if(this.y<38){
+this.speed_y=math.absolute(this.speed_y);
+}
+if(this.y>444&&this.y<456&&this.speed_y>0&&math.absolute(this.x-this.paddle)<50){
+this.speed_y=-this.speed_y;
+this.speed_x=(this.x-this.paddle)*0.12;
+}
+if(this.y>486){
+this.balls=this.balls-1;
+this.x=320.0;
+this.y=300.0;
+this.speed_x=2.5;
+}
+for(i in 0..this.bricks.length()){
+if(this.bricks[i].hit_by(this.x,this.y)){
+this.speed_y=-this.speed_y;
+this.score=this.score+10;
+brick=this.bricks.remove(i);
+destroy(brick);
+break;
+}
+}
+}
+void draw(Image screen){
+screen.fill(0x14181F);
+for(brick in this.bricks){
+screen.rectangle(brick.x,brick.y,58,20,Brick.COLORS[brick.row]);
+}
+screen.rectangle(this.paddle-45,450,90,10,0xECF0F1);
+screen.circle(this.x,this.y,6,0xFFFFFF);
+screen.text($"Score {this.score}",12,8,Font(size:18),0xBDC3C7);
+for(i in 0..this.balls){
+screen.circle(620-i*18,20,5,0xFFFFFF);
+}
+message="";
+if(this.balls==0){
+message="Game over";
+}else if(this.bricks.length()==0){
+message="You win";
+}
+if(message!=""){
+big=Font(size:44,bold:true);
+screen.text(message,320-screen.text_width(message,big)/2,220,big,0xFFFFFF);
+small=Font(size:18);
+screen.text("Press space",320-screen.text_width("Press space",small)/2,280,small,0xBDC3C7);
+}
+}
+}
+test{
+game=new_game();
+for(i in 0..1000){
+game.paddle=game.x;
+game.step(false,false);
+}
+game.score>0&&game.score==(50-game.bricks.length())*10&&game.balls==3;
+}
+test{
+game=new_game();
+for(i in 0..5000){
+game.paddle=600;
+game.x=100.0;
+game.step(false,false);
+}
+game.balls==0;
+}

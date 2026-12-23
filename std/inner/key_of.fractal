@@ -1,0 +1,74 @@
+Key key_of(int code){
+if(code>=65&&code<=90){
+return[Key.A,Key.B,Key.C,Key.D,Key.E,Key.F,Key.G,Key.H,Key.I,Key.J,Key.K,Key.L,Key.M,Key.N,Key.O,Key.P,Key.Q,Key.R,Key.S,Key.T,Key.U,Key.V,Key.W,Key.X,Key.Y,Key.Z][code-65];
+}
+digits=[Key.Digit0,Key.Digit1,Key.Digit2,Key.Digit3,Key.Digit4,Key.Digit5,Key.Digit6,Key.Digit7,Key.Digit8,Key.Digit9];
+if(code>=48&&code<=57){
+return digits[code-48];
+}
+if(code>=96&&code<=105){
+return digits[code-96];
+}
+if(code>=112&&code<=123){
+return[Key.F1,Key.F2,Key.F3,Key.F4,Key.F5,Key.F6,Key.F7,Key.F8,Key.F9,Key.F10,Key.F11,Key.F12][code-112];
+}
+match(code){
+8{
+return Key.Backspace;
+}
+9{
+return Key.Tab;
+}
+13{
+return Key.Enter;
+}
+16{
+return Key.Shift;
+}
+17{
+return Key.Control;
+}
+18{
+return Key.Alt;
+}
+27{
+return Key.Escape;
+}
+32{
+return Key.Space;
+}
+33{
+return Key.PageUp;
+}
+34{
+return Key.PageDown;
+}
+35{
+return Key.End;
+}
+36{
+return Key.Home;
+}
+37{
+return Key.Left;
+}
+38{
+return Key.Up;
+}
+39{
+return Key.Right;
+}
+40{
+return Key.Down;
+}
+45{
+return Key.Insert;
+}
+46{
+return Key.Delete;
+}
+_{
+return Key.Other;
+}
+}
+}

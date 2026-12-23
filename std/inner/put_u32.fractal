@@ -1,0 +1,5 @@
+void put_u32(u8[]bytes,int value){
+for(shift in[24,16,8,0]){
+bytes.push(bits.shift_right(value,shift));
+}
+}

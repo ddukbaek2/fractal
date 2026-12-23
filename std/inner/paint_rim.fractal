@@ -1,0 +1,10 @@
+void paint_rim(u32[]dots,int start,int from,int to,float x,float down,float outer,int color){
+for(column in from..to){
+across=column+0.5-x;
+part=outer-math.square_root(across*across+down*down);
+if(part>0){
+i=start+column;
+dots[i]=inner.over(dots[i],color,math.floor(math.minimum(part,1.0)*255));
+}
+}
+}

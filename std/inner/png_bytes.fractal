@@ -1,0 +1,42 @@
+u8[]png_bytes(u32[]dots,int columns,int rows){
+gone=0;
+for(i in 0..dots.length()){
+gone=bits.or(gone,dots[i]);
+}
+kind=2;
+samples=3;
+if(gone>=0x1000000){
+kind=6;
+samples=4;
+}
+raw_bytes=[];
+for(row in 0..rows){
+raw_bytes.push(2);
+for(i in row*columns..(row+1)*columns){
+color=dots[i];
+above=0;
+if(row>0){
+above=dots[i-columns];
+}else if(samples==4){
+above=0xFF000000;
+}
+raw_bytes.push(bits.shift_right(color,16)-bits.shift_right(above,16));
+raw_bytes.push(bits.shift_right(color,8)-bits.shift_right(above,8));
+raw_bytes.push(color-above);
+if(samples==4){
+raw_bytes.push(bits.shift_right(above,24)-bits.shift_right(color,24));
+}
+}
+}
+made=[137,80,78,71,13,10,26,10];
+head=[];
+inner.put_u32(head,columns);
+inner.put_u32(head,rows);
+for(byte in[8,kind,0,0,0]){
+head.push(byte);
+}
+inner.put_chunk(made,"IHDR",head);
+inner.put_chunk(made,"IDAT",raw_bytes.zlib());
+inner.put_chunk(made,"IEND",[]);
+return made;
+}

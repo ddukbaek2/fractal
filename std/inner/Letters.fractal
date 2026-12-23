@@ -1,0 +1,16 @@
+struct Letters{
+Map<Font,inner.Face>faces;
+inner.Face face(Font font,float factor){
+key=Font(name:font.name,size:math.maximum(inner.edge(font.size*factor),1),bold:font.bold==true);
+face=this.faces.get(key);
+if(face==null){
+if(this.faces.length()>=64){
+this.faces=Map();
+}
+face=inner.Face(font:key,glyphs:Map());
+face.learn(" ");
+this.faces.put(key,face);
+}
+return face;
+}
+}

@@ -1,0 +1,5 @@
+struct Font{
+string name;
+float size;
+bool bold;
+}
