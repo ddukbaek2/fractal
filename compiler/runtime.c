@@ -3420,8 +3420,8 @@ __attribute__((noinline)) static void rt_call_one(void) {
   rt_worker *w = 0;
   int calls = !rt_searching && rt_active < rt_limit + rt_more;
   if (calls) {
-    rt_active++;
-    __atomic_store_n(&rt_searching, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&rt_active, rt_active + 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&rt_searching, 1, __ATOMIC_SEQ_CST); /* others count themselves without the lock */
     if ((w = rt_sleeping)) { rt_sleeping = w->below; w->searching = 1; w->bell.ready = 1; }
   }
   os_unlock(&rt_lock);
