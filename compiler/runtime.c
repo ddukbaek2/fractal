@@ -1308,6 +1308,11 @@ static rt_obj *rt_copy_of(rt_copies *c, rt_obj *o) {
   for (u64 i = rt_mix(no) & (c->size - 1); c->more[i][0]; i = (i + 1) & (c->size - 1)) if (c->more[i][0] == no) return AT(c->more[i][1]);
   return 0;
 }
+#ifdef TASKS
+static int rt_packs(void); /* see rt_pack_begin */
+#else
+#define rt_packs() 0
+#endif
 static void rt_copied(rt_copies *c, void *from, void *to) {
   if (from == c->top) c->made = to;
   if (!c->more && c->n < 8) { c->few[c->n][0] = NO(from); c->few[c->n++][1] = NO(to); return; }
@@ -1318,7 +1323,7 @@ static void rt_copied(rt_copies *c, void *from, void *to) {
     u32 (*t)[2] = rt_raw(c->size * 8);
     for (u64 i = 0; i < c->size; i++) t[i][0] = 0;
     for (u64 i = 0; i < k; i++) if (old[i][0]) { u64 j = rt_mix(old[i][0]) & (c->size - 1); while (t[j][0]) j = (j + 1) & (c->size - 1); t[j][0] = old[i][0]; t[j][1] = old[i][1]; }
-    if (c->more) rt_raw_end(c->more);
+    if (c->more && !rt_packs()) rt_raw_end(c->more);
     c->more = t;
   }
   u64 j = rt_mix(NO(from)) & (c->size - 1);
@@ -3958,6 +3963,7 @@ static void rt_handle_ends(rt_obj *o) {
 
 /* copies for another task, and of what came from one */
 typedef struct { rt_heap mine; rt_copies c; } rt_pack;
+static int rt_packs(void) { return rt_h.free == rt_me->on->lists; }
 static void rt_pack_begin(rt_pack *p) { /* until rt_pack_end everything is made in a new heap. one object owns it all: it lives as long as the heap */
   rt_obj none = {0};
   *p = (rt_pack){.mine = rt_h};
@@ -3969,6 +3975,9 @@ static void rt_pack_begin(rt_pack *p) { /* until rt_pack_end everything is made 
 }
 static rt_heap rt_pack_end(rt_pack *p) { /* a table for many copies stays in there: nothing is freed, so the lists are empty for the next one */
   rt_heap made = rt_h;
+#ifdef PROCESSORS
+  for (int i = 0; i < 160; i++) if (rt_h.free[0][i] || rt_h.free[1][i]) rt_stop("program", "something was freed in a pack");
+#endif
   rt_h = p->mine;
   rt_abroad = 0;
   return made;
