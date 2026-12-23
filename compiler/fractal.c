@@ -411,6 +411,7 @@ struct Def {
   bool data;  /* an enum with a case that holds values: an object, like a struct */
   bool null;  /* a function that can give null */
   bool ends;  /* a function that can destroy something */
+  bool mortal; /* a type of which some destroy of the program ends an object */
   bool drops; /* a function that can do that, or take a text out of its place */
   Life gives; /* what its result has to do with its parameters */
   uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put. 64 further on: only it, not something of it. the last of each stands for what the function gives */

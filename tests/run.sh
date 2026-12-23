@@ -51,6 +51,27 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
 done < tests/wrong.txt
 check
-rm -rf "$dir"
 echo "$count mistakes checked"
+# tests/runs.txt: small programs, "=== name", with what they print in "--- ../expected"
+count=0 name=
+compare() {
+  [ -n "$name" ] || return
+  count=$((count + 1))
+  for FRACTAL_DIRTY in "" 1; do
+    if [ -n "$FRACTAL_DIRTY" ]; then export FRACTAL_DIRTY; else unset FRACTAL_DIRTY; fi
+    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r')
+    [ "$out" = "$(cat "$dir/expected")" ] || { bad=1; printf 'FAILED %s\nEXPECTED %s\nFOUND    %s\n' "$name" "$(cat "$dir/expected")" "$out"; }
+  done
+  unset FRACTAL_DIRTY
+}
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    "=== "*) compare; name=${line#=== }; rm -rf "$dir/p" "$dir/expected"; mkdir "$dir/p" ;;
+    "--- "*) file="$dir/p/${line#--- }"; mkdir -p "$(dirname "$file")" ;;
+    *) printf '%s\n' "$line" >> "$file" ;;
+  esac
+done < tests/runs.txt
+compare
+rm -rf "$dir"
+echo "$count programs compared"
 exit $bad

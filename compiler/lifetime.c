@@ -55,6 +55,13 @@ static bool only_new(Node *m) { /* nobody else can have what it gives */
   return m->k != N_CALL || m->te || m->foreign || of_library(m) || (m->inst && !(m->inst->d->gives.is & ~MINE || m->inst->d->gives.part));
 }
 
+static bool its_own(Node *m) { /* nothing that was there before refers to what m makes, or to something in it: it can belong to what takes it, and end with that */
+  if (m->k != N_CALL || of_library(m) || m->te || m->foreign) return true;
+  if (!m->inst) return false;
+  Def *d = m->inst->d;
+  return !d->known && !((d->gives.part | d->gives.holds) & MINE) && !(d->keeps && d->keeps[RESULT]);
+}
+
 /* ---------- how long is it needed? ---------- */
 static bool late; /* FRACTAL_LATE, for tests: nothing ends before its function does */
 static void rise(uint64_t *x, uint64_t up) { if ((*x | up) != *x) { *x |= up; moved = true; } }
@@ -151,6 +158,24 @@ static void leaks(Node *n, int how) {
   default: return;
   }
 }
+static bool parts_known(Type *t) { /* could something else refer to what is in it? then an end that comes early is not for that */
+  static Def *seen[64];
+  static int depth;
+  t = core(t);
+  if ((t->k == T_LIST || t->k == T_SET || t->k == T_MAP || t->k == T_RESULT) && ((t->of && parts_known(t->of)) || (t->key && parts_known(t->key)))) return true;
+  if (t->k != T_STRUCT && (t->k != T_ENUM || !t->def->data)) return false;
+  for (int i = 0; i < depth; i++) if (seen[i] == t->def) return false;
+  if (depth == 64) return true;
+  seen[depth++] = t->def;
+  bool found = false;
+  if (t->k == T_ENUM) for (int i = 0; i < t->def->nfields; i++) for (int j = 0; j < t->def->fields[i].nsub; j++) found = found || (is_ref(t->def->fields[i].sub[j].t) && parts_known(t->def->fields[i].sub[j].t));
+  Def **all = 0;
+  int n = 0;
+  if (t->k == T_STRUCT) all_kept(t->def, &all, &n);
+  for (int i = 0; i < n; i++) for (int j = 0; j < all[i]->nfields && !found; j++) if (is_ref(all[i]->fields[j].t)) found = first_field(all[i], all[i]->fields[j].name)->leaks || parts_known(all[i]->fields[j].t);
+  depth--;
+  return found;
+}
 static void put_there(Node *v, Field *f, Node *mark) { /* an object takes v, as its field f if that is known */
   Node *n = v;
   while (n->k == N_SOME) n = n->a;
@@ -231,12 +256,13 @@ static bool disturbs(Node *n) { /* could it give a field another value? */
   for (int i = 0; i < n->n; i++) if (disturbs(n->kids[i])) return true;
   return disturbs(n->a) || (n->k != N_CALL && (disturbs(n->b) || disturbs(n->c)));
 }
+static bool calls(Node *n);
 static bool alone(Field *f) { return f && !f->leaks && !late; } /* only the object with this field refers to what is in there, and variables */
 static void aim(Node *h, Life hl, Node *v, Field *f, bool element) { /* before v is looked at: it goes into h, so it is made there. sole: it ends with h, or when h lets it go */
   Node *m = is_ref(v->t) ? maker(v) : 0;
   if (!m || m->value || is_result(m) || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
-  bool out = hl.lo != NEVER && hl.hi < 0 && hl.lo == OUTER;
-  m->sole = f && (element ? alone(f) : !(f->leaks & 1) && !late) && (h->k == N_NAME || !disturbs(v)) && !(m->k == N_CALL && m->inst && m->inst->d->known);
+  bool out = hl.lo != NEVER && hl.hi < 0 && hl.lo == OUTER && !calls(h);
+  m->sole = f && (element ? alone(f) : !(f->leaks & 1) && !late) && (h->k == N_NAME || !disturbs(v)) && !calls(h) && its_own(m);
   Node *goes = m->sole || out ? h : 0;
   if (m->goes != goes) { m->goes = goes; moved = true; }
 }
@@ -462,7 +488,7 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
   }
   Node *m = maker(n);
   if (!m) { demand(n, v->need, v->inner, 0); return; }
-  if (is_result(m) || (m->k == N_CALL && m->inst && (m->inst->d->gives.part | m->inst->d->gives.holds) & MINE)) { spoiled = v; return; }
+  if (is_result(m) || !its_own(m)) { spoiled = v; return; }
   m->carried = v;
   if (m->k != N_CALL || m->te || m->foreign || of_library(m)) return;
   for (int i = 0; i < m->n; i++) {

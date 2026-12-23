@@ -358,7 +358,27 @@ static bool told(Inst *in) { /* functions that get the place of the call: a mist
   for (int i = 0; i < d->nfields; i++) if (d->fields[i].where) return true;
   return false;
 }
-static char *load_in(char *place, Type *t) { return is_ref(t) ? fmt("rt_load(%s)", place) : place; }
+static unsigned mortal_kinds; /* the same for lists, Maps and what else is no Def: a bit for each kind */
+static void ends_type(Type *t) { /* destroy(x), and x is a t */
+  t = core(t);
+  Def **all = 0;
+  int n = 0;
+  if (t->k == T_STRUCT) all_kept(t->def, &all, &n);
+  else if (t->k == T_ENUM) ADD(all, n, t->def);
+  else if (!(mortal_kinds >> t->k & 1)) { mortal_kinds |= 1u << t->k; dirty = true; }
+  for (int i = 0; i < n; i++) if (!all[i]->mortal) all[i]->mortal = dirty = true;
+}
+static bool mortal(Type *t) { /* only such objects have to be looked at before they are used */
+  t = core(t);
+  if (t->k == T_ENUM) return t->def->mortal;
+  if (t->k != T_STRUCT) return mortal_kinds >> t->k & 1;
+  Def **all = 0;
+  int n = 0;
+  all_kept(t->def, &all, &n);
+  for (int i = 0; i < n; i++) if (all[i]->mortal) return true;
+  return false;
+}
+static char *load_in(char *place, Type *t) { return is_ref(t) ? fmt(mortal(t) ? "rt_load(%s)" : "rt_get(%s)", place) : place; }
 static char *equal(Type *t, char *a, char *b, char *at) { /* a C expression: are two values of type t the same? */
   t = real(t);
   if (t->k == T_MAYBE) {
@@ -962,7 +982,6 @@ static char *made_in(Node *n);
 static void made_for(Node *v, char *h);
 static char *gen_into(Node *n, Type *want, char *o);
 static Node *maker(Node *n);
-static char *loaded(char *place, Type *t);
 static char *where(Node *n);
 static bool calls(Node *n);
 static void held(char *v, Type *t, bool more);
@@ -1125,14 +1144,14 @@ static char *gen_built_(Node *n) {
       line("if (%s->n) {", l);
       line("%s->n = (char *)((u64)%s->n - 1);", l, l);
       char *was = looked(e, of);
-      line("%s = %s;", r, convert(loaded(was, of), wide(of), n->t, n));
+      line("%s = %s;", r, convert(load_in(was, of), wide(of), n->t, n));
       let_go(was, of);
       line("}");
       return r;
     }
     case B_REMOVE: {
       line("rt_at(%s, %s, %s);", l, v[1], at);
-      char *was = looked(fmt("((%s *)%s->p)[%s]", E, l, v[1]), of), *r = is_ref(of) ? temp(of, loaded(was, of)) : was;
+      char *was = looked(fmt("((%s *)%s->p)[%s]", E, l, v[1]), of), *r = is_ref(of) ? temp(of, load_in(was, of)) : was;
       line("rt_close(%s, sizeof(%s), %s);", l, E, v[1]);
       let_go(was, of);
       return r;
@@ -1180,10 +1199,10 @@ static char *gen_built_(Node *n) {
   if (b == B_HAS) return temp(&t_bool, fmt("%s >= 0", j));
   char *e = fmt("((struct M%d *)%s->e->p)[%s]", m, l, j), *r = t->k == T_MAP ? temp(n->t, empty(n->t)) : "";
   line("if (%s >= 0) {", j);
-  if (b == B_GET) line("%s = %s;", r, convert(temp(wide(t->of), loaded(fmt("%s.v", e), t->of)), wide(t->of), n->t, n));
+  if (b == B_GET) line("%s = %s;", r, convert(temp(wide(t->of), load_in(fmt("%s.v", e), t->of)), wide(t->of), n->t, n));
   else {
     char *v = t->k == T_MAP ? looked(fmt("%s.v", e), t->of) : 0, *was = looked(fmt("%s.k", e), key);
-    if (v) line("%s = %s;", r, convert(loaded(v, t->of), wide(t->of), n->t, n));
+    if (v) line("%s = %s;", r, convert(load_in(v, t->of), wide(t->of), n->t, n));
     line("%s.h = 0;", e);
     line("%s->live--;", l);
     if (v) let_go(v, t->of);

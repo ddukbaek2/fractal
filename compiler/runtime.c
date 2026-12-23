@@ -675,6 +675,9 @@ static void rt_gone(void *v) { /* this one, before its owner ends: nothing refer
   HANDLE_ENDS(o)
   rt_give_back(o);
 }
+static void rt_leaves(void *whole, void *v, rt_obj *to) { /* an error that was made in something that will never be complete */
+  if (whole && v) for (rt_obj *o = v; o->parent; o = AT(o->parent)) if (o == whole) { rt_put(to, v); return; }
+}
 /* the last number for a loop was given out: count again from the loops that run now. every text counts as old as the round it lives in */
 __attribute__((noinline)) static void rt_count_again(void) {
   u32 age = 0;
@@ -779,10 +782,15 @@ static inline void *rt_load(ref r) { return r ? AT(r) : 0; }
 static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing else refers to got another value. leaks: something in it may be known elsewhere */
   rt_obj *o = rt_load(r);
   if (!o || o->parent != NO((rt_obj *)h)) return;
-  if (leaks) for (u32 c = o->child; c; c = AT(c)->next) if (AT(c)->kind != TEXT) return;
+  if (leaks) for (rt_obj *x = o->child ? AT(o->child) : 0, *next; x; x = next) { /* that stays */
+    next = x->next ? AT(x->next) : 0;
+    if (x->kind != TEXT) rt_put(rt_home(o), x);
+  }
   rt_put(rt_way_out(o, o->born), o);
 }
 #endif
+
+static inline void *rt_get(ref r) { return r ? AT((u32)r) : 0; } /* an object of a type that no destroy of the program ends */
 
 /* something that lasts longer refers to v now: v moves to the block `to`, with everything that can be reached from it and would end before that */
 typedef struct { void *o; rt_lifter *f; } rt_rising;
@@ -826,6 +834,7 @@ static inline void rt_alive(const void *v, const char *w) { if (RARE(v && ((cons
 #define RT_HERE(v) do { if (RARE(v && ((rt_obj *)v)->kind == ENDED)) v = 0; } while (0)
 __attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r ? "used an object that has ended" : "used null"); }
 __attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { void *o = rt_load(r); if (RARE(!o)) rt_bad_ref(r, w); return o; }
+__attribute__((returns_nonnull)) static inline void *rt_get_some(ref r, const char *w) { if (RARE(!r)) rt_stop(w, "used null"); return AT((u32)r); }
 static inline void rt_some(const void *p, const char *w) { if (RARE(!p)) rt_stop(w, "used null"); }
 static inline void rt_stays(rt_obj *to, void *v, const rt_obj *own, rt_lifter *f) { /* v leaves the function whose first block is own */
   if (v && ((const rt_obj *)v)->depth >= NO(own)) rt_lift(to, v, f);

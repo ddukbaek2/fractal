@@ -1,0 +1,294 @@
+=== destroy-shared-part
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Team.fractal
+struct Team{Enemy[] all;}
+--- World.fractal
+struct World{Enemy[] enemies;Team team;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+make(world);
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Team(all:[x]);}
+io.print($"{world.enemies[1].hp}");
+return 0;
+}
+--- make.fractal
+void make(World world){
+for(i in 0..3){
+world.team=Team(all:[add(world)]);
+destroy(world.team);
+}
+}
+--- ../expected
+7
+=== drop-shared-element
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Game.fractal
+struct Game{Enemy[] team;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+game=Game(team:[add(world)]);
+for(i in 0..3){
+game.team=[add(world)];
+}
+game.team=[];
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Game(team:[x]);}
+io.print($"{world.enemies[1].hp}");
+return 0;
+}
+--- ../expected
+7
+=== drop-shared-part-of-part
+--- Enemy.fractal
+struct Enemy{int hp;string name;Enemy target;}
+--- Game.fractal
+struct Game{Team team;}
+--- Team.fractal
+struct Team{Enemy boss;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+game=Game(team:null);
+for(i in 0..4){
+game.team=Team(boss:make(world));
+}
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Game(team:Team(boss:x));}
+io.print($"{world.enemies[1].hp} {world.enemies[1].name}");
+return 0;
+}
+--- make.fractal
+Enemy make(World w){
+t=Enemy(name:"t",hp:7);
+if(w.enemies.length()<100){w.enemies.push(t);}
+return Enemy(name:"b",hp:1,target:t);
+}
+--- ../expected
+7 t
+=== drop-shared-part
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Game.fractal
+struct Game{Team team;}
+--- Team.fractal
+struct Team{Enemy boss;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+game=Game(team:Team(boss:add(world)));
+for(i in 0..3){
+game.team=Team(boss:add(world));
+}
+game.team=Team(boss:Enemy(hp:1,name:"x"));
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Team(boss:x);}
+io.print($"{world.enemies[1].hp} {world.enemies[2].hp}");
+return 0;
+}
+--- ../expected
+7 7
+=== object-evaluated-twice
+--- Pos.fractal
+struct Pos{int x;}
+--- Unit.fractal
+struct Unit{Pos pos;Pos[] list;}
+--- World.fractal
+struct World{int count;Unit unit;Unit next(){this.count=this.count+1;return this.unit;}}
+--- main.fractal
+int main(){
+w=World(count:0,unit:Unit(pos:Pos(x:0)));
+w.next().pos=Pos(x:5);
+a=w.count;
+w.count=0;
+w.next().list=[Pos(x:5)];
+io.print($"{a} {w.count}");
+return 0;
+}
+--- ../expected
+1 1
+=== object-popped-twice
+--- Pos.fractal
+struct Pos{int x;}
+--- Unit.fractal
+struct Unit{Pos pos;}
+--- World.fractal
+struct World{Unit[] units;void go(){this.units.pop().pos=Pos(x:5);}}
+--- main.fractal
+int main(){
+w=World(units:[Unit(pos:Pos(x:0)),Unit(pos:Pos(x:1)),Unit(pos:Pos(x:2))]);
+last=w.units[2];
+w.go();
+io.print($"{w.units.length()} {w.units[0].pos.x} {last.pos.x}");
+return 0;
+}
+--- ../expected
+2 0 5
+=== renew-shared-part
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Team.fractal
+struct Team{Enemy boss;int n;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+team=Team(boss:null,n:0);
+for(i in 0..5){
+team=Team(boss:add(world),n:team.n+1);
+}
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Team(boss:x);}
+io.print($"{world.enemies[1].hp}");
+return 0;
+}
+--- ../expected
+7
+=== return-shared-part
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Team.fractal
+struct Team{Enemy boss;int n;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- go.fractal
+Team go(World world){
+for(i in 0..10){
+team=Team(boss:add(world),n:i);
+if(i==3){
+return team;
+}
+}
+return null;
+}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+t=go(world);
+for(i in 0..3){x=Enemy(hp:1,name:"new");y=Team(boss:x);}
+io.print($"{world.enemies[1].hp} {t.boss.hp}");
+return 0;
+}
+--- ../expected
+7 7
+=== try-ends-shared-list
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- bad.fractal
+Result<Enemy,string> bad(){return Err("no");}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+for(i in 0..3){
+match(make(world)){Ok(t){io.print("ok");}Err(e){}}
+}
+x=Enemy(hp:1,name:"new");y=Enemy(hp:2,name:"new2");
+io.print($"{world.enemies[0].hp}");
+return 0;
+}
+--- make.fractal
+Result<Enemy[],string> make(World w){
+return Ok([add(w),try bad()]);
+}
+--- ../expected
+7
+=== try-ends-shared
+--- Enemy.fractal
+struct Enemy{int hp;string name;}
+--- Team.fractal
+struct Team{Enemy boss;int other;}
+--- World.fractal
+struct World{Enemy[] enemies;}
+--- add.fractal
+Enemy add(World w){
+e=Enemy(hp:7,name:"boss");
+w.enemies.push(e);
+return e;
+}
+--- bad.fractal
+Result<int,string> bad(){return Err("no");}
+--- main.fractal
+int main(){
+world=World(enemies:[]);
+for(i in 0..3){
+match(make(world)){Ok(t){io.print("ok");}Err(e){}}
+}
+x=Enemy(hp:1,name:"new");y=Enemy(hp:2,name:"new2");
+io.print($"{world.enemies[0].hp}");
+return 0;
+}
+--- make.fractal
+Result<Team,string> make(World w){
+return Ok(Team(boss:add(w),other:try bad()));
+}
+--- ../expected
+7
+=== try-error-ends
+--- Fault.fractal
+struct Fault{int code;string text;}
+--- Setup.fractal
+struct Setup{string name;Size size;Size[] all;}
+--- Size.fractal
+struct Size{int x;}
+--- config.fractal
+Result<Setup,Fault> config(){
+return Ok(Setup(name:"x",size:Size(x:1),all:[Size(x:1),try size_of()]));
+}
+--- main.fractal
+int main(){
+for(i in 0..3){
+match(config()){Ok(c){io.print("ok");}Err(e){x=Fault(code:1,text:"other");y=Fault(code:2,text:"other");if(i==2){io.print($"code {e.code} {e.text}");}}}
+}
+return 0;
+}
+--- size_of.fractal
+Result<Size,Fault> size_of(){
+f=Fault(code:5,text:"bad thing");
+return Err(f);
+}
+--- ../expected
+code 5 bad thing
