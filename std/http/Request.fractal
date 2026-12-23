@@ -57,12 +57,32 @@ length.push($"content-range: bytes {part[0]}-{part[1]-1}/{size}");
 }
 size=part[1]-part[0];
 }
+packed=null;
+if(size>=1400&&status!=204&&status!=304&&inner.is_packable(response,is_text)){
+length.push("vary: accept-encoding");
+if(!this.headers.contains("range")&&inner.has_word(this.headers.get("accept-encoding"),"gzip")){
+packed=response.bytes;
+if(is_text){
+packed=response.body.bytes();
+}
+packed=packed.gzip();
+if(packed.length()<size){
+length.push("content-encoding: gzip");
+size=packed.length();
+}else{
+packed=null;
+}
+}
+}
 if(status>=200&&status!=204&&status!=304){
 length.push($"content-length: {size}");
 }
 head=inner.head(this,status,response,length,size>0);
 if(this.method=="HEAD"||size==0||status==204||status==304){
 inner.reply(this.socket,head);
+}else if(packed!=null){
+inner.reply(this.socket,head);
+inner.reply_bytes(this.socket,packed);
 }else if(is_text&&part==null){
 inner.reply(this.socket,$"{head}{response.body}");
 }else{
@@ -173,6 +193,10 @@ seconds=300.0;
 if(this.timeout!=null){
 seconds=this.timeout.seconds();
 }
+own=inner.has_header(this.headers,["accept-encoding","range"]);
+if(!own){
+options.push("header = \"accept-encoding: gzip\"");
+}
 options.push("show-error");
 options.push($"max-time = {seconds:F3}");
 came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"),[],0);
@@ -192,6 +216,10 @@ said="curl failed";
 }
 return Err(IoError.Other(said.trim()));
 }
-return inner.response_in(came[16..16+size]);
+response=try inner.response_in(came[16..16+size]);
+if(own){
+return Ok(response);
+}
+return inner.unpacked(response);
 }
 }
