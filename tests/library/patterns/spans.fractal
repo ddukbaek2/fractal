@@ -1,0 +1,19 @@
+string spans(string rule,string text){
+match(pattern.parse(rule)){
+Ok(found){
+return [$"{x.start}-{x.end}" for x in found.find_all(text)].join(" ");
+}
+Err(wrong){
+return wrong;
+}
+}
+}
+test spans("a+","baac")=="1-3"&&spans("a*","baac")=="0-0 1-3 3-3 4-4"&&spans("a+?","aa")=="0-1 1-2"&&spans("","가")=="0-0 3-3";
+test spans("a|ab","ab")=="0-1"&&spans("ab|a","ab")=="0-2"&&spans("a{2,3}","aaaaa")=="0-3 3-5"&&spans("(?:ab){2}","ababab")=="0-4";
+test spans("^a|b$","a\nab")=="0-1 3-4"&&spans("(?m)^a","a\nab")=="0-1 2-3"&&spans("(?m)a$","a\nba")=="0-1 3-4"&&spans("a$","a\n")=="";
+test spans("\\bfoo\\b","foo food 가foo foo")=="0-3 16-19"&&spans("\\Boo","foo oo")=="1-3"&&spans("\\Aa","aa")=="0-1"&&spans("a\\z","aa")=="1-2";
+test spans("[^a-c\\d]+","ab12xy가 c")=="4-10"&&spans("[]a-]","]b-")=="0-1 2-3"&&spans("\\w+","héllo, 세계_1")=="0-6 8-16"&&spans("\\d+","٣4")=="0-3";
+test spans("(?i)straße|É","STRAßE é")=="0-7 8-10"&&spans("(?i:a)b","Ab AB")=="0-2"&&spans(".","\n가")=="1-4"&&spans("(?s).","\na")=="0-1 1-2";
+test spans("\\x41\\x{1F600}\\u00e9","A\u{1F600}é")=="0-7"&&spans("\\Qa.b*\\E+","a.b**")=="0-5"&&spans("a{,x}","a{,x}")=="0-5"&&spans("\\p{L}+","a1가b")=="0-1 2-6";
+test spans("(a","")=="this ( is never closed, at 0 in (a"&&spans("(?=a)","")=="there is no (?=...): match that too and put what you want into a group, at 0 in (?=a)"&&spans("\\가","가")=="0-3";
+test spans("((a{1000}){1000}){1000}","")=="the pattern is too large"&&spans("(a)\\1","")=="there are no backreferences: compare the groups after the match, at 3 in (a)\\1";

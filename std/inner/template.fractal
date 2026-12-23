@@ -30,11 +30,18 @@ end=end+1;
 name=new[last..end];
 last=end;
 }
+if(name==""){
+pieces.push(inner.Piece(text:"$",group:-1));
+}else{
 group=names.find(name);
 if(group==null){
 group=name.parse_int();
 }
+if(group==null||group<0||group>=names.length()){
+inner.stop($"there is no group {name}");
+}
 pieces.push(inner.Piece(text:"",group:group));
+}
 }
 }
 }

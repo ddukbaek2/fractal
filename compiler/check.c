@@ -675,6 +675,7 @@ static Type *call_def(Node *n, Def *d) { /* x.f(...) is the function that x has 
   return call_this(n, d, !is_this(n->kids[0]) && (copy->nkept || !d->body));
 }
 #include "library.c"
+#include "pattern.c"
 /* a function by name, given where w is wanted: called with the values w gives, it must give what w gives */
 static Node *imagined_call(Type *t, Type *w, int at) {
   Node *c = node(0, N_CALL, at);
@@ -862,6 +863,13 @@ static Type *check_build(Node *n) {
   }
   if (d && needs_more(d)) fail(F, n->at, "%s has functions without a body: make a copy that has them, struct Name from %s{...}", name, name);
   give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0);
+  if (d && d->f->lib && !F->lib && eq(name, "Pattern")) {
+    Node *text = n->n ? n->kids[0] : 0;
+    while (text && text->k != N_TEXT) text = text->k == N_SOME ? text->a : text->value;
+    if (!text) fail(F, n->at, "Pattern(text:\"...\") takes a text that is written in the program. for any other: pattern.parse(text) gives a Result<Pattern,string>");
+    char *wrong = wrong_pattern(text->s, text->v);
+    if (wrong) fail(F, n->kids[0]->at, "%s", wrong);
+  }
   return c ? &owner->type : &d->type;
 }
 static Type *call_value(Node *n, Type *t) { /* a function kept in a variable or a field */

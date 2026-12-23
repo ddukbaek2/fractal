@@ -65,7 +65,7 @@ this.at=this.at+inner.code_size(code);
 node=this.set([code,code]);
 if(this.at==end){
 this.take("\\E");
-node=try this.repeats(node,this.at);
+node=try this.repeats(node);
 end=this.at;
 }
 parts.push(node);
@@ -75,7 +75,7 @@ this.take("\\E");
 from=this.at;
 node=try this.atom();
 if(node.kind!=0){
-parts.push(try this.repeats(node,from));
+parts.push(try this.repeats(node));
 }
 }
 }
@@ -84,7 +84,7 @@ return Ok(parts[0]);
 }
 return Ok(inner.Node(kind:2,parts:parts));
 }
-Result<Node,string> repeats(Node part,int from){
+Result<Node,string> repeats(Node part){
 place=this.at;
 least=0;
 most=-1;
@@ -339,8 +339,8 @@ return Ok(inner.Node(kind:1,ranges:ranges));
 if(this.take("E")){
 return Ok(inner.Node(kind:0));
 }
-place="AzbB".find(this.text[this.at..math.minimum(this.at+1,this.text.length())]);
-if(place!=null&&this.at<this.text.length()){
+place=[65,122,98,66].find(this.next());
+if(place!=null){
 this.at=this.at+1;
 return Ok(this.check([1,2,5,6][place]));
 }
