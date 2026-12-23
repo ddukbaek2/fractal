@@ -11,6 +11,10 @@ int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; void hit(){ hp=0; } }
 === hp is a field: write this.hp
+int main(){ io.print($"{Enemy(hp:1).get()}"); return 0; }
+--- Enemy.fractal
+struct Enemy{ int hp; int get(){ hp=null; if(this.hp>3){hp=5;} return 1; } }
+=== hp is a field: write this.hp
 int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; int get(){ return hp; } }

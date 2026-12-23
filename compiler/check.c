@@ -499,6 +499,7 @@ static void known(Node *c, bool yes) { /* the condition c turned out to be yes: 
   if (v && v->slot == x->slot) v->some = true;
 }
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
+  if (find_var(name) || (written && written->k == D_STRUCT && field_of(written, name))) unsure = false; /* whatever it holds */
   if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
   if (written && written->k == D_STRUCT && field_of(written, name)) fail(F, at, "%s is a field: write this.%s, or give the variable another name", name, name);
   add_var(name, s);
