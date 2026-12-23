@@ -1,0 +1,16 @@
+int[][]triangle(int n){
+rows=[];
+for(i in 0..n){
+row=[1];
+if(i>0){
+before=rows[i-1];
+for(j in 0..before.length()-1){
+row.push(before[j]+before[j+1]);
+}
+row.push(1);
+}
+rows.push(row);
+}
+return rows;
+}
+test triangle(4)==[[1],[1,1],[1,2,1],[1,3,3,1]];

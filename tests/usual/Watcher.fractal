@@ -1,0 +1,7 @@
+struct Watcher{
+string name;
+string[]heard;
+void hear(string what){
+this.heard.push($"{this.name}:{what}");
+}
+}

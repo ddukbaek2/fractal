@@ -1,0 +1,11 @@
+Link turned(Link head){
+before=null;
+while(head!=null){
+next=head.next;
+head.next=before;
+before=head;
+head=next;
+}
+return before;
+}
+test turned(Link(value:1,next:Link(value:2)))==Link(value:2,next:Link(value:1));

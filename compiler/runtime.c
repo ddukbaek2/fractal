@@ -2013,10 +2013,10 @@ static str rt_replace(str s, str from, str to, const char *w) {
   }
 }
 static int uc_space(u32 c) { return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
-static str rt_trim(str s) {
+static str rt_trim(str s, int sides) { /* 1: the start, 2: the end */
   i64 a = 0, b = s.n;
-  for (i64 i = 0; i < s.n && uc_space(rt_next(s, &i));) a = i;
-  while (b > a) {
+  if (sides & 1) for (i64 i = 0; i < s.n && uc_space(rt_next(s, &i));) a = i;
+  while (sides & 2 && b > a) {
     i64 i = b - 1;
     while (i > a && ((unsigned char)s.p[i] & 0xC0) == 0x80) i--;
     i64 k = i;

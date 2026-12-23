@@ -1,0 +1,14 @@
+Map<string,string>read_settings(string text){
+out=Map();
+for(line in text.lines()){
+line_text=line.trim();
+if(line_text.length()>0&&!line_text.starts("#")){
+at=line_text.find("=");
+if(at!=null){
+out.put(line_text[0..at].trim(),line_text[at+1..].trim());
+}
+}
+}
+return out;
+}
+test read_settings("a = 1\n# x\n\nb=two").get("b")=="two";

@@ -1,0 +1,18 @@
+string table_of(string[][]rows){
+widths=[0 for c in rows[0]];
+for(r in rows){
+for(i in 0..r.length()){
+widths[i]=math.maximum(widths[i],r[i].length());
+}
+}
+out=[];
+for(r in rows){
+cells=[];
+for(i in 0..r.length()){
+cells.push($"{r[i],-widths[i]}");
+}
+out.push(cells.join("|").trim_end());
+}
+return out.join("\n");
+}
+test table_of([["a","bbb"],["cc","d"]])=="a |bbb\ncc|d";

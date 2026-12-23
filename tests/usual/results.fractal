@@ -1,0 +1,12 @@
+string[]results(string[]urls){
+done=Channel();
+for(u in urls){
+spawn fetch(u,done);
+}
+out=[];
+for(u in urls){
+out.push(done.receive());
+}
+out.sort();
+return out;
+}

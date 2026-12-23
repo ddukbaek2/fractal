@@ -1,0 +1,26 @@
+int[][]life(int[][]g){
+out=[];
+for(y in 0..g.length()){
+row=[];
+for(x in 0..g[y].length()){
+n=0;
+for(dy in-1..2){
+for(dx in-1..2){
+a=y+dy;
+b=x+dx;
+if((dx!=0||dy!=0)&&a>=0&&a<g.length()&&b>=0&&b<g[0].length()){
+n=n+g[a][b];
+}
+}
+}
+if(n==3||(n==2&&g[y][x]==1)){
+row.push(1);
+}else{
+row.push(0);
+}
+}
+out.push(row);
+}
+return out;
+}
+test life([[0,1,0],[0,1,0],[0,1,0]])==[[0,0,0],[1,1,1],[0,0,0]];

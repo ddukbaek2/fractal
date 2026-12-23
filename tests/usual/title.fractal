@@ -1,0 +1,4 @@
+string title(string s){
+return[$"{w[0..1].upper()}{w[1..]}" for w in s.split(" ")if w.length()>0].join(" ");
+}
+test title("hello big  world")=="Hello Big World";

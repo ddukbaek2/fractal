@@ -1,0 +1,11 @@
+string kind(int n){
+if(n<0){
+k="negative";
+}else if(n==0){
+k="zero";
+}else{
+k="positive";
+}
+return k;
+}
+test kind(0)=="zero";

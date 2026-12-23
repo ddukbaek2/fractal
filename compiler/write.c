@@ -282,7 +282,7 @@ typedef struct { Slot *slot; bool fresh; } Carried; /* fresh: holds nothing yet 
 static bool heavy_slot(Slot *s) { return is_ref(s->type) || core(s->type)->k == T_TEXT; }
 static bool grows(Node *n) { /* s=$"{s}..." */
   Node *f = n->a->k == N_NAME && n->b->k == N_INTERP && n->b->n > 1 ? n->b->kids[0] : 0;
-  return f && f->k == N_EXPR && !f->fmt && !f->v && f->a->k == N_NAME && f->a->slot == n->a->slot && real(n->a->slot->type)->k == T_TEXT;
+  return f && f->k == N_EXPR && !f->fmt && !f->v && !f->b && f->a->k == N_NAME && f->a->slot == n->a->slot && real(n->a->slot->type)->k == T_TEXT;
 }
 static void find_carried(Node *n, Node *loop, Carried **all, int *count) {
   if (!n) return;
@@ -622,16 +622,21 @@ static void put_text(char *v, Type *t, const char *fmt_) { /* the text of a valu
   else { line("%s;", show(t, v)); if (is_ref(t)) line("rt_forget_pairs();"); }
 }
 static char *gen_text(Node *n, Slot *onto) { /* onto: s=$"{s}..." makes the text of s longer without copying it each time */
-  char **v = need(sizeof *v * (size_t)(n->n + 1)), *s = next_temp();
-  for (int i = onto ? 1 : 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) v[i] = temp(n->kids[i]->a->t, gen(n->kids[i]->a));
+  char **v = need(sizeof *v * (size_t)(n->n + 1)), **wide = need(sizeof *wide * (size_t)(n->n + 1)), *s = next_temp();
+  for (int i = onto ? 1 : 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) {
+    Node *p = n->kids[i];
+    v[i] = temp(p->a->t, gen(p->a));
+    if (p->b) wide[i] = temp(&t_int, as(p->b, &t_int));
+    else if (p->v) wide[i] = fmt("%lld", (long long)p->v);
+  }
   line("char *%s = rt_top;", s);
   for (int i = onto ? 1 : 0; i < n->n; i++) {
     Node *p = n->kids[i];
     if (p->k == N_TEXT) { char *t = literal(p->s, p->v); line("sb_put(%s, %lld);", fmt("(%s).p", t), (long long)p->v); continue; }
     char *from = s;
-    if (p->v) { from = next_temp(); line("char *%s = rt_top;", from); }
+    if (wide[i]) { from = next_temp(); line("char *%s = rt_top;", from); }
     put_text(v[i], p->a->t, p->fmt);
-    if (p->v) line("sb_align(%s, %lld);", from, (long long)p->v);
+    if (wide[i]) line("sb_align(%s, %s);", from, wide[i]);
   }
   if (!onto) return temp(&t_text, fmt("sb_end(%s)", s));
   int out = nscopes - 1; /* where a long one lives: outside of every loop that makes it longer */
@@ -1444,18 +1449,18 @@ static void compile_test(Def *d, Node *t, int id) {
   Node **last = &t->a;
   if (t->b) {
     if (!t->b->n || t->b->kids[t->b->n - 1]->k != N_EXPR) fail(F, t->at, "the last line of a test is a bool");
-    last = &t->b->kids[t->b->n - 1]->a;
+    asked = t->b->kids[t->b->n - 1];
+    last = &asked->a;
   }
   for (int round = 0; round < 50; round++) {
     again = false;
     begin();
-    if (t->b) check_lines(t->b, t->b->n - 1);
+    if (t->b) check_lines(t->b, t->b->n);
     learn();
     if (again) continue;
     nopens = 0;
     no_doubt();
-    value(last);
-    only(*last, &t_bool);
+    if (!t->b) { value(last); only(*last, &t_bool); }
     if (!again) break;
   }
   Node **all = 0;

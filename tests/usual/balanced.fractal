@@ -1,0 +1,18 @@
+bool balanced(string s){
+stack=[];
+pairs=Map();
+pairs.put(')','(');
+pairs.put(']','[');
+for(c in s.chars()){
+if(c=='('||c=='['){
+stack.push(c);
+}else if(pairs.contains(c)){
+if(stack.length()==0||stack.pop()!=pairs.get(c)){
+return false;
+}
+}
+}
+return stack.length()==0;
+}
+test balanced("([a])");
+test balanced("([)]")==false;

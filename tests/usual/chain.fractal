@@ -1,0 +1,7 @@
+Result<int,string>chain(int a,int b,int c){
+x=try divide(a,b);
+y=try divide(x,c);
+return Ok(y);
+}
+test chain(100,5,2)==Ok(10);
+test chain(100,0,2)==Err("division by zero");

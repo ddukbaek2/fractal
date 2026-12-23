@@ -1,0 +1,8 @@
+float mean(int[]xs){
+total=0;
+for(x in xs){
+total=total+x;
+}
+return total*1.0/xs.length();
+}
+test mean([1,2])==1.5;

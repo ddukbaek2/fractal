@@ -1,0 +1,5 @@
+void fetch(string u,Channel<string>done){
+time.sleep(time.milliseconds(1));
+done.send($"{u} ok");
+}
+test results(["b","a"])==["a ok","b ok"];

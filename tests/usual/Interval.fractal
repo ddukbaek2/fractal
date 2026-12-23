@@ -1,0 +1,7 @@
+struct Interval{
+int from_day;
+int to_day;
+int first(){
+return this.from_day;
+}
+}

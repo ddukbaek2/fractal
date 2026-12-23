@@ -627,7 +627,7 @@ xs=[1,2,3];
 ys=xs[..2];
 return 0;
 }
-=== x has no value here: it was first set inside a {...} and ends there
+=== x has no value on every way that leads here: set it in every branch
 int main(){
 if(io.arguments().length()==0){
 x=1;
@@ -784,9 +784,9 @@ int main(){ n=max(1,2); return 0; }
 int main(){ xs=[1];n=xs.sum; return 0; }
 === println is not a function here: write io.print(s)
 int main(){ io.println("a"); return 0; }
-=== xs has no value here: it was first set inside a {...} and ends there
+=== xs has no value on every way that leads here: set it in every branch
 int main(){ if(1==1){xs=[1];} n=xs.length(); return 0; }
-=== command has no value here: it was first set inside a {...} and ends there
+=== command has no value on every way that leads here: set it in every branch
 int main(){ if(1==1){command=Command(program:"git");} match(command.run()){Ok(x){} Err(e){}} return 0; }
 === used an object that has ended
 --- Enemy.fractal
@@ -884,3 +884,9 @@ Err(e){text="";
 io.print(text);
 return 0;
 }
+=== expected a width after ,
+int main(){ io.print($"{1,}"); return 0; }
+=== expected int but this is string
+int main(){ io.print($"{1,"a"}"); return 0; }
+=== write s.trim_end()
+int main(){ io.print("a ".rstrip()); return 0; }

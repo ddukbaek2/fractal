@@ -44,7 +44,8 @@ static int nopens;
 static bool joined; /* some [] met a list of known type where two ways come together */
 static Type *opened(Node *n, Type *t) { /* t is the list or Map that n makes */
   if (n->epoch == epoch && n->hint_key && t->k == T_MAP) t->key->of = n->hint_key;
-  Open o = {n, t->of, t->k == T_MAP ? t->key : 0, real(t->of)->k != T_OPEN, t->k == T_MAP && real(t->key)->k != T_OPEN};
+  Type *of = t->of->k == T_MAYBE ? t->of->of : t->of; /* see made_by */
+  Open o = {n, of, t->k == T_MAP ? t->key : 0, real(of)->k != T_OPEN, t->k == T_MAP && real(t->key)->k != T_OPEN};
   ADD(opens, nopens, o);
   return t;
 }
@@ -503,10 +504,17 @@ typedef struct Here { Node *block; int i; struct Here *up; } Here;
 static Here *here; /* the statement that is checked, and those around it */
 
 static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_PTR && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
+static Type *held_function(char *name, Type *t) { /* a variable that is half, and nothing else, needs no place. one that may also be null does */
+  if (real(t)->k != T_FN) return t;
+  if (real(t)->lib) fail(F, 0, "%s may be null or a function of the library: write a function of your own that calls it", name);
+  return real(t)->def && function_type(real(t)->def) ? function_type(real(t)->def) : t;
+}
 static Slot *slot_for(char *name, Type *t) {
   if (real(t)->k == T_NULL) for (int i = 0; i < nfirst; i++) if (eq(first[i].name, name)) { t = first[i].t; break; }
   if (real(t)->k == T_NULL) unsure = true;
-  if (real(t)->k == T_STRUCT) for (int i = 0; i < nwider; i++) if (eq(wider[i].name, name) && copy_of(real(t)->def, wider[i].t->def)) { mix(wider[i].t->def, real(t)->def); t = wider[i].t; }
+  if (real(t)->k == T_STRUCT) for (int i = 0; i < nwider; i++) if (eq(wider[i].name, name) && wider[i].t->k == T_STRUCT && copy_of(real(t)->def, wider[i].t->def)) { mix(wider[i].t->def, real(t)->def); t = wider[i].t; }
+  if (real(t)->k == T_FN && real(t)->def) for (int i = 0; i < nwider; i++) if (eq(wider[i].name, name) && wider[i].t->k == T_FN && equal_type(function_type(real(t)->def), wider[i].t)) { t = wider[i].t; break; }
+  if (real(t)->k == T_FN && (real(t)->def || real(t)->lib)) for (int i = 0; i < nsoft; i++) if (eq(soft[i].name, name) && equal_type(soft[i].t, held_function(name, t))) { t = held_function(name, t); break; }
   if (plain(t)) for (int i = 0; i < nsoft; i++) if (eq(soft[i].name, name) && equal_type(soft[i].t, t)) { t = maybe(t); break; }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name) && equal_type(slots[i]->type, t)) return slots[i];
   Slot *s = need(sizeof *s);
@@ -517,7 +525,7 @@ static Slot *slot_for(char *name, Type *t) {
   return s;
 }
 static void also_null(char *name, Type *t) { /* this variable holds t or null */
-  t = core(t);
+  t = held_function(name, core(t));
   if (!plain(t)) return;
   for (int i = 0; i < nsoft; i++) if (eq(soft[i].name, name) && equal_type(soft[i].t, t)) return;
   Known k = {name, t};
@@ -526,6 +534,7 @@ static void also_null(char *name, Type *t) { /* this variable holds t or null */
 }
 static void becomes(char *name, Type *t) { /* a variable that starts as null turns out to be for t */
   for (int i = 0; i < nfirst; i++) if (eq(first[i].name, name)) return;
+  t = held_function(name, t);
   Known k = {name, maybe(t)};
   ADD(first, nfirst, k);
   again = true;
@@ -1126,7 +1135,9 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " ends_with endsWith endswith EndsWith has_suffix HasSuffix ", "s.ends(part)"},
     {"string", " index_of indexOf index IndexOf position ", "s.find(part): its place, or null"},
     {"string", " includes include has Contains ", "s.contains(part)"},
-    {"string", " strip trimmed Trim trim_start trim_end trimStart trimEnd lstrip rstrip TrimEnd TrimStart ", "s.trim()"},
+    {"string", " strip trimmed Trim ", "s.trim()"},
+    {"string", " lstrip trimStart TrimStart trimLeft ltrim ", "s.trim_start()"},
+    {"string", " rstrip trimEnd TrimEnd trimRight rtrim ", "s.trim_end()"},
     {"string", " to_upper toUpperCase to_uppercase toUpper ToUpper uppercase ", "s.upper()"},
     {"string", " to_lower toLowerCase to_lowercase toLower ToLower lowercase ", "s.lower()"},
     {"string", " to_int toInt parseInt to_integer ", "s.parse_int(): null when it is no number"},
@@ -1417,7 +1428,7 @@ static Type *check_(Node *n) {
     if (v) {
       if (v->gone) fail(F, n->at, "%s was destroyed", n->s);
       if (v->unset) fail(F, n->at, "%s has no value on every way that leads here: set it in every branch, or before them, %s=null; if there is nothing better", n->s, n->s);
-      Def *both = v->mixed && v->was && real(v->was)->k == T_STRUCT && real(v->slot->type)->k == T_STRUCT ? common(real(v->was)->def, real(v->slot->type)->def) : 0;
+      Def *both = v->mixed && v->was && real(v->was)->k == T_STRUCT && real(v->slot->type)->k == T_STRUCT && real(v->was)->def != real(v->slot->type)->def ? common(real(v->was)->def, real(v->slot->type)->def) : 0;
       if (both) {
         Known k = {n->s, &both->type};
         ADD(wider, nwider, k);
@@ -1451,6 +1462,7 @@ static Type *check_(Node *n) {
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
+      if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;
         long d = p->fmt[1] ? strtol(p->fmt + 1, &e, 10) : -1;
@@ -1606,6 +1618,16 @@ static Type *check(Node *n) { return n->t = check_(n); }
 
 /* ---------- statements ---------- */
 static bool part_open(Type *t) { t = real(t); return t->k == T_OPEN || (t->of && part_open(t->of)) || (t->key && part_open(t->key)); }
+static Type *as_function(Type *t) { return t->def ? function_type(t->def) : t->lib ? 0 : t; } /* int(int), not the function itself */
+static bool meet(Type *a, Type *b) { /* one of them was not known when its variable was made. n=counts.get(word);if(n==null){n=0;} tells what is in counts. the next round knows it from the start */
+  Type *x = real(a), *y = real(b);
+  if (equal_type(x, y)) return true;
+  if (!part_open(x) && !part_open(y)) return false;
+  if (x->k == T_OPEN || y->k == T_OPEN) return false;
+  if (x->k == T_MAYBE && y->k != T_MAYBE) return real(x->of)->k == T_OPEN && y->k != T_NONE && same(x->of, b);
+  if (y->k == T_MAYBE && x->k != T_MAYBE) return real(y->of)->k == T_OPEN && x->k != T_NONE && same(y->of, a);
+  return x->k == y->k && same(a, b);
+}
 static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways to get here */
   for (int i = 0; i < na; i++) {
     Var r = a[i];
@@ -1616,7 +1638,13 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
       Type *x = real(a[i].slot->type), *y = real(b[i].slot->type);
       if (x->k == T_NULL) { becomes(r.name, y); r = b[i]; }
       else if (y->k == T_NULL) becomes(r.name, x);
-      else if (x->k == y->k && x->k != T_OPEN && (part_open(x) || part_open(y)) && same(a[i].slot->type, b[i].slot->type)) { unsure = joined = r.mixed = true; r.was = b[i].slot->type; }
+      else if (x->k == T_MAYBE && plain(y) && equal_type(x->of, held_function(r.name, y))) also_null(r.name, y); /* the next round has one place for both */
+      else if (y->k == T_MAYBE && plain(x) && equal_type(y->of, held_function(r.name, x))) { also_null(r.name, x); r = b[i]; }
+      else if (x->k == T_FN && y->k == T_FN && as_function(x) && as_function(y) && equal_type(as_function(x), as_function(y))) { /* f=twice; on one, f=half; on the other */
+        Known k = {r.name, as_function(x)};
+        ADD(wider, nwider, k);
+        again = true;
+      } else if (meet(a[i].slot->type, b[i].slot->type)) { unsure = joined = r.mixed = true; r.was = b[i].slot->type; }
       else { r.mixed = true; r.was = b[i].slot->type; }
     }
     r.some = a[i].some && b[i].some;
@@ -1804,6 +1832,7 @@ static void check_match(Node *n) {
   else if (t->k == T_RESULT) { if (!covered[0] || !covered[1]) fail(F, n->at, "%s is not covered", covered[0] ? "Ok(value)" : "Err(error)"); }
   else if (t->k != T_BOOL || !covered[0] || !covered[1]) fail(F, n->at, "add _ for everything else");
 }
+static Node *asked; /* the last line of a test */
 static void check_statement_(Node *n) {
   switch (n->k) {
   case N_BLOCK: {
@@ -1814,6 +1843,7 @@ static void check_statement_(Node *n) {
     break;
   }
   case N_EXPR:
+    if (n == asked) { value(&n->a); only(n->a, &t_bool); break; }
     check(n->a);
     if (n->a->k == N_SPAWN) { /* it belongs to the program */
       if (real(real(n->a->t)->of)->k == T_RESULT) fail(F, n->a->at, "the Result of %s would be ignored: match on it in a function that gives nothing, and spawn that", n->a->a->s);

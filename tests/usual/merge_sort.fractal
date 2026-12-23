@@ -1,0 +1,22 @@
+int[]merge_sort(int[]xs){
+if(xs.length()<2){
+return xs;
+}
+half=xs.length()/2;
+a=merge_sort(xs[0..half]);
+b=merge_sort(xs[half..]);
+out=[];
+i=0;
+j=0;
+while(i<a.length()||j<b.length()){
+if(j>=b.length()||(i<a.length()&&a[i]<=b[j])){
+out.push(a[i]);
+i=i+1;
+}else{
+out.push(b[j]);
+j=j+1;
+}
+}
+return out;
+}
+test merge_sort([3,1,2])==[1,2,3];

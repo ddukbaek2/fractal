@@ -1,0 +1,8 @@
+int part_sum(int a,int b){
+s=0;
+for(i in a..b){
+s=s+i;
+}
+return s;
+}
+test parallel_sum(1000)==499500;

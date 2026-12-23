@@ -1,0 +1,29 @@
+struct Bank{
+Map<string,int>cents;
+string[]journal;
+Result<int,string>move(string a,string b,int amount){
+have=this.cents.get(a);
+if(have==null){
+return Err($"no account {a}");
+}
+if(!this.cents.contains(b)){
+return Err($"no account {b}");
+}
+if(have<amount){
+return Err("not enough");
+}
+this.cents.put(a,have-amount);
+this.cents.put(b,this.cents.get(b)+amount);
+this.journal.push($"{a}->{b} {amount}");
+return Ok(have-amount);
+}
+}
+test{
+b=Bank(cents:Map(),journal:[]);
+b.cents.put("x",10);
+b.cents.put("y",0);
+r=b.move("x","y",4);
+s=b.move("x","z",1);
+t=b.move("x","y",7);
+r==Ok(6)&&s==Err("no account z")&&t==Err("not enough")&&b.journal==["x->y 4"];
+}

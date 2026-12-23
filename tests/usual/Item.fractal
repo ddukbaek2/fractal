@@ -1,0 +1,4 @@
+struct Item{
+string name;
+int price;
+}

@@ -1,0 +1,22 @@
+string first_line(string path){
+match(file.read(path)){
+Ok(text){
+lines=text.lines();
+if(lines.length()==0){
+return "empty";
+}
+return lines[0];
+}
+Err(e){
+match(e){
+IoError.NotFound{
+return "missing";
+}
+_{
+return $"{e}";
+}
+}
+}
+}
+}
+test first_line("no such file")=="missing";

@@ -1,0 +1,3 @@
+enum Token{
+Number(float value),Plus,Minus,Times,Open,Close,Name(string text)
+}

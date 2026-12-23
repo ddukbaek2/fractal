@@ -1,0 +1,8 @@
+bool same_letters(string a,string b){
+x=a.chars();
+y=b.chars();
+x.sort();
+y.sort();
+return x==y;
+}
+test same_letters("listen","silent");

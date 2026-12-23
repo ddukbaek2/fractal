@@ -1,0 +1,4 @@
+struct Event2{
+string name;
+int day;
+}

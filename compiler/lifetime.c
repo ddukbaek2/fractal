@@ -565,7 +565,7 @@ static Life visit(Node *n) {
     return r;
   case N_SPAWN: for (int i = 0; i < n->a->n; i++) visit(n->a->kids[i]); return r;
   case N_CALL: return visit_call(n);
-  case N_INTERP: for (int i = 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) visit(n->kids[i]->a); return nothing;
+  case N_INTERP: for (int i = 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) { visit(n->kids[i]->a); if (n->kids[i]->b) visit(n->kids[i]->b); } return nothing;
   case N_RANGE: case N_BIN: visit(n->a); visit(n->b); return nothing;
   case N_NEG: case N_NOT: visit(n->a); return nothing;
   default: return nothing;

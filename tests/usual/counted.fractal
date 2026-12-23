@@ -1,0 +1,11 @@
+int counted(){
+n=0;
+while(true){
+n=n+1;
+if(n>5){
+break;
+}
+}
+return n;
+}
+test counted()==6;

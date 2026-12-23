@@ -1,0 +1,15 @@
+Interval[]joined(Interval[]all){
+sorted=[x for x in all];
+sorted.sort_by(Interval.first);
+out=[];
+for(x in sorted){
+if(out.length()>0&&x.from_day<=out[out.length()-1].to_day){
+last=out[out.length()-1];
+last.to_day=math.maximum(last.to_day,x.to_day);
+}else{
+out.push(x.clone());
+}
+}
+return out;
+}
+test joined([Interval(from_day:5,to_day:7),Interval(from_day:1,to_day:3),Interval(from_day:2,to_day:4)])==[Interval(from_day:1,to_day:4),Interval(from_day:5,to_day:7)];

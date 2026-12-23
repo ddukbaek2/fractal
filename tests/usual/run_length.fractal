@@ -1,0 +1,15 @@
+string run_length(string s){
+cs=s.chars();
+out="";
+i=0;
+while(i<cs.length()){
+j=i;
+while(j<cs.length()&&cs[j]==cs[i]){
+j=j+1;
+}
+out=$"{out}{j-i}{cs[i]}";
+i=j;
+}
+return out;
+}
+test run_length("aaabcc")=="3a1b2c";

@@ -1,0 +1,25 @@
+string saved(){
+path=file.temporary();
+match(file.write(path,"x\ny")){
+Ok(done){}
+Err(e){
+return "cannot write";
+}
+}
+match(file.read(path)){
+Ok(text){
+content=text;
+}
+Err(e){
+content="";
+}
+}
+match(file.delete(path)){
+Ok(done){}
+Err(e){
+return "left";
+}
+}
+return content;
+}
+test saved()=="x\ny";

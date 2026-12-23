@@ -1,0 +1,18 @@
+struct Subject{
+Watcher[]watchers;
+void tell(string what){
+for(w in this.watchers){
+w.hear(what);
+}
+}
+}
+test{
+a=Watcher(name:"a",heard:[]);
+b=Watcher(name:"b",heard:[]);
+s=Subject(watchers:[a,b]);
+s.tell("x");
+destroy(b);
+s.watchers.pop();
+s.tell("y");
+a.heard==["a:x","a:y"];
+}

@@ -1,0 +1,10 @@
+Item cheapest(Item[]items){
+best=items[0];
+for(i in items[1..]){
+if(i.price<best.price){
+best=i;
+}
+}
+return best;
+}
+test cheapest([Item(name:"x",price:4),Item(name:"y",price:2)]).name=="y";

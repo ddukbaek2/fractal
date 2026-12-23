@@ -1,0 +1,19 @@
+int daysof(int month,bool leap){
+match(month){
+2{
+if(leap){
+days=29;
+}else{
+days=28;
+}
+}
+4|6|9|11{
+days=30;
+}
+_{
+days=31;
+}
+}
+return days;
+}
+test daysof(2,true)==29&&daysof(4,false)==30&&daysof(1,false)==31;

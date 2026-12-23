@@ -1,0 +1,4 @@
+Item[]cheap(Item[]items,int most){
+return[i for i in items if i.price<=most];
+}
+test cheap([Item(name:"x",price:4),Item(name:"y",price:2)],3)==[Item(name:"y",price:2)];

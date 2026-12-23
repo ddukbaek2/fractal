@@ -1,0 +1,6 @@
+string hours(int seconds){
+h=seconds/3600;
+m=seconds%3600/60;
+return $"{h:D2}:{m:D2}:{seconds%60:D2}";
+}
+test hours(3725)=="01:02:05";

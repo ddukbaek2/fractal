@@ -1,0 +1,10 @@
+int[][]subsets(int[]xs){
+out=[[]];
+for(x in xs){
+for(s in out[0..]){
+out.push(s.concatenate([x]));
+}
+}
+return out;
+}
+test subsets([1,2])==[[],[1],[2],[1,2]];

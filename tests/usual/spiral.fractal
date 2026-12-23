@@ -1,0 +1,21 @@
+int[][]spiral(int n){
+grid=[[-1 for x in 0..n]for y in 0..n];
+x=0;
+y=0;
+dx=1;
+dy=0;
+for(i in 0..n*n){
+grid[y][x]=i;
+nx=x+dx;
+ny=y+dy;
+if(nx<0||nx>=n||ny<0||ny>=n||grid[ny][nx]!=-1){
+t=dx;
+dx=-dy;
+dy=t;
+}
+x=x+dx;
+y=y+dy;
+}
+return grid;
+}
+test spiral(3)==[[0,1,2],[7,8,3],[6,5,4]];

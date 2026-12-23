@@ -1,0 +1,27 @@
+int steps(string[]maze){
+start=null;
+for(y in 0..maze.length()){
+x=maze[y].find("S");
+if(x!=null){
+start=Place(x:x,y:y);
+}
+}
+queue=[start];
+seen=Map();
+seen.put(start,0);
+while(queue.length()>0){
+p=queue.remove(0);
+if(maze[p.y][p.x..p.x+1]=="E"){
+return seen.get(p);
+}
+for(d in[[0,1],[1,0],[0,-1],[-1,0]]){
+q=Place(x:p.x+d[0],y:p.y+d[1]);
+if(q.y<0||q.y>=maze.length()||q.x<0||q.x>=maze[0].length()){}else if(maze[q.y][q.x..q.x+1]!="#"&&!seen.contains(q)){
+seen.put(q,seen.get(p)+1);
+queue.push(q);
+}
+}
+}
+return-1;
+}
+test steps(["S.#","..E"])==3;

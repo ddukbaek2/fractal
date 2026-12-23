@@ -1,0 +1,11 @@
+int[]tail(int[]xs){
+if(xs.length()==0){
+rest=[];
+}else{
+rest=xs[1..];
+}
+rest.push(0);
+return rest;
+}
+test tail([])==[0];
+test tail([1,2])==[2,0];

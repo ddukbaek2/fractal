@@ -1,0 +1,8 @@
+string most_common(string text){
+counts=Map();
+for(c in text.chars()){
+counts.put(c,(counts.get(c)==null)==true);
+}
+return $"{counts.length()}";
+}
+test most_common("aab")=="2";

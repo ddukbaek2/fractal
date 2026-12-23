@@ -1,0 +1,13 @@
+int[]reversed_values(int[]xs){
+head=null;
+for(x in xs){
+head=Link(value:x,next:head);
+}
+out=[];
+while(head!=null){
+out.push(head.value);
+head=head.next;
+}
+return out;
+}
+test reversed_values([1,2,3])==[3,2,1];

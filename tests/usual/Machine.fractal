@@ -1,0 +1,35 @@
+struct Machine{
+int[]memory;
+int at;
+int[]output;
+bool step(){
+op=this.memory[this.at];
+match(op){
+1{
+a=this.memory[this.at+1];
+this.memory[a]=this.memory[a]+1;
+this.at=this.at+2;
+}
+2{
+this.output.push(this.memory[this.memory[this.at+1]]);
+this.at=this.at+2;
+}
+3{
+if(this.memory[this.memory[this.at+1]]<5){
+this.at=this.memory[this.at+2];
+}else{
+this.at=this.at+3;
+}
+}
+_{
+return false;
+}
+}
+return true;
+}
+}
+test{
+m=Machine(memory:[1,7,3,7,0,2,7,0],at:0,output:[]);
+while(m.step()){}
+m.output==[5];
+}

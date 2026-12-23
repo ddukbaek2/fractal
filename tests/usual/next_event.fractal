@@ -1,0 +1,10 @@
+Event2 next_event(Event2[]all,int today){
+best=null;
+for(e in all){
+if(e.day>=today&&(best==null||e.day<best.day)){
+best=e;
+}
+}
+return best;
+}
+test next_event([Event2(name:"a",day:9),Event2(name:"b",day:5),Event2(name:"c",day:1)],3).name=="b";

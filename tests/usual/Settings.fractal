@@ -1,0 +1,18 @@
+struct Settings{
+int width;
+string title;
+bool wide;
+string[]tags;
+}
+test{
+s=Settings(width:3,title:"t",wide:true,tags:["a"]);
+match(Settings.from_json(s.json())){
+Ok(b){
+same=b==s;
+}
+Err(e){
+same=false;
+}
+}
+same;
+}

@@ -602,7 +602,14 @@ static Node *interp(Lex *L, Tok *t) {
     if (cut >= 0) {
       char *e;
       w->v = strtol(s + cut + 1, &e, 10);
-      if (e != s + (colon >= 0 ? colon : i)) fail(f, cut, "expected a width after ,");
+      if (e == s + cut + 1 || e != s + (colon >= 0 ? colon : i)) { /* {name,-width} */
+        w->v = 0;
+        Lex wide;
+        lex(&wide, f, cut + 1, colon >= 0 ? colon : i);
+        if (cur(&wide)->k == K_END) fail(f, cut, "expected a width after ,");
+        w->b = expr(&wide);
+        if (cur(&wide)->k != K_END) fail(f, cur(&wide)->at, "expected } but found %s", seen(&wide));
+      }
     }
     if (colon >= 0) w->fmt = slice(s, colon + 1, i);
     ADD(n->kids, n->n, w);

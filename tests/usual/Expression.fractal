@@ -1,0 +1,61 @@
+enum Expression{
+Value(int n),Add(Expression a,Expression b),Multiply(Expression a,Expression b),Negative(Expression a);
+int result(){
+match(this){
+Value(n){
+return n;
+}
+Add(a,b){
+return a.result()+b.result();
+}
+Multiply(a,b){
+return a.result()*b.result();
+}
+Negative(a){
+return-a.result();
+}
+}
+}
+string shown(){
+match(this){
+Value(n){
+return $"{n}";
+}
+Add(a,b){
+return $"({a.shown()}+{b.shown()})";
+}
+Multiply(a,b){
+return $"{a.shown()}*{b.shown()}";
+}
+Negative(a){
+return $"-{a.shown()}";
+}
+}
+}
+Expression simple(){
+match(this){
+Multiply(a,b){
+x=a.simple();
+y=b.simple();
+if(x==Expression.Value(1)){
+return y;
+}
+if(y==Expression.Value(1)){
+return x;
+}
+return Multiply(x,y);
+}
+Add(a,b){
+return Add(a.simple(),b.simple());
+}
+Negative(a){
+return Negative(a.simple());
+}
+_{
+return this;
+}
+}
+}
+}
+test Expression.Add(Value(2),Multiply(Value(3),Negative(Value(4)))).result()==-10;
+test Expression.Add(Value(2),Multiply(Value(1),Value(5))).simple().shown()=="(2+5)";

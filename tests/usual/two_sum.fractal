@@ -1,0 +1,12 @@
+int[]two_sum(int[]xs,int target){
+places=Map();
+for(i in 0..xs.length()){
+j=places.get(target-xs[i]);
+if(j!=null){
+return[j,i];
+}
+places.put(xs[i],i);
+}
+return[];
+}
+test two_sum([2,7,11,15],9)==[0,1];

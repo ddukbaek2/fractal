@@ -1,0 +1,8 @@
+Matrix zeros(int rows,int columns){
+return Matrix(rows:rows,columns:columns,cells:[0.0 for i in 0..rows*columns]);
+}
+test{
+a=Matrix(rows:1,columns:2,cells:[1,2]);
+b=Matrix(rows:2,columns:1,cells:[3,4]);
+a.times(b).cells==[11.0];
+}

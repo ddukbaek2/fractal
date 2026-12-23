@@ -1,0 +1,36 @@
+struct Shop{
+Item[]items;
+Map<string,Item>by_name;
+void add(string name,int price){
+item=Item(name:name,price:price);
+this.items.push(item);
+this.by_name.put(name,item);
+}
+bool drop(string name){
+item=this.by_name.remove(name);
+if(item==null){
+return false;
+}
+i=0;
+while(i<this.items.length()){
+if(this.items[i]==item){
+this.items.remove(i);
+break;
+}
+i=i+1;
+}
+return true;
+}
+int total(){
+return[i.price for i in this.items].sum();
+}
+}
+test{
+s=Shop(items:[],by_name:Map());
+s.add("a",3);
+s.add("b",4);
+s.add("c",5);
+ok=s.drop("b");
+no=s.drop("x");
+ok&&!no&&s.total()==8&&s.items.length()==2;
+}

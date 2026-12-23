@@ -1,0 +1,5 @@
+string[]by_count(Map<string,int>m){
+pairs=[Row(name:k,amount:m.get(k))for k in m];
+pairs.sort_by(Row.key);
+return[p.name for p in pairs];
+}

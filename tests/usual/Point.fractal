@@ -1,0 +1,11 @@
+struct Point{
+int x;
+int y;
+Point plus(Point o){
+return Point(x:this.x+o.x,y:this.y+o.y);
+}
+float length(){
+return math.square_root(1.0*this.x*this.x+this.y*this.y);
+}
+}
+test Point(x:1,y:2).plus(Point(x:2,y:2)).length()==5.0;

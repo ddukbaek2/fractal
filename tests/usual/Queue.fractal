@@ -1,0 +1,30 @@
+struct Queue{
+int[]items;
+int head;
+void push(int x){
+this.items.push(x);
+}
+int take(){
+if(this.head==this.items.length()){
+return null;
+}
+x=this.items[this.head];
+this.head=this.head+1;
+if(this.head>1000){
+this.items=this.items[this.head..];
+this.head=0;
+}
+return x;
+}
+}
+test{
+q=Queue(items:[],head:0);
+sum=0;
+for(i in 0..5000){
+q.push(i);
+q.push(i);
+x=q.take();
+sum=sum+x;
+}
+sum==6247500;
+}

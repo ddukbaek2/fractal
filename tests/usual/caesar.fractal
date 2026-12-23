@@ -1,0 +1,12 @@
+string caesar(string s,int by){
+out=[];
+for(c in s.chars()){
+if(c>='a'&&c<='z'){
+out.push(char.from_code((c.code()-'a'.code()+by)%26+'a'.code()));
+}else{
+out.push(c);
+}
+}
+return out.text();
+}
+test caesar("abc xyz",3)=="def abc";

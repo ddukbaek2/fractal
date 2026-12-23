@@ -1,0 +1,10 @@
+int sum_to(int n){
+s=0;
+i=0;
+while(i<=n){
+s=s+i;
+i=i+1;
+}
+return s;
+}
+test[sum_to(n)for n in 0..5 if n%2==0]==[0,3,10];

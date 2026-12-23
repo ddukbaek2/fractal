@@ -1,0 +1,24 @@
+struct Matrix{
+int rows;
+int columns;
+float[]cells;
+float at(int r,int c){
+return this.cells[r*this.columns+c];
+}
+void set(int r,int c,float v){
+this.cells[r*this.columns+c]=v;
+}
+Matrix times(Matrix b){
+out=zeros(this.rows,b.columns);
+for(i in 0..this.rows){
+for(j in 0..b.columns){
+s=0.0;
+for(k in 0..this.columns){
+s=s+this.at(i,k)*b.at(k,j);
+}
+out.set(i,j,s);
+}
+}
+return out;
+}
+}

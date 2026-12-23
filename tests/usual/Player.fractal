@@ -1,0 +1,15 @@
+struct Player{
+string name;
+int score;
+Comparison compare(Player other){
+if(this.score!=other.score){
+return other.score.compare(this.score);
+}
+return this.name.compare(other.name);
+}
+}
+test{
+ps=[Player(name:"b",score:1),Player(name:"a",score:1),Player(name:"c",score:9)];
+ps.sort();
+[p.name for p in ps]==["c","a","b"];
+}

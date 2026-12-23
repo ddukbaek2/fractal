@@ -1,0 +1,30 @@
+struct Tree{
+string name;
+Tree[]parts;
+int count(){
+n=1;
+for(p in this.parts){
+n=n+p.count();
+}
+return n;
+}
+string shown(int level){
+lines=[$"{level}:{this.name}"];
+for(p in this.parts){
+lines.push(p.shown(level+1));
+}
+return lines.join(" ");
+}
+Tree find(string name){
+if(this.name==name){
+return this;
+}
+for(p in this.parts){
+f=p.find(name);
+if(f!=null){
+return f;
+}
+}
+return null;
+}
+}

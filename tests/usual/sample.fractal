@@ -1,0 +1,6 @@
+Tree sample(){
+return Tree(name:"r",parts:[Tree(name:"a",parts:[]),Tree(name:"b",parts:[Tree(name:"c",parts:[])])]);
+}
+test sample().count()==4;
+test sample().shown(0)=="0:r 1:a 1:b 2:c";
+test sample().find("c").name=="c"&&sample().find("z")==null;

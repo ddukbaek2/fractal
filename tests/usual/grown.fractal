@@ -1,0 +1,14 @@
+Node grown(int[]xs){
+root=null;
+for(x in xs){
+if(root==null){
+root=Node(value:x);
+}else{
+root.insert(x);
+}
+}
+return root;
+}
+test grown([5,2,8,1])==grown([5,2,8,1]);
+test grown([5,2,8,1]).walk()==[1,2,5,8];
+test grown([5,2,8,1]).depth()==3;

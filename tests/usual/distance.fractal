@@ -1,0 +1,16 @@
+int distance(string a,string b){
+row=[i for i in 0..b.length()+1];
+for(i in 1..a.length()+1){
+next=[i];
+for(j in 1..b.length()+1){
+cost=1;
+if(a[i-1..i]==b[j-1..j]){
+cost=0;
+}
+next.push([next[j-1]+1,row[j]+1,row[j-1]+cost].minimum());
+}
+row=next;
+}
+return row[b.length()];
+}
+test distance("kitten","sitting")==3;

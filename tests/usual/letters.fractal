@@ -1,0 +1,14 @@
+Map<char,int>letters(string text){
+m=Map();
+for(c in text.lower().chars()){
+if(c.is_letter()){
+n=m.get(c);
+if(n==null){
+n=0;
+}
+m.put(c,n+1);
+}
+}
+return m;
+}
+test letters("aAb").get('a')==2;

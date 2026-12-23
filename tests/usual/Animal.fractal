@@ -1,0 +1,9 @@
+struct Animal{
+string name;
+string sound(){
+return "...";
+}
+string says(){
+return $"{this.name} says {this.sound()}";
+}
+}

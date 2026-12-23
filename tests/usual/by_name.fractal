@@ -1,0 +1,11 @@
+Map<string,Row[]>by_name(Row[]rows){
+out=Map();
+for(r in rows){
+if(!out.contains(r.name)){
+out.put(r.name,[]);
+}
+out.get(r.name).push(r);
+}
+return out;
+}
+test by_name([Row(name:"a",amount:1),Row(name:"a",amount:2)]).get("a").length()==2;

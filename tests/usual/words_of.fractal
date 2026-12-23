@@ -1,0 +1,17 @@
+string[]words_of(string text){
+word=[];
+out=[];
+for(c in text.chars()){
+if(c.is_letter()){
+word.push(c);
+}else if(word.length()>0){
+out.push(word.text());
+word=[];
+}
+}
+if(word.length()>0){
+out.push(word.text());
+}
+return out;
+}
+test words_of("a bc, d")==["a","bc","d"];

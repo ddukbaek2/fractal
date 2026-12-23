@@ -1,0 +1,7 @@
+string padded(string s,int n){
+while(s.length()<n){
+s=$" {s}";
+}
+return s;
+}
+test padded("ab",4)=="  ab";

@@ -1,0 +1,18 @@
+string[]fields(string line){
+out=[];
+part="";
+quoted=false;
+for(c in line.chars()){
+if(c=='"'){
+quoted=!quoted;
+}else if(c==','&&!quoted){
+out.push(part);
+part="";
+}else{
+part=$"{part}{c}";
+}
+}
+out.push(part);
+return out;
+}
+test fields("a,\"b,c\",d")==["a","b,c","d"];

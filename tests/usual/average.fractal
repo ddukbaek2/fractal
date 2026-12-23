@@ -1,0 +1,11 @@
+float average(int[]xs){
+if(xs.length()==0){
+return 0.0;
+}
+total=0.0;
+for(x in xs){
+total=total+x;
+}
+return total/xs.length();
+}
+test average([1,2])==1.5;

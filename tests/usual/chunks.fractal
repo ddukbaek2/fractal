@@ -1,0 +1,10 @@
+int[][]chunks(int[]xs,int n){
+out=[];
+i=0;
+while(i<xs.length()){
+out.push(xs[i..math.minimum(i+n,xs.length())]);
+i=i+n;
+}
+return out;
+}
+test chunks([1,2,3,4,5],2)==[[1,2],[3,4],[5]];

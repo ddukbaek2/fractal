@@ -1,0 +1,4 @@
+int parallel_sum(int n){
+jobs=[spawn part_sum(i*n/4,(i+1)*n/4)for i in 0..4];
+return[j.join()for j in jobs].sum();
+}

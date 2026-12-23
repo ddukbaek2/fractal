@@ -1,0 +1,14 @@
+int[]evens(int n){
+out=null;
+for(i in 0..n){
+if(i%2==0){
+if(out==null){
+out=[];
+}
+out.push(i);
+}
+}
+return out;
+}
+test evens(5)==[0,2,4];
+test evens(0)==null;

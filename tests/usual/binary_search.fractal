@@ -1,0 +1,17 @@
+int binary_search(int[]xs,int x){
+low=0;
+high=xs.length();
+while(low<high){
+middle=(low+high)/2;
+if(xs[middle]<x){
+low=middle+1;
+}else{
+high=middle;
+}
+}
+if(low<xs.length()&&xs[low]==x){
+return low;
+}
+return-1;
+}
+test binary_search([1,3,5,7],5)==2;

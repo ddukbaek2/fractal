@@ -1,0 +1,9 @@
+Map<string,int>filled(string[]ks){
+m=Map();
+i=0;
+for(k in ks){
+m.put(k,i);
+i=i+1;
+}
+return m;
+}

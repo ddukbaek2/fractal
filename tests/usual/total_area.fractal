@@ -1,0 +1,4 @@
+float total_area(Shape[]shapes){
+return[s.area()for s in shapes].sum();
+}
+test total_area([Box(1.0,2.0),Shape.Empty,Box(2.0,2.0)])==6.0;

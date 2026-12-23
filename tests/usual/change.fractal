@@ -1,0 +1,18 @@
+int change(int[]coins,int amount){
+best=[0];
+for(a in 1..amount+1){
+least=null;
+for(c in coins){
+if(c<=a&&best[a-c]!=null){
+n=best[a-c]+1;
+if(least==null||n<least){
+least=n;
+}
+}
+}
+best.push(least);
+}
+return best[amount];
+}
+test change([1,5,10],27)==5;
+test change([5],3)==null;

@@ -1,0 +1,12 @@
+string binary(int n){
+if(n==0){
+return "0";
+}
+s="";
+while(n>0){
+s=$"{n%2}{s}";
+n=n/2;
+}
+return s;
+}
+test binary(10)=="1010";

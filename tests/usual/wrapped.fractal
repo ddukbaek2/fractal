@@ -1,0 +1,19 @@
+string wrapped(string text,int width){
+lines=[];
+line="";
+for(w in text.split(" ")){
+if(line==""){
+line=w;
+}else if(line.length()+1+w.length()<=width){
+line=$"{line} {w}";
+}else{
+lines.push(line);
+line=w;
+}
+}
+if(line!=""){
+lines.push(line);
+}
+return lines.join("\n");
+}
+test wrapped("the quick brown fox",9)=="the quick\nbrown fox";

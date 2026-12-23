@@ -1,0 +1,25 @@
+struct Stack{
+int[]items;
+void push(int x){
+this.items.push(x);
+}
+int pop(){
+return this.items.pop();
+}
+int top(){
+if(this.items.length()==0){
+return null;
+}
+return this.items[this.items.length()-1];
+}
+bool is_empty(){
+return this.items.length()==0;
+}
+}
+test{
+s=Stack(items:[]);
+s.push(1);
+s.push(2);
+a=s.pop();
+a==2&&s.top()==1&&!s.is_empty();
+}

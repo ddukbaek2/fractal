@@ -1,0 +1,18 @@
+int depth(string s){
+d=0;
+most=0;
+for(c in s.chars()){
+match(c){
+'('{
+d=d+1;
+}
+')'{
+d=d-1;
+}
+_{}
+}
+most=math.maximum(most,d);
+}
+return most;
+}
+test depth("(()())")==2;

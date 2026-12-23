@@ -1,0 +1,23 @@
+string shown(Json j){
+match(j){
+Number(v){
+return $"{v}";
+}
+Text(v){
+return v;
+}
+List(items){
+return[shown(x)for x in items].join(",");
+}
+Object(fields){
+return[$"{k}={shown(fields.get(k))}" for k in fields].join(";");
+}
+Bool(b){
+return $"{b}";
+}
+null{
+return "null";
+}
+}
+}
+test shown(parsed_json("{\"a\":[1,\"x\",null],\"b\":true}"))=="a=1,x,null;b=true";

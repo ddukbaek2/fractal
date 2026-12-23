@@ -1,0 +1,42 @@
+struct Node{
+int value;
+Node left;
+Node right;
+void insert(int v){
+if(v<this.value){
+if(this.left==null){
+this.left=Node(value:v);
+}else{
+this.left.insert(v);
+}
+}else{
+if(this.right==null){
+this.right=Node(value:v);
+}else{
+this.right.insert(v);
+}
+}
+}
+int[]walk(){
+out=[];
+if(this.left!=null){
+out=this.left.walk();
+}
+out.push(this.value);
+if(this.right!=null){
+out=out.concatenate(this.right.walk());
+}
+return out;
+}
+int depth(){
+l=0;
+r=0;
+if(this.left!=null){
+l=this.left.depth();
+}
+if(this.right!=null){
+r=this.right.depth();
+}
+return 1+math.maximum(l,r);
+}
+}

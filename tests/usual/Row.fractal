@@ -1,0 +1,7 @@
+struct Row{
+string name;
+int amount;
+int key(){
+return this.amount;
+}
+}

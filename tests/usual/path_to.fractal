@@ -1,0 +1,10 @@
+Point[]path_to(Point[]steps){
+at=Point(x:0,y:0);
+out=[at];
+for(s in steps){
+at=at.plus(s);
+out.push(at);
+}
+return out;
+}
+test path_to([Point(x:1,y:0),Point(x:0,y:2)])==[Point(x:0,y:0),Point(x:1,y:0),Point(x:1,y:2)];

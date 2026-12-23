@@ -1,0 +1,17 @@
+Map<string,Map<string,int>>table(string[][]cells){
+out=Map();
+for(c in cells){
+row=out.get(c[0]);
+if(row==null){
+row=Map();
+out.put(c[0],row);
+}
+old=row.get(c[1]);
+if(old==null){
+old=0;
+}
+row.put(c[1],old+c[2].parse_int());
+}
+return out;
+}
+test table([["a","x","1"],["a","x","2"],["b","y","3"]]).get("a").get("x")==3;

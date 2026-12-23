@@ -1,0 +1,10 @@
+int[]flattened(int[][]xs){
+out=[];
+for(x in xs){
+for(y in x){
+out.push(y);
+}
+}
+return out;
+}
+test flattened([[1],[],[2,3]])==[1,2,3];

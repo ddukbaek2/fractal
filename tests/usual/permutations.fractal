@@ -1,0 +1,14 @@
+int[][]permutations(int[]xs){
+if(xs.length()==0){
+return[[]];
+}
+out=[];
+for(i in 0..xs.length()){
+rest=xs[0..i].concatenate(xs[i+1..]);
+for(p in permutations(rest)){
+out.push([xs[i]].concatenate(p));
+}
+}
+return out;
+}
+test permutations([1,2,3]).length()==6;

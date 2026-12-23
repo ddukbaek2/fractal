@@ -1,0 +1,7 @@
+struct Puppy from Dog{
+int age;
+string sound(){
+return $"{base.sound()}!";
+}
+}
+test[a.says()for a in[Animal(name:"a"),Dog(name:"d"),Puppy(name:"p",age:1)]]==["a says ...","d says woof","p says woof!"];

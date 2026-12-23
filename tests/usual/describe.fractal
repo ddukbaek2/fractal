@@ -1,0 +1,12 @@
+string describe(Result<int,string>r){
+match(r){
+Ok(v){
+text=$"ok {v}";
+}
+Err(e){
+text=$"no: {e}";
+}
+}
+return text;
+}
+test describe(divide(1,0))=="no: division by zero";

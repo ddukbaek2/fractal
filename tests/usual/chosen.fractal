@@ -1,0 +1,12 @@
+int(int)chosen(bool d){
+if(d){
+f=twice;
+}else{
+f=plus_one;
+}
+return f;
+}
+test{
+f=chosen(true);
+f(4)==8;
+}

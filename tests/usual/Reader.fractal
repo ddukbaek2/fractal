@@ -1,0 +1,52 @@
+struct Reader{
+char[]text;
+int at;
+char next(){
+if(this.at<this.text.length()){
+return this.text[this.at];
+}
+return '\0';
+}
+int sum(){
+v=this.product();
+while(this.next()=='+'||this.next()=='-'){
+plus=this.next()=='+';
+this.at=this.at+1;
+w=this.product();
+if(plus){
+v=v+w;
+}else{
+v=v-w;
+}
+}
+return v;
+}
+int product(){
+v=this.atom();
+while(this.next()=='*'||this.next()=='/'){
+times=this.next()=='*';
+this.at=this.at+1;
+w=this.atom();
+if(times){
+v=v*w;
+}else{
+v=v/w;
+}
+}
+return v;
+}
+int atom(){
+if(this.next()=='('){
+this.at=this.at+1;
+v=this.sum();
+this.at=this.at+1;
+return v;
+}
+n=0;
+while(this.next().is_digit()){
+n=n*10+(this.next().code()-'0'.code());
+this.at=this.at+1;
+}
+return n;
+}
+}

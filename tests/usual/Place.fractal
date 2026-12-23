@@ -1,0 +1,4 @@
+struct Place{
+int x;
+int y;
+}

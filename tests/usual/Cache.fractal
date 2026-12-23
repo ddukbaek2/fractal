@@ -1,0 +1,27 @@
+struct Cache{
+int capacity;
+Map<string,int>values;
+int get(string key){
+v=this.values.remove(key);
+if(v!=null){
+this.values.put(key,v);
+}
+return v;
+}
+void put(string key,int value){
+this.values.remove(key);
+if(this.values.length()>=this.capacity){
+oldest=this.values.keys()[0];
+this.values.remove(oldest);
+}
+this.values.put(key,value);
+}
+}
+test{
+c=Cache(capacity:2,values:Map());
+c.put("a",1);
+c.put("b",2);
+c.get("a");
+c.put("c",3);
+c.get("b")==null&&c.get("a")==1;
+}

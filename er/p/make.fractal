@@ -1,0 +1,6 @@
+void make(World world){
+for(i in 0..3){
+world.team=Team(all:[add(world)]);
+destroy(world.team);
+}
+}

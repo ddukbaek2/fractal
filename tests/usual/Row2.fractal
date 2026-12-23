@@ -1,0 +1,2 @@
+struct Row2 from Row{}
+test by_count(filled(["a","b"]))==["a","b"];

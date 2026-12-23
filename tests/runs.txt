@@ -1401,3 +1401,179 @@ one 1?
 even2 2!
 odd3 odd3odd3
 [0] [1,2,2] {"k0":0,"k1":2} {"k0":5,"k1":7}
+=== counting and grouping in a Map
+--- main.fractal
+int main(){
+words=["aa","b","ab","aa"];
+io.print($"{count(words)} {group(words)} {least(words)} {people(words)}");
+io.print($"{lists(words)} {found(words)} {waiting(4)} {parsed(["4","x","50"])}");
+return 0;
+}
+--- count.fractal
+Map<string,int> count(string[] words){
+counts=Map();
+for(w in words){
+n=counts.get(w);
+if(n==null){n=0;}
+counts.put(w,n+1);
+}
+return counts;
+}
+--- group.fractal
+Map<string,string[]> group(string[] words){
+groups=Map();
+for(w in words){
+g=groups.get(w[0..1]);
+if(g==null){
+g=[];
+groups.put(w[0..1],g);
+}
+g.push(w);
+}
+return groups;
+}
+--- least.fractal
+Map<int,string> least(string[] words){
+best=Map();
+for(w in words){
+old=best.get(w.length());
+if(old==null){
+old=w;
+}else if(w.compare(old)==Comparison.Less){
+old=w;
+}
+best.put(w.length(),old);
+}
+return best;
+}
+--- Person.fractal
+struct Person{string name;int seen;}
+--- people.fractal
+Person[] people(string[] words){
+all=Map();
+for(w in words){
+p=all.get(w);
+if(p==null){
+p=Person(name:w,seen:0);
+all.put(w,p);
+}
+p.seen=p.seen+1;
+}
+return all.values();
+}
+--- found.fractal
+Person[] found(string[] words){
+all=[];
+for(w in words){
+p=null;
+for(q in all){
+if(q.name==w){p=q;}
+}
+if(p==null){
+p=Person(name:w,seen:0);
+all.push(p);
+}
+p.seen=p.seen+1;
+}
+return all;
+}
+--- lists.fractal
+Map<string,int[]> lists(string[] words){
+places=Map();
+i=0;
+for(w in words){
+l=places.get(w);
+if(l==null){l=[];}
+l.push(i);
+places.put(w,l);
+i=i+1;
+}
+return places;
+}
+--- waiting.fractal
+int waiting(int n){
+todo=[];
+sum=0;
+for(i in 0..n){
+x=todo.pop();
+if(x==null){x=10;}
+sum=sum+x;
+todo.push(i);
+todo.push(i);
+}
+return sum;
+}
+--- parsed.fractal
+string[] parsed(string[] texts){
+out=[];
+for(t in texts){
+if(t.length()>1){
+n=t.length();
+}else{
+n=t.parse_int();
+}
+if(n==null){
+out.push("no");
+}else{
+out.push($"{n+1}");
+}
+}
+return out;
+}
+--- ../expected
+{"aa":2,"b":1,"ab":1} {"a":["aa","ab","aa"],"b":["b"]} {2:"aa",1:"b"} [Person(name:"aa",seen:2),Person(name:"b",seen:1),Person(name:"ab",seen:1)]
+{"aa":[0,3],"b":[1],"ab":[2]} [Person(name:"aa",seen:2),Person(name:"b",seen:1),Person(name:"ab",seen:1)] 13 ["5","no","3"]
+=== a variable that holds one of several functions, or null
+--- main.fractal
+int main(){
+g=null;
+for(i in 0..4){
+if(i==1){
+g=half;
+}else if(i==2){
+g=twice;
+}else if(i==3){
+g=null;
+}
+if(g==null){
+io.print("null");
+}else{
+io.print($"{g(10)}");
+}
+}
+p=picked(true);
+f=half;
+if(io.arguments().length()==0){f=twice;}
+io.print($"{f(3)} {p(3)==1}");
+return 0;
+}
+--- half.fractal
+int half(int x){return x/2;}
+--- twice.fractal
+int twice(int x){return x*2;}
+--- picked.fractal
+int(int) picked(bool b){
+if(b){f=half;}else{f=twice;}
+return f;
+}
+--- ../expected
+null
+5
+20
+null
+6 true
+=== a width that is known when the program runs, and one side of a text
+--- main.fractal
+int main(){
+w=6;
+for(s in ["a","é","abcdefgh"]){
+io.print($"[{s,w}] [{s,-w}] [{s,s.length()+1}] [{1.5,w:F2}] [{s.length(),-(w-2)}] [{s,3}]");
+}
+io.print($"[{"  a b  ".trim_start()}] [{"  a b  ".trim_end()}] [{" ".trim_end()}]");
+return 0;
+}
+--- ../expected
+[     a] [a     ] [ a] [  1.50] [1   ] [  a]
+[     é] [é     ] [  é] [  1.50] [2   ] [  é]
+[abcdefgh] [abcdefgh] [ abcdefgh] [  1.50] [8   ] [abcdefgh]
+[a b  ] [  a b] []

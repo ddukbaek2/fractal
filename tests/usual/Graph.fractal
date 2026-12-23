@@ -1,0 +1,35 @@
+struct Graph{
+Map<string,string[]>edges;
+void link(string a,string b){
+for(p in[[a,b],[b,a]]){
+list=this.edges.get(p[0]);
+if(list==null){
+list=[];
+this.edges.put(p[0],list);
+}
+list.push(p[1]);
+}
+}
+string[]reach(string from_node){
+seen=Set();
+out=[];
+todo=[from_node];
+while(todo.length()>0){
+n=todo.pop();
+if(!seen.contains(n)){
+seen.add(n);
+out.push(n);
+for(m in this.edges.get(n)){
+todo.push(m);
+}
+}
+}
+return out;
+}
+}
+test{
+g=Graph(edges:Map());
+g.link("a","b");
+g.link("b","c");
+g.reach("a")==["a","b","c"];
+}

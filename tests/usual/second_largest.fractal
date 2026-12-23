@@ -1,0 +1,15 @@
+int second_largest(int[]xs){
+first=null;
+second=null;
+for(x in xs){
+if(first==null||x>first){
+second=first;
+first=x;
+}else if(second==null||x>second){
+second=x;
+}
+}
+return second;
+}
+test second_largest([3,9,4])==4;
+test second_largest([3])==null;

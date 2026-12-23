@@ -1,0 +1,13 @@
+int fibonacci(int n,Map<int,int>known){
+if(n<2){
+return n;
+}
+v=known.get(n);
+if(v!=null){
+return v;
+}
+v=fibonacci(n-1,known)+fibonacci(n-2,known);
+known.put(n,v);
+return v;
+}
+test fibonacci(50,Map())==12586269025;
