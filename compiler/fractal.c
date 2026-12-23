@@ -875,7 +875,7 @@ static Node *block(Lex *L) {
   return n;
 }
 static void not_taken(File *f) { /* the codespaces of the standard library */
-  static const char *taken[] = {"io", "list", "string", "char", "map", "set", "math", "bits", "file", "time", "foreign", "pointer", 0};
+  static const char *taken[] = {"io", "list", "string", "char", "map", "set", "math", "pattern", "bits", "file", "time", "foreign", "pointer", 0};
   for (int i = 0; taken[i]; i++) if (eq(f->dir, taken[i]) || !strncmp(f->dir, fmt("%s/", taken[i]), strlen(taken[i]) + 1)) fail(f, 0, "the codespace %s belongs to the standard library: give this folder another name", taken[i]);
 }
 static char *last_part(char *path);

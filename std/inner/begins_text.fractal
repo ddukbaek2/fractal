@@ -1,0 +1,19 @@
+bool begins_text(Node node){
+match(node.kind){
+2{
+return node.parts.length()>0&&inner.begins_text(node.parts[0]);
+}
+3{
+return ![inner.begins_text(part) for part in node.parts].contains(false);
+}
+5{
+return inner.begins_text(node.parts[0]);
+}
+6{
+return node.number==1;
+}
+_{
+return false;
+}
+}
+}

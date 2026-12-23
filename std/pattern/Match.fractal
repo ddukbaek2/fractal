@@ -1,0 +1,9 @@
+struct Match{
+int start;
+int end;
+string[] groups;
+string[] names;
+string named(string name where this.names.contains(name)){
+return this.groups[this.names.find(name)];
+}
+}

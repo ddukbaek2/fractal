@@ -1,0 +1,28 @@
+int[] ranges_folded(int[] ranges){
+all=[x for x in ranges];
+for(i in 0..ranges.length()/2){
+for(code in ranges[i*2]..math.minimum(ranges[i*2+1],125251)+1){
+if(code<55296||code>57343){
+c=char.from_code(code);
+for(other in [c.lower(),c.upper(),c.upper().lower(),c.lower().upper()]){
+if(other!=c){
+all.push(other.code());
+all.push(other.code());
+}
+}
+}
+}
+}
+all=inner.ranges_joined(all);
+for(i in 0..inner.FOLDS.length()/2){
+one=inner.FOLDS[i*2];
+two=inner.FOLDS[i*2+1];
+if(inner.in_ranges(all,one)||inner.in_ranges(all,two)){
+for(code in [one,two]){
+all.push(code);
+all.push(code);
+}
+}
+}
+return inner.ranges_joined(all);
+}

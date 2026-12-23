@@ -1,0 +1,16 @@
+int[] ranges_other(int[] ranges){
+all=[];
+from=0;
+for(i in 0..ranges.length()/2){
+if(ranges[i*2]>from){
+all.push(from);
+all.push(ranges[i*2]-1);
+}
+from=ranges[i*2+1]+1;
+}
+if(from<=1114111){
+all.push(from);
+all.push(1114111);
+}
+return all;
+}

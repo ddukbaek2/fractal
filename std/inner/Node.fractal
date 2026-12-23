@@ -1,0 +1,9 @@
+struct Node{
+int kind;
+Node[] parts;
+int[] ranges;
+int least;
+int most;
+bool lazy;
+int number;
+}

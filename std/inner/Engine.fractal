@@ -1,0 +1,179 @@
+struct Engine{
+Program program;
+Automaton ahead;
+Automaton back;
+int from;
+int start;
+int end;
+int[] trace;
+int[] marks;
+int[][] mark_steps;
+int[] seen;
+int stamp;
+int[] came;
+int[] trace_stack;
+bool next(string text){
+if(this.from>text.length()){
+return false;
+}
+end=this.ahead.run(text,this.from,false);
+if(end<0){
+return false;
+}
+start=this.from;
+if(this.program.begin!=this.program.start){
+start=this.back.run_back(text,this.from,end);
+}
+this.start=start;
+this.end=end;
+this.from=end;
+if(start==end){
+this.from=end+1;
+if(end<text.length()){
+this.from=end+inner.code_size(inner.code_at(text,end));
+}
+}
+return true;
+}
+Match found(string text){
+return Match(start:this.start,end:this.end,groups:this.groups(text),names:this.program.names);
+}
+string[] groups(string text){
+all=[text[this.start..this.end]];
+count=this.program.names.length();
+if(count>1){
+places=this.places(text);
+for(i in 1..count){
+if(places[i*2+1]<0){
+all.push(null);
+}else{
+all.push(text[places[i*2]..places[i*2+1]]);
+}
+}
+}
+return all;
+}
+void mark(int at,int[] steps,int side){
+this.marks.push(at);
+this.marks.push(side);
+this.mark_steps.push(steps);
+}
+void unmark(){
+this.marks.pop();
+this.marks.pop();
+steps=this.mark_steps.pop();
+destroy(steps);
+}
+void fill(string text,int low){
+back=this.back;
+program=this.program;
+trace=this.trace;
+last=this.mark_steps.length()-1;
+at=this.marks[last*2];
+back.empty(back.work);
+for(step in this.mark_steps[last]){
+back.work.push(step);
+}
+state=back.row(this.marks[last*2+1]);
+age=back.age;
+back.empty(trace);
+trace.push(state);
+while(at>low){
+code=inner.code_before(text,at);
+state=back.step(state,program.kind_of(code));
+if(state==-1){
+state=program.width;
+}else if(state<0){
+state=-state;
+}
+at=at-inner.code_size(code);
+if(back.age!=age){
+age=back.age;
+row=state/program.width;
+back.empty(trace);
+this.mark(at,back.items[back.item_at[row]..back.item_at[row+1]],back.row_sides[row]);
+}
+trace.push(state);
+}
+}
+int[] places(string text){
+program=this.program;
+slots=[-1 for i in 0..program.names.length()*2];
+trace=this.trace;
+at=this.start;
+this.mark(this.end,[0],program.side_after(text,this.end));
+this.fill(text,at);
+step=program.start;
+while(true){
+if(trace.length()==0){
+this.unmark();
+this.fill(text,at);
+}
+state=trace.pop();
+step=this.choice(step,state/program.width,at,text,slots);
+if(step==0){
+break;
+}
+step=program.two[step];
+at=at+inner.code_size(inner.code_at(text,at));
+}
+while(this.mark_steps.length()>0){
+this.unmark();
+}
+return slots;
+}
+int choice(int from,int row,int at,string text,int[] slots){
+program=this.program;
+came=this.came;
+stack=this.trace_stack;
+left=program.side_before(text,at);
+right=program.side_after(text,at);
+this.stamp=this.stamp+1;
+stack.push(from);
+stack.push(from);
+while(true){
+before=stack.pop();
+step=stack.pop();
+if(this.seen[step]!=this.stamp){
+this.seen[step]=this.stamp;
+came[step]=before;
+what=program.what[step];
+if(what==1||what==5){
+if(this.back.has(row,step)){
+place=step;
+while(place!=from){
+place=came[place];
+if(program.what[place]==3){
+slots[program.one[place]]=at;
+}
+}
+this.back.empty(stack);
+return step;
+}
+}else if(what!=4||inner.holds(program.one[step],left,right)){
+stack.push(program.two[step]);
+stack.push(step);
+if(what==2){
+stack.push(program.one[step]);
+stack.push(step);
+}
+}
+}
+}
+}
+void finish(){
+for(automaton in [this.ahead,this.back]){
+destroy(automaton.table);
+destroy(automaton.items);
+destroy(automaton.item_at);
+destroy(automaton.row_sides);
+destroy(automaton.slots);
+destroy(automaton.starts);
+destroy(automaton.seen);
+destroy(automaton.stack);
+destroy(automaton.work);
+destroy(automaton.ready);
+destroy(automaton);
+}
+}
+}

@@ -1,0 +1,102 @@
+struct Assembler{
+int[] what;
+int[] one;
+int[] two;
+int[][] sets;
+Map<int[],int> known;
+int work;
+int add(int what,int one,int two){
+this.what.push(what);
+this.one.push(one);
+this.two.push(two);
+return this.what.length()-1;
+}
+bool is_full(){
+return this.work>100000||this.what.length()>10000;
+}
+int set(int[] ranges){
+place=this.known.get(ranges);
+if(place==null){
+place=this.sets.length();
+this.sets.push(ranges);
+this.known.put(ranges,place);
+}
+return place;
+}
+int place(Node node,int next){
+this.work=this.work+1;
+if(this.is_full()){
+return next;
+}
+match(node.kind){
+1{
+return this.add(1,this.set(node.ranges),next);
+}
+2{
+at=next;
+for(i in 0..node.parts.length()){
+at=this.place(node.parts[node.parts.length()-1-i],at);
+}
+return at;
+}
+3{
+starts=[this.place(part,next) for part in node.parts];
+at=starts.pop();
+while(starts.length()>0){
+at=this.add(2,starts.pop(),at);
+}
+return at;
+}
+4{
+return this.repeat(node,next);
+}
+5{
+end=this.add(3,node.number*2+1,next);
+return this.add(3,node.number*2,this.place(node.parts[0],end));
+}
+_{
+return this.add(4,node.number,next);
+}
+}
+}
+int choice(int more,int next,bool lazy){
+if(lazy){
+return this.add(2,next,more);
+}
+return this.add(2,more,next);
+}
+int repeat(Node node,int next){
+part=node.parts[0];
+at=next;
+least=node.least;
+if(node.most<0){
+loop=this.add(2,next,next);
+body=this.place(part,loop);
+if(node.lazy){
+this.two[loop]=body;
+}else{
+this.one[loop]=body;
+}
+if(least>0){
+at=body;
+least=least-1;
+}else if(inner.can_be_empty(part)){
+at=this.choice(body,next,node.lazy);
+}else{
+at=loop;
+}
+}else{
+for(i in least..node.most){
+if(!this.is_full()){
+at=this.choice(this.place(part,at),next,node.lazy);
+}
+}
+}
+for(i in 0..least){
+if(!this.is_full()){
+at=this.place(part,at);
+}
+}
+return at;
+}
+}

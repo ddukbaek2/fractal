@@ -39,6 +39,7 @@ static Life made_at(int level, uint64_t up) { return (Life){up ? OUTER : level, 
 static bool of_text(Node *n) { return n->t && core(n->t)->k == T_TEXT; }
 static Built which(Node *n) { return library[n->v - 1].b; }
 static bool of_library(Node *n) { return n->k == N_CALL && n->v && !n->inst && !n->foreign && !n->te; }
+static bool kept_map(Node *n) { return of_library(n) && which(n) == B_KEPT; } /* it was there before */
 static bool new_one(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /* State.Idle of an enum with cases that hold values: there is one for the whole program */
 static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
 static bool is_result(Node *n) { return n->k == N_BUILD && !n->value && real(n->t)->k == T_RESULT; } /* Ok(x) is x, with a word about it: who holds the one holds the other */
@@ -46,7 +47,7 @@ static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it ex
   while (n->k == N_SOME || n->k == N_TRY) n = n->a;
   if (!is_ref(n->t)) return 0;
   if (n->value) return n;
-  if (n->k == N_CALL) return gives_part(n) ? 0 : n;
+  if (n->k == N_CALL) return gives_part(n) || kept_map(n) ? 0 : n;
   return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SPAWN || n->k == N_SLICE ? n : 0;
 }
 static bool only_new(Node *m) { /* nobody else can have what it gives */
@@ -450,6 +451,7 @@ static Life visit_call(Node *n) {
     int last = n->n - 1;
     if (b == B_PUSH || b == B_INSERT || b == B_PUT) store(n->kids[0], a[0], n->kids[last], a[last], n);
     if (b == B_PUT || b == B_ADD) store(n->kids[0], a[0], n->kids[1], a[1], n->kids[1]);
+    if (kept_map(n)) return (Life){OUTER, OUTER, OUTER, NEVER, 0, ANYTHING, ANYTHING};
     return !gives ? nothing : clones ? visit_clone(n) : gives_part(n) ? part_of(a[0]) : r;
   }
   Life *g = n->inst ? &n->inst->d->gives : 0;

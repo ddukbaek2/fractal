@@ -1,0 +1,41 @@
+Result<Program,string> program_of(string text){
+reader=inner.PatternReader(text:text,at:0,names:[null],fold:false,lines:false,dot_all:false,inside:0);
+node=try reader.read();
+made=inner.Assembler(what:[],one:[],two:[],sets:[],known:Map(),work:0);
+end=made.add(5,0,0);
+start=made.place(node,end);
+if(made.is_full()){
+return Err($"the pattern is too large: {text}");
+}
+last=made.what.length()-1;
+looks=made.what.contains(4);
+begin=start;
+if(!inner.begins_text(node)){
+begin=made.add(2,start,last+2);
+made.add(1,made.set([0,1114111]),begin);
+}
+if(looks){
+made.set([10,10]);
+made.set(inner.word_ranges());
+}
+letters=[];
+if(begin!=start){
+inner.first_letters(node,letters);
+}
+program=inner.Program(text:text,names:reader.names,what:made.what,one:made.one,two:made.two,sets:made.sets,start:start,begin:begin,last:last,looks:looks,prefix:letters.text());
+program.sort_kinds();
+program.sides=[3 for x in program.codes];
+if(looks){
+words=inner.word_ranges();
+for(i in 1..program.codes.length()){
+if(program.codes[i]==10){
+program.sides[i]=1;
+}else if(inner.in_ranges(words,program.codes[i])){
+program.sides[i]=2;
+}
+}
+}
+program.sides.push(0);
+program.find_before();
+return Ok(program);
+}

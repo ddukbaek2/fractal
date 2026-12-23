@@ -1,0 +1,31 @@
+bool first_letters(Node node,char[] letters){
+match(node.kind){
+1{
+if(node.ranges.length()!=2||node.ranges[0]!=node.ranges[1]||node.ranges[0]>=55296&&node.ranges[0]<57344){
+return false;
+}
+letters.push(char.from_code(node.ranges[0]));
+return true;
+}
+2{
+for(part in node.parts){
+if(!inner.first_letters(part,letters)){
+return false;
+}
+}
+return true;
+}
+4{
+if(node.least>0){
+inner.first_letters(node.parts[0],letters);
+}
+return false;
+}
+5{
+return inner.first_letters(node.parts[0],letters);
+}
+_{
+return false;
+}
+}
+}

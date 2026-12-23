@@ -1,0 +1,12 @@
+int code_size(int code){
+if(code<128){
+return 1;
+}
+if(code<2048){
+return 2;
+}
+if(code<65536){
+return 3;
+}
+return 4;
+}

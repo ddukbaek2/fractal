@@ -1,0 +1,13 @@
+int place_of(int[] places,int value,int from){
+low=from;
+high=places.length();
+while(low<high){
+middle=(low+high)/2;
+if(places[middle]<value){
+low=middle+1;
+}else{
+high=middle;
+}
+}
+return low;
+}

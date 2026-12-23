@@ -1,0 +1,5 @@
+Automaton automaton_of(Program program,bool back){
+made=inner.Automaton(program:program,back:back,age:0,stamp:0,closed:false,seen:[0 for x in program.what],stack:[],work:[],ready:[]);
+made.clear();
+return made;
+}
