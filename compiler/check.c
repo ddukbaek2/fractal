@@ -122,6 +122,11 @@ static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold 
 }
 static Type *function_type(Def *d);
 static bool same(Type *a, Type *b);
+static bool same_error(Type *a, Type *b) { /* what two Results have for an Err. a Boss goes where an Enemy is asked */
+  Type *x = real(a), *y = real(b);
+  Def *c = x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def ? common(x->def, y->def) : 0;
+  return c ? (c == x->def || loosen(a, &c->type)) && (c == y->def || loosen(b, &c->type)) : same(a, b);
+}
 static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hold. when one of them holds null, both do */
   Type *x = real(a->of), *y = real(b->of);
   if (x->k == T_MAYBE && y->k == T_MAYBE) return same(x->of, y->of);
@@ -143,7 +148,7 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if (x->k == T_FN && (x->def || x->lib)) return true;
   if (x->k == T_PTR) return !x->of || !y->of || same(x->of, y->of);
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
-  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT || (x->k == T_TASK && x->of->k != T_NONE && y->of->k != T_NONE)) return same_held(x, y) && (!x->key || same(x->key, y->key));
+  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT || (x->k == T_TASK && x->of->k != T_NONE && y->of->k != T_NONE)) return same_held(x, y) && (!x->key || (x->k == T_RESULT ? same_error(x->key, y->key) : same(x->key, y->key)));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
@@ -498,6 +503,12 @@ static void only(Node *n, Type *t) {
 }
 static bool fits_function(Node *n, Type *w);
 /* may this value be stored where want is declared? */
+static bool error_fits(Type *place, Type *t) { /* the error of a try goes on as this one */
+  Type *w = core(place), *e = core(t);
+  if (w->k != T_STRUCT || e->k != T_STRUCT || w->def == e->def || !copy_of(e->def, w->def)) return same(place, t);
+  mix(w->def, e->def);
+  return true;
+}
 static void fits(Node *n, Type *want, const char *where) {
   Type *t = real(n->t), *w = real(want), *t0 = n->t;
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
@@ -793,6 +804,7 @@ static Type *check_build(Node *n) {
   }
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
   Field *c = find_case(F, n->at, n->s, &owner);
+  if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
   if (d && c) fail(F, n->at, "%s is a struct and a case of %s: write %s.%s", name, owner->name, owner->name, name);
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
@@ -1330,9 +1342,9 @@ static Type *check_(Node *n) {
       Def *owner = 0;
       n->field = find_case(F, n->at, n->s, &owner);
       if (!n->field || n->field->nsub != 1) fail(F, n->at, "%s is not a case that holds one value", n->s);
-      if (!same(n->field->sub[0].t, t->key)) fail(F, n->at, "%s holds %s but the error is %s", n->s, tname(n->field->sub[0].t), tname(t->key));
+      if (!error_fits(n->field->sub[0].t, t->key)) fail(F, n->at, "%s holds %s but the error is %s", n->s, tname(n->field->sub[0].t), tname(t->key));
       if (!same(r->key, &owner->type)) fail(F, n->at, "%s gives errors of %s, not %s", I->d->name, tname(r->key), owner->name);
-    } else if (!same(r->key, t->key)) fail(F, n->at, "%s gives errors of %s but this one is %s: write try f(x) as Case", I->d->name, tname(r->key), tname(t->key));
+    } else if (!error_fits(r->key, t->key)) fail(F, n->at, "%s gives errors of %s but this one is %s: write try f(x) as Case", I->d->name, tname(r->key), tname(t->key));
     return wide(t->of);
   }
   case N_CALL: return check_call(n);
