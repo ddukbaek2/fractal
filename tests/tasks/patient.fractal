@@ -1,0 +1,15 @@
+int patient(Channel<int> from,float most){
+return from.receive(most);
+}
+test{c=Channel();patient(c,0.01)==null&&patient(c,0.0)==null&&patient(c,-1.0)==null;}
+test{c=Channel();c.send(5);c.send(6);c.close();patient(c,0.0)==5&&patient(c,9.0)==6&&patient(c,9.0)==null;}
+test{go=Channel();out=Channel();
+task=spawn relay(go,out);
+early=patient(out,0.01);
+go.send(7);go.close();
+early==null&&patient(out,9.0)==8&&patient(out,9.0)==null;}
+test{c=Channel();
+tasks=[spawn patient(c,0.02) for i in 0..50];
+for(i in 0..20){c.send(i);}
+got=[task.join() for task in tasks];
+[x for x in got if x!=null].length()+[x for x in 0..50 if patient(c,0.0)!=null].length()==20;}

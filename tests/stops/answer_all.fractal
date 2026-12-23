@@ -1,0 +1,8 @@
+void answer_all(net.Connection connection){
+while(true){
+match(connection.read_line()){
+Ok(line){match(connection.send($"{line.upper()}\n")){Ok(x){}Err(e){}}}
+Err(e){break;}
+}
+}
+}

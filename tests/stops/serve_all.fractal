@@ -1,0 +1,43 @@
+void serve_all(Channel<int> ports){
+match(net.listen(0)){
+Ok(door){
+ports.send(door.port);
+while(true){
+match(door.accept()){
+Ok(connection){spawn answer_all(connection);}
+Err(e){break;}
+}
+}
+}
+Err(e){ports.send(0);}
+}
+}
+test{ports=Channel();
+task=spawn serve_all(ports);
+port=ports.receive();
+said="";
+rest="";
+match(net.connect("127.0.0.1",port)){
+Ok(connection){
+match(connection.send("hi\n")){Ok(x){}Err(e){}}
+match(connection.read_line()){Ok(line){said=line;}Err(e){}}
+task.stop();
+task.join();
+match(connection.read_line()){Ok(line){rest=line;}Err(e){rest="closed";}}
+}
+Err(e){}
+}
+late="";
+match(net.connect("127.0.0.1",port)){Ok(connection){late="open";}Err(e){late="closed";}}
+said=="HI"&&rest=="closed"&&late=="closed";}
+test{ports=Channel();
+for(i in 0..30){
+task=spawn serve_all(ports);
+if(i%3>0){
+port=ports.receive();
+if(i%3>1){match(net.connect("127.0.0.1",port)){Ok(connection){match(connection.send("a\nb")){Ok(x){}Err(e){}}}Err(e){}}}
+}
+task.stop();
+task.join();
+}
+true;}

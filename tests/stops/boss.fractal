@@ -1,0 +1,18 @@
+void boss(int depth,Channel<int> here){
+if(depth>0){
+one=spawn boss(depth-1,here);
+spawn boss(depth-1,here);
+}
+here.send(depth);
+nothing=Channel();
+nothing.receive(1000.0);
+}
+test{here=Channel();
+task=spawn boss(4,here);
+for(i in 0..31){here.receive();}
+task.stop();
+task.join();
+task.join(0)==null&&here.receive(0)==null;}
+test{here=Channel();
+for(i in 0..40){task=spawn boss(3,here);for(k in 0..i%17){here.receive(0.0001);}task.stop();}
+true;}

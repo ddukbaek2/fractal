@@ -1,0 +1,13 @@
+void forever(Channel<int> here){
+here.send(1);
+while(true){time.sleep(time.milliseconds(5));}
+}
+test{here=Channel();
+task=spawn forever(here);
+here.receive();
+task.stop();
+task.join();
+task.join(0)==null;}
+test{here=Channel();
+for(i in 0..100){task=spawn forever(here);task.stop();task.join();}
+true;}

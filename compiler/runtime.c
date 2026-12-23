@@ -3744,9 +3744,9 @@ static void rt_tree_in(rt_task *t) {
   rt_let_go(&rt_tree);
 }
 static void rt_tree_out(rt_task *t) { /* what it started and did not wait for belongs to the one above it now */
-  rt_task *p = t->parent;
-  if (!p) return;
+  if (!t->parent) return;
   rt_hold_on(&rt_tree);
+  rt_task *p = t->parent; /* the one that started t may have ended */
   if (t->left) t->left->right = t->right; else p->child = t->right;
   if (t->right) t->right->left = t->left;
   for (rt_task *c = t->child, *next; c; c = next) {
