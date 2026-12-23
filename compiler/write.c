@@ -121,7 +121,7 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
     of = convert(of, core(from), *pt, n);
     if (*some) line("%s{", some);
     while (count--) {
-      Inst *in = registered(instance(all[count]->limit, pt, 0, false));
+      Inst *in = by_itself(instance(all[count]->limit, pt, 0, false));
       line("f%d_%s(%s, %s);", in->id, in->d->name, where(n), of);
     }
     if (*some) line("}");
@@ -196,17 +196,17 @@ static char *gen_into(Node *n, Type *want, char *o) { /* a value of the new obje
   return as(n, want);
 }
 static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at) { /* C: what a field or an element of owner holds then */
-  if (is_ref(t)) return at && at->k == N_SET && at->sole ? fmt("rt_take(%s, %s, %s)", owner, v, lifter(t)) : fits ? fmt("rt_ref(%s)", v) : fmt("rt_store(%s, %s, %s)", owner, v, lifter(t));
+  if (is_ref(t)) return at && at->take ? fmt("rt_take%s(%s, %s, %s)", contains_itself(t) ? "_near" : "", owner, v, lifter(t)) : fits ? fmt("rt_ref(%s)", v) : fmt("rt_store(%s, %s, %s)", owner, v, lifter(t));
   if (core(t)->k == T_TEXT) return fmt("rt_store_text(%s, %s)", owner, v);
   return v;
 }
-/* what stands there gets another value. a variable may still hold the old text */
-static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at) {
+/* what stands there gets another value. a variable may still hold the old text. alone: nothing but owner refers to the old object */
+static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, bool alone) {
+  if (is_ref(t) && alone) { replaces = true; dropping(); line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", place, stored(v, t, owner, fits, at), owner, parts_known(t)); return; }
   if (core(t)->k != T_TEXT) { line("%s = %s;", place, stored(v, t, owner, fits, at)); return; }
   line("{ str *p = &%s, old = *p; *p = %s; rt_drop_text(old); }", place, stored(v, t, owner, fits, at));
   dropping();
 }
-static bool replaces; /* some field gets rid of what it held */
 static char *place(Node *n);
 static char *object(Node *n) {
   if ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && !n->v && is_ref(n->t)) return temp(n->t, fmt("rt_%s_some(%s, %s)", mortal(n->t) ? "load" : "get", place(n), where(n)));
@@ -392,6 +392,11 @@ static Thunk *thunks;
 static int nthunks;
 static char *pointer(Type *from, Type *to, Node *n, bool c) { /* a C function that gives and takes just what `to` says */
   int i = 0;
+  if (from->def && !from->def->valued) {
+    from->def->valued = dirty = true;
+    from->def->shared = ~0ull;
+    for (int j = 0; j < from->def->nlends; j++) marked(from->def->lends[j].f, from->def->lends[j].how);
+  }
   while (i < nthunks && !(thunks[i].c == c && equal_type(thunks[i].from, from) && equal_type(thunks[i].to, to))) i++;
   if (i == nthunks) {
     Thunk t = {from, to, F, n->at, i, c};
@@ -407,6 +412,7 @@ static char *pointer(Type *from, Type *to, Node *n, bool c) { /* a C function th
 
 /* ---------- expressions ---------- */
 static bool null_inside(Type *t) { t = real(t); return t->k == T_LIST && real(t->of)->k == T_MAYBE; }
+static Inst *by_itself(Inst *in) { in = registered(in); if (~in->d->shared) { in->d->shared = ~0ull; dirty = true; } return in; } /* called, but not by a line of the program */
 static Inst *registered(Inst *in) { /* the one copy of a function for these types */
   for (int i = 0; i < ninsts; i++) {
     bool ok = insts[i]->d == in->d && insts[i]->chooses == in->chooses && null_inside(insts[i]->rt) == null_inside(in->rt);
@@ -463,7 +469,7 @@ static Inst **spawned; /* the functions that tasks run */
 static int nspawned;
 static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the Task */
   Node *c = n->a;
-  Inst *in = c->inst = registered(c->inst);
+  Inst *in = c->inst = by_itself(c->inst);
   char **v = need(sizeof *v * (size_t)(c->n + 1));
   bool *more = need((size_t)c->n + 1);
   Buf b = {0};
@@ -956,6 +962,10 @@ static void gen_set(Node *n) {
       v = temp(s->type, v);
       line("rt_renew(%s, %s, &mine%d, %s, %s);", block_at(s->need), hold_of(s), s->id, var(s), v);
     } else if (s->again) { s->mine = true; line("mine%d = 0;", s->id); }
+    if (n->filters) {
+      if (!holding(s)) { replaces = true; dropping(); v = temp(s->type, v); line("rt_leave(%s);", var(s)); }
+      line("rt_moves(%s);", v);
+    }
     line("%s = %s;", var(s), v);
     return;
   }
@@ -974,12 +984,13 @@ static void gen_set(Node *n) {
     to = fmt("((%s *)%s->p)[%s]", stype(t), owner, i);
   }
   Field *f = is_ref(t) && core(t)->k != T_RESULT && !late ? kept_in(o) : 0;
-  if (f && !(f->leaks & 1)) {
+  if (n->filters) line("rt_moves(%s);", v);
+  if (f ? !(f->leaks & 5) : is_ref(t) && o->k == N_INDEX && alone(o->a)) {
+    v = stored(v, t, owner, n->fits, n);
     replaces = true;
     dropping();
-    v = stored(v, t, owner, n->fits, n);
-    line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", to, v, owner, f->leaks >> 1 || parts_known(t));
-  } else replace(to, t, owner, v, n->fits, n);
+    line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", to, v, owner, (f && f->leaks >> 1 & 1) || parts_known(t));
+  } else replace(to, t, owner, v, n->fits, n, false);
 }
 static void gen_destroy(Node *n) {
   Node *o = n->a;

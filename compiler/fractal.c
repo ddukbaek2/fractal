@@ -347,6 +347,7 @@ typedef struct Slot {
   uint64_t up; /* it may go into something that was there before: see demand() */
   bool changes; struct Node *first, *put, *into; /* it gets another value. the one place that puts it into an object, and that object */
   int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
+  Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
 typedef struct Inst Inst;
@@ -383,12 +384,16 @@ struct Node {
   Node *block;  /* a statement: the block it stands in */
   Node *goes;   /* it is put into this at once, and made where that lives */
   bool sole;    /* nothing else will refer to it: it ends with that */
+  bool take;    /* what is put into an object here belongs to it from now on */
+  bool filters; /* this.shots=[s for(s in this.shots) if(s.on)]; what stays belongs to the new list */
+  Node *round;  /* a call: the loop around it */
   uint64_t up;  /* like Slot.up */
   bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
   Slot *carried;
   char *into;   /* C: the block or the object that it is made in */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
+typedef struct { Field *f; int how; } Lent;
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
 struct Def {
   DKind k;
@@ -415,7 +420,10 @@ struct Def {
   bool drops; /* a function that can do that, or take a text out of its place */
   Life gives; /* what its result has to do with its parameters */
   uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put. 64 further on: only it, not something of it. the last of each stands for what the function gives */
-  uint64_t leaks[2]; /* a bit for each parameter: something else refers to it, or to something in it, after the call */
+  uint64_t leaks[3]; /* a bit for each parameter: something else refers to it, to something in it, or to something behind a field of that, after the call */
+  Lent *lends; int nlends; /* it returns what this field holds, or an element of that. see leaks() */
+  uint64_t takes, shared; /* a bit for each parameter: it is put into one object, that it belongs to then. some call gives it what something else knows */
+  bool valued; /* used as a value: nobody knows who calls it */
   bool known; /* something else can refer to what it gives */
   bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */

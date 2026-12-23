@@ -343,6 +343,7 @@ static int place_of(Type ***all, int *n, Type *t);
 static Type **results, **maps;
 static int nresults, nmaps;
 static Inst *registered(Inst *in);
+static Inst *by_itself(Inst *in);
 static char *helper(HKind k, Type *t, Inst *order);
 static char *convert(char *v, Type *from, Type *to, Node *n);
 static char *empty(Type *t);
@@ -536,7 +537,7 @@ static void json_parts(Buf *b, Field *f, int n, char *prefix) {
 }
 static void write_json(Buf *b, Type *t, int m, Type *key, char *E) { /* the function for a list, Map, Set, struct or enum that is not null */
   if (is_date(t)) {
-    Inst *in = registered(date_json(t, 0, false));
+    Inst *in = by_itself(date_json(t, 0, false));
     put(b, fmt("  char *top = rt_top;\n  str s = f%d_%s(at, a);\n  sb_json_moved(top, s);\n", in->id, in->d->name));
     return;
   }
@@ -584,7 +585,7 @@ static void read_checked(Buf *b, Type *t, char *v) { /* the conditions of struct
   while (count--) {
     Type **pt = need(sizeof *pt);
     *pt = bare(core(t));
-    Inst *in = registered(instance(all[count]->limit, pt, 0, false));
+    Inst *in = by_itself(instance(all[count]->limit, pt, 0, false));
     put(b, fmt("    rt_refused = 0;\n    f%d_%s(rt_asks, %s);\n    if (rt_refused) { j->p = was; { rt_json_fail(j, was, \"a value that fits %s\"); return 0; } }\n", in->id, in->d->name, v, in->d->name));
   }
 }
@@ -630,7 +631,7 @@ static void read_parts(Buf *b, Field *f, int n, char *prefix) { /* an object: it
 }
 static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the function that makes a list, Map, Set, struct or enum, as a child of in */
   if (is_date(t)) {
-    Inst *in = registered(date_json(t, 0, true));
+    Inst *in = by_itself(date_json(t, 0, true));
     put(b, fmt("  char *top = rt_top;\n  str s;\n  rt_json_space(j);\n  const char *was = j->p;\n  if (!rt_json_string(j, &s, \"a date\")) return 0;\n  %s o = rt_new(in, sizeof *o, %d);\n  if (!f%d_%s(\"\", o, s)) { rt_json_fail(j, was, \"a date like 2026-12-31T23:59:59Z\"); return 0; }\n  rt_top = top;\n  return o;\n", c, walked(t), in->id, in->d->name));
   } else if (is_json(t)) {
     put(b, fmt("  %s o = rt_new(in, sizeof *o, %d);\n  char c = rt_json_peek(j);\n  o->tag = c == '\"' ? 2 : c == '[' ? 3 : c == '{' ? 4 : c == 't' || c == 'f' ? 0 : 1;\n  if (o->tag == 1 && c != '-' && !(c >= '0' && c <= '9')) return (void *)(u64)rt_json_fail(j, j->p, \"a value\");\n  switch (o->tag) {\n", c, walked(t)));
@@ -727,7 +728,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     if (is_date(t)) { /* 2026-12-31T23:59:59Z */
       Buf whole = {0};
       for (int i = 0; i < t->def->nfields; i++) if (real(t->def->fields[i].t)->k == T_MAYBE) put(&whole, fmt("%s!(%s)", whole.n ? " && " : "", is_null(fmt("a->f_%s", t->def->fields[i].name), real(t->def->fields[i].t))));
-      Inst *in = registered(date_json(t, 0, false));
+      Inst *in = by_itself(date_json(t, 0, false));
       put(&b, fmt("  if (%s) {\n    char *top = rt_top;\n    str s = f%d_%s(\"\", a);\n    rt_copy(top, s.p, s.n);\n    rt_top = top + s.n;\n    return;\n  }\n", whole.n ? whole.p : "1", in->id, in->d->name));
     }
     if (t->k == T_STRUCT && circular(t)) put(&b, fmt("  if (rt_met((rt_obj *)a, (rt_obj *)a)) { %s; return; }\n", put_word(fmt("%s(...)", type))));
@@ -989,17 +990,22 @@ static void may(Def *d);
 static void dropping(void);
 static char *empty(Type *t);
 static char *field_in(char *o, Node *a, Field *f);
-static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at);
+static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, bool alone);
 static Inst *order_of(Node *n) { /* the compare that needs_order found */
   Node *c = n->b && n->b->k == N_SOME ? n->b->a : n->b;
   if (!c) return 0;
-  c->inst = registered(c->inst);
+  c->inst = by_itself(c->inst);
   may(c->inst->d);
   return c->inst;
 }
-/* an element leaves its container: look at it, take it out. an object stays with its owner, a text goes */
+/* an element leaves its container: look at it, take it out. an object ends when nothing else refers to it */
 static char *looked(char *from, Type *t) { char *v = next_temp(); line("%s %s = %s;", is_ref(t) ? "ref" : ctype(wide(t)), v, from); return v; }
-static void let_go(char *was, Type *t) { if (core(t)->k == T_TEXT) { line("rt_drop_text(%s);", was); dropping(); } }
+static bool replaces; /* some place gets rid of what it held */
+static bool alone(Node *h), parts_known(Type *t);
+static void let_go(char *was, Type *t, char *l, Node *h) {
+  if (core(t)->k == T_TEXT) { line("rt_drop_text(%s);", was); dropping(); }
+  else if (is_ref(t) && alone(h)) { replaces = true; line("rt_drop(%s, %s, %d);", l, was, parts_known(t)); dropping(); }
+}
 static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) - sizeof(rt_obj))", struct_name(real(t)->def)) : fmt("sizeof(%s)", stype(t)); }
 static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and what a Ptr can do. a C struct stands behind the rt_obj of its object */
@@ -1077,7 +1083,7 @@ static char *gen_built_(Node *n) {
     for (int i = 1; i < n->n; i++) {
       Field *f = field_of(t->def, n->names[i]);
       char *x = temp(f->t, gen_into(n->kids[i], f->t, r));
-      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i]);
+      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i], false);
       else line("%s->f_%s = %s;", r, f->name, stored(x, f->t, r, n->kids[i]->fits, n->kids[i]));
     }
     return r;
@@ -1145,7 +1151,7 @@ static char *gen_built_(Node *n) {
       line("%s->n = (char *)((u64)%s->n - 1);", l, l);
       char *was = looked(e, of);
       line("%s = %s;", r, convert(load_in(was, of), wide(of), n->t, n));
-      let_go(was, of);
+      let_go(was, of, l, n->kids[0]);
       line("}");
       return r;
     }
@@ -1153,7 +1159,7 @@ static char *gen_built_(Node *n) {
       line("rt_at(%s, %s, %s);", l, v[1], at);
       char *was = looked(fmt("((%s *)%s->p)[%s]", E, l, v[1]), of), *r = is_ref(of) ? temp(of, load_in(was, of)) : was;
       line("rt_close(%s, sizeof(%s), %s);", l, E, v[1]);
-      let_go(was, of);
+      let_go(was, of, l, n->kids[0]);
       return r;
     }
     case B_REVERSE: line("for (i64 i = 0, j = (i64)%s->n - 1; i < j; i++, j--) { %s x = ((%s *)%s->p)[i]; ((%s *)%s->p)[i] = ((%s *)%s->p)[j]; ((%s *)%s->p)[j] = x; }", l, E, E, l, E, l, E, l, E, l); return "";
@@ -1192,7 +1198,7 @@ static char *gen_built_(Node *n) {
   if (adds) {
     char *e = next_temp();
     line("struct M%d *%s = %s(%s, %s, %s);", m, e, helper(H_PUT, t, 0), l, k, at);
-    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2]);
+    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], alone(n->kids[0]));
     return "";
   }
   char *j = temp(&t_int, fmt("%s->live ? %s(%s, %s, rt_short(%s), %s) : -1", l, helper(H_FIND, t, 0), l, k, hashed(key, k, at), at));
@@ -1205,8 +1211,8 @@ static char *gen_built_(Node *n) {
     if (v) line("%s = %s;", r, convert(load_in(v, t->of), wide(t->of), n->t, n));
     line("%s.h = 0;", e);
     line("%s->live--;", l);
-    if (v) let_go(v, t->of);
-    let_go(was, key);
+    if (v) let_go(v, t->of, l, n->kids[0]);
+    let_go(was, key, l, n->kids[0]);
   }
   line("}");
   return r;

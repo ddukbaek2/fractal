@@ -115,15 +115,25 @@ static void demand_as(Node *n, Slot *s, bool part) { /* the variable can be n, o
 
 /* ---------- does something else refer to it? ----------
    this.pos=Pos(x:1); in a loop: the old one would stay as long as this. but when nothing in the whole program puts what it reads from `pos` anywhere
-   else, only variables can still refer to it. then it ends with the round, like a text that lost its place: see rt_drop. leaks() goes from the places that
-   take a value to where that came from. 1: the value itself, 2: something in it. 4 and 8: the same, but it is only returned */
-static int inside_of(int how) { return (how & 3 ? 2 : 0) | (how & 12 ? 8 : 0); }
+   else, only variables can still refer to it. then it ends with the round, like a text that lost its place: see rt_drop. what leaves a list does so too.
+   leaks() goes from the places that take a value to where that came from. 1: the value itself, 2: something in it. 4 and 8: the same, but it is only returned.
+   16 and 32: something in it, but a field that was read on the way knows that. for a field, 4 says that something else refered already to what was put there */
+static int inside_of(int how) { return (how & 3 ? 2 : 0) | (how & 12 ? 8 : 0) | (how & 48); }
+static int behind(int how) { return (how & 19 ? 16 : 0) | (how & 44 ? 32 : 0); }
 static Field *first_field(Def *d, const char *name) { /* as the struct has it that is not a copy */
   for (int i = 0; i < d->nfrom; i++) if (field_of(d->origin[i], name)) return first_field(d->origin[i], name);
   return field_of(d, name);
 }
 static Field *kept_in(Node *n) { return n->k == N_FIELD && core(n->a->t)->k == T_STRUCT ? first_field(core(n->a->t)->def, n->field->name) : 0; }
-static void leaky(Field *f, int how) { how = (how & 5 ? 1 : 0) | (how & 10 ? 2 : 0); if (f && (f->leaks | how) != f->leaks) { f->leaks |= how; dirty = true; } }
+static void marked(Field *f, int bits) { if (f && (f->leaks | bits) != f->leaks) { f->leaks |= bits; dirty = true; } }
+static void lend(Def *d, Field *f, int how) { /* what d returns stands in f, or in a list there: who calls d says whether something else gets it */
+  if (d->valued) marked(f, how);
+  int i = 0;
+  while (i < d->nlends && d->lends[i].f != f) i++;
+  if (i == d->nlends) ADD(d->lends, d->nlends, ((Lent){f, 0}));
+  if ((d->lends[i].how | how) != d->lends[i].how) { d->lends[i].how |= how; dirty = true; }
+}
+static void known_in(Field *f, int how) { if (!f) return; marked(f, how & 3); if (how & 12) lend(I->d, f, how >> 2 & 3); }
 static bool fresh(Node *n) { /* nothing else refers to it */
   while (n->k == N_SOME || n->k == N_TRY) n = n->a;
   if (n->k == N_NULL || n->value || !is_ref(n->t)) return true;
@@ -140,8 +150,8 @@ static void leaks(Node *n, int how) {
   case N_NAME: if (n->slot && (n->slot->leaks | how) != n->slot->leaks) { n->slot->leaks |= how; moved = true; } return;
   case N_FIELD:
     if (new_one(n) || !n->a) return;
-    if (n->field) leaky(kept_in(n), how);
-    leaks(n->a, inside_of(how));
+    if (n->field) known_in(kept_in(n), how);
+    leaks(n->a, behind(how));
     return;
   case N_SLICE: if (!is_ref(real(n->t)->of)) return; /* fall through */
   case N_INDEX: leaks(n->a, inside_of(how)); return;
@@ -153,6 +163,10 @@ static void leaks(Node *n, int how) {
       Life *g = n->inst ? &n->inst->d->gives : 0;
       if (!g || g->is & bit_of(i)) leaks(n->kids[i], how);
       if (!g || (g->part | g->holds) & bit_of(i)) leaks(n->kids[i], inside_of(how));
+    }
+    if (n->inst) for (int i = 0; i < n->inst->d->nlends; i++) {
+      int b = n->inst->d->lends[i].how;
+      known_in(n->inst->d->lends[i].f, (b & 1 ? how & 15 : 0) | (b & 2 ? inside_of(how) & 15 : 0));
     }
     return;
   default: return;
@@ -172,17 +186,86 @@ static bool parts_known(Type *t) { /* could something else refer to what is in i
   Def **all = 0;
   int n = 0;
   if (t->k == T_STRUCT) all_kept(t->def, &all, &n);
-  for (int i = 0; i < n; i++) for (int j = 0; j < all[i]->nfields && !found; j++) if (is_ref(all[i]->fields[j].t)) found = first_field(all[i], all[i]->fields[j].name)->leaks || parts_known(all[i]->fields[j].t);
+  for (int i = 0; i < n; i++) for (int j = 0; j < all[i]->nfields && !found; j++) if (is_ref(all[i]->fields[j].t)) found = first_field(all[i], all[i]->fields[j].name)->leaks & 3 || parts_known(all[i]->fields[j].t);
   depth--;
   return found;
 }
-static void put_there(Node *v, Field *f, Node *mark) { /* an object takes v, as its field f if that is known */
-  Node *n = v;
-  while (n->k == N_SOME) n = n->a;
-  Slot *s = n->k == N_NAME ? n->slot : 0;
-  if (f && s && !s->mixed && s->home == v->level && s->site == NEVER && (!s->sink || s->sink == mark)) { s->sink = mark; if (s->leaks) leaky(f, 1); return; } /* p=Pos(x:1); this.pos=p; */
+static bool given(Slot *s) { for (int i = 0; i < I->d->nfields; i++) if (eq(I->d->fields[i].name, s->name)) return true; return false; } /* a parameter */
+static Node *without_some(Node *n) { while (n->k == N_SOME) n = n->a; return n; }
+static bool contains_itself(Type *t) { /* could something of this type be in itself? */
+  static Def *seen[64], *all[64];
+  int n = 0, own = 0, done = 0;
+  Def **kept = 0;
+  Type *todo[256];
+  int ntodo = 0;
+  t = core(t);
+  if (t->k == T_STRUCT) { all_kept(t->def, &kept, &own); if (own > 64) return true; for (int i = 0; i < own; i++) all[i] = kept[i]; }
+  todo[ntodo++] = t;
+  while (done < ntodo) {
+    Type *x = core(todo[done++]);
+    if (ntodo > 180) return true;
+    if (x->k == T_LIST || x->k == T_SET || x->k == T_MAP || x->k == T_RESULT) { if (x->of && is_ref(x->of)) todo[ntodo++] = x->of; if (x->key && is_ref(x->key)) todo[ntodo++] = x->key; continue; }
+    if (x->k == T_ENUM && x->def->data) {
+      if (done > 1 && x->def == t->def) return true;
+      bool old = false;
+      for (int i = 0; i < n; i++) old |= seen[i] == x->def;
+      if (old) continue;
+      if (n == 64) return true;
+      seen[n++] = x->def;
+      for (int i = 0; i < x->def->nfields; i++) for (int j = 0; j < x->def->fields[i].nsub; j++) if (is_ref(x->def->fields[i].sub[j].t)) { if (ntodo > 180) return true; todo[ntodo++] = x->def->fields[i].sub[j].t; }
+      continue;
+    }
+    if (x->k != T_STRUCT) { if (is_ref(x)) return true; continue; }
+    Def **more = 0;
+    int m = 0;
+    all_kept(x->def, &more, &m);
+    for (int k = 0; k < m; k++) {
+      if (done > 1) for (int i = 0; i < own; i++) if (all[i] == more[k]) return true;
+      bool old = false;
+      for (int i = 0; i < n; i++) old |= seen[i] == more[k];
+      if (old) continue;
+      if (n == 64) return true;
+      seen[n++] = more[k];
+      for (int j = 0; j < more[k]->nfields; j++) if (is_ref(more[k]->fields[j].t)) { if (ntodo > 180) return true; todo[ntodo++] = more[k]->fields[j].t; }
+    }
+  }
+  return false;
+}
+static bool one_place(Node *v, Life h, Node *mark) { /* p=Pos(x:1); this.pos=p; nothing but the line `mark` puts it anywhere. h: what it is put into. a parameter belongs only to something that stays when the function ends */
+  v = without_some(v);
+  Slot *s = v->k == N_NAME ? v->slot : 0;
+  if (!s || s->mixed || (given(s) && (s->first || h.lo == NEVER || h.hi >= 0)) || s->home != v->level || s->site != NEVER || (s->sink && s->sink != mark)) return false;
+  s->sink = mark;
+  return !s->leaks;
+}
+static bool alone(Node *h) { /* only this list or Map refers to what belongs to it, and variables */
+  if (late || !h) return false;
+  if (h->k == N_FIELD) { Field *f = kept_in(h); return f && !(f->leaks & 7); }
+  if (h->k != N_NAME || !h->slot || h->value || h->slot->mixed || h->slot->leaks & 15 || given(h->slot)) return false;
+  Node *to = h->slot->sink;
+  return !to || (to->k == N_SET && to->a->k == N_FIELD && alone(to->a));
+}
+static bool same_place(Node *a, Node *b) { /* a variable, or a field of one that never gets another value */
+  if (a->k != b->k || a->value || b->value) return false;
+  if (a->k == N_NAME) return a->slot && a->slot == b->slot;
+  return a->k == N_FIELD && a->field && a->field == b->field && a->a->k == N_NAME && b->a->k == N_NAME && a->a->slot && a->a->slot == b->a->slot && !a->a->slot->changes && !(given(a->a->slot) && a->a->slot->first);
+}
+static bool taken_over(Node *v, Node *mark) { /* next=[]; for(s in this.shots){if(s.on){next.push(s);}} this.shots=next; the line that fills next: mark */
+  Slot *to = mark->k == N_CALL && of_library(mark) && which(mark) == B_PUSH && mark->kids[0]->k == N_NAME ? mark->kids[0]->slot : 0;
+  Node *loop = mark->round, *set = to ? to->goal : 0;
+  v = without_some(v);
+  if (!loop || loop->k != N_FOR || v->k != N_NAME || !v->slot || v->slot != loop->slot || v->slot->first || !set || set->k != N_SET || to->changes || to->home != loop->level) return false;
+  if (set->a->k != N_FIELD || !same_place(set->a, loop->a)) return false;
+  if (to->filled && to->filled != mark) { if (to->filled->k == N_CALL) { to->filled = set; moved = true; } return false; }
+  to->filled = mark;
+  if (!alone(mark->kids[0])) return false;
+  set->filters = true;
+  return true;
+}
+static void put_there(Node *v, Life h, Field *f, Node *mark) { /* an object takes v, as its field f if that is known */
+  if (one_place(v, h, mark) || taken_over(v, mark)) return;
   leaks(v, 1);
-  if (!fresh(v)) leaky(f, 1);
+  if (!fresh(v)) marked(f, 4);
 }
 
 /* ---------- what is it, and how long does it live? ---------- */
@@ -234,7 +317,10 @@ static void same_lifetimes(Def *d, Def *m) { /* calling d can call m */
   if (was.is != all.is || was.part != all.part || was.holds != all.holds) dirty = true;
   if (m->old_result && !d->old_result) d->old_result = dirty = true;
   if (m->known && !d->known) d->known = dirty = true;
-  for (int i = 0; i < 2; i++) if ((d->leaks[i] | m->leaks[i]) != d->leaks[i]) { d->leaks[i] |= m->leaks[i]; dirty = true; }
+  for (int i = 0; i < 3; i++) if ((d->leaks[i] | m->leaks[i]) != d->leaks[i]) { d->leaks[i] |= m->leaks[i]; dirty = true; }
+  for (int i = 0; i < m->nlends; i++) lend(d, m->lends[i].f, m->lends[i].how);
+  if (m->takes & ~d->takes) { d->takes |= m->takes; dirty = true; }
+  if (d->shared & ~m->shared) { m->shared |= d->shared; dirty = true; }
   if (!m->keeps) return;
   if (!d->keeps) d->keeps = need(2 * IT * sizeof *d->keeps);
   for (int i = 0; i < 2 * IT; i++) if ((d->keeps[i] | m->keeps[i]) != d->keeps[i]) { d->keeps[i] |= m->keeps[i]; dirty = true; }
@@ -257,12 +343,11 @@ static bool disturbs(Node *n) { /* could it give a field another value? */
   return disturbs(n->a) || (n->k != N_CALL && (disturbs(n->b) || disturbs(n->c)));
 }
 static bool calls(Node *n);
-static bool alone(Field *f) { return f && !f->leaks && !late; } /* only the object with this field refers to what is in there, and variables */
 static void aim(Node *h, Life hl, Node *v, Field *f, bool element) { /* before v is looked at: it goes into h, so it is made there. sole: it ends with h, or when h lets it go */
   Node *m = is_ref(v->t) ? maker(v) : 0;
   if (!m || m->value || is_result(m) || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
   bool out = hl.lo != NEVER && hl.hi < 0 && hl.lo == OUTER && !calls(h);
-  m->sole = f && (element ? alone(f) : !(f->leaks & 1) && !late) && (h->k == N_NAME || !disturbs(v)) && !calls(h) && its_own(m);
+  m->sole = (element ? alone(h) : f && !(f->leaks & 5) && !late) && (h->k == N_NAME || !disturbs(v)) && !calls(h) && its_own(m);
   Node *goes = m->sole || out ? h : 0;
   if (m->goes != goes) { m->goes = goes; moved = true; }
 }
@@ -274,7 +359,6 @@ static void put_once(Slot *s, Node *h, Node *mark) { /* the variable s is put in
   moved = true;
 }
 static Node top; /* the block of the function */
-static bool given(Slot *s) { for (int i = 0; i < I->d->nfields; i++) if (eq(I->d->fields[i].name, s->name)) return true; return false; } /* a parameter */
 static bool leaves(Node *n) { /* could it end the function or the round? */
   if (!n) return false;
   if (n->k == N_RETURN || n->k == N_BREAK || n->k == N_TRY) return true;
@@ -293,7 +377,7 @@ static void aim_later(Node *set) { /* one=Tree();one.grow();this.left=one; it is
   Slot *s = set->a->slot;
   Node *m = is_ref(set->b->t) ? maker(set->b) : 0, *h = s->put && s->put != &several && sure_to_come(set, s->put) ? root_of(s->into) : 0;
   if (!m || m->value || is_result(m) || real(m->t)->k == T_RESULT || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
-  if (pulling || late || s->changes || s->leaks & 12 || (h && (!given(h->slot) || h->slot->first))) h = 0;
+  if (pulling || late || s->changes || s->leaks & 44 || (h && (!given(h->slot) || h->slot->first))) h = 0;
   if (m->goes == h) return;
   m->goes = h;
   m->sole = false;
@@ -310,18 +394,21 @@ static bool longer(Life v, Life h) { return v.lo == NEVER || (h.lo == CALLER ? v
 static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes into the object h. mark->fits: it is known to live long enough */
   if (!is_ref(v->t)) return;
   Field *f = mark->k == N_SET ? kept_in(mark->a) : 0;
-  put_there(v, f, mark);
+  put_there(v, hl, f, mark);
   if (v->k == N_NAME && v->slot) put_once(v->slot, h, mark);
+  Node *m = maker(v);
+  bool own = !late && (m ? !m->goes && only_new(m) && its_own(m) : one_place(v, hl, mark)) && (mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h));
   if (!belongs(v, vl, stem(h))) {
     int d = hl.hi == OUTER ? NEVER : least(lasts(hl), hl.need);
     if (hl.lo != NEVER) demand(v, d, d, holders(hl));
-    absorb(h, vl);
-    keeps(hl, every(vl), vl.is);
+    if (!own || vl.in != NEVER || every(vl)) {
+      absorb(h, vl);
+      keeps(hl, every(vl), vl.is);
+    }
   }
   if (!telling) return;
   mark->fits = longer(vl, hl);
-  Slot *s = v->k == N_NAME ? v->slot : 0;
-  mark->sole = f && s && s->sink == mark && !(f->leaks & 1) && !late; /* p=Pos(x:1); this.pos=p; */
+  (mark->k == N_SET ? mark : v)->take = own;
 }
 static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of the new object `whole`. what is made right there belongs to it */
   bool taken = whole->k == N_BUILD && whole->a && v->k == N_FIELD && v->a == whole->d; /* Boss(..enemy): a field of enemy */
@@ -329,7 +416,7 @@ static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of
   Node *m = taken ? 0 : maker(v);
   int d = w->hi == OUTER ? NEVER : least(lasts(*w), whole->inner);
   uint64_t up = holders(*w);
-  put_there(v, f, v);
+  if (!whole->filters) put_there(v, *w, f, v);
   if (taken) leaks(whole->a, 2);
   if (m) { m->inside = true; stands(m, d, d, up); }
   Life l = taken ? part_of(visit(whole->a)) : visit(v);
@@ -338,7 +425,9 @@ static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of
   w->in = least(w->in, new ? l.in : least(l.lo, l.in));
   w->holds |= new ? l.holds : every(l);
   keeps(*w, new ? l.holds : every(l), m ? 0 : l.is);
-  if (telling) v->fits = l.lo == NEVER || new || longer(l, *w);
+  if (!telling) return;
+  v->fits = l.lo == NEVER || new || longer(l, *w);
+  v->take = !late && !m && !taken && !whole->filters && one_place(v, *w, v) && !(f && f->leaks & 5);
 }
 static Life visit_clone(Node *n) { /* everything in it is new too */
   Life r = lives(n);
@@ -365,7 +454,14 @@ static Life visit_call(Node *n) {
   }
   Life *g = n->inst ? &n->inst->d->gives : 0;
   uint64_t *k = n->inst ? n->inst->d->keeps : 0;
-  for (int i = 0; i < n->n; i++) leaks(n->kids[i], !n->inst ? 3 : (n->inst->d->leaks[0] & bit_of(i) ? 1 : 0) | (n->inst->d->leaks[1] & bit_of(i) ? 2 : 0));
+  for (int i = 0; i < n->n; i++) leaks(n->kids[i], !n->inst ? 3 : (n->inst->d->leaks[0] & bit_of(i) ? 1 : 0) | (n->inst->d->leaks[1] & bit_of(i) ? 2 : 0) | (n->inst->d->leaks[2] & bit_of(i) ? 16 : 0));
+  if (n->inst) for (int i = 0; i < n->n; i++) if (n->inst->d->takes & ~n->inst->d->shared & bit_of(i) && is_ref(n->kids[i]->t) && without_some(n->kids[i])->k != N_NULL) {
+    Node *m = maker(n->kids[i]);
+    Life into = {OUTER, OUTER}; /* does it stay when this function ends? */
+    for (int j = 0; j < count; j++) if (k && k[PLACE(i)] & bit_of(j) && a[j].hi >= 0) into.hi = a[j].hi;
+    if (g && every(*g) & bit_of(i) && n->level >= 0) into.hi = n->level;
+    if (!(m ? only_new(m) && its_own(m) : one_place(n->kids[i], into, n->kids[i]))) { n->inst->d->shared |= bit_of(i); dirty = true; }
+  }
   for (int i = 0; i < count; i++) if (is_ref(n->kids[i]->t)) for (int j = 0; j < count; j++) {
     if (i == j || !is_ref(n->kids[j]->t) || (n->inst && !(k && k[PLACE(i)] & bit_of(j)))) continue;
     if (a[j].lo != NEVER) { /* the function sees to it when it does so. a loop has to know */
@@ -506,6 +602,14 @@ static void hands(Node *n) { /* return n; in a loop */
   }
   if (n->k != N_NAME || !n->slot || !n->slot->again) feeds(n, &giving); /* else it is in the right place already */
 }
+static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)]; */
+  Node *c = without_some(set->b);
+  if (c->k != N_COMP || c->value || !c->slot || !is_ref(c->slot->type) || !is_ref(set->b->t)) return;
+  Node *v = without_some(c->a);
+  bool f = v->k == N_NAME && v->slot == c->slot && !c->slot->first && same_place(set->a, c->b) && alone(set->a) && !(set->a->k == N_NAME && set->a->slot->sink);
+  if (f != c->filters) moved = true;
+  c->filters = set->filters = f;
+}
 static Slot *returned(Node *n) { while (n->k == N_SOME || is_result(n)) n = n->k == N_SOME ? n->a : n->kids[0]; return n->k == N_NAME ? n->slot : 0; }
 static void follow(Node *n) {
   Life l;
@@ -518,12 +622,14 @@ static void follow(Node *n) {
       visit(n->a->b);
       Life h = visit(n->a->a);
       aim(n->a->a, h, n->b, n->a->k == N_FIELD ? kept_in(n->a) : 0, false);
+      filter(n);
       l = visit(n->b);
       store(n->a->a, h, n->b, l, n);
       return;
     }
     Slot *s = n->a->slot;
     aim_later(n);
+    filter(n);
     l = visit(n->b);
     if (is_ref(s->type) && is_ref(n->b->t)) {
       Slot *to = !pulling ? 0 : s->again ? n->level > s->home ? s : 0 : s->feeds;
@@ -573,7 +679,7 @@ static void follow(Node *n) {
     if (!is_ref(n->a->t)) return;
     Slot *s = returned(n->a);
     leaks(n->a, 4);
-    if (telling && !I->d->known && !fresh(n->a) && !(s && !s->mixed && !s->sink && !(s->leaks & 3))) I->d->known = dirty = true;
+    if (telling && !I->d->known && !fresh(n->a) && !(s && !s->mixed && !given(s) && !s->sink && !(s->leaks & 19))) I->d->known = dirty = true;
     if (!one && (!pulling || !s || !s->again)) demand(n->a, CALLER, CALLER, 0);
     Life g = I->d->gives;
     g.is |= l.is | (l.lo != NEVER && l.hi >= 0 ? MINE : 0); /* it is made to last when it leaves */
@@ -582,7 +688,7 @@ static void follow(Node *n) {
     gives_more(g);
     if (core(I->rt)->k == T_RESULT && !new_result(n->a) && !I->d->old_result) I->d->old_result = dirty = true;
     if (!telling) return;
-    n->fits = l.lo == NEVER || l.hi < 0;
+    n->fits = l.lo == NEVER || (l.hi < 0 && !(n->level > 0 && l.part)); /* what lost its place in this round ends with it */
     return;
   }
   default: return;
@@ -592,7 +698,8 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   if (!n) return;
   n->level = late ? 0 : around;
   n->inner = NEVER;
-  n->fits = n->sound = n->inside = n->sole = false;
+  n->fits = n->sound = n->inside = n->sole = n->take = n->filters = false;
+  n->round = around ? nest[around] : 0;
   n->into = 0;
   n->goes = 0;
   if (n->k == N_BLOCK) for (int i = 0; i < n->n; i++) n->kids[i]->block = n;
@@ -613,6 +720,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   if (n->k == N_RETURN && n->a && is_ref(n->a->t) && around) giving.site = least(giving.site, around);
   if (n->k == N_COMP && n->slot) n->slot->home = least(n->slot->home, around);
   if (n->k == N_CASE) for (int i = 0; i < n->n; i++) if (n->kids[i]->slot) n->kids[i]->slot->home = least(n->kids[i]->slot->home, around);
+  if (n->k == N_SET && without_some(n->b)->k == N_NAME && without_some(n->b)->slot) { Slot *s = without_some(n->b)->slot; s->goal = s->goal ? &several : n; }
   if (n->k == N_SET && n->a->k == N_NAME) {
     int h = around;
     while (h && n->outside < nest[h]->outside) h--;
@@ -658,7 +766,7 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
     s->feeds = 0;
     s->again = s->mine = s->mixed = false;
     s->leaks = 0;
-    s->sink = 0;
+    s->sink = s->goal = s->filled = 0;
     s->up = 0;
     s->changes = false;
     s->first = s->put = s->into = 0;
@@ -668,7 +776,7 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   top.n = n;
   for (int i = 0; i < n; i++) { code[i]->block = &top; prepare(code[i]); }
   given_lives();
-  for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name)) { slots[j]->home = 0; slots[j]->mixed = true; break; }
+  for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name)) { slots[j]->home = 0; slots[j]->mixed = I->d->shared & bit_of(i); break; }
   for (int i = 0; i < nslots; i++) { slots[i]->home = slots[i]->home == NEVER ? 0 : slots[i]->home; slots[i]->need = slots[i]->home; slots[i]->inner = NEVER; }
   settle(code, n);
   /* state=step(state); in a loop. when nothing else can hold an old value, it goes with the round that replaced it */
@@ -701,5 +809,8 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   settle(code, n);
   telling = false;
   for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name))
-    for (int k = 0; k < 2; k++) if (slots[j]->leaks >> k & 1 && !(I->d->leaks[k] & bit_of(i))) { I->d->leaks[k] |= bit_of(i); dirty = true; }
+  {
+    if (slots[j]->sink && !(I->d->takes & bit_of(i))) { I->d->takes |= bit_of(i); dirty = true; }
+    for (int k = 0; k < 3; k++) if (slots[j]->leaks >> (k == 2 ? 4 : k) & 1 && !(I->d->leaks[k] & bit_of(i))) { I->d->leaks[k] |= bit_of(i); dirty = true; }
+  }
 }

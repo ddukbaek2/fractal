@@ -755,6 +755,16 @@ static rt_obj *rt_way_out(rt_obj *o, u32 birth) {
   }
   return AT(round > home ? round : home);
 }
+static void rt_way(rt_obj *o, u32 birth) { /* it goes there, and counts as made there: whoever keeps it for longer moves it once more */
+  rt_obj *to = rt_way_out(o, birth), *x = o;
+  if (x->depth != to->depth) for (;;) {
+    if (x->kind != TEXT) { x->depth = to->depth; if (x->child) { x = AT(x->child); continue; } }
+    while (x != o && !x->next) x = AT(x->parent);
+    if (x == o) break;
+    x = AT(x->next);
+  }
+  rt_put(to, o);
+}
 static void rt_drop_text(str s) { if (IN_HEAP(s.p)) { rt_obj *o = (rt_obj *)s.p - 1; rt_put(rt_way_out(o, o->birth), o); } } /* another one took its place */
 
 /* destroy: only this object ends. what is in it goes when no variable can hold it any more, or stays where it is if something else may refer to it */
@@ -764,7 +774,7 @@ static void rt_destroy(void *v, int known) {
   if (!top || top->kind == ENDED || !top->parent) return;
   for (rt_obj *x = top->child ? AT(top->child) : 0, *next; x; x = next) {
     next = x->next ? AT(x->next) : 0;
-    if (x->kind != TEXT) rt_put(known ? rt_home(top) : rt_way_out(x, x->born), x);
+    if (x->kind != TEXT) { if (known) rt_put(rt_home(top), x); else rt_way(x, x->born); }
   }
   rt_put(rt_way_out(top, top->born), top);
   if (top->kind == LIST && ((rt_list *)top)->p) { hp_raw_free(((rt_list *)top)->p, ((rt_list *)top)->cls); ((rt_list *)top)->p = 0; ((rt_list *)top)->n = ((rt_list *)top)->cap = 0; }
@@ -786,7 +796,15 @@ static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing el
     next = x->next ? AT(x->next) : 0;
     if (x->kind != TEXT) rt_put(rt_home(o), x);
   }
-  rt_put(rt_way_out(o, o->born), o);
+  rt_way(o, o->born);
+}
+static void rt_leave(void *v) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) rt_way(o, o->born); } /* a list that only one variable had, and that has another one now */
+static void rt_moves(void *v) { /* this list took elements over from the one whose place it gets: they belong to it now */
+  rt_list *l = v;
+  if (l) for (i64 i = 0; i < (i64)l->n; i++) {
+    rt_obj *o = rt_load(((ref *)l->p)[i]);
+    if (o && o->parent != NO(&l->h) && AT(o->parent)->kind == LIST) rt_put(&l->h, o);
+  }
 }
 #endif
 
@@ -827,6 +845,11 @@ static inline ref rt_take(void *h, void *v, rt_lifter *f) { /* nothing but h ref
   ref r = rt_store(h, v, f);
   if (o && AT(o->parent)->kind == BLOCK) rt_put(h, o);
   return r;
+}
+static inline ref rt_take_near(void *h, void *v, rt_lifter *f) { /* the same for something that h could be in: then it stays where it is */
+  int far = 0;
+  for (rt_obj *o = h; o != v; o = AT(o->parent)) if (!o->parent || o->kind == BLOCK) return rt_take(h, v, f); else if (++far > 32) break;
+  return rt_store(h, v, f);
 }
 
 /* a variable that holds an ended object is null. when it is used anyway, say why */

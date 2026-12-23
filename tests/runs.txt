@@ -292,3 +292,500 @@ return Err(f);
 }
 --- ../expected
 code 5 bad thing
+=== callee-push-and-keep
+--- Bag.fractal
+struct Bag{Item[] items;Item best;void add(Item i){this.items.push(i);}}
+--- Item.fractal
+struct Item{int v;}
+--- main.fractal
+int main(){
+a=Bag(items:[],best:null);
+for(i in 0..4){x=Item(v:i);a.add(x);if(i==1){a.best=x;}}
+for(i in 0..4){a.items.remove(0);y=Item(v:100+i);z=[y];}
+for(i in 0..4){y=Item(v:100+i);z=[y];}
+io.print($"{a.best.v} {a.items.length()}");
+return 0;
+}
+--- ../expected
+1 0
+=== destroy-in-list
+--- Game.fractal
+struct Game{Shot[] shots;Shot target;}
+--- Pos.fractal
+struct Pos{int x;}
+--- Shot.fractal
+struct Shot{int hp;Pos p;}
+--- main.fractal
+int main(){
+g=Game(shots:[],target:null);
+for(i in 0..4){s=Shot(hp:i,p:Pos(x:i));g.shots.push(s);if(i==2){g.target=s;}}
+destroy(g.target);
+g.shots=[s for s in g.shots if s!=null];
+g.shots.remove(0);
+for(i in 0..4){a=Shot(hp:88,p:Pos(x:88));b=[a];}
+io.print($"{g.shots.length()} {g.shots[0].hp} {g.shots[1].p.x} {g.target==null}");
+return 0;
+}
+--- ../expected
+2 1 3 true
+=== filter-loop-twice
+--- Game.fractal
+struct Game{
+Shot[] shots;
+void tick(){next=[];for(s in this.shots){next.push(s);next.push(s);}this.shots=next;}
+}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+for(i in 0..3){g.shots.push(Shot(hp:i));}
+g.tick();
+g.shots.remove(0);
+for(i in 0..4){a=Shot(hp:88);b=[a];}
+for(s in g.shots){io.print($"{s.hp}");}
+return 0;
+}
+--- ../expected
+0
+1
+1
+2
+2
+=== filter-loop
+--- Game.fractal
+struct Game{
+Shot[] shots;
+void tick(int k){next=[];for(s in this.shots){if(s.hp>k*2){next.push(s);}}next.push(Shot(hp:20+k));this.shots=next;}
+}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+for(i in 0..9){g.shots.push(Shot(hp:i));}
+for(k in 0..3){
+first=g.shots[0];
+g.tick(k);
+for(i in 0..4){a=Shot(hp:88);b=[a];}
+io.print($"{first.hp} {g.shots.length()} {g.shots[0].hp} {g.shots[g.shots.length()-1].hp}");
+}
+return 0;
+}
+--- ../expected
+0 9 1 20
+1 8 3 21
+3 6 5 22
+=== filter-old-list
+--- Game.fractal
+struct Game{Shot[] shots;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+for(i in 0..6){g.shots.push(Shot(hp:i));}
+for(k in 0..3){
+old=g.shots;
+g.shots=[s for s in g.shots if s.hp>k];
+g.shots=[s for s in g.shots if s.hp>k+1];
+g.shots.push(Shot(hp:50+k));
+io.print($"{old.length()} {old[0].hp} {g.shots.length()} {g.shots[0].hp}");
+}
+return 0;
+}
+--- ../expected
+6 0 5 2
+5 2 4 3
+4 3 3 4
+=== filter-other-field
+--- Game.fractal
+struct Game{
+Shot[] on;Shot[] off;
+void split(){a=[];b=[];for(s in this.on){if(s.hp>1){a.push(s);}else{b.push(s);}}this.on=a;this.off=b;}
+}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(on:[],off:[]);
+for(i in 0..4){g.on.push(Shot(hp:i));}
+g.split();
+for(i in 0..4){a=Shot(hp:88);b=[a];}
+io.print($"{g.on.length()} {g.off.length()} {g.off[0].hp} {g.off[1].hp} {g.on[0].hp}");
+return 0;
+}
+--- ../expected
+2 2 0 1 2
+=== filter-target
+--- Game.fractal
+struct Game{Shot[] shots;Shot target;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(shots:[],target:null);
+for(i in 0..6){g.shots.push(Shot(hp:i));}
+for(s in g.shots){if(s.hp==1){g.target=s;}}
+g.shots=[s for s in g.shots if s.hp>3];
+for(i in 0..6){g.shots.push(Shot(hp:100+i));}
+io.print($"{g.target.hp} {g.shots.length()} {g.shots[0].hp}");
+return 0;
+}
+--- ../expected
+1 8 4
+=== function-value
+--- Game.fractal
+struct Game{Shot[] shots;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- apply.fractal
+Shot apply(Game g,Shot(Game) f){return f(g);}
+--- main.fractal
+int main(){
+g=Game(shots:[]);k=[];
+for(i in 0..3){g.shots.push(Shot(hp:i));}
+k.push(apply(g,pick));
+g.shots.remove(0);
+for(i in 0..6){y=Shot(hp:200+i);z=[y];}
+io.print($"{k[0].hp}");
+return 0;
+}
+--- pick.fractal
+Shot pick(Game g){return g.shots[0];}
+--- ../expected
+0
+=== getter-of-getter
+--- Bag.fractal
+struct Bag{Item[] items;Item at(int i){return this.items[i];}Item second(){return this.at(1);}}
+--- Item.fractal
+struct Item{int v;}
+--- main.fractal
+int main(){
+a=Bag(items:[]);k=[];
+for(i in 0..4){a.items.push(Item(v:i));}
+k.push(a.second());
+for(i in 0..4){a.items.remove(0);}
+for(i in 0..4){a.items.push(Item(v:100+i));}
+for(i in 0..4){y=Item(v:200+i);z=[y];}
+io.print($"{k[0].v}");
+return 0;
+}
+--- ../expected
+1
+=== getter-then-store
+--- Bag.fractal
+struct Bag{Item[] items;Item find(int v){for(i in this.items){if(i.v==v){return i;}}return null;}}
+--- Item.fractal
+struct Item{int v;}
+--- Keep.fractal
+struct Keep{Item it;}
+--- main.fractal
+int main(){
+a=Bag(items:[]);k=Keep(it:null);
+for(i in 0..4){a.items.push(Item(v:i));}
+k.it=a.find(2);
+for(i in 0..4){a.items.remove(0);}
+for(i in 0..4){a.items.push(Item(v:100+i));}
+for(i in 0..4){y=Item(v:200+i);z=[y];}
+io.print($"{k.it.v}");
+return 0;
+}
+--- ../expected
+2
+=== list-parameter
+--- Game.fractal
+struct Game{Shot[] shots;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- first.fractal
+void first(Shot[] all,Shot[] to){to.push(all[0]);}
+--- main.fractal
+int main(){
+g=Game(shots:[]);k=[];
+for(i in 0..3){g.shots.push(Shot(hp:i));}
+first(g.shots,k);
+g.shots.remove(0);
+for(i in 0..6){y=Shot(hp:200+i);z=[y];}
+io.print($"{k[0].hp}");
+return 0;
+}
+--- ../expected
+0
+=== map-put-over
+--- Game.fractal
+struct Game{Map<int,Shot> best;Shot[] keep;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(best:Map(),keep:[]);
+for(i in 0..4){g.best.put(1,Shot(hp:i));old=g.best.get(1);g.best.put(1,Shot(hp:50+i));for(k in 0..3){a=Shot(hp:9);}io.print($"{old.hp} {g.best.get(1).hp}");}
+g.best.put(2,Shot(hp:7));
+g.keep.push(g.best.get(2));
+g.best.put(2,Shot(hp:8));
+g.best.remove(1);
+for(k in 0..3){a=Shot(hp:9);}
+io.print($"{g.keep[0].hp} {g.best.length()}");
+return 0;
+}
+--- ../expected
+0 50
+1 51
+2 52
+3 53
+7 1
+=== match-part
+--- CardData.fractal
+struct CardData{int no;}
+--- Order.fractal
+struct Order{Pay pay;}
+--- Pay.fractal
+enum Pay{Card(CardData card),Cash}
+--- Shop.fractal
+struct Shop{Order[] orders;CardData[] cards;}
+--- main.fractal
+int main(){
+s=Shop(orders:[],cards:[]);
+for(i in 0..4){s.orders.push(Order(pay:Pay.Card(CardData(no:i))));}
+for(o in s.orders){match(o.pay){Card(c){if(c.no==0){s.cards.push(c);}}Pay.Cash{}}}
+s.orders.remove(0);
+for(i in 0..4){a=CardData(no:88);b=[a];}
+io.print($"{s.cards[0].no} {s.orders.length()}");
+return 0;
+}
+--- ../expected
+0 3
+=== part-kept
+--- Game.fractal
+struct Game{Shot[] shots;Pos[] seen;}
+--- Pos.fractal
+struct Pos{int x;}
+--- Shot.fractal
+struct Shot{int hp;Pos p;}
+--- main.fractal
+int main(){
+g=Game(shots:[],seen:[]);
+for(i in 0..4){g.shots.push(Shot(hp:i,p:Pos(x:i)));}
+g.seen.push(g.shots[1].p);
+for(i in 0..4){g.shots.remove(0);}
+for(i in 0..4){a=Shot(hp:88,p:Pos(x:88));b=[a];}
+io.print($"{g.seen[0].x}");
+return 0;
+}
+--- ../expected
+1
+=== part-of-popped
+--- Job.fractal
+struct Job{int n;Pos p;}
+--- Pos.fractal
+struct Pos{int x;}
+--- Queue.fractal
+struct Queue{
+Job[] jobs;
+Pos last(){for(k in 0..1){j=this.jobs.pop();p=j.p;for(m in 0..2){a=Job(n:77,p:Pos(x:99));}return p;}return null;}
+}
+--- main.fractal
+int main(){
+q=Queue(jobs:[]);
+for(i in 0..6){
+q.jobs.push(Job(n:i,p:Pos(x:i)));
+p=q.last();
+for(k in 0..3){a=Job(n:77,p:Pos(x:99));}
+io.print($"{p.x}");
+}
+return 0;
+}
+--- ../expected
+0
+1
+2
+3
+4
+5
+=== pop-and-return
+--- Job.fractal
+struct Job{int n;string name;}
+--- Queue.fractal
+struct Queue{
+Job[] jobs;
+void fill(int i){this.jobs.push(Job(n:i,name:$"j{i}"));}
+Job next(){while(true){this.jobs.push(Job(n:5,name:"j5"));j=this.jobs.pop();for(k in 0..2){z=Job(n:9,name:"zz");}if(j.n==5){return j;}}}
+}
+--- main.fractal
+int main(){
+q=Queue(jobs:[]);
+sum=0;
+for(i in 0..10){q.fill(i);j=q.next();for(k in 0..3){a=Job(n:77,name:"x");}sum=sum+j.n;if(j.name!=$"j{j.n}"){io.print("wrong");}}
+io.print($"{sum} {q.jobs.length()}");
+return 0;
+}
+--- ../expected
+50 10
+=== removed-while-walking
+--- Game.fractal
+struct Game{
+Shot[] shots;
+void kill(Shot s){for(i in 0..this.shots.length()){if(this.shots[i].hp==s.hp){this.shots.remove(i);return;}}}
+void noise(){for(i in 0..3){a=Shot(hp:99,name:$"noise{i}");b=[a];}}
+}
+--- Shot.fractal
+struct Shot{int hp;string name;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+for(k in 0..2){
+for(i in 0..5){g.shots.push(Shot(hp:i,name:$"s{i}"));}
+sum=0;
+for(i in 0..5){s=g.shots[0];g.kill(s);g.noise();sum=sum*10+s.hp;if(s.name!=$"s{i}"){io.print("wrong");}}
+io.print($"{sum} {g.shots.length()}");
+}
+return 0;
+}
+--- ../expected
+1234 0
+1234 0
+=== same-twice
+--- Bag.fractal
+struct Bag{Item[] items;}
+--- Item.fractal
+struct Item{int v;}
+--- both.fractal
+void both(Bag a,Bag b,Item x,Item y){a.items.push(x);b.items.push(y);}
+--- main.fractal
+int main(){
+a=Bag(items:[]);b=Bag(items:[]);
+for(i in 0..3){x=Item(v:i);both(a,b,x,x);}
+for(i in 0..3){a.items.remove(0);}
+for(i in 0..6){y=Item(v:200+i);z=[y];}
+io.print($"{b.items[0].v} {b.items[2].v}");
+return 0;
+}
+--- ../expected
+0 2
+=== swap
+--- Game.fractal
+struct Game{Shot[] shots;}
+--- Shot.fractal
+struct Shot{int hp;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+for(i in 0..6){g.shots.push(Shot(hp:i));}
+for(k in 0..5){t=g.shots[k];g.shots[k]=g.shots[k+1];g.shots[k+1]=t;}
+for(i in 0..6){y=Shot(hp:200+i);z=[y];}
+for(s in g.shots){io.print($"{s.hp}");}
+g.shots[0]=g.shots[5];g.shots.pop();
+for(i in 0..6){y=Shot(hp:200+i);z=[y];}
+io.print($"{g.shots[0].hp}");
+return 0;
+}
+--- ../expected
+1
+2
+3
+4
+5
+0
+0
+=== tree-parent-before
+--- Node.fractal
+struct Node{string name;Node[] kids;Node up;}
+--- main.fractal
+int main(){
+sum=0;
+for(r in 0..3){
+root=Node(name:$"root{r}",kids:[],up:null);
+for(i in 0..4){c=Node(name:$"c{i}",kids:[],up:root);root.kids.push(c);d=Node(name:$"d{i}",kids:[],up:c);c.kids.push(d);}
+for(i in 0..3){root.kids.remove(0);a=Node(name:"noise",kids:[],up:null);b=Node(name:"n",kids:[],up:a);a.kids.push(b);}
+k=root.kids[0].kids[0];
+io.print($"{k.name} {k.up.name} {k.up.up.name} {root.kids.length()}");
+}
+return 0;
+}
+--- ../expected
+d3 c3 root0 1
+d3 c3 root1 1
+d3 c3 root2 1
+=== tree-parent
+--- Node.fractal
+struct Node{string name;Node[] kids;Node up;void add(Node c){c.up=this;this.kids.push(c);}}
+--- main.fractal
+int main(){
+root=Node(name:"root",kids:[],up:null);
+for(i in 0..4){c=Node(name:$"c{i}",kids:[],up:null);root.add(c);d=Node(name:$"d{i}",kids:[],up:null);c.add(d);}
+for(i in 0..3){root.kids.remove(0);a=Node(name:"noise",kids:[],up:null);a.add(Node(name:"n",kids:[],up:null));}
+k=root.kids[0].kids[0];
+io.print($"{k.name} {k.up.name} {k.up.up.name} {root.kids.length()}");
+return 0;
+}
+--- ../expected
+d3 c3 root 1
+=== two-lists
+--- Bag.fractal
+struct Bag{Item[] items;}
+--- Item.fractal
+struct Item{int v;Pos p;}
+--- Pos.fractal
+struct Pos{int x;}
+--- main.fractal
+int main(){
+a=Bag(items:[]);b=Bag(items:[]);
+for(i in 0..3){x=Item(v:i,p:Pos(x:i));a.items.push(x);b.items.push(x);}
+for(i in 0..3){a.items.remove(0);y=Item(v:100+i,p:Pos(x:100));z=[y];}
+for(i in 0..3){y=Item(v:100+i,p:Pos(x:100));z=[y];}
+io.print($"{b.items[0].v} {b.items[1].p.x} {b.items[2].v}");
+return 0;
+}
+--- ../expected
+0 1 2
+=== wrapped-and-returned
+--- Bag.fractal
+struct Bag{Item[] items;}
+--- Item.fractal
+struct Item{int v;}
+--- Wrap.fractal
+struct Wrap{Item it;}
+--- boxed.fractal
+Bag boxed(Item i){b=Bag(items:[]);b.items.push(i);return b;}
+--- main.fractal
+int main(){
+for(r in 0..3){
+x=Item(v:r);
+w=make_wrap(x);
+b=boxed(x);
+for(i in 0..3){y=Item(v:200+i);z=make_wrap(y);}
+w=make_wrap(Item(v:7));
+for(i in 0..3){y=Item(v:200+i);z=make_wrap(y);}
+io.print($"{x.v} {w.it.v} {b.items[0].v}");
+}
+return 0;
+}
+--- make_wrap.fractal
+Wrap make_wrap(Item i){return Wrap(it:i);}
+--- ../expected
+0 7 0
+1 7 1
+2 7 2
+=== wrapped-in-callee
+--- Bag.fractal
+struct Bag{Item[] items;void add(Item i){this.items.push(i);}}
+--- Item.fractal
+struct Item{int v;}
+--- Wrap.fractal
+struct Wrap{Item it;}
+--- main.fractal
+int main(){
+x=Item(v:5);
+use(x);use(x);
+probe(x);
+for(i in 0..3){y=Item(v:200+i);z=[y];}
+io.print($"{x.v}");
+return 0;
+}
+--- probe.fractal
+void probe(Item i){w=Wrap(it:null);w.it=i;if(w.it.v!=5){io.print("wrong");}}
+--- use.fractal
+void use(Item i){w=Wrap(it:i);l=[i];m=Bag(items:[]);m.add(i);if(w.it.v+l[0].v+m.items[0].v!=15){io.print("wrong");}}
+--- ../expected
+5
