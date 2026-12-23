@@ -391,7 +391,7 @@ typedef struct {
   u32 prev;
   union { u32 depth, birth; };
   u32 cls : 8, kind : 3, type : 21;
-#ifdef ENDS
+#if defined(ENDS) || defined(BORN)
   u32 gen, born;
 #endif
 } rt_obj;
@@ -596,7 +596,7 @@ static inline void rt_detach(rt_obj *o) {
 }
 static inline void rt_put(rt_obj *to, rt_obj *o) { rt_detach(o); rt_attach(to, o); }
 static inline void rt_head(rt_obj *o, rt_obj h) { /* what a new object says about itself */
-#ifdef ENDS
+#if defined(ENDS) || defined(BORN)
   h.gen = o->gen;
   h.born = rt_age;
 #endif
@@ -680,7 +680,7 @@ __attribute__((noinline)) static void rt_count_again(void) {
     if (top->loop) top->loop = ++age;
     EACH(x, top) if (x != top) {
       if (x->kind == TEXT) x->birth = age;
-#ifdef ENDS
+#if defined(ENDS) || defined(BORN)
       x->born = age;
 #endif
     }
@@ -770,6 +770,12 @@ static inline void *rt_load(ref r) { rt_obj *o = AT((u32)r); return RARE(o->gen 
 static void rt_destroy_in(ref *p) { ref r = *p; *p = 0; rt_destroy(rt_load(r)); } /* what a field or an element holds */
 #else
 static inline void *rt_load(ref r) { return r ? AT(r) : 0; }
+#endif
+#if defined(ENDS) || defined(BORN)
+static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing else refers to got another value. leaks: something in it may be known elsewhere */
+  rt_obj *o = rt_load(r);
+  if (o && o->parent == NO((rt_obj *)h) && !(leaks && o->child)) rt_put(rt_way_out(o, o->born), o);
+}
 #endif
 
 /* a variable that holds an ended object is null. when it is used anyway, say why */

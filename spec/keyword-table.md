@@ -1,8 +1,8 @@
-# Fractal keyword table 0.0.35
+# Fractal keyword table 0.0.36
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
-Memory layout, checks, freeing and number widths in registers are the compiler's work. Never write code for them.
+Memory layout, checks and number widths in registers are the compiler's work. Never write code for them. When an object ends: M1-M4.
 [c] = written by the compiler. never write it yourself.
 
 ## Commands
@@ -64,20 +64,30 @@ A1 x=value;  new variable, or gives x a new value. it may have another structure
    a variable ends with the block it was first assigned in
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
-A3 b=a.clone();  a separate one, with everything that a owns or that only a refers to.  b=a.clone(hp:50);  with another value in hp
+A3 b=a.clone();  a separate one, with everything that a owns (M1). what a only refers to is the same in both.  b=a.clone(hp:50);  with another value in hp
 A4 x=null;  no value, type stays. any variable, field, element or result can be null. a field left out when building is null
    what may be null is used like everything else: x.hp. compare x==null where null is an answer
-A5 destroy(x);  ends the object now (M3)
+A5 destroy(x);  ends the object now (M4)
 A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
 
 ## Lifetime
-M1 every object has one parent: the block it was made in, then the object it is stored in (field or element)
-   building takes nothing away from a variable: Enemy(world:world) refers to the world, its parent stays the same
-   when the parent ends, its children end. a child that a field or element elsewhere still holds goes there instead
-M2 taken out of its last place (replaced, popped, removed) an object goes to the block: it ends there unless stored again
-M3 destroy(x) ends x and its children at once. every variable, field and element that still refers to them is null then
-M4 nothing else to write: no ownership, borrowing, weak references or freeing. objects may refer to each other in circles
+M1 every object has one owner from the moment it is made, and that never changes. it ends with its owner
+   Enemy(hp:5)            the function that makes it is the owner
+   Enemy(world,hp:5)      the object world is: the first value, without a name. Circle(this,2.0)  Map(world)  Set(this)  Channel(this)
+   [].clone(world)        lists, and all that is not built with a name: [x for x in xs if c].clone(this)  x.clone(world)  x.clone(world,hp:5)
+   Enemy(null,hp:5)       nobody is: it stays until destroy
+   World(boss:Enemy(hp:9),enemies:[])   what is made inside of the parentheses or brackets of something new belongs to that
+   return enemy;          what a function returns belongs to its caller from the beginning
+M2 only the end of the owner and destroy end an object. to put it somewhere, take it out, x=y; or null never does, and never changes the owner
+M3 what goes into something that stays longer than this function needs an owner there. a build error says so
+   void add(string name){this.items.push(Item(this,name:name));}   this.state=Paid(this,5);   this.items=[].clone(this);
+   numbers, texts and cases without values (State.Idle) need none
+   make the whole first, then its parts:  shop=Shop(items:[]);shop.items.push(Item(shop,name:"pen"));return shop;
+   when parts come before the whole, give the function the owner:  Node sum(Tree tree){...return Binary(tree,'+',left,right);}
+M4 destroy(x) ends x and all that it owns at once. every variable, field and element that still refers to them is null then
+   what a long-running object does not need any more:  enemy=world.enemies.remove(i);destroy(enemy);
+   objects may refer to each other in circles
 
 ## Statements
 S1 if(c){...}else if(d){...}else{...}   bool only
@@ -106,7 +116,7 @@ T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. 
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
-V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) IoError.Other("x")  a case: its values in order, without names
+V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) IoError.Other("x")  a case: its values in order, without names. an owner comes first (M1)
    Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
@@ -125,7 +135,7 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
 ## Concurrency
 K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task<R>, Task<void>
    tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
-   f is a function of the project, x.f(y) too. a Task that ends (M1, M2) is waited for
+   f is a function of the project, x.f(y) too. a Task that ends (M1) is waited for
    spawn f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
 K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
 K3 Channel<T> sends values between tasks, as copies:  channel=Channel();task=spawn f(channel);for(x in channel){...}

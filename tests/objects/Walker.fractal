@@ -1,0 +1,36 @@
+struct Walker{
+struct Step{
+int x;
+int[] marks;
+}
+Step step;
+int[] seen;
+void go(int x){
+this.step=Step(this,x:x,marks:[x]);
+}
+int turn(int count){
+before=this.step;
+sum=0;
+for(i in 0..count){
+now=this.step;
+this.go(i);
+sum=sum+now.x+this.step.marks[0];
+}
+return sum+before.x+before.marks.length();
+}
+void only_even(){
+for(x in this.seen){
+this.seen=[y for y in this.seen if y%2==0].clone(this);
+}
+}
+}
+test{
+walker=Walker(seen:[i for i in 0..10]);
+walker.go(100);
+sum=0;
+for(i in 0..1000){
+sum=sum+walker.turn(10);
+}
+walker.only_even();
+sum==100182&&walker.seen==[0,2,4,6,8];
+}

@@ -1,0 +1,35 @@
+struct Track{
+struct Place{
+int x;
+Place before;
+}
+Place place;
+Place[] old;
+Place start;
+void go(int x){
+this.old.push(this.place);
+this.place=Place(this,x:x,before:this.place);
+}
+void begin(int x){
+first=Place(this,x:x);
+this.start=first;
+first.before=Place(first,x:-1);
+}
+}
+test{
+track=Track(old:[]);
+track.go(0);
+for(i in 1..1000){
+track.go(i);
+if(i%100==0){
+track.begin(i);
+}
+}
+sum=0;
+place=track.place;
+while(place!=null){
+sum=sum+place.x;
+place=place.before;
+}
+sum==499500&&track.old[500].x==499&&track.old[999].before.x==997&&track.start.x==900&&track.start.before.x==-1;
+}

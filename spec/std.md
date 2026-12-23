@@ -1,10 +1,10 @@
-# Fractal std 0.0.35
+# Fractal std 0.0.36
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
 
 ## every type
-T clone()   clone(field:value)   u64 hash()   Comparison compare(other)   destroy(x);
+T clone()   clone(field:value)   clone(owner) clone(owner,field:value) (M1)   u64 hash()   Comparison compare(other)   destroy(x);
 enum Comparison{Less,Equal,Greater}. numbers, char, string and bool have an order. for your own type write compare in it, then it can be sorted:
 Comparison compare(Card other){return this.price.compare(other.price);}
 
@@ -12,7 +12,7 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
 sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     string[]: string join(between)
-pop and remove hand the element to the calling block (M2): it ends there unless stored
+pop, remove and a new value in its place do not end an element: destroy does (M2, M4)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
 

@@ -344,6 +344,7 @@ typedef struct Slot {
   Life life;
   bool again, mine; /* again: in each round of `loop` it gets a new object, and nothing else has the old one. mine: a C variable knows whether the loop made it */
   struct Slot *feeds; /* its value goes to such a variable */
+  int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
 typedef struct Inst Inst;
@@ -383,7 +384,7 @@ struct Node {
   Slot *carried;
   char *into;   /* C: its owner */
 };
-struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
+struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
 struct Def {
   DKind k;
@@ -409,6 +410,8 @@ struct Def {
   bool drops; /* a function that can do that, or take a text out of its place */
   Life gives; /* what its result has to do with its parameters */
   uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put. 64 further on: only it, not something of it. the last of each stands for what the function gives */
+  uint64_t leaks[2]; /* a bit for each parameter: something else refers to it, or to something in it, after the call */
+  bool known; /* something else can refer to what it gives */
   bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
@@ -1257,6 +1260,7 @@ int main(int argc, char **argv) {
   const char *cut = strstr(runtime_c, "@UNICODE@");
   if (program.tasks) fputs("#define TASKS\n", f);
   if (program.ends) fputs("#define ENDS\n", f);
+  if (program.drops) fputs("#define BORN\n", f);
   if (program.ncases) {
     fprintf(f, "#define CASES %d\nstatic const int rt_tags[] = {", program.ncases);
     for (int i = 0; i < program.ncases; i++) fprintf(f, "%d,", program.cases[i]);

@@ -201,6 +201,7 @@ static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node 
   line("{ str *p = &%s, old = *p; *p = %s; rt_drop_text(old); }", place, stored(v, t, owner, fits, at));
   dropping();
 }
+static bool replaces; /* some field gets rid of what it held */
 static char *place(Node *n);
 static char *object(Node *n) {
   if ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && !n->v && is_ref(n->t)) return temp(n->t, fmt("rt_load_some(%s, %s)", place(n), where(n)));
@@ -961,7 +962,13 @@ static void gen_set(Node *n) {
     if (!o->safe) line("rt_at(%s, %s, %s);", owner, i, where(o));
     to = fmt("((%s *)%s->p)[%s]", stype(t), owner, i);
   }
-  replace(to, t, owner, v, n->fits, n);
+  Field *f = is_ref(t) && core(t)->k != T_RESULT && !late ? kept_in(o) : 0;
+  if (f && !(f->leaks & 1)) {
+    replaces = true;
+    dropping();
+    v = stored(v, t, owner, n->fits, n);
+    line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", to, v, owner, f->leaks >> 1);
+  } else replace(to, t, owner, v, n->fits, n);
 }
 static void gen_destroy(Node *n) {
   Node *o = n->a;
@@ -1343,7 +1350,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code; bool entry, foreign, tasks, ends; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
+typedef struct { char *code; bool entry, foreign, tasks, ends, drops; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1390,6 +1397,7 @@ static Program write_program(bool test) {
     errors = types = protos = helpers = bodies = start = (Buf){0};
     nconstants = 0;
     nempty = 0;
+    replaces = false;
     ninsts = nmade = nresults = nmaps = nthunks = nfamily = nspawned = 0;
     insts = spawned = 0; made = 0; results = maps = family = 0; thunks = 0;
     entry = 0;
@@ -1441,6 +1449,7 @@ static Program write_program(bool test) {
   p.foreign = foreign_code;
   p.tasks = has_tasks;
   p.ends = anywhere_ends;
+  p.drops = replaces;
   p.cases = empty_tags;
   p.ncases = nempty;
   return p;
