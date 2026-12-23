@@ -3234,7 +3234,7 @@ static void rt_close_channel(rt_handle *h) {
 /* h.task is 2. door: it waits for connections. answered: how many answers were given. ended: the other side sends nothing more.
    rest: what the system did not take yet, from..to of it. it goes out in rt_net_ready, which only the thread that made the socket calls. last: nothing comes after it.
    busy: how many use the number of the system now, and one more while it is open. it is given back at 0, since another connection gets the same number then */
-typedef struct { rt_shared h; i64 fd; int closed, busy, door, answered, ended, last; void *owner; char *rest; i64 from, to; } rt_socket;
+typedef struct { rt_shared h; i64 fd; int closed, busy, door, answered, ended, last, linger; void *owner; char *rest; i64 from, to; } rt_socket; /* linger: see rt_net_end */
 typedef struct { unsigned char b[32]; int n; } os_address; /* what the system calls a sockaddr */
 #if defined(_WIN32)
 typedef struct { i64 fd; short want, is; } os_asked;
@@ -3614,14 +3614,24 @@ static void rt_net_end(rt_shared *x) { /* nobody has it any more. what is left g
   rt_socket *s = (rt_socket *)x;
   rt_net_drain(s);
   if (s->rest) rt_net_let(s);
+  if (s->linger && !s->closed && !s->ended) { /* the other side may still send: closing now could take away what it has not read yet. it gets 2 seconds to end */
+    char b[4096];
+    rt_away();
+    for (i64 until = os_clock() + 2000000000, left; (left = until - os_clock()) > 0;) {
+      os_asked f = {s->fd, N_READ, 0};
+      if (n_poll(&f, 1, (int)(left / 1000000) + 1) > 0 && n_recv(s->fd, b, sizeof b) <= 0) break;
+    }
+    rt_back();
+  }
   if (!s->closed) n_close(s->fd);
 }
 static void rt_net_close(rt_handle *h) { rt_net_shut((rt_socket *)h->what); }
 static i64 rt_net_port(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (rt_net_use(s)) { n_name(s->fd, &a); rt_net_used(s); } return a.b[2] << 8 | a.b[3]; }
 static str rt_net_peer(rt_handle *h) { os_address a = {.n = 28}; rt_socket *s = (rt_socket *)h->what; if (!rt_net_use(s)) return (str){"", 0}; n_peer(s->fd, &a); rt_net_used(s); return rt_net_written(a.b); }
 static void rt_net_answer(rt_handle *h) { __atomic_add_fetch(&((rt_socket *)h->what)->answered, 1, __ATOMIC_ACQ_REL); }
-/* an answer that goes out in parts. it is complete when nobody has it any more. how: 1 the length of each part stands before it, 2 the other side wants no body, 4 nothing comes after it */
-typedef struct { rt_shared h; rt_shared *to; int how; } rt_stream; /* h.task is 4 */
+/* an answer that goes out in parts. it is complete when nobody has it any more. how: 1 the length of each part stands before it, 2 the other side wants no body, 4 nothing comes after it,
+   8 a WebSocket: its end is said with a frame, 16 the same for the side that asked for it. over: the end went out */
+typedef struct { rt_shared h; rt_shared *to; int how, over; } rt_stream; /* h.task is 4 */
 static rt_handle *rt_stream_new(rt_handle *h, i64 how) {
   rt_stream *x = rt_shared_new(sizeof *x);
   x->h = (rt_shared){1, 4};
@@ -3640,7 +3650,7 @@ static int rt_stream_put(rt_socket *s, const char *p, i64 n) {
 static int rt_stream_send(rt_handle *h, const char *p, i64 n) {
   rt_stream *x = (rt_stream *)h->what;
   rt_socket *s = (rt_socket *)x->to;
-  if (CLOSED(s)) { rt_net_failed(N_BROKEN); return 0; }
+  if (CLOSED(s) || __atomic_load_n(&x->over, __ATOMIC_ACQUIRE)) { rt_net_failed(N_BROKEN); return 0; }
   if (!n || x->how & 2) return 1;
   if (!(x->how & 1)) return rt_stream_put(s, p, n);
   rt_need(n + 32);
@@ -3654,11 +3664,19 @@ static int rt_stream_send(rt_handle *h, const char *p, i64 n) {
   *t++ = '\r'; *t++ = '\n';
   return rt_stream_put(s, b, t - b);
 }
+static void rt_stream_last(rt_stream *x, const char *p, i64 n) { /* nothing goes out after this */
+  rt_socket *s = (rt_socket *)x->to;
+  if (__atomic_exchange_n(&x->over, 1, __ATOMIC_ACQ_REL)) return;
+  if (n && !CLOSED(s)) rt_stream_put(s, p, n);
+  if (x->how & 4) rt_net_finish(s);
+}
 static void rt_stream_end(rt_shared *h) {
   rt_stream *x = (rt_stream *)h;
   rt_socket *s = (rt_socket *)x->to;
-  if ((x->how & 3) == 1 && !CLOSED(s)) rt_stream_put(s, "0\r\n\r\n", 5);
-  if (x->how & 4) rt_net_finish(s);
+  if (x->how & 16) rt_stream_last(x, "\x88\x82\0\0\0\0\x03\xE8", 8);
+  else if (x->how & 8) rt_stream_last(x, "\x88\x02\x03\xE8", 4);
+  else rt_stream_last(x, "0\r\n\r\n", (x->how & 3) == 1 ? 5 : 0);
+  if (x->how & 16) s->linger = 1;
   __atomic_add_fetch(&s->answered, 1, __ATOMIC_ACQ_REL);
   rt_let(x->to);
 }

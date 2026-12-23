@@ -128,6 +128,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.stream", B_SIGN, 2, "H:Hi", "rt_stream_new($1, $2)"},
   {"inner.stream_send", B_SIGN, 2, "b:Hs", "rt_stream_send($1, ($2).p, ($2).n)"},
   {"inner.stream_send_bytes", B_SIGN, 2, "b:HB", "rt_stream_send($1, ($2)->p, (i64)($2)->n)"},
+  {"inner.stream_last", B_SIGN, 2, "n:HB", "rt_stream_last((rt_stream *)($1)->what, ($2)->p, (i64)($2)->n)"},
   {"inner.shut", B_SIGN, 1, "n:H", "rt_net_close($1)"},
   {"inner.port", B_SIGN, 1, "i:H", "rt_net_port($1)"},
   {"inner.peer", B_SIGN, 1, "s:H", "rt_net_peer($1)"},
@@ -173,7 +174,7 @@ static void names_from(Def *d, bool functions, Def *top, Buf *b) {
   if (functions) {
     for (int i = 0; i < d->nmembers; i++) if (d->members[i]->k == D_FUNCTION && member_of(top, d->members[i]->name) == d->members[i]) NAME(d->members[i]->name);
     for (int i = 0; i < d->nfrom; i++) if (d->origin && d->origin[i]) names_from(d->origin[i], true, top, b);
-  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last old rest clients turn handle more ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
+  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last old rest clients turn handle more web limit stream frames masks quiet over ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
 }
 #undef NAME
 static char *names_of(Def *d, bool functions) { /* what a struct or enum has instead */
