@@ -2565,7 +2565,7 @@ static void os_careful(void) { /* asked to end, this program ends the others fir
     if (!os_call(SYS_SIGACTION, asked[i], 0, (i64)&was, 8, 0, 0) && !was.f) os_call(SYS_SIGACTION, asked[i], (i64)&act, 0, 8, 0, 0);
   }
 }
-static LOCAL u64 os_signals;
+static u64 os_signals; /* the same for all threads */
 static const u64 os_broken = 1 << 12; /* writing to a program that does not read any more is no reason to end */
 static void os_quiet(int fd) { os_control(fd, 4, 04000); os_call(SYS_SIGMASK, 0, (i64)&os_broken, (i64)&os_signals, 8, 0, 0); }
 static void os_loud(void) { i64 now[2] = {0}; os_call(SYS_SIGWAIT, (i64)&os_broken, 0, (i64)now, 8, 0, 0); os_call(SYS_SIGMASK, 2, (i64)&os_signals, 0, 8, 0, 0); }
@@ -2580,15 +2580,6 @@ char *rt_stack(void) {
   about[4] = about[4] * (u32)about[13] / 4 & ~0xFFFFull;
   char *top = os_stack(about[4] > 1 << 24 && about[4] < most ? about[4] : most);
   if (!top) for (;;) os_exit(101);
-#if defined(TASKS) && !defined(FOREIGN)
-  char *tls = rt_tls(top);
-#if defined(__x86_64__)
-  os_call(158, 0x1002, (i64)tls, 0, 0, 0, 0);
-#else
-  __asm__ volatile("msr tpidr_el0, %0" : : "r"(tls));
-#endif
-  top -= TLS;
-#endif
   return top;
 }
 static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; rt_flush_(); os_write(2, m, sizeof m - 1); os_exit(101); }
@@ -3248,12 +3239,12 @@ static rt_task *rt_queue_take(rt_queue *q) { /* what goes on comes before what b
   rt_let_go(&q->lock);
   return t;
 }
-static int rt_unqueue(rt_task *t) { /* it has not begun: the one that calls this begins with it now. 0: another one did */
+static int rt_unqueue(rt_task *t) { /* it is ready: the one that calls this goes on with it now. 0: another one does, or it waits */
   rt_queue *q = __atomic_load_n(&t->in, __ATOMIC_ACQUIRE);
   if (!q) return 0;
   rt_hold_on(&q->lock);
   int ok = t->in == q;
-  if (ok) rt_queue_out(q, t, 1);
+  if (ok) rt_queue_out(q, t, !t->c);
   rt_let_go(&q->lock);
   if (ok && q == &rt_me->on->queue) rt_me->on->quick++;
   return ok;
@@ -3641,7 +3632,7 @@ static void rt_clock_work(void *none) {
   os_lock(&rt_clock.lock);
   for (;;) {
     i64 now = os_clock();
-    while (rt_clock.n && rt_clock.heap[1]->until <= now) { rt_context *c = rt_clock.heap[1]; rt_clock_drop(c); if (rt_claim(c, 1)) rt_ready(0, c); }
+    while (rt_clock.n && rt_clock.heap[1]->until <= now) { rt_context *c = rt_clock.heap[1]; rt_clock_drop(c); if (rt_claim(c, 1)) { os_unlock(&rt_clock.lock); rt_ready(0, c); os_lock(&rt_clock.lock); } }
     rt_clock.next = rt_clock.n ? rt_clock.heap[1]->until : NEVER;
     if (__atomic_load_n(&rt_watched, __ATOMIC_SEQ_CST)) {
       if (now >= tick) { rt_tick(); tick = now + 2000000; }
@@ -3811,7 +3802,7 @@ static int rt_wait_for(rt_task *t, const char *where, const char *what, int how,
   rt_will_wait(where, what, how);
   rt_line_in(&t->waiting, &w);
   rt_let_go(&t->lock);
-  int why = rt_rest(rt_unqueue(t) ? t : 0, until); /* nobody has begun with it: this thread does it now */
+  int why = rt_rest(rt_unqueue(t) ? t : 0, until); /* it only waits for a thread: this one does it now */
   if (why) { rt_hold_on(&t->lock); rt_line_out(&t->waiting, &w); rt_let_go(&t->lock); }
   return why;
 }
@@ -4111,6 +4102,8 @@ enum { SYS_SOCKET = 198, SYS_CONNECT = 203, SYS_ACCEPT4 = 242, SYS_SENDTO = 206,
 #endif
 #define os_net()
 static LOCAL int os_net_error;
+struct rt_my10 { struct rt_my9 before; OWN(os_net_error); };
+#define os_net_error MY(rt_my10)->os_net_error
 static i64 n_did(i64 r) { if (r < 0) { os_net_error = (int)-r; return -1; } return r; }
 static int n_error(void) { return os_net_error; }
 #define n_socket(family, kind) n_did(os_call(SYS_SOCKET, family, (kind) | 02004000, 0, 0, 0, 0)) /* it does not wait, and does not go to other programs */
