@@ -286,6 +286,10 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   if (!d) fail(from, at, "%s is not defined", name);
   return d;
 }
+static Def *own_type(File *f, int at, const char *name) { /* the project's own struct or enum of this name: it goes before Task<R> and the others that belong to the language */
+  Def *d = f->lib ? 0 : find_def(f, at, name, D_STRUCT, D_ENUM);
+  return d && !d->f->lib ? d : 0;
+}
 static Field *field_of(Def *d, const char *name) { for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, name)) return &d->fields[i]; return 0; }
 static bool copy_of(Def *a, Def *b) {
   if (a == b) return true;
@@ -361,6 +365,7 @@ static Type *type_of(File *f, Node *n) {
     return t;
   }
   int takes = eq(n->s, "Map") || eq(n->s, "Result") ? 2 : eq(n->s, "Set") || eq(n->s, "Task") || eq(n->s, "Channel") ? 1 : 0;
+  if (takes && !n->n) { Def *d = own_type(f, n->at, n->s); if (d) return &d->type; }
   if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? (eq(n->s, "Map") ? "K,V" : "T,E") : takes ? "T" : "...");
   if (takes) {
     Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : eq(n->s, "Task") ? T_TASK : eq(n->s, "Channel") ? T_CHANNEL : T_RESULT), *a = type_of(f, n->kids[0]);
@@ -875,7 +880,7 @@ static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or
     if (t->k == D_ENUM && field_of(t, name)) ADD(all, n, t);
     for (int i = 0; i < ndefs && !n; i++) if (defs[i]->k == D_ENUM && defs[i]->outer && member_of(t, defs[i]->name) == defs[i] && field_of(defs[i], name)) ADD(all, n, defs[i]);
   }
-  for (int pass = 0; pass < 2 && !n; pass++) for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_ENUM && defs[i]->f->lib == (f->lib ? !pass : pass) && field_of(defs[i], name)) ADD(all, n, defs[i]);
+  for (int pass = 0; pass < 2 && !n && !(pass && own_type(f, at, name)); pass++) for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_ENUM && defs[i]->f->lib == (f->lib ? !pass : pass) && field_of(defs[i], name)) ADD(all, n, defs[i]);
   if (n > 1) fail(f, at, "%s is a case of %s and of %s: write %s.%s", name, full_name(all[0]), full_name(all[1]), all[0]->outer ? fmt("%s.%s", all[0]->outer->name, all[0]->name) : all[0]->name, name);
   if (n) { *owner = all[0]; hit = field_of(all[0], name); }
   mention_field(f, at, hit, false);
@@ -943,7 +948,7 @@ static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
-  if (eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) {
+  if ((eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) && !own_type(F, n->at, name)) {
     if (n->n) fail(F, n->at, eq(name, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : eq(name, "Map") ? "a Map starts empty: m=Map(); m.put(key,value);" : "a Channel starts empty: c=Channel(); c.send(value);");
     Type *t = new_type(eq(name, "Map") ? T_MAP : eq(name, "Set") ? T_SET : T_CHANNEL);
     if (t->k == T_MAP) t->key = open_type(0);

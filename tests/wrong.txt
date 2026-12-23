@@ -833,3 +833,13 @@ int main(){ r=Regex("a+"); return 0; }
 int main(){ x=re.findall("a+","a"); return 0; }
 === write bytes.from_gzip() or bytes.from_zlib()
 int main(){ x=gzip.decompress([1]); return 0; }
+=== main.fractal:4:20: error: int has no fields
+--- main.fractal
+int main(){
+all=[];
+for(i in 0..4){
+for(p in all){p.y=p.x+1;}
+all.push(i);
+}
+return 0;
+}
