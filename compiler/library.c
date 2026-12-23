@@ -6,7 +6,7 @@ typedef enum {
   B_GET, B_PUT, B_TAKE, B_HAS, B_ADD,
   B_CLONE, B_HASH, B_COMPARE, B_JSON,
   B_ABS, B_MIN, B_MAX, B_CLAMP, B_POWER, B_BITS2, B_BITSNOT,
-  B_JOIN, B_SEND, B_RECEIVE, B_CLOSE,
+  B_JOIN, B_STOP, B_SEND, B_RECEIVE, B_CLOSE,
   B_KEPT,
   B_POINTER, B_SIZE, B_LOAD, B_STORE, B_OFFSET, B_COPY, B_STRING
 } Built;
@@ -63,7 +63,8 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"set.add", B_ADD, 2, .changes = true},
   {"set.remove", B_TAKE, 2, .changes = true},
   {"set.contains", B_HAS, 2},
-  {"task.join", B_JOIN, 1},
+  {"task.join", B_JOIN, 1}, /* join and receive may get seconds, too: at most that long */
+  {"task.stop", B_STOP, 1},
   {"channel.send", B_SEND, 2},
   {"channel.receive", B_RECEIVE, 1},
   {"channel.close", B_CLOSE, 1},
@@ -101,6 +102,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.file_write_bytes", B_SIGN, 2, "b:sB", "rt_file_write_bytes($1, $2)"},
   {"inner.file_list", B_SIGN, 1, "S?:s", "rt_file_list($1)"},
   {"inner.file_delete", B_SIGN, 1, "b:s", "rt_file_delete($1)"},
+  {"inner.fleeting", B_SIGN, 1, "n:s", "rt_fleeting($1)"},
   {"inner.file_kind", B_SIGN, 1, "i:s", "rt_file_kind($1)"},
   {"inner.clock", B_SIGN, 0, "i:", "os_clock()"},
   {"inner.sleep", B_SIGN, 1, "n:i", "rt_sleep($1)"},
@@ -218,10 +220,18 @@ static void needs_order(Node *n, Type *t, Type *other) { /* can values of this t
 }
 static Type *order_type(Node *n) { return &lookup(&library_file, n->at, "Comparison", D_ENUM, D_ENUM)->type; }
 static Node *length_of(Node *n) { return n->k == N_CALL && n->v && !n->inst && library[n->v - 1].b == B_LENGTH ? n->kids[0] : 0; }
+static bool stops; /* the program has a task.stop() */
+static Type **stopped; /* what the Tasks give that it stops: join() of such a Task can give null. objects can be null anyway */
+static int nstopped;
+static bool can_be_stopped(Type *of) {
+  Type *t = core(of);
+  for (int i = 0; i < nstopped; i++) if (stopped[i]->k == t->k && stopped[i]->def == t->def && stopped[i]->w == t->w) return true;
+  return false;
+}
 static Type *check_built(Node *n, int at) {
   Built b = library[at].b;
   const char *name = library[at].name;
-  if (n->n != library[at].args && b != B_CLONE) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
+  if (n->n != library[at].args && b != B_CLONE && !(n->n == 2 && (b == B_JOIN || b == B_RECEIVE))) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
   n->v = at + 1;
   if (library[at].changes && n->n) not_constant(n->kids[0]);
   if (b == B_SIGN) {
@@ -301,12 +311,19 @@ static Type *check_built(Node *n, int at) {
     }
     return b == B_HAS ? &t_bool : b == B_ADD || b == B_PUT || t->k == T_SET ? &t_none : maybe(wide(t->of));
   }
-  case B_JOIN: return real(t->of)->k == T_NONE ? &t_none : wide(t->of);
+  case B_JOIN:
+    if (k1) number(k1);
+    if (real(t->of)->k == T_NONE) return k1 ? maybe(&t_bool) : &t_none;
+    return k1 || can_be_stopped(t->of) ? maybe(wide(t->of)) : wide(t->of);
+  case B_STOP:
+    stops = true;
+    if (real(t->of)->k != T_NONE && !is_ref(t->of) && !can_be_stopped(t->of)) { Type *of = core(t->of); ADD(stopped, nstopped, of); dirty = true; }
+    return &t_none;
   case B_SEND:
     if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be sent: receive() gives null when the Channel is closed and empty");
     fits(k1, t->of, "this Channel");
     return &t_none;
-  case B_RECEIVE: return maybe(wide(t->of));
+  case B_RECEIVE: if (k1) number(k1); return maybe(wide(t->of));
   case B_CLOSE: return &t_none;
   case B_CLONE:
     if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
@@ -964,11 +981,12 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static %s %s(rt_obj *to, str text)", c, name);
     put(&b, fmt("  char *mark = rt_top;\n  %s o = rt_new(to, sizeof *o, 0);\n  rt_json j = {text.p, text.p + text.n, text.p, 0, 0, {0}};\n  if (%s_in(&j, o, to)) { o->ok = 1; return o; }\n  while (to->child != NO(o)) rt_gone(AT(to->child));\n  if (o->h.child) rt_end_all((rt_obj *)o);\n  memset(&o->v, 0, sizeof o->v);\n  o->e = rt_store_text(o, j.bad);\n  rt_top = mark;\n  return o;\n", c, name));
     break;
-  case H_JOIN:
-    head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(t->of), name, is_ref(t->of) ? "rt_obj *to, " : "");
-    if (real(t->of)->k == T_NONE) put(&b, "  rt_join_task(a, at);\n");
-    else put(&b, fmt("  rt_task *t = rt_join_task(a, at);\n  return %s;\n", unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of)))));
+  case H_JOIN: {
+    Type *gives = maybe(wide(t->of));
+    head = fmt("static %s %s(%srt_handle *a, i64 most, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
+    put(&b, fmt("  rt_task *t = rt_join_task(a, at, most);\n  if (!t) return %s;\n  %s v = %s;\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
     break;
+  }
   case H_SEND:
     head = fmt("static void %s(rt_handle *a, %s v, const char *at)", name, ctype(t->of));
     if (core(t->of)->k == T_TEXT) put(&b, "  rt_message *m = rt_message_new((u64)v.n);\n  rt_copy((char *)(m + 1), v.p, v.n);\n  *(str *)m->v = (str){(char *)(m + 1), v.n};\n");
@@ -978,8 +996,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_RECEIVE: {
     Type *gives = maybe(wide(t->of));
-    head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
-    put(&b, fmt("  rt_message *m = rt_receive(a, at);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
+    head = fmt("static %s %s(%srt_handle *a, i64 most, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
+    put(&b, fmt("  rt_message *m = rt_receive(a, at, most);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
     break;
   }
   default: break;
@@ -1114,12 +1132,25 @@ static char *gen_built_(Node *n) {
     return r;
   }
   if (b == B_CLOSE) { line("rt_close_channel(%s);", object(n->kids[0])); return ""; }
-  if (b == B_JOIN) {
-    char *o = object(n->kids[0]), *call = fmt("%s(%s%s, %s)", helper(H_JOIN, t, 0), is_ref(t->of) ? fmt("%s, ", made_in(n)) : "", o, where(n));
-    if (real(t->of)->k == T_NONE) { line("%s;", call); return ""; }
-    return temp(n->t, convert(call, wide(t->of), n->t, n));
+  if (b == B_STOP) { line("rt_task_stop(%s);", object(n->kids[0])); return ""; }
+  if (b == B_JOIN || b == B_RECEIVE) {
+    char *o = object(n->kids[0]), *most = "-1";
+    Type *gives = maybe(wide(t->of));
+    if (n->n > 1) {
+      most = fmt("rt_nanoseconds(%s)", temp(&t_float, as(n->kids[1], &t_float)));
+      held(o, t, later[0]);
+      line("rt_some(%s, %s);", o, where(n));
+    }
+    if (real(t->of)->k == T_NONE) {
+      char *call = fmt("rt_join_task(%s, %s, %s)", o, where(n), most);
+      if (n->n > 1) return temp(n->t, fmt("%s ? %s : %s", call, convert("1", &t_bool, n->t, n), empty(n->t)));
+      line("%s;", call);
+      return "";
+    }
+    char *call = fmt("%s(%s%s, %s, %s)", helper(b == B_JOIN ? H_JOIN : H_RECEIVE, t, 0), is_ref(t->of) ? fmt("%s, ", made_in(n)) : "", o, most, where(n));
+    if (b == B_JOIN && !stops && boxed(gives) && real(n->t)->k != T_MAYBE) return temp(n->t, convert(fmt("%s.v", call), wide(t->of), n->t, n)); /* never null */
+    return temp(n->t, convert(call, gives, n->t, n));
   }
-  if (b == B_RECEIVE) { char *o = object(n->kids[0]); return temp(n->t, convert(fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(t->of) ? fmt("%s, ", made_in(n)) : "", o, where(n)), maybe(wide(t->of)), n->t, n)); }
   if (b == B_SEND) {
     char *o = object(n->kids[0]), *v = temp(t->of, as(n->kids[1], t->of));
     held(o, t, later[0]);

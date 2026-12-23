@@ -1,0 +1,10 @@
+string[] answer_after(Channel<int> go,string word){
+go.receive();
+return [word,word];
+}
+test{go=Channel();
+task=spawn answer_after(go,"a");
+early=task.join(0.01);
+now=task.join(0);
+go.send(1);
+early==null&&now==null&&task.join(9.0)==["a","a"]&&task.join()==["a","a"]&&task.join(0)==["a","a"];}

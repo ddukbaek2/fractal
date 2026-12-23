@@ -1,0 +1,21 @@
+int read_all(string line,Channel<string> out){
+count=0;
+match(Command(program:"sh",arguments:["-c",line]).start()){
+Ok(running){
+while(true){
+match(running.read_line()){
+Ok(text){out.send(text);count=count+1;}
+Err(e){break;}
+}
+}
+return running.wait();
+}
+Err(e){return -1;}
+}
+}
+test{start=time.now();
+out=Channel();
+task=spawn read_all("echo a;sleep 20",out);
+first=out.receive();
+task.stop();
+first=="a"&&task.join()==null&&start.elapsed().seconds()<10;}

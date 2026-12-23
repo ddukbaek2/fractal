@@ -1,0 +1,16 @@
+int ask_long(int port){
+match(Request(method:"POST",url:$"http://127.0.0.1:{port}/",body:["0123456789" for i in 0..5000].join("")).send()){
+Ok(response){return response.status;}
+Err(e){return 0;}
+}
+}
+test{start=time.now();
+ports=Channel();
+server=spawn serve_never(ports);
+task=spawn ask_long(ports.receive());
+early=task.join(0.5);
+task.stop();
+ended=task.join();
+server.stop();
+server.join();
+early==null&&ended==null&&start.elapsed().seconds()<15;}

@@ -1,0 +1,15 @@
+int run_line(string line){
+match(Command(program:"sh",arguments:["-c",line]).run()){
+Ok(ran){return ran.code;}
+Err(e){return -1;}
+}
+}
+test{start=time.now();
+task=spawn run_line("sleep 20");
+early=task.join(0.3);
+task.stop();
+early==null&&task.join()==null&&start.elapsed().seconds()<10;}
+test{task=spawn run_line("exit 3");
+code=task.join();
+task.stop();
+code==3&&task.join()==3;}

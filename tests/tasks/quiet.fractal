@@ -1,0 +1,8 @@
+void quiet(Channel<int> go){
+go.receive();
+}
+test{go=Channel();
+task=spawn quiet(go);
+early=task.join(0.01);
+go.send(1);
+early==null&&task.join(9.0)==true;}

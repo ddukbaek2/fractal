@@ -1,0 +1,17 @@
+int copy_often(string folder,Channel<int> here){
+for(i in 0..1000000){
+match(file.write($"{folder}/a.txt",$"{i}")){Ok(x){}Err(e){}}
+match(file.copy($"{folder}/a.txt",$"{folder}/b.txt")){Ok(x){}Err(e){}}
+here.send(i);
+}
+return 1;
+}
+test{here=Channel();
+folder=file.temporary();
+task=spawn copy_often(folder,here);
+here.receive();
+here.receive();
+task.stop();
+ended=task.join();
+for(place in [$"{folder}/a.txt",$"{folder}/b.txt",folder]){match(file.delete(place)){Ok(gone){}Err(e){}}}
+ended==null&&!file.exists(folder);}

@@ -424,7 +424,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     level++;
     if (careful && mortal(t)) line("rt_alive(%s, %s);", c, where(at));
     Type *of = maybe(wide(t->of));
-    char *v = temp(of, fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(of) ? fmt("%s, ", rounds && holding(s->feeds) ? hold_of(s->feeds) : block_at(least(rounds ? at->level + 1 : at->level, s->need))) : "", c, where(src)));
+    char *v = temp(of, fmt("%s(%s%s, -1, %s)", helper(H_RECEIVE, t, 0), is_ref(of) ? fmt("%s, ", rounds && holding(s->feeds) ? hold_of(s->feeds) : block_at(least(rounds ? at->level + 1 : at->level, s->need))) : "", c, where(src)));
     line("if (%s) break;", is_null(v, of));
     line("%s = %s;", var(s), boxed(of) ? fmt("%s.v", v) : v);
     return c;
@@ -532,6 +532,7 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
   }
   char *c = fmt("c%d_%s", d->id, d->name), *head = fmt("static void *%s;\n", c), *what = file->body->s;
   if (!protos.n || !strstr(protos.p, head)) put(&protos, head);
+  line("rt_bind();");
   line("if (RARE(!%s)) %s = rt_foreign(%s, \"%s\", %s, \"%s has no function %s\", \"cannot open %s\");", c, c, literal(what, file->body->v), d->name, where(n), what, d->name, what);
   return finish_call(n, fmt("((%s (*)(%s))%s)(%s)", stype(of), n->n ? in.p : "void", c, n->n ? v.p : ""), of);
 }
@@ -1488,7 +1489,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code, *numbers; bool entry, foreign, tasks, ends, drops; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
+typedef struct { char *code, *numbers; bool entry, foreign, tasks, stops, ends, drops; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1615,6 +1616,7 @@ static Program write_program(bool test) {
   p.entry = entry != 0;
   p.foreign = foreign_code;
   p.tasks = has_tasks;
+  p.stops = stops;
   p.ends = anywhere_ends;
   p.drops = replaces;
   p.cases = empty_tags;

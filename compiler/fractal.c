@@ -1197,7 +1197,7 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #define KERNEL32 "LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n" \
   "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n" \
   "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n" \
-  "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n" \
+  "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\nSwitchToThread\nCreateEventW\nSetEvent\nWaitForMultipleObjects\nCreateIoCompletionPort\nGetQueuedCompletionStatusEx\nDeviceIoControl\nCancelIoEx\nWaitForSingleObjectEx\nQueueUserAPC\nCancelSynchronousIo\nOpenThread\nGetCurrentThreadId\n" \
   "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n"
 #if defined(_WIN32)
 #define HOST_EXE "%s.exe"
@@ -1306,7 +1306,7 @@ int main(int argc, char **argv) {
   FILE *f;
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
-  char *defines = fmt("%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
+  char *defines = fmt("%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
                       getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : ""); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again */
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
@@ -1330,13 +1330,13 @@ int main(int argc, char **argv) {
     }
   }
   char *system_ = win ? fmt("--target=%s-pc-windows-msvc", arm ? "aarch64" : "x86_64") : mac ? fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64") : fmt("--target=%s-linux-gnu%s%s", arm ? "aarch64" : "x86_64", program.foreign ? " -DFOREIGN" : "", arm ? " -mno-outline-atomics" : "");
-  char *link = win ? fmt("-fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824%s \"%s\"", window ? "windows" : "console", program.tasks ? " -Wl,-include:_tls_used" : "", lib)
+  char *link = win ? fmt("-fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824 \"%s\"", window ? "windows" : "console", lib)
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
   char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident %s", system_), *clang = fmt("%sclang", tools);
   bool built = false;
   if (!release && !keep && !getenv("FRACTAL_WHOLE")) {
     Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0};
-    job.link = win && *tools ? fmt("\"%slld-link\" -nologo -nodefaultlib -entry:rt_start -subsystem:%s -stack:1073741824%s -out:\"%s\" \"%s\"", tools, window ? "windows" : "console", program.tasks ? " -include:_tls_used" : "", exe, lib)
+    job.link = win && *tools ? fmt("\"%slld-link\" -nologo -nodefaultlib -entry:rt_start -subsystem:%s -stack:1073741824 -out:\"%s\" \"%s\"", tools, window ? "windows" : "console", exe, lib)
                              : fmt("\"%s\" %s %s -o \"%s\" %s", clang, system_, mac ? "" : "-nostdlib", exe, link);
     built = build_parts(&job, &program, defines);
     if (!built && getenv("FRACTAL_PARTS")) { fputs("fractal: the build of parts failed\n", stderr); return 2; }

@@ -1,0 +1,15 @@
+float increased(Channel<float> from){
+x=from.receive();
+if(x==null){return null;}
+return x+1.0;
+}
+test{go=Channel();
+task=spawn increased(go);
+task.stop();
+task.join()==null&&task.join(1.0)==null;}
+test{go=Channel();
+task=spawn increased(go);
+go.send(1.0);
+x=task.join();
+task.stop();
+x==2.0&&task.join()==2.0;}
