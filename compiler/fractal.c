@@ -1294,6 +1294,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
   if (window) fputs("#define WINDOW\n", f);
   if (program.tasks) fputs(program.foreign ? "#define TASKS\n#define CALLS_C\n" : "#define TASKS\n", f);
+  if (program.stops) fputs("#define STOPS\n", f);
   if (program.ends) fputs("#define ENDS\n", f);
   if (program.drops) fputs("#define BORN\n", f);
   if (program.ncases) {
@@ -1322,7 +1323,7 @@ int main(int argc, char **argv) {
       fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
             "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
             "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
-            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\nSwitchToThread\nCreateEventW\nSetEvent\nWaitForMultipleObjects\n"
+            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\nSwitchToThread\nCreateEventW\nSetEvent\nWaitForMultipleObjects\nCreateIoCompletionPort\nGetQueuedCompletionStatusEx\nDeviceIoControl\nCancelIoEx\nWaitForSingleObjectEx\nQueueUserAPC\nCancelSynchronousIo\nOpenThread\nGetCurrentThreadId\n"
             "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n", f);
       fclose(f);
     }
