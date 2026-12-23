@@ -291,10 +291,11 @@ if(plan.prefix==""){
 state=this.start(plan.side_before(text,from));
 }else{
 state=this.start(3);
-at=inner.find_from(text,plan.prefix,from);
-if(at==null){
+place=inner.find_from(text,plan.prefix,from);
+if(place==null){
 return -1;
 }
+at=0+place;
 }
 while(true){
 rows=this.table;
@@ -302,7 +303,17 @@ next=1;
 while(at<end){
 next=rows[state+kinds[inner.byte(text,at)]];
 if(next<=0){
+if(next==0||next==-2){
 break;
+}
+if(next==-1){
+return found;
+}
+found=at;
+next=-next;
+if(quick||next==width){
+return found;
+}
 }
 state=next;
 at=at+1;
@@ -319,10 +330,11 @@ if(next==-1){
 return found;
 }
 if(next==-2){
-at=inner.find_from(text,plan.prefix,at+size);
-if(at==null){
+further=inner.find_from(text,plan.prefix,at+size);
+if(further==null){
 return found;
 }
+at=0+further;
 state=this.start(3);
 }else{
 if(next<0){
@@ -350,7 +362,17 @@ next=1;
 while(at>from){
 next=rows[state+kinds[inner.byte(text,at-1)]];
 if(next<=0){
+if(next==0){
 break;
+}
+if(next==-1){
+return found;
+}
+found=at;
+next=-next;
+if(next==width){
+return found;
+}
 }
 state=next;
 at=at-1;
