@@ -1,0 +1,4 @@
+enum Payment{
+Waiting,
+Paid(Coin coin,Node by)
+}

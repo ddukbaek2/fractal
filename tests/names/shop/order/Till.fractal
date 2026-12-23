@@ -6,13 +6,13 @@ State state;
 Map<string,int> sales;
 Set<string> names;
 void open(string by){
-this.state=Open(this,by);
-this.sales=Map(this);
-this.names=Set(this);
+this.state=Open(by);
+this.sales=Map();
+this.names=Set();
 this.names.add(by);
 }
 void count(int[] coins){
-this.state=Counting(this,coins.clone(this));
+this.state=Counting(coins);
 }
 void close(){
 this.state=State.Closed;

@@ -1,0 +1,18 @@
+void long_chain(Node keep,int count){
+first=null;
+for(i in 0..count){
+first=Node(v:i,next:first);
+}
+keep.next=first;
+}
+test{
+keep=Node(v:0,kids:[]);
+long_chain(keep,200000);
+node=keep.next;
+count=0;
+while(node!=null){
+count=count+1;
+node=node.next;
+}
+count==200000&&keep.next.v==199999;
+}

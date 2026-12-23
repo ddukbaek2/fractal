@@ -6,7 +6,7 @@ came=inner.accept(this.socket,true);
 if(came==null){
 return Err(inner.io_error());
 }
-return Ok(Connection(socket:came.clone(),rest:inner.Lines(bytes:[],used:0,looked:0)));
+return Ok(Connection(socket:came,rest:inner.Lines(bytes:[],used:0,looked:0)));
 }
 void close(){
 inner.shut(this.socket);

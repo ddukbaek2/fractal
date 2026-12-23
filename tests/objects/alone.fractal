@@ -1,5 +1,5 @@
 Enemy alone(World world,int hp){
-enemy=Enemy(null,name:"alone",hp:hp);
+enemy=Enemy(name:"alone",hp:hp);
 world.enemies.push(enemy);
 return enemy;
 }

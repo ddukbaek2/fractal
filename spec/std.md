@@ -1,10 +1,10 @@
-# Fractal std 0.0.36
+# Fractal std 0.0.37
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
 
 ## every type
-T clone()   clone(field:value)   clone(owner) clone(owner,field:value) (M1)   u64 hash()   Comparison compare(other)   destroy(x);
+T clone()   clone(field:value)   u64 hash()   Comparison compare(other)   destroy(x);
 enum Comparison{Less,Equal,Greater}. numbers, char, string and bool have an order. for your own type write compare in it, then it can be sorted:
 Comparison compare(Card other){return this.price.compare(other.price);}
 
@@ -12,7 +12,7 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
 sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     string[]: string join(between)
-pop, remove and a new value in its place do not end an element: destroy does (M2, M4)
+pop, remove and a new value in its place do not end an element: destroy does (M2)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
 
@@ -59,7 +59,7 @@ Finished: int code   string output   string errors
 every argument arrives as it is: never quote. there is no shell: for pipes and * write process.run("sh",["-c",line])
 Result<Running,IoError> start()   of a Command, instead of run(): goes on at once
 Running: Result<string,IoError> read_line() (output and errors as they come, IoError.End at the end)   Result<bool,IoError> send(text) (to its input)   end_input()
-   int wait() (its code)   stop()   a Running that ends (M1) is stopped
+   int wait() (its code)   stop()   a Running that nothing refers to any more is stopped
 Platform platform()   enum Platform{Windows,Linux,Mac}
 
 ## http   (https too: it uses the program curl of the system)
@@ -70,13 +70,13 @@ a status like 404 is Ok too: look at status. redirects are followed
 Result<Incoming,IoError> start()   of a Request, instead of send(): the answer is read while it comes
 Incoming: int status   string type   headers as above   Result<string,IoError> read_line() (IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end
 Result<Server,IoError> listen(port) (for this computer) listen_public(port) (for others too)
-Server: Request next() waits for one   int port (after listen(0): the free one it took)   int body_limit (64 MB)   it runs until it ends (M1)
+Server: Request next() waits for one   int port (after listen(0): the free one it took)   int body_limit (64 MB)   it runs as long as something refers to it
 a Request that came has its method, url, headers, body and bytes, and: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
 server=try http.listen(8080);
 while(true){request=server.next();
 if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
 Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);
-Outgoing start_answer(response)   of a request, instead of answer: it goes out in parts, and is complete when the Outgoing ends (M1)
+Outgoing start_answer(response)   of a request, instead of answer: it goes out in parts, and is complete when nothing refers to the Outgoing any more
 going=request.start_answer(Response(type:"text/event-stream"));try going.send($"data: {x.json()}\n\n");   Result<bool,IoError> send(text) send_bytes(bytes): Err when the other side is gone
 string encode(text) decode(text): %20 in a url
 

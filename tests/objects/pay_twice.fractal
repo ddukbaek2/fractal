@@ -1,0 +1,25 @@
+Result<Payment,Coin> pay_twice(Node by,int value){
+first=try pay(by,value);
+second=try pay(by,value-5);
+by.next=Node(v:value);
+if(value%2==0){
+return Ok(first);
+}
+return Ok(second);
+}
+test{
+by=Node(v:7,name:"me");
+sum=0;
+for(i in 0..10){
+match(pay_twice(by,i)){
+Ok(state){
+match(state){
+Paid(coin,who){sum=sum+coin.value+who.v;}
+Payment.Waiting{}
+}
+}
+Err(coin){sum=sum+coin.mark.length()*100;}
+}
+}
+sum==1555&&by.next.v==9;
+}

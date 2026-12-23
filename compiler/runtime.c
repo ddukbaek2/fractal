@@ -375,11 +375,12 @@ static str rt_keep(char *mark, str s) {
 }
 
 /* ---------- objects ---------- */
-/* Every object has an owner: another object, or a block of the running code. It is given when the object is made and never changes.
-   What an owner has ends with it, whole trees at once, and nothing else ends an object, except destroy. Nothing is counted and nothing is collected.
+/* The compiler decides where an object ends: it stands in a block of the running code, or in another object that is the only one to refer to it, and ends
+   with that, whole trees at once. Nothing is counted and nothing is collected.
 
    What an object refers to never ends before it. depth is the number of the block at the root of its tree: a block inside another one has a higher
-   number and ends earlier. So one comparison when a reference is stored is enough, and a reference is just a number that needs no check.
+   number and ends earlier. So one comparison when a reference is stored is enough: what would end too early moves to the block of what now refers to it,
+   see rt_lift. A reference is just a number that needs no check.
 
    In a program with destroy a reference also says how often its place had been given back: when that is not the same any more, it reads as null.
    What was destroyed stays as an empty shell until no variable can hold it. */
@@ -426,8 +427,8 @@ static LOCAL rt_heap rt_h;
 #define hp_free rt_h.free
 #define rt_age rt_h.age
 static LOCAL u32 rt_blocks; /* the next block */
-static LOCAL rt_obj *rt_forever; /* owns what has no owner: until destroy, or the end of the program or of the task */
-static LOCAL rt_obj *rt_to; /* the owner of what a function of the library is about to make */
+static LOCAL rt_obj *rt_forever; /* the block of the whole program, or of the task */
+static LOCAL rt_obj *rt_to; /* where a function of the library puts what it is about to make */
 #ifdef TASKS
 static LOCAL u32 rt_blocks_from, rt_blocks_end;
 static LOCAL char *rt_row_usable, *rt_row_end; /* the memory for the blocks of this thread */
@@ -623,12 +624,14 @@ static rt_obj *rt_step(rt_obj *o, rt_obj *top) {
 #define EACH(x, top) for (rt_obj *x = top; x; x = rt_step(x, top))
 
 /* what a field or an element of h refers to */
-__attribute__((noreturn, cold, noinline)) static void rt_too_short(const char *w) { for (;;) rt_stop(w, "what is put here ends before the object it is put into. give it an owner where it is made: Enemy(owner,hp:5) or x.clone(owner)"); }
 static inline ref rt_ref(const void *v) { return v ? REF((rt_obj *)v) : 0; } /* that it lives long enough is known */
-static inline ref rt_store(const void *h, const void *v, const char *w) {
-  const rt_obj *o = v;
+typedef void rt_lifter(void *); /* calls rt_rises for everything that an object refers to */
+static void rt_lift(rt_obj *to, void *v, rt_lifter *f);
+static inline rt_obj *rt_home(const void *h) { u32 d = ((const rt_obj *)h)->depth; return d ? AT(d) : rt_forever; } /* the block that it ends with */
+static inline ref rt_store(const void *h, void *v, rt_lifter *f) {
+  rt_obj *o = v;
   if (!o) return 0;
-  if (RARE(o->depth > ((const rt_obj *)h)->depth)) rt_too_short(w);
+  if (RARE(o->depth > ((const rt_obj *)h)->depth)) rt_lift(rt_home(h), v, f);
   return REF((rt_obj *)o);
 }
 
@@ -751,32 +754,72 @@ static rt_obj *rt_way_out(rt_obj *o, u32 birth) {
 }
 static void rt_drop_text(str s) { if (IN_HEAP(s.p)) { rt_obj *o = (rt_obj *)s.p - 1; rt_put(rt_way_out(o, o->birth), o); } } /* another one took its place */
 
-/* destroy */
+/* destroy: only this object ends. what is in it goes when no variable can hold it any more, or stays where it is if something else may refer to it */
 #ifdef ENDS
-static void rt_destroy(void *v) {
+static void rt_destroy(void *v, int known) {
   rt_obj *top = v;
   if (!top || top->kind == ENDED || !top->parent) return;
-  rt_put(rt_way_out(top, top->born), top);
-  EACH(x, top) {
-    if (x->kind == TEXT) continue;
-    if (x->kind == LIST && ((rt_list *)x)->p) { hp_raw_free(((rt_list *)x)->p, ((rt_list *)x)->cls); ((rt_list *)x)->p = 0; ((rt_list *)x)->n = ((rt_list *)x)->cap = 0; }
-    HANDLE_ENDS(x)
-    x->kind = ENDED;
-    x->type = 0;
-    x->gen++;
+  for (rt_obj *x = top->child ? AT(top->child) : 0, *next; x; x = next) {
+    next = x->next ? AT(x->next) : 0;
+    if (x->kind != TEXT) rt_put(known ? rt_home(top) : rt_way_out(x, x->born), x);
   }
+  rt_put(rt_way_out(top, top->born), top);
+  if (top->kind == LIST && ((rt_list *)top)->p) { hp_raw_free(((rt_list *)top)->p, ((rt_list *)top)->cls); ((rt_list *)top)->p = 0; ((rt_list *)top)->n = ((rt_list *)top)->cap = 0; }
+  HANDLE_ENDS(top)
+  top->kind = ENDED;
+  top->type = 0;
+  top->gen++;
 }
 static inline void *rt_load(ref r) { rt_obj *o = AT((u32)r); return RARE(o->gen != (u32)(r >> 32)) ? 0 : o; }
-static void rt_destroy_in(ref *p) { ref r = *p; *p = 0; rt_destroy(rt_load(r)); } /* what a field or an element holds */
+static void rt_destroy_in(ref *p, int known) { ref r = *p; *p = 0; rt_destroy(rt_load(r), known); } /* what a field or an element holds */
 #else
 static inline void *rt_load(ref r) { return r ? AT(r) : 0; }
 #endif
 #if defined(ENDS) || defined(BORN)
 static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing else refers to got another value. leaks: something in it may be known elsewhere */
   rt_obj *o = rt_load(r);
-  if (o && o->parent == NO((rt_obj *)h) && !(leaks && o->child)) rt_put(rt_way_out(o, o->born), o);
+  if (!o || o->parent != NO((rt_obj *)h)) return;
+  if (leaks) for (u32 c = o->child; c; c = AT(c)->next) if (AT(c)->kind != TEXT) return;
+  rt_put(rt_way_out(o, o->born), o);
 }
 #endif
+
+/* something that lasts longer refers to v now: v moves to the block `to`, with everything that can be reached from it and would end before that */
+typedef struct { void *o; rt_lifter *f; } rt_rising;
+static LOCAL rt_obj *rt_rise_to;
+static LOCAL rt_rising *rt_risen;
+static LOCAL i64 rt_nrisen, rt_rise_room;
+static void rt_rise(rt_obj *o, rt_lifter *f) {
+  rt_obj *in = AT(o->parent);
+  if (in->kind == BLOCK || in->depth > rt_rise_to->depth) rt_put(rt_rise_to, o); /* else it goes along with what it is in */
+  o->depth = rt_rise_to->depth;
+  if (!f) return;
+  if (rt_nrisen == rt_rise_room) {
+    rt_rising *more = rt_raw((u64)rt_rise_room * 4 * sizeof *more);
+    for (i64 i = 0; i < rt_nrisen; i++) more[i] = rt_risen[i];
+    if (rt_rise_room > 64) rt_raw_end(rt_risen);
+    rt_risen = more;
+    rt_rise_room *= 4;
+  }
+  rt_risen[rt_nrisen++] = (rt_rising){o, f};
+}
+static void rt_rises(ref r, rt_lifter *f) { rt_obj *o = rt_load(r); if (o && o->depth > rt_rise_to->depth) rt_rise(o, f); }
+__attribute__((noinline)) static void rt_lift(rt_obj *to, void *v, rt_lifter *f) {
+  rt_rising few[64];
+  rt_rise_to = to;
+  rt_risen = few;
+  rt_nrisen = 0;
+  rt_rise_room = 64;
+  rt_rise(v, f);
+  while (rt_nrisen) { rt_rising x = rt_risen[--rt_nrisen]; x.f(x.o); }
+  if (rt_rise_room > 64) rt_raw_end(rt_risen);
+}
+static inline ref rt_take(void *h, void *v, rt_lifter *f) { /* nothing but h refers to v, and variables: it ends with h */
+  rt_obj *o = v;
+  ref r = rt_store(h, v, f);
+  if (o && AT(o->parent)->kind == BLOCK) rt_put(h, o);
+  return r;
+}
 
 /* a variable that holds an ended object is null. when it is used anyway, say why */
 static inline void rt_alive(const void *v, const char *w) { if (RARE(v && ((const rt_obj *)v)->kind == ENDED)) rt_stop(w, "used an object that has ended"); }
@@ -784,8 +827,8 @@ static inline void rt_alive(const void *v, const char *w) { if (RARE(v && ((cons
 __attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r ? "used an object that has ended" : "used null"); }
 __attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { void *o = rt_load(r); if (RARE(!o)) rt_bad_ref(r, w); return o; }
 static inline void rt_some(const void *p, const char *w) { if (RARE(!p)) rt_stop(w, "used null"); }
-static inline void rt_stays(const void *v, const rt_obj *own, const char *w) { /* v leaves the function whose first block is own */
-  if (RARE(v && ((const rt_obj *)v)->depth >= NO(own))) rt_stop(w, "what is returned here belongs to something that ends with this function: return x.clone()");
+static inline void rt_stays(rt_obj *to, void *v, const rt_obj *own, rt_lifter *f) { /* v leaves the function whose first block is own */
+  if (v && ((const rt_obj *)v)->depth >= NO(own)) rt_lift(to, v, f);
 }
 
 /* text leaving a function whose objects are about to end */
@@ -886,9 +929,9 @@ static void rt_check_part(i64 a, i64 b, i64 n, const char *w) { if (a < 0 || b <
 static void rt_fill(rt_list *l, const char *p, u64 elem, i64 n) { if (n > 0) { rt_grow(l, elem, (u64)n); rt_copy(l->p, p, n * (i64)elem); l->n = (char *)n; } }
 static rt_list *rt_list_from(const char *p, u64 elem, i64 n) { rt_list *l = rt_list_new(rt_to); rt_fill(l, p, elem, n); return l; }
 static rt_list *rt_slice(const rt_list *l, u64 elem, i64 a, i64 b, const char *w) { rt_check_part(a, b, (i64)l->n, w); return rt_list_from(l->p + (u64)a * elem, elem, b - a); }
-static rt_list *rt_slice_refs(const rt_list *l, i64 a, i64 b, const char *w) { /* of objects that may end before the new list */
+static rt_list *rt_slice_refs(const rt_list *l, i64 a, i64 b, const char *w, rt_lifter *f) { /* of objects that may end before the new list */
   rt_list *r = rt_slice(l, sizeof(ref), a, b, w);
-  for (u64 i = 0; i < (u64)r->n; i++) rt_store(r, rt_load(((ref *)r->p)[i]), w);
+  for (u64 i = 0; i < (u64)r->n; i++) rt_store(r, rt_load(((ref *)r->p)[i]), f);
   return r;
 }
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
@@ -998,11 +1041,9 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
 }
 
 /* ---------- clone ---------- */
-/* a copy of an object with everything it owns. what refers to something inside refers to its copy, what is outside stays the same.
-   for another task everything that can be reached is copied */
-typedef struct { rt_obj *top, *made, *to; const char *where; u32 few[8][2]; u32 (*more)[2]; u64 n, size; } rt_copies; /* top: what is copied, made: its copy. to: who owns the copy */
+/* a copy of an object with everything that can be reached from it. what was in there twice is in the copy twice too */
+typedef struct { rt_obj *top, *made, *to; u32 few[8][2]; u32 (*more)[2]; u64 n, size; } rt_copies;
 typedef void *rt_cloner(void *, void *, rt_copies *, u64);
-static int rt_inside(rt_obj *o, rt_obj *in) { for (;; o = AT(o->parent)) { if (o == in) return 1; if (!o->parent) return 0; } }
 static rt_obj *rt_copy_of(rt_copies *c, rt_obj *o) {
   u32 no = NO(o);
   if (!c->more) { for (u64 i = 0; i < c->n; i++) if (c->few[i][0] == no) return AT(c->few[i][1]); return 0; }
@@ -1032,21 +1073,19 @@ static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f)
   rt_obj *o = rt_load(r), *me = to, *k;
   if (!o) return 0;
   int own = o->parent == NO(from);
-  if (!(k = rt_copy_of(c, o))) {
-    if (!own && !rt_abroad && !rt_inside(o, c->top)) return rt_store(me, o, c->where);
-    k = f(own ? me : c->made ? c->made : c->to, o, c, 0);
-  }
-  if (own && k->parent != NO(me)) rt_put(me, k); /* something else in there referred to it first */
+  if (!(k = rt_copy_of(c, o))) k = f(own ? me : c->made ? c->made : c->to, o, c, 0);
+  else if (own && k->parent != NO(me)) rt_put(me, k); /* something else in there referred to it first */
   return rt_ref(k);
 }
-static ref rt_clone_held(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* the value of a Result: it has the same owner as the Result, and so do the copies */
+static ref rt_clone_held(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* the value of a Result stands beside it */
   rt_obj *o = rt_load(r), *k;
-  if (!o || rt_abroad || o->parent != ((rt_obj *)from)->parent) return rt_clone_ref(c, from, to, r, f);
+  (void)from;
+  if (!o) return 0;
   k = rt_copy_of(c, o);
   return rt_ref(k ? k : f(AT(((rt_obj *)to)->parent), o, c, 0));
 }
-static void *rt_clone(void *to, void *o, rt_cloner *f, u64 skip, const char *w) {
-  rt_copies c = {.top = o, .to = to, .where = w};
+static void *rt_clone(void *to, void *o, rt_cloner *f, u64 skip) {
+  rt_copies c = {.top = o, .to = to};
   if (!o) return 0;
   rt_obj *r = f(to, o, &c, skip);
   if (c.more) rt_raw_end(c.more);

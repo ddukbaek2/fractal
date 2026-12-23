@@ -1,0 +1,22 @@
+void join_team(Enemy[] team,int hp){
+enemy=Enemy(name:$"j{hp}",hp:hp);
+if(hp>0){
+team.push(enemy);
+}
+}
+test{
+team=[];
+for(i in 0..100){
+join_team(team,i);
+}
+team.length()==99&&team[98].hp==99&&team[0].name=="j1";
+}
+test{
+world=World(enemies:[],names:Map());
+for(i in 1..50){
+join_team(world.enemies,i);
+world.names.put($"n{i}",Enemy(name:$"m{i}",hp:i,target:world.enemies[i-1]));
+world.boss=Enemy(name:$"b{i}",hp:i,target:world.boss);
+}
+world.names.get("n40").target.name=="j40"&&world.boss.target.target.hp==47;
+}

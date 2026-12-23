@@ -1,0 +1,51 @@
+World whole(int count){
+enemies=[];
+names=Map();
+last=null;
+for(i in 0..count){
+enemy=Enemy(name:$"w{i}",hp:i,target:last);
+enemies.push(enemy);
+names.put(enemy.name,enemy);
+last=enemy;
+}
+world=World(enemies:enemies,boss:last);
+world.names=names;
+return world;
+}
+test{
+world=whole(30);
+other=whole(3);
+world.boss==world.enemies[29]&&world.names.get("w7")==world.enemies[7]&&world.enemies[7].target==world.enemies[6]&&other.boss.hp==2;
+}
+test{
+kept=null;
+for(i in 1..20){
+world=whole(i);
+if(i==10){
+kept=world.enemies[4];
+}
+}
+kept.name=="w4"&&kept.target.target.hp==2;
+}
+test{
+world=whole(5);
+copy=world.clone();
+copy.enemies[2].hp=100;
+copy.boss.name="new";
+world.enemies[2].hp==2&&world.boss.name=="w4"&&copy.names.get("w2").hp==100&&copy.enemies[4].name=="new"&&copy.enemies[3].target.hp==100;
+}
+test{
+world=whole(5);
+one=world.enemies[3].clone();
+two=world.enemies[3].clone(target:world.enemies[0]);
+one.target.hp=50;
+two.target.hp=60;
+world.enemies[2].hp==2&&world.enemies[0].hp==60;
+}
+test{
+world=whole(4);
+first=world.enemies[0];
+list=world.enemies;
+destroy(world);
+list.length()==4&&first.name=="w0"&&list[3].target.hp==2;
+}

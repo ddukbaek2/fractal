@@ -8,12 +8,12 @@ Place[] old;
 Place start;
 void go(int x){
 this.old.push(this.place);
-this.place=Place(this,x:x,before:this.place);
+this.place=Place(x:x,before:this.place);
 }
 void begin(int x){
-first=Place(this,x:x);
+first=Place(x:x);
 this.start=first;
-first.before=Place(first,x:-1);
+first.before=Place(x:-1);
 }
 }
 test{

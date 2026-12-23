@@ -3,6 +3,7 @@ server.turn=0;
 i=server.clients.length()-1;
 while(i>=0){
 if(server.clients[i].broken){
+destroy(server.clients[i].socket);
 destroy(server.clients[i]);
 server.clients.remove(i);
 }
@@ -27,6 +28,6 @@ door=inner.accept(server.socket,false);
 if(door==null){
 break;
 }
-server.clients.push(inner.Client(server,socket:door.clone(),waiting:[],looked:0,asked:0,part:false,done:false,gone:false,left:0,since:inner.clock(),broken:false));
+server.clients.push(inner.Client(socket:door,waiting:[],looked:0,asked:0,part:false,done:false,gone:false,left:0,since:inner.clock(),broken:false));
 }
 }

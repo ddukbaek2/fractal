@@ -3,7 +3,7 @@ n=Node(v:v);
 if(v%2==0){
 return n;
 }
-return Node(owner,v:v+1,next:n);
+return Node(v:v+1,next:n);
 }
 test{
 owner=Node(kids:[]);

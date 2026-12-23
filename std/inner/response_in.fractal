@@ -29,13 +29,13 @@ if(more&&(status<200||(status>=300&&status<400))){
 start=end;
 }else{
 response=Response(status:status,body:all[end..].text());
-response.headers=inner.header_fields(lines[1..]).clone(response);
+response.headers=inner.header_fields(lines[1..]);
 if(response.headers==null){
-response.headers=Map(response);
+response.headers=Map();
 }
 response.type=response.headers.get("content-type");
 if(response.body==null){
-response.bytes=all[end..].clone(response);
+response.bytes=all[end..];
 }
 return Ok(response);
 }

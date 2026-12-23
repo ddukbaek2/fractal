@@ -1,6 +1,6 @@
 int[][]grid(int size){
 rows=[[x*y for x in 0..size]for y in 0..size];
-rows[1]=[7,8,9].clone(rows);
+rows[1]=[7,8,9];
 rows.push(rows[0]);
 return rows;
 }

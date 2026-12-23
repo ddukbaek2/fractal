@@ -14,7 +14,7 @@ test{
 world=new_world(2);
 other=Enemy(name:"other",hp:1,target:world.enemies[1]);
 destroy(world);
-other.target==null&&other.name=="other";
+other.target.name=="e1";
 }
 test{
 text="";

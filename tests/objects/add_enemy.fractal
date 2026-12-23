@@ -1,5 +1,5 @@
 Enemy add_enemy(World world,string name,int hp){
-enemy=Enemy(world,name:name,hp:hp);
+enemy=Enemy(name:name,hp:hp);
 world.enemies.push(enemy);
 return enemy;
 }
@@ -22,12 +22,12 @@ world=new_world(0);
 one=add_enemy(world,"one",1);
 other=Enemy(name:"other",target:one);
 destroy(world);
-one==null&&other.target==null&&other.name=="other";
+other.target==one&&one.name=="one";
 }
 test{
 world=new_world(0);
 one=Enemy(name:"one",hp:1);
-two=one.clone(world,hp:2);
+two=one.clone(hp:2);
 destroy(world);
-two==null&&one.hp==1;
+two.hp==2&&one.hp==1;
 }

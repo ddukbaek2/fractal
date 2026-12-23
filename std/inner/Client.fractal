@@ -88,7 +88,7 @@ void refuse(int status,string why){
 this.asked=inner.answered(this.socket)+1;
 this.done=true;
 destroy(this.waiting);
-this.waiting=[].clone(this);
+this.waiting=[];
 this.since=inner.clock();
 Request(method:"GET",socket:this.socket,last:true).answer(Response(status:status,body:$"{why}\n"));
 }
@@ -135,7 +135,7 @@ this.refuse(400,"this length is not clear");
 return null;
 }
 if(this.chunks==null){
-this.chunks=inner.Chunks(this,content:[],place:end);
+this.chunks=inner.Chunks(content:[],place:end);
 }
 state=this.chunks.read(this.waiting,limit);
 if(state!=200){
@@ -166,17 +166,17 @@ return null;
 }
 content=this.waiting[end..stop];
 }
-rest=this.waiting[stop..].clone(this);
+rest=this.waiting[stop..];
 destroy(this.waiting);
 this.waiting=rest;
 this.looked=0;
 this.needs=null;
 this.told=null;
-request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields.clone(),socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")),old:first[2]=="HTTP/1.0");
+request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields,socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")),old:first[2]=="HTTP/1.0");
 if(content!=null){
 request.body=content.text();
 if(request.body==null){
-request.bytes=content.clone(request);
+request.bytes=content;
 }
 }
 destroy(this.chunks);

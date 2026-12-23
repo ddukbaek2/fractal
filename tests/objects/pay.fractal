@@ -1,0 +1,7 @@
+Result<Payment,Coin> pay(Node by,int value){
+coin=Coin(value:value,mark:$"c{value}");
+if(value<0){
+return Err(coin);
+}
+return Ok(Paid(coin,by));
+}

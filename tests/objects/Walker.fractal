@@ -6,7 +6,7 @@ int[] marks;
 Step step;
 int[] seen;
 void go(int x){
-this.step=Step(this,x:x,marks:[x]);
+this.step=Step(x:x,marks:[x]);
 }
 int turn(int count){
 before=this.step;
@@ -20,7 +20,7 @@ return sum+before.x+before.marks.length();
 }
 void only_even(){
 for(x in this.seen){
-this.seen=[y for y in this.seen if y%2==0].clone(this);
+this.seen=[y for y in this.seen if y%2==0];
 }
 }
 }

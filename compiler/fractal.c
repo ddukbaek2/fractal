@@ -332,7 +332,7 @@ typedef struct Node Node;
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
-/* what is known about a value, see owner.c. lo, hi: the longest and the shortest it may live. in: the longest that something in it may live. need: how long that is needed.
+/* what is known about a value, see lifetime.c. lo, hi: the longest and the shortest it may live. in: the longest that something in it may live. need: how long that is needed.
    is, part, holds: it may be this parameter, a part of it, or have something of it inside */
 typedef struct { int lo, hi, in, need; uint64_t is, part, holds; } Life;
 typedef struct Slot {
@@ -344,6 +344,8 @@ typedef struct Slot {
   Life life;
   bool again, mine; /* again: in each round of `loop` it gets a new object, and nothing else has the old one. mine: a C variable knows whether the loop made it */
   struct Slot *feeds; /* its value goes to such a variable */
+  uint64_t up; /* it may go into something that was there before: see demand() */
+  bool changes; struct Node *first, *put, *into; /* it gets another value. the one place that puts it into an object, and that object */
   int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
@@ -375,14 +377,16 @@ struct Node {
   Field *field; /* the field this reads, or the case it names */
   Type *hint; int epoch; /* what a later line of the same function told about it */
   int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
-  Node *owner;  /* Enemy(world,hp:5): who owns what is made here */
-  /* filled by owner.c, for what makes an object */
+  /* filled by lifetime.c, for what makes an object */
   int level, inner; /* how many loops are around the block that owns it, and how long what is in it is needed */
   bool inside;  /* it belongs to what it is written in */
-  bool instead; /* f().clone(owner): what f gives is made for that owner at once */
+  Node *block;  /* a statement: the block it stands in */
+  Node *goes;   /* it is put into this at once, and made where that lives */
+  bool sole;    /* nothing else will refer to it: it ends with that */
+  uint64_t up;  /* like Slot.up */
   bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
   Slot *carried;
-  char *into;   /* C: its owner */
+  char *into;   /* C: the block or the object that it is made in */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
@@ -1028,7 +1032,7 @@ static void read_library(void) {
 }
 
 #include "check.c"
-#include "owner.c"
+#include "lifetime.c"
 #include "write.c"
 
 /* ---------- operating system ---------- */

@@ -1,0 +1,22 @@
+Enemy first_of(int count){
+team=[];
+for(i in 0..count){
+team.push(Enemy(name:$"f{i}",hp:i,target:Enemy(name:$"t{i}",hp:i*2)));
+}
+return team[count/2];
+}
+test{
+one=first_of(9);
+two=first_of(20);
+one.name=="f4"&&one.target.hp==8&&two.target.name=="t10";
+}
+test{
+best=null;
+for(i in 1..30){
+found=first_of(i);
+if(best==null||found.hp>best.hp){
+best=found;
+}
+}
+best.hp==14&&best.target.name=="t14";
+}

@@ -1,7 +1,7 @@
 Node around(string name,int size){
 root=Node(name:name,v:size,kids:[]);
 for(i in 0..size){
-root.kids.push(Node(root,v:i,next:root));
+root.kids.push(Node(v:i,next:root));
 }
 return root;
 }
@@ -41,13 +41,13 @@ world.kids.push(world.kids[0]);
 other=world.clone();
 other.next.v=50;
 other.kids[0].v=10;
-world.next.v==50&&other.kids[1]==boss&&world.kids[0].v==1&&other.kids[2].v==10&&world.kids[2].v==1;
+world.next.v==5&&other.kids[1].v==50&&boss.v==5&&world.kids[0].v==1&&other.kids[2].v==10&&world.kids[2].v==1;
 }
 test{
 list=Node(v:0);
 last=list;
 for(i in 1..1000){
-last.next=Node(last,v:i);
+last.next=Node(v:i);
 last=last.next;
 }
 other=list.clone();

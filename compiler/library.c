@@ -192,8 +192,6 @@ static Type *sign_type(char c, bool null) { /* H: a socket. it is a Channel for 
   return null ? maybe(t) : t;
 }
 static Node *imagined_call(Type *t, Type *w, int at);
-static bool can_own(Node *n);
-static void take_owner(Node *n, int at);
 static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what);
 static bool is_json(Type *t);
 static bool is_date(Type *t);
@@ -298,12 +296,10 @@ static Type *check_built(Node *n, int at) {
   case B_RECEIVE: return maybe(wide(t->of));
   case B_CLOSE: return &t_none;
   case B_CLONE:
-    if (n->owner) check(n->owner);
-    else if (n->n > 1 && !n->names[1] && can_own(n->kids[1])) take_owner(n, 1);
     if (n->n > 1 && t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
     for (int i = 1; i < n->n; i++) {
       Field *f = n->names[i] ? field_of(t->def, n->names[i]) : 0;
-      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone(), x.clone(field:value), or with its owner first: x.clone(owner)", tname(t), n->names[i], names_of(t->def, false));
+      if (!f) fail(F, n->kids[i]->at, n->names[i] ? "%s has no field %s%s" : "x.clone() or x.clone(field:value)", tname(t), n->names[i], names_of(t->def, false));
       for (int j = 1; j < i; j++) if (eq(n->names[j], n->names[i])) fail(F, n->kids[i]->at, "%s is given twice", n->names[i]);
       if (keep(n->kids[i], &f->t, f->name)) dirty = true;
       if (t->def->nkept && !is_this(n->kids[0])) field_in_all(n, t->def, f);
@@ -333,7 +329,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_LIFT, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -429,6 +425,7 @@ static void one_equal(Buf *b, Part p, int i) {
   else put(b, fmt("  if (!(%s)) return 0;\n", equal(p.t, fmt("a->%s", p.name), fmt("b->%s", p.name), "at")));
 }
 static void one_hash(Buf *b, Part p, int i) { (void)i; put(b, fmt("  h = rt_mix(h ^ %s);\n", hashed(p.t, load_in(fmt("a->%s", p.name), p.t), "at"))); }
+static void one_lift(Buf *b, Part p, int i) { (void)i; if (is_ref(p.t)) put(b, fmt("  rt_rises(a->%s, %s);\n", p.name, helper(H_LIFT, p.t, 0))); }
 static void one_clone(Buf *b, Part p, int i) {
   char *skip = i >= 0 && i < 64 ? fmt("if (!(skip >> %d & 1)) ", i) : "";
   if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_%s(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, eq(p.name, "v") || eq(p.name, "e") ? "held" : "ref", p.name, helper(H_CLONE, p.t, 0)));
@@ -467,6 +464,7 @@ static char *choose(char *o, Def *d, char *(*one)(Def *, void *), void *with) { 
 }
 static char *equal_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, (%s *)b, at)", helper((HKind)(H_ONLY + H_EQUAL), &d->type, 0), struct_name(d), struct_name(d)); }
 static char *hash_one(Def *d, void *with) { (void)with; return fmt("%s((%s *)a, at)", helper((HKind)(H_ONLY + H_HASH), &d->type, 0), struct_name(d)); }
+static char *lift_one(Def *d, void *with) { (void)with; return fmt("%s(v)", helper((HKind)(H_ONLY + H_LIFT), &d->type, 0)); }
 static char *clone_one(Def *d, void *with) { (void)with; return fmt("(void *)%s(to, (%s *)a, c, skip)", helper((HKind)(H_ONLY + H_CLONE), &d->type, 0), struct_name(d)); }
 /* copies for another task, and of what came from one */
 static char *packed(Type *t, char *v) { return core(t)->k == T_TEXT ? fmt("rt_text_along(%s)", v) : is_ref(t) ? fmt("rt_along(&p.c, %s, (rt_cloner *)%s)", v, helper(H_CLONE, t, 0)) : v; }
@@ -677,9 +675,10 @@ static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the functio
   }
 }
 static char *helper(HKind k, Type *t, Inst *order) {
-  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", "join", "send", "receive", "json", "read", "case", "from", [H_ONLY + H_JSON] = "json_only", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
+  static const char *names[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", "join", "send", "receive", "json", "read", "case", "from", "lift", [H_ONLY + H_LIFT] = "lift_only", [H_ONLY + H_JSON] = "json_only", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
   t = real(t);
   if (k == H_CLONE && (t->k == T_TASK || t->k == T_CHANNEL)) return "rt_handle_copy";
+  if (k == H_LIFT && (t->k == T_TASK || t->k == T_CHANNEL)) return "0";
   if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
   while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
@@ -793,6 +792,28 @@ static char *helper(HKind k, Type *t, Inst *order) {
       put(&b, "  return h;\n");
     }
     break;
+  case H_LIFT: /* what it refers to has to last as long */
+    head = fmt("static void %s(void *v)", name);
+    put(&b, fmt("  %s a = v;\n", c));
+    if (mixed) {
+      Def **all = 0;
+      int n = 0;
+      all_kept(t->def, &all, &n);
+      for (int i = 1; i < n; i++) put(&b, fmt("  if (((rt_obj *)a)->type == %d) { %s; return; }\n", walked(&all[i]->type), lift_one(all[i], 0)));
+      if (n) put(&b, fmt("  %s;\n", lift_one(all[0], 0)));
+    } else if (t->k == T_LIST) {
+      if (is_ref(t->of)) put(&b, fmt("  for (i64 i = 0; i < (i64)a->n; i++) rt_rises(((ref *)a->p)[i], %s);\n", helper(H_LIFT, t->of, 0)));
+    } else if (t->k == T_MAP || t->k == T_SET) {
+      bool k_ref = is_ref(key), v_ref = t->k == T_MAP && is_ref(t->of);
+      if (k_ref || v_ref) {
+        put(&b, fmt("  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n", m, m));
+        if (k_ref) put(&b, fmt("    rt_rises(x->k, %s);\n", helper(H_LIFT, key, 0)));
+        if (v_ref) put(&b, fmt("    rt_rises(x->v, %s);\n", helper(H_LIFT, t->of, 0)));
+        put(&b, "  }\n");
+      }
+    } else each_part(&b, t, one_lift, 0);
+    put(&b, "  (void)a;\n");
+    break;
   case H_CLONE: /* skip: fields that get another value anyway */
     head = fmt("static %s %s(rt_obj *to, %s a, rt_copies *c, u64 skip)", c, name, c);
     if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, clone_one, 0)));
@@ -874,7 +895,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static struct M%d *%s(rt_map *m, %s k, const char *at)", m, name, ctype(key));
     if (core(key)->k == T_TEXT && real(key)->k == T_TEXT) put(&b, fmt("  if (m->last) {\n    struct M%d *e = &((struct M%d *)m->e->p)[m->last - 1];\n    if (e->h && rt_eq(e->k, k)) return e;\n  }\n", m, m));
     put(&b, fmt("  u32 h = rt_short(%s);\n  i64 j = %s(m, k, h, at);\n  if (j < 0) {\n    j = rt_map_room(m, sizeof(struct M%d), h);\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n", hashed(key, "k", "at"), helper(H_FIND, t, 0), m, m, m));
-    put(&b, is_ref(key) ? "    ref r = rt_store(m, k, at);\n    e->k = r;\n" : core(key)->k == T_TEXT ? "    e->k = rt_store_text(m, k);\n" : "    e->k = k;\n");
+    put(&b, is_ref(key) ? fmt("    ref r = rt_store(m, k, %s);\n    e->k = r;\n", helper(H_LIFT, key, 0)) : core(key)->k == T_TEXT ? "    e->k = rt_store_text(m, k);\n" : "    e->k = k;\n");
     if (t->k == T_MAP) put(&b, fmt("    e->v = (%s){0};\n", stype(t->of)));
     put(&b, fmt("    e->h = h;\n    m->live++;\n  }\n  return &((struct M%d *)m->e->p)[j];\n", m));
     break;
@@ -937,8 +958,8 @@ static char *as(Node *n, Type *want);
 static char *convert(char *v, Type *from, Type *to, Node *n);
 static char *object(Node *n);
 static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at);
-static char *owner_of(Node *n);
-static char *owner_written(Node *n);
+static char *made_in(Node *n);
+static void made_for(Node *v, char *h);
 static char *gen_into(Node *n, Type *want, char *o);
 static Node *maker(Node *n);
 static char *loaded(char *place, Type *t);
@@ -978,10 +999,10 @@ static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and
   if (b == B_OFFSET) return temp(n->t, fmt("(char *)%s + %s * (i64)%s", p, v, c_size(t->of)));
   if (b == B_STRING) return temp(n->t, fmt("rt_c_%s(%s)", real(t->of)->w == -8 ? "text" : "wide", p));
   line("rt_some(%s, %s);", p, where(n));
-  if (b == B_COPY) { line("if (%s < 0) rt_stop(%s, \"a list cannot be shorter than 0\");", v, where(n)); line("rt_to = %s;", owner_of(n)); return temp(n->t, fmt("rt_list_from(%s, %s, %s)", p, c_size(t->of), v)); }
+  if (b == B_COPY) { line("if (%s < 0) rt_stop(%s, \"a list cannot be shorter than 0\");", v, where(n)); line("rt_to = %s;", made_in(n)); return temp(n->t, fmt("rt_list_from(%s, %s, %s)", p, c_size(t->of), v)); }
   if (c_struct(t->of)) {
     if (b == B_STORE) { line("memcpy(%s, (char *)%s + sizeof(rt_obj), %s);", p, v, c_size(t->of)); return ""; }
-    char *o = temp(t->of, fmt("rt_new(%s, sizeof(%s), %d)", owner_of(n), struct_name(real(t->of)->def), walked(t->of)));
+    char *o = temp(t->of, fmt("rt_new(%s, sizeof(%s), %d)", made_in(n), struct_name(real(t->of)->def), walked(t->of)));
     line("memcpy((char *)%s + sizeof(rt_obj), %s, %s);", o, p, c_size(t->of));
     return o;
   }
@@ -1019,41 +1040,36 @@ static char *gen_built_(Node *n) {
       else put(&c, (char[]){*s, 0});
     }
     if (real(n->t)->k == T_NONE) { line("%s;", c.p); return ""; }
-    if (is_ref(n->t)) line("rt_to = %s;", owner_of(n));
+    if (is_ref(n->t)) line("rt_to = %s;", made_in(n));
     return temp(n->t, c.p);
   }
   Type *t = core(n->kids[0]->t);
   if (b >= B_POINTER) return gen_pointer(n, b, t);
   if (b == B_CLONE) {
     if (!is_ref(t)) return gen(n->kids[0]);
-    char *to = n->owner ? owner_written(n) : owner_of(n), *skip = "0", *r;
+    char *to = made_in(n), *skip = "0", *r;
     bool mixed = t->k == T_STRUCT && t->def->nkept && !is_this(n->kids[0]);
-    if (n->instead) { /* it is new: it was made with this owner */
-      maker(n->kids[0])->into = to;
-      r = temp(t, gen(n->kids[0]));
-    } else {
-      char *o = temp(t, gen(n->kids[0]));
-      uint64_t bits = 0;
-      for (int i = 1; i < n->n; i++) { int f = (int)(field_of(t->def, n->names[i]) - t->def->fields); if (f < 64 && !mixed) bits |= 1ull << f; }
-      if (bits) skip = fmt("%lluull", (unsigned long long)bits);
-      r = temp(t, fmt("rt_clone(%s, %s, (rt_cloner *)%s, %s, %s)", to, o, helper(is_this(n->kids[0]) && t->k == T_STRUCT ? (HKind)(H_ONLY + H_CLONE) : H_CLONE, t, 0), skip, where(n)));
-    }
+    char *o = temp(t, gen(n->kids[0]));
+    uint64_t bits = 0;
+    for (int i = 1; i < n->n; i++) { int f = (int)(field_of(t->def, n->names[i]) - t->def->fields); if (f < 64 && !mixed) bits |= 1ull << f; }
+    if (bits) skip = fmt("%lluull", (unsigned long long)bits);
+    r = temp(t, fmt("rt_clone(%s, %s, (rt_cloner *)%s, %s)", to, o, helper(is_this(n->kids[0]) && t->k == T_STRUCT ? (HKind)(H_ONLY + H_CLONE) : H_CLONE, t, 0), skip));
     if (n->n > 1) line("rt_some(%s, %s);", r, where(n));
     for (int i = 1; i < n->n; i++) {
       Field *f = field_of(t->def, n->names[i]);
       char *x = temp(f->t, gen_into(n->kids[i], f->t, r));
-      if (mixed || n->instead) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i]);
+      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i]);
       else line("%s->f_%s = %s;", r, f->name, stored(x, f->t, r, n->kids[i]->fits, n->kids[i]));
     }
     return r;
   }
   if (b == B_CLOSE) { line("rt_close_channel(%s);", object(n->kids[0])); return ""; }
   if (b == B_JOIN) {
-    char *o = object(n->kids[0]), *call = fmt("%s(%s%s, %s)", helper(H_JOIN, t, 0), is_ref(t->of) ? fmt("%s, ", owner_of(n)) : "", o, where(n));
+    char *o = object(n->kids[0]), *call = fmt("%s(%s%s, %s)", helper(H_JOIN, t, 0), is_ref(t->of) ? fmt("%s, ", made_in(n)) : "", o, where(n));
     if (real(t->of)->k == T_NONE) { line("%s;", call); return ""; }
     return temp(n->t, convert(call, wide(t->of), n->t, n));
   }
-  if (b == B_RECEIVE) { char *o = object(n->kids[0]); return temp(n->t, convert(fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(t->of) ? fmt("%s, ", owner_of(n)) : "", o, where(n)), maybe(wide(t->of)), n->t, n)); }
+  if (b == B_RECEIVE) { char *o = object(n->kids[0]); return temp(n->t, convert(fmt("%s(%s%s, %s)", helper(H_RECEIVE, t, 0), is_ref(t->of) ? fmt("%s, ", made_in(n)) : "", o, where(n)), maybe(wide(t->of)), n->t, n)); }
   if (b == B_SEND) {
     char *o = object(n->kids[0]), *v = temp(t->of, as(n->kids[1], t->of));
     held(o, t, later[0]);
@@ -1089,6 +1105,8 @@ static char *gen_built_(Node *n) {
       Node *x = n->kids[n->n - 1];
       char *i = b == B_INSERT ? temp(&t_int, gen(n->kids[1])) : 0;
       if (!later[0]) l = object(n->kids[0]);
+      Node *m = is_ref(of) ? maker(x) : 0;
+      if (m && m->goes) made_for(x, l ? l : object(n->kids[0]));
       char *a = temp(of, as(x, of));
       if (!l) l = object(n->kids[0]);
       if (i) line("rt_gap(%s, sizeof(%s), %s, %s);", l, E, i, at);
@@ -1123,7 +1141,7 @@ static char *gen_built_(Node *n) {
     case B_SORT: case B_ORDER: {
       Inst *o = order_of(n);
       char *f = helper(b == B_SORT ? H_SORT : H_RANK, t, o);
-      if (b == B_ORDER) return temp(n->t, fmt("%s(%s, %s, %s)", f, owner_of(n), l, at));
+      if (b == B_ORDER) return temp(n->t, fmt("%s(%s, %s, %s)", f, made_in(n), l, at));
       line("%s(%s, %s);", f, l, at);
       return "";
     }
@@ -1144,6 +1162,10 @@ static char *gen_built_(Node *n) {
   int m = place_of(&maps, &nmaps, t);
   bool adds = b == B_PUT || b == B_ADD;
   if (!later[0]) l = object(n->kids[0]);
+  if (adds) for (int i = 1; i < n->n; i++) {
+    Node *made_ = is_ref(n->kids[i]->t) ? maker(n->kids[i]) : 0;
+    if (made_ && made_->goes) made_for(n->kids[i], l ? l : object(n->kids[0]));
+  }
   char *k = temp(key, as(n->kids[1], key));
   char *x = b == B_PUT ? temp(t->of, as(n->kids[2], t->of)) : 0;
   held(k, key, later[1]);
