@@ -3830,8 +3830,10 @@ static void rt_ended(void) { /* its function returned, or stop() ended it. at th
   } else {
     rt_hold_on(&t->lock);
     t->done = 1;
-    for (rt_wait *w; (w = t->waiting.first);) { rt_context *who = w->who; rt_line_out(&t->waiting, w); if (rt_claim(who, 0)) rt_ready(c->on, who); }
+    rt_context *all = 0;
+    for (rt_wait *w; (w = t->waiting.first);) { rt_context *who = w->who; rt_line_out(&t->waiting, w); if (rt_claim(who, 0)) { who->next = all; all = who; } }
     rt_let_go(&t->lock);
+    for (rt_context *who; (who = all);) { all = who->next; rt_ready(c->on, who); } /* t may be gone now */
   }
   rt_worker *w = c->on;
   if (c->bound) { c->bound = 0; w->bound = 0; }
