@@ -8,6 +8,8 @@ Memory layout, checks and number widths in registers are the compiler's work. Ne
 ## Commands
 fractal check|build|run|test folder   build and test errors name file, line and what to write. run and test build first. --release: fast programs
 fractal run folder -- a b             what the program is given: io.arguments()
+fractal write folder -- a b <<'END'   takes definitions from its input, any number of them one after the other, puts them into their files, checks and tests everything
+   and runs the program when there is a --.  main{x=1;}={x=2;} replaces a piece of the code of main. -twice; deletes it
 
 ## Shape of the code
 F1 blocks are { }. every statement, field and constant ends with ;  spaces and line ends mean nothing. no comments
@@ -61,7 +63,7 @@ D11 public                        before a definition: exported to other project
 ## Variables (the same for every type, numbers included)
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
    if branches leave x with different structures, x cannot be used until assigned again. a Boss and a Slime meet as Enemy
-   a variable ends with the block it was first assigned in
+   a variable that every branch of an if or match gives a value lives on behind it. otherwise it ends with the block it was first assigned in
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with copies of everything in it.  b=a.clone(hp:50,target:a.target);  with these values instead

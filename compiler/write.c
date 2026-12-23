@@ -1200,6 +1200,8 @@ static void begin(void) { /* one round of checking */
   unsure = false;
   doubt = 0;
   nopens = 0;
+  joined = false;
+  here = 0;
 }
 static void begin_code(Buf *body, Node *code) {
   temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = 0;
@@ -1253,6 +1255,8 @@ static void compile_function(Inst *in) {
   lib_at = in->at;
   epoch++;
   soft = first = wider = 0;
+  lifted = 0;
+  nlifted = 0;
   nsoft = nfirst = nwider = 0;
   bool done = false;
   for (int round = 0; round < 50; round++) {
@@ -1317,6 +1321,8 @@ static void compile_choice(Inst *in) { /* the function of the copy that the obje
   lib_file = 0;
   epoch++;
   soft = first = wider = 0;
+  lifted = 0;
+  nlifted = 0;
   nsoft = nfirst = nwider = 0;
   begin();
   all_kept(core(in->pt[0])->def, &all, &count);
@@ -1432,6 +1438,8 @@ static void compile_test(Def *d, Node *t, int id) {
   written = home = d->outer;
   epoch++;
   soft = first = wider = 0;
+  lifted = 0;
+  nlifted = 0;
   nsoft = nfirst = nwider = 0;
   Node **last = &t->a;
   if (t->b) {
@@ -1441,7 +1449,7 @@ static void compile_test(Def *d, Node *t, int id) {
   for (int round = 0; round < 50; round++) {
     again = false;
     begin();
-    if (t->b) for (int i = 0; i < t->b->n - 1; i++) check_statement(t->b->kids[i]);
+    if (t->b) check_lines(t->b, t->b->n - 1);
     learn();
     if (again) continue;
     nopens = 0;

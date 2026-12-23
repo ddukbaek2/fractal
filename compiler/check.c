@@ -38,12 +38,13 @@ static Type *open_type(Node *from) { /* known after its first use. from: the [] 
 }
 /* stack=[]; for(w in words){if(w=="+"){b=stack.pop();...}else{stack.push(w.parse_int());}}: what stands in stack is known only behind the place that asks.
    see check_statement: a mistake that is met while some [] is open may come from that alone */
-typedef struct { Node *n; Type *t, *key; } Open;
+typedef struct { Node *n; Type *t, *key; bool known, known_key; } Open; /* known: from the start of this round */
 static Open *opens; /* the [] and Map() of this function */
 static int nopens;
+static bool joined; /* some [] met a list of known type where two ways come together */
 static Type *opened(Node *n, Type *t) { /* t is the list or Map that n makes */
   if (n->epoch == epoch && n->hint_key && t->k == T_MAP) t->key->of = n->hint_key;
-  Open o = {n, t->of, t->k == T_MAP ? t->key : 0};
+  Open o = {n, t->of, t->k == T_MAP ? t->key : 0, real(t->of)->k != T_OPEN, t->k == T_MAP && real(t->key)->k != T_OPEN};
   ADD(opens, nopens, o);
   return t;
 }
@@ -51,12 +52,21 @@ static bool still_open(void) {
   for (int i = 0; i < nopens; i++) if (real(opens[i].t)->k == T_OPEN || (opens[i].key && real(opens[i].key)->k == T_OPEN)) return true;
   return false;
 }
+static void remember(Node *n, Type **hint, Type *t) {
+  if (n->epoch != epoch) n->hint = n->hint_key = 0;
+  n->epoch = epoch;
+  *hint = t;
+  again = true;
+}
 static void learn(void) { /* there was a mistake. what the whole function told about them is known from the start when it is checked again */
-  for (int i = 0; doubt && i < nopens; i++) {
-    Node *n = opens[i].n;
-    bool here = n->epoch == epoch;
-    if (!(here && n->hint) && real(opens[i].t)->k != T_OPEN) { if (!here) n->hint_key = 0; n->hint = opens[i].t->of; n->epoch = epoch; again = here = true; }
-    if (opens[i].key && !(here && n->hint_key) && real(opens[i].key)->k != T_OPEN) { if (!here) n->hint = 0; n->hint_key = opens[i].key->of; n->epoch = epoch; again = true; }
+  for (int i = 0; (doubt || joined) && i < nopens; i++) {
+    Open *o = &opens[i];
+    if (!o->known && real(o->t)->k != T_OPEN) remember(o->n, &o->n->hint, o->t->of);
+    if (o->key && !o->known_key && real(o->key)->k != T_OPEN) remember(o->n, &o->n->hint_key, o->key->of);
+    for (int j = 0; joined && j < nopens; j++) { /* two that are the same, whatever it will be */
+      if (j != i && real(o->t)->k == T_OPEN && real(o->t) == real(opens[j].t) && !(o->t->of && o->n->epoch == epoch && o->n->hint)) remember(o->n, &o->n->hint, real(o->t));
+      if (j != i && o->key && opens[j].key && real(o->key)->k == T_OPEN && real(o->key) == real(opens[j].key) && !(o->key->of && o->n->epoch == epoch && o->n->hint_key)) remember(o->n, &o->n->hint_key, real(o->key));
+    }
   }
 }
 static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code makes */
@@ -485,6 +495,12 @@ static int ninsts;
 static int loops;
 static Known *soft, *first, *wider; /* of this function: variables that also hold null, what a variable that starts as null becomes, and Enemy for one that is a Boss on some path */
 static int nsoft, nfirst, nwider;
+/* match(f(x)){Ok(text){all=text;}Err(e){return 1;}} use(all);  all belongs to the block around the match, because every way that goes on gave it a value */
+typedef struct { char *name; Node *block; } Lifted; /* a variable that is used in block, behind a statement that gives it its first value further inside */
+static Lifted *lifted; /* of this function */
+static int nlifted;
+typedef struct Here { Node *block; int i; struct Here *up; } Here;
+static Here *here; /* the statement that is checked, and those around it */
 
 static bool plain(Type *t) { t = real(t); return t->k != T_NULL && t->k != T_PTR && t->k != T_NONE && t->k != T_OPEN && t->k != T_MAYBE && !is_ref(t); }
 static Slot *slot_for(char *name, Type *t) {
@@ -514,6 +530,22 @@ static void becomes(char *name, Type *t) { /* a variable that starts as null tur
   ADD(first, nfirst, k);
   again = true;
   also_null(name, t);
+}
+static bool declares(Node *n, const char *name) { /* the variable of a for, a pattern or a [..for..] */
+  if (!n) return false;
+  if ((n->k == N_FOR || n->k == N_COMP) && eq(n->s, name)) return true;
+  if (n->k == N_CASE) for (int i = 0; n->names && i < n->n; i++) if (eq(n->names[i], name)) return true;
+  for (int i = 0; i < n->n; i++) if (declares(n->kids[i], name)) return true;
+  return declares(n->a, name) || declares(n->b, name) || declares(n->c, name);
+}
+static bool gives_first(Node *n, const char *name) { /* does this if or match give the variable a value? */
+  if (!n) return false;
+  if (n->k == N_SET) return n->a->k == N_NAME && eq(n->a->s, name);
+  if (n->k == N_IF) return gives_first(n->b, name) || gives_first(n->c, name);
+  if (n->k == N_WHILE || n->k == N_FOR) return gives_first(n->b, name);
+  if (n->k == N_ARM) return gives_first(n->b, name);
+  if (n->k == N_BLOCK || n->k == N_MATCH) for (int i = 0; i < n->n; i++) if (gives_first(n->kids[i], name)) return true;
+  return false;
 }
 static Var *find_var(const char *name) { for (int i = nvars - 1; i >= 0; i--) if (eq(vars[i].name, name)) return &vars[i]; return 0; }
 static void add_var(char *name, Slot *s) { Var v = {.name = name, .slot = s}; ADD(vars, nvars, v); }
@@ -1057,6 +1089,15 @@ static bool on_objects(const char *name) { /* library functions that belong to a
 }
 static bool one_of(const char *words, const char *w) { return strstr(words, fmt(" %s ", w)) != 0; }
 static void ended(int at, const char *name) { /* a variable of a block that is over */
+  for (Here *h = here; h; h = h->up) for (int i = h->i - 1; i >= 0; i--) {
+    Node *s = h->block->kids[i];
+    if ((s->k != N_IF && s->k != N_MATCH) || !gives_first(s, name) || declares(s, name)) continue;
+    for (int j = 0; j < nlifted; j++) if (eq(lifted[j].name, name) && lifted[j].block == h->block) return;
+    Lifted one = {fmt("%s", name), h->block};
+    ADD(lifted, nlifted, one);
+    unsure = again = true; /* the function is checked once more, with the variable in this block */
+    fail(F, at, "%s has no value here", name);
+  }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name)) fail(F, at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", name, name);
 }
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
@@ -1375,6 +1416,7 @@ static Type *check_(Node *n) {
     n->value = 0;
     if (v) {
       if (v->gone) fail(F, n->at, "%s was destroyed", n->s);
+      if (v->unset) fail(F, n->at, "%s has no value on every way that leads here: set it in every branch, or before them, %s=null; if there is nothing better", n->s, n->s);
       Def *both = v->mixed && v->was && real(v->was)->k == T_STRUCT && real(v->slot->type)->k == T_STRUCT ? common(real(v->was)->def, real(v->slot->type)->def) : 0;
       if (both) {
         Known k = {n->s, &both->type};
@@ -1563,15 +1605,18 @@ static Type *check_(Node *n) {
 static Type *check(Node *n) { return n->t = check_(n); }
 
 /* ---------- statements ---------- */
+static bool part_open(Type *t) { t = real(t); return t->k == T_OPEN || (t->of && part_open(t->of)) || (t->key && part_open(t->key)); }
 static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways to get here */
   for (int i = 0; i < na; i++) {
     Var r = a[i];
     if (a[i].gone || b[i].gone) { r.gone = true; r.mixed = true; }
+    else if (a[i].unset || b[i].unset) { r = a[i].unset ? b[i] : a[i]; r.unset = r.mixed = true; }
     else if (a[i].mixed || b[i].mixed) { r.mixed = true; if (!r.was) r.was = b[i].slot != r.slot || !b[i].was ? b[i].slot->type : b[i].was; }
     else if (a[i].slot != b[i].slot) {
       Type *x = real(a[i].slot->type), *y = real(b[i].slot->type);
       if (x->k == T_NULL) { becomes(r.name, y); r = b[i]; }
       else if (y->k == T_NULL) becomes(r.name, x);
+      else if (x->k == y->k && x->k != T_OPEN && (part_open(x) || part_open(y)) && same(a[i].slot->type, b[i].slot->type)) { unsure = joined = r.mixed = true; r.was = b[i].slot->type; }
       else { r.mixed = true; r.was = b[i].slot->type; }
     }
     r.some = a[i].some && b[i].some;
@@ -1665,7 +1710,7 @@ static void check_set(Node *n) {
     else if (r->k == T_MAYBE && plain(o) && equal_type(r->of, o)) also_null(name, o);
     else if (o->k == T_MAYBE && equal_type(core(o), core(r))) {}
     else if (o->k == T_FN && r->k == T_FN ? !equal_type(o, r) : (numeric(o) && numeric(r)) ? !equal_type(o, r) : !same(v->slot->type, t)) v->slot = slot_for(name, t);
-  } else if (v) { v->slot = slot_for(name, t); v->mixed = v->gone = false; v->was = 0; }
+  } else if (v) { v->slot = slot_for(name, t); v->mixed = v->gone = v->unset = false; v->was = 0; }
   else { new_var(name, slot_for(name, t), n->a->at); v = &vars[nvars - 1]; }
   n->outside = (int)(v - vars);
   v->some = real(v->slot->type)->k == T_MAYBE && r->k != T_MAYBE && r->k != T_NULL;
@@ -1844,6 +1889,7 @@ static void check_statement(Node *n) {
   File *keep_f = F;
   Type **keep_env = env;
   Def *keep_w = written, *keep_h = home;
+  Here *keep_here = here;
   int keep_vars = nvars, keep_loops = loops, keep_n = broken_n;
   bool keep_raw = in_raw;
   Var *keep_broken = broken;
@@ -1855,6 +1901,7 @@ static void check_statement(Node *n) {
     env = keep_env;
     written = keep_w;
     home = keep_h;
+    here = keep_here;
     nvars = keep_vars;
     loops = keep_loops;
     broken = keep_broken;
@@ -1865,11 +1912,23 @@ static void check_statement(Node *n) {
   }
   memcpy(give_up, keep, sizeof keep);
 }
-static void check_block(Node *n) {
-  int keep_vars = nvars;
-  for (int i = 0; i < n->n; i++) {
+static void check_lines(Node *n, int count) {
+  static Slot nothing = {.type = &t_none};
+  Here now = {n, 0, here};
+  here = &now;
+  for (int i = 0; i < count; i++) {
+    now.i = i;
+    for (int j = 0; j < nlifted; j++) if (lifted[j].block == n && !find_var(lifted[j].name) && (n->kids[i]->k == N_IF || n->kids[i]->k == N_MATCH) && gives_first(n->kids[i], lifted[j].name) && !declares(n->kids[i], lifted[j].name)) {
+      add_var(lifted[j].name, &nothing);
+      vars[nvars - 1].unset = vars[nvars - 1].mixed = true;
+    }
     if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && (n->kids[i - 1]->k == N_MATCH || n->kids[i - 1]->k == N_IF))) fail(F, n->kids[i]->at, "this can never run"); /* a last return after a match that always returns does no harm */
     check_statement(n->kids[i]);
   }
+  here = now.up;
+}
+static void check_block(Node *n) {
+  int keep_vars = nvars;
+  check_lines(n, n->n);
   nvars = keep_vars;
 }

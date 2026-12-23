@@ -356,7 +356,7 @@ typedef struct Slot {
   int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
-typedef struct { char *name; Slot *slot; bool mixed, gone, some; Type *was; } Var; /* some: could hold null, but does not here */
+typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
   N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,

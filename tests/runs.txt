@@ -1296,3 +1296,108 @@ struct Item{string name;int depth;}
 2 2
 1 2
 [Point(x:2),Point(x:2),Point(x:2)] {"ab":2,"b":1} ["i0","i2","i4"]
+=== a variable that every branch sets lives on
+--- main.fractal
+int main(){
+match(read(2)){
+Ok(text){
+lines=text.split(",");
+}
+Err(e){
+io.print(e);
+return 1;
+}
+}
+io.print($"{lines}");
+for(i in 0..4){
+if(i%2==0){
+if(i==0){
+item=Item(name:"zero");
+}else{
+item=Item(name:$"even{i}");
+}
+note=$"{i}!";
+}else{
+match(i){
+1{
+item=Item(name:"one");
+note="1?";
+}
+_{
+item=Item(name:$"odd{i}");
+note=$"{item.name}{item.name}";
+}
+}
+}
+kept=[item];
+io.print($"{kept[0].name} {note}");
+}
+io.print($"{pick(true)} {pick(false)} {both(0)} {both(5)}");
+return 0;
+}
+--- read.fractal
+Result<string,string> read(int n){
+if(n==0){
+return Err("nothing");
+}
+return Ok("a,b,c");
+}
+--- Item.fractal
+struct Item{string name;}
+--- pick.fractal
+int[] pick(bool empty){
+if(empty){
+found=[];
+}else{
+found=[1,2];
+}
+found.push(found.length());
+return found;
+}
+--- both.fractal
+Map<string,int> both(int n){
+if(n>0){
+seen=Map();
+}else{
+seen=Map();
+}
+while(seen.length()<2){
+for(k in seen){
+n=n+k.length();
+}
+seen.put($"k{seen.length()}",n);
+}
+return seen;
+}
+--- first.fractal
+string first(string[] words){
+while(true){
+if(words.length()==0){
+word=null;
+}else{
+word=words[0];
+}
+if(word==null){
+return "none";
+}
+return word;
+}
+}
+test first([])=="none";
+test first(["x"])=="x";
+test{
+if(first([])=="x"){
+a=1;
+}else{
+a=2;
+}
+b=a+1;
+b==3;
+}
+--- ../expected
+["a","b","c"]
+zero 0!
+one 1?
+even2 2!
+odd3 odd3odd3
+[0] [1,2,2] {"k0":0,"k1":2} {"k0":5,"k1":7}

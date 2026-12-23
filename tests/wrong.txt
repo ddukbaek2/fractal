@@ -843,3 +843,44 @@ all.push(i);
 }
 return 0;
 }
+=== main.fractal:5:10: error: x has no value on every way that leads here: set it in every branch, or before them, x=null; if there is nothing better
+--- main.fractal
+int main(){
+if(io.arguments().length()>0){
+x="a";
+}
+io.print(x);
+return 0;
+}
+=== main.fractal:7:10: error: x is int on one path and string on another
+--- main.fractal
+int main(){
+if(io.arguments().length()>0){
+x="a";
+}else{
+x=1;
+}
+io.print(x);
+return 0;
+}
+=== main.fractal:6:10: error: last has no value here: it was first set inside a {...} and ends there
+--- main.fractal
+int main(){
+for(i in 0..3){
+last=$"{i}";
+io.print(last);
+}
+io.print(last);
+return 0;
+}
+=== main.fractal:7:10: error: text has no value here
+--- main.fractal
+int main(){
+match(file.read("no such file")){
+Ok(text){}
+Err(e){text="";
+}
+}
+io.print(text);
+return 0;
+}
