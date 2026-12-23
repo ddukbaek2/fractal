@@ -1,4 +1,4 @@
-# Fractal 0.0.43
+# Fractal 0.0.44
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
@@ -134,14 +134,13 @@ More about one of these with `fractal language http json`: Task Channel (code th
 
 ## Commands
 ```
-fractal write FOLDER -- add milk <<'END'
+fractal write FOLDER --release -- add milk <<'END'
 int main(){...}
 struct Task{...}
 END
 ```
-puts the definitions into the project, checks them, runs the tests behind them and then the program with `add milk`. Any number at once, in any order. Each gets its own file. A definition that is there already is replaced; `-parse_id;` deletes it.
-`fractal run FOLDER -- add milk`, `fractal test FOLDER` for files that you wrote in another way: when one holds several definitions, each gets its own.
-`fractal build FOLDER --release` makes the fast program: FOLDER/build/NAME_OF_FOLDER.exe
+does everything at once: puts the definitions into the project, checks them, runs the tests behind them, builds the finished program FOLDER/build/NAME_OF_FOLDER (.exe on Windows) and runs it with `add milk`. It says `built ...` when all is right: nothing has to be built or looked for after that. Any number of definitions, in any order. Each gets its own file. A definition that is there already is replaced; `-parse_id;` deletes it.
+For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own.
 
 ## Now
-Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
+There is nothing else to read. Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

@@ -885,7 +885,7 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       else near_ |= same_file(name, f->base);
       ADD(names, n, name);
     }
-    if (!clear || n < 2) continue;
+    if (!clear || !n || (n == 1 && (stays || again_.n))) continue; /* one that is named like something else: the file gets the name of what it holds */
     char *back = getcwd(0, 0);
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
@@ -897,7 +897,8 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     else if (!stays && !near_ && !problems.p) remove(f->path);
     if (chdir(back)) {}
     free(back);
-    fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");
+    if (n == 1) fprintf(stderr, "%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]);
+    else fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");
   }
 }
 
@@ -1406,7 +1407,7 @@ static const char *const with_handshake[] = {"2025-11-25", "2025-06-18", "2025-0
 #define BUILD_TIME 600000 /* milliseconds */
 #define RUN_TIME 20000
 
-typedef struct Asked { struct Asked *next; char *id, tool, *text, *input, **arguments; size_t ninput; int narguments; bool newest, users, runs, release; } Asked; /* a call that waits for its turn. tool: l r w */
+typedef struct Asked { struct Asked *next; char *id, tool, *text, *input, **arguments; size_t ninput; int narguments; bool newest, users, runs, release, builds; } Asked; /* a call that waits for its turn. tool: l r w */
 static Asked *waiting, *working;
 static bool cancelled;
 static void take_lines(void);
@@ -1519,7 +1520,7 @@ static bool answer(Asked *a, Buf *out) { /* false: it did not go well */
   else {
     bool ok = !renames(a->text) || step(out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
     if (!cancelled) ok &= step(out, (char *[]){"test", ".", "--asked", 0}, a->text, strlen(a->text), false);
-    if (!cancelled && ok && (a->runs || a->release)) {
+    if (!cancelled && ok && (a->runs || a->release || (a->builds && there_is("main.fractal")))) {
       char **all = calloc((size_t)a->narguments + 6, sizeof *all);
       int n = 3;
       if (!all) exit(2);
@@ -1663,7 +1664,7 @@ static void take_lines(void) { /* everything that is complete. calls wait for th
   if (from) memmove(input.p, input.p + from, input.n -= from);
 }
 static int write_code(const char *folder, bool runs, bool release, char **given, int ngiven) { /* the tool write, without a server: the code is the input */
-  Asked a = {.tool = 'w', .text = all_input(), .runs = runs, .release = release, .arguments = given, .narguments = ngiven};
+  Asked a = {.tool = 'w', .text = all_input(), .runs = runs, .release = release, .builds = true, .arguments = given, .narguments = ngiven};
   Buf out = {0};
 #if defined(_WIN32)
   _mkdir(folder);
@@ -1671,6 +1672,11 @@ static int write_code(const char *folder, bool runs, bool release, char **given,
 #else
   mkdir(folder, 0777);
   if (chdir(folder)) { fprintf(stderr, "fractal: there is no folder %s\n", folder); return 2; }
+#endif
+#if defined(_WIN32)
+  _putenv(fmt("FRACTAL_FOLDER=%s", folder)); /* the answer names the program as it is called from where fractal was started */
+#else
+  setenv("FRACTAL_FOLDER", folder, 1);
 #endif
   os_begin();
   bool good = answer(&a, &out);

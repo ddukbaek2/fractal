@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.43
+# Fractal keyword table 0.0.44
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -8,8 +8,8 @@ Memory layout, checks and number widths in registers are the compiler's work. Ne
 ## Commands
 fractal check|build|run|test folder   build and test errors name file, line and what to write. run and test build first. --release: fast programs
 fractal run folder -- a b             what the program is given: io.arguments()
-fractal write folder -- a b <<'END'   takes definitions from its input, any number of them one after the other, puts them into their files, checks and tests everything
-   and runs the program when there is a --.  main{x=1;}={x=2;} replaces a piece of the code of main. -twice; deletes it
+fractal write folder -- a b <<'END'   takes definitions from its input, any number of them one after the other, puts them into their files, checks and tests everything,
+   builds the program (--release: the fast one) and runs it when there is a --. built ... = all is right.  main{x=1;}={x=2;} replaces a piece of the code of main. -twice; deletes it
 
 ## Shape of the code
 F1 blocks are { }. every statement, field and constant ends with ;  spaces and line ends mean nothing. no comments

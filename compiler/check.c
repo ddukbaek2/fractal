@@ -1578,7 +1578,11 @@ static Type *check_(Node *n) {
       Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
       if (one && one->nsub) fail(F, n->at, "%s holds values: write %s(...)", n->s, n->s);
       if (!one && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s)));
-      if (one) fail(F, n->at, "write %s.%s", owner->outer ? fmt("%s.%s", owner->outer->name, owner->name) : owner->name, n->s);
+      if (one) {
+        char *whole = fmt("%s.%s", owner->outer ? fmt("%s.%s", owner->outer->name, owner->name) : owner->name, n->s);
+        mend_name(n->at, n->s, whole);
+        fail(F, n->at, "write %s", whole);
+      }
       return constant(n, n->s);
     }
     if (eq(n->s, "base")) fail(F, n->at, "a field exists once: write this. in front of it. base.f(...) calls a function");

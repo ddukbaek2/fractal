@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.43. The compiler builds and runs a large part of the language on Windows: structs with their functions and copies, enums, Result, lists, Map, Set, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. The tests pass on Windows x64 and on Linux x64 (in an emulator). Programs for arm64 are built and the C for macOS is checked, but neither has been run yet. There is no release yet, but you can [build it yourself](#build).
+> **Status: in development.** The specification is at 0.0.44. The compiler builds and runs a large part of the language on Windows and Mac: structs with their functions and copies, enums, Result, lists, Map, Set, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. The tests pass on Windows x64, on Macs with Intel and on Linux x64 (in an emulator). Programs for arm64 are built, but have not been run yet. There is no release yet, but you can [build it yourself](#build).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
@@ -37,7 +37,7 @@ Performance on a level with C++ is the design goal. Fractal compiles to C, and c
 
 ## Build
 
-You need [LLVM](https://github.com/llvm/llvm-project/releases) with clang and lld, version 19 or newer (tested with 23.1.7): installed, or put into `.toolchain/llvm` in this folder.
+You need [LLVM](https://github.com/llvm/llvm-project/releases) with clang and lld, version 19 or newer (tested with 23.1.7): installed, or put into `.toolchain/llvm` in this folder. On a Mac the clang of Xcode 26 is enough: lld is only needed to build for Windows and Linux.
 
 ```
 git clone https://github.com/ddukbaek2/fractal
@@ -47,9 +47,17 @@ bin/fractal run examples/hello
 sh tests/run.sh
 ```
 
-On Windows run the `sh` lines in Git Bash. Windows x64 is tested, Linux x64 in an emulator. Mac is written for, but nothing has been run there yet.
+On Windows run the `sh` lines in Git Bash. Windows x64 and Mac x64 are tested, Linux x64 in an emulator.
 
 ## For AI tools
+
+Put the page to begin with into the instructions of a project, and no AI has to ask for it:
+
+```
+fractal language >> CLAUDE.md
+```
+
+(or `AGENTS.md`, or whatever your tool reads first.) `fractal write` then does the rest in one step: it takes definitions, checks and tests them, builds the program and runs it.
 
 `fractal serve folder` is an MCP server on its input and output, with three tools: `language` gives the first page and more about one thing when asked, `read` gives definitions by name, `write` changes them, checks everything, runs the tests and the program, and answers with what is wrong or what came out. In Claude Code:
 

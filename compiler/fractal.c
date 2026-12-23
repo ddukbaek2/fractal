@@ -1391,7 +1391,7 @@ int main(int argc, char **argv) {
           "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
           "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n"
           "fractal run <project folder> -- <what the program is given>\n"
-          "fractal write <project folder> [-- <what the program is given>]   puts the definitions that come on its input into their files, checks and tests everything, and runs the program if there is a --\n"
+          "fractal write <project folder> [--release] [-- <what the program is given>]   puts the definitions that come on its input into their files, checks and tests everything, builds the program, and runs it if there is a --\n"
           "fractal serve [project folder]   for AI tools: an MCP server on its input and output\n", stderr);
     return 2;
   }
@@ -1462,7 +1462,7 @@ int main(int argc, char **argv) {
 #endif
   }
   if (!program.entry && !test) { fprintf(stderr, "fractal: no main.fractal in %s\n", root); return 1; }
-  if (eq(what, "check")) return 0;
+  if (eq(what, "check")) { puts("no mistakes"); return 0; }
 
   char *tools = tool_dir(), *full = fmt("%s", root), *base;
 #if defined(_WIN32)
@@ -1537,10 +1537,12 @@ int main(int argc, char **argv) {
       now_linked(parts, exe, hash_of(hash_text(all.p), cmd, strlen(cmd)));
     }
   }
+  char *near_ = fmt("%s/build/%s%s", asked && getenv("FRACTAL_FOLDER") ? getenv("FRACTAL_FOLDER") : root, base, win ? ".exe" : "");
+  if (!test && (!go || (asked && (release || getenv("FRACTAL_FOLDER"))))) printf("built %s (%s)\n", strncmp(near_, "./", 2) ? near_ : near_ + 2, release ? "release" : "debug"); /* who hears nothing looks into the folder, or builds once more */
   if (!go) return 0;
   if (!here) { printf("%s: %d tests for %s, not run: run this file there\n", exe, program.tests, target); return 0; }
   if (asked) { putchar(1); fflush(stdout); } /* from here on the program speaks */
   int r = given && *given ? run_with(exe, given) : run(fmt("\"%s\"", exe));
-  if (test && !r) printf("%d tests passed\n", program.tests);
+  if (test && !r) printf(program.tests ? "%d tests passed\n" : "no mistakes, no tests\n", program.tests);
   return r ? r : problems.p != 0;
 }

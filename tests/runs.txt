@@ -2169,3 +2169,16 @@ Low=0
 Mid=5
 High=6
 ["fig","kiwi","pear","apple"]
+=== a case without the name of its enum, a file with the wrong name
+--- main.fractal
+int main(){
+c=Help;
+if("a".compare("b")==Less){io.print($"{c} {size()}");}
+return 0;
+}
+--- Command.fractal
+enum Command{Help,Add(string text)}
+--- lexer.fractal
+int size(){return 3;}
+--- ../expected
+Help 3

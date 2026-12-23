@@ -403,7 +403,7 @@ static int os_thread(void (*f)(void *), void *with) { void *thread; if (!os_begi
 #ifdef TASKS
 #if !defined(_WIN32)
 typedef os_bell os_alarm;
-#define os_alarm_begin(a)
+#define os_alarm_begin(a) (*(a) = (os_alarm)OS_BELL) /* on a Mac it is not all zeros */
 #define os_alarm_wait os_doze
 static void os_alarm_ring(os_alarm *a) { a->ready = 1; os_wake(a); }
 #endif
@@ -2754,9 +2754,10 @@ char *rt_stack(void) {
   return top;
 }
 static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; rt_flush_(); os_write(2, m, sizeof m - 1); os_exit(101); }
-static void rt_watch_thread(char *other) { struct { void *p; int flags; u64 n; } alt = {other, 0, 16384}; os_call(SYS_SIGALTSTACK, (i64)&alt, 0, 0, 0, 0, 0); }
+#define TROUBLE_STACK 16384
+static void rt_watch_thread(char *other) { struct { void *p; int flags; u64 n; } alt = {other, 0, TROUBLE_STACK}; os_call(SYS_SIGALTSTACK, (i64)&alt, 0, 0, 0, 0, 0); }
 static void rt_watch(void) { /* touching what is below the stack ends the program with a message */
-  static char other[16384] __attribute__((aligned(16)));
+  static char other[TROUBLE_STACK] __attribute__((aligned(16)));
   rt_watch_thread(other);
 #if defined(__x86_64__)
   static struct { void *f; u64 flags; void *back; u64 mask; } act = {(void *)rt_trouble, 0x0C000000, (void *)rt_trouble, 0};
@@ -2862,7 +2863,19 @@ static void os_end_asked(int n) { os_exit(128 + n); }
 static void os_careful(void) { static const int asked[3] = {1, 2, 15}; for (int i = 0; i < 3; i++) { void *was = signal(asked[i], (void *)os_end_asked); if (was) signal(asked[i], was); } } /* asked to end, this program ends the others first */
 static void os_quiet(int fd) { os_control(fd, 4, 4); os_control(fd, 73, 1); } /* writing to a program that does not read any more is no reason to end */
 static void os_loud(void) {}
-static void rt_watch(void) {}
+extern int sigaltstack(const void *, void *);
+extern int sigaction(int, const void *, void *);
+static void rt_trouble(int n) { static const char m[] = "program: stopped: too many nested calls\n"; rt_flush_(); os_write(2, m, sizeof m - 1); os_exit(101); }
+#define TROUBLE_STACK (1 << 17)
+static void rt_watch_thread(char *other) { struct { void *p; u64 n; int flags; } alt = {other, TROUBLE_STACK, 0}; sigaltstack(&alt, 0); }
+static void rt_watch(void) { /* touching what is below the stack ends the program with a message. a Mac says that in two ways */
+  static struct { void *f; u32 mask; int flags; } act = {(void *)rt_trouble, 0, 1};
+  char *other = os_reserve(TROUBLE_STACK);
+  if (!other) return;
+  rt_watch_thread(other);
+  sigaction(10, &act, 0);
+  sigaction(11, &act, 0);
+}
 #endif
 static i64 os_read(void *h, char *p, i64 n) { return os_some((i64)h - 1, p, n, 0); }
 static void *os_open(str path, int write) { i64 fd = os_openat(path, write == 2 ? OS_APPEND_FLAGS : write ? OS_WRITE_FLAGS : 0); return fd < 0 ? 0 : (void *)(fd + 1); } /* write: 1 anew, 2 at the end */
@@ -3741,8 +3754,8 @@ static void rt_turn_to(rt_worker *w, void **from, rt_task *t) { /* this thread g
 }
 static void rt_work(void *with) { /* a thread. it does not use anything that is LOCAL: that belongs to tasks */
   rt_worker *w = with;
-#if defined(__linux__)
-  char *other = w->no ? os_reserve(16384) : 0;
+#if !defined(_WIN32)
+  char *other = w->no ? os_reserve(TROUBLE_STACK) : 0;
   if (other) rt_watch_thread(other);
 #endif
 #if defined(STOPS) && defined(_WIN32)
@@ -5252,7 +5265,7 @@ static void rt_first_things(void) { /* a program with tasks does not come back f
 #endif
 }
 #if defined(__APPLE__)
-static void *rt_main(void *none) { rt_exit((int)rt_whole()); return none; }
+static void *rt_main(void *none) { rt_watch(); rt_exit((int)rt_whole()); return none; } /* what rt_watch() does counts for one thread */
 int main(int argc, char **argv) {
   rt_argc = argc;
   rt_argv = argv;
