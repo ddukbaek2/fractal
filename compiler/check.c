@@ -36,6 +36,29 @@ static Type *open_type(Node *from) { /* known after its first use. from: the [] 
   if (from && from->hint && from->epoch == epoch) t->of = from->hint;
   return t;
 }
+/* stack=[]; for(w in words){if(w=="+"){b=stack.pop();...}else{stack.push(w.parse_int());}}: what stands in stack is known only behind the place that asks.
+   see check_statement: a mistake that is met while some [] is open may come from that alone */
+typedef struct { Node *n; Type *t, *key; } Open;
+static Open *opens; /* the [] and Map() of this function */
+static int nopens;
+static Type *opened(Node *n, Type *t) { /* t is the list or Map that n makes */
+  if (n->epoch == epoch && n->hint_key && t->k == T_MAP) t->key->of = n->hint_key;
+  Open o = {n, t->of, t->k == T_MAP ? t->key : 0};
+  ADD(opens, nopens, o);
+  return t;
+}
+static bool still_open(void) {
+  for (int i = 0; i < nopens; i++) if (real(opens[i].t)->k == T_OPEN || (opens[i].key && real(opens[i].key)->k == T_OPEN)) return true;
+  return false;
+}
+static void learn(void) { /* there was a mistake. what the whole function told about them is known from the start when it is checked again */
+  for (int i = 0; doubt && i < nopens; i++) {
+    Node *n = opens[i].n;
+    bool here = n->epoch == epoch;
+    if (!(here && n->hint) && real(opens[i].t)->k != T_OPEN) { if (!here) n->hint_key = 0; n->hint = opens[i].t->of; n->epoch = epoch; again = here = true; }
+    if (opens[i].key && !(here && n->hint_key) && real(opens[i].key)->k != T_OPEN) { if (!here) n->hint = 0; n->hint_key = opens[i].key->of; n->epoch = epoch; again = true; }
+  }
+}
 static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code makes */
   t->from = n;
   if (n->nulls == epoch) t->of = maybe(t->of);
@@ -118,7 +141,7 @@ static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold 
   else if (t->w || t->def || (t->k == T_FLOAT && real(to)->k == T_INT)) return false;
   else if (!numeric(t) && !(limited(to) && real(to)->k == t->k)) return false;
   last->of = to;
-  if (last->from->hint != to || last->from->epoch != epoch) { last->from->hint = to; last->from->epoch = epoch; again = true; }
+  if (last->from->hint != to || last->from->epoch != epoch) { if (last->from->epoch != epoch) last->from->hint_key = 0; last->from->hint = to; last->from->epoch = epoch; again = true; }
   return true;
 }
 static Type *function_type(Def *d), *written_type(Def *d);
@@ -926,7 +949,7 @@ static Type *check_build(Node *n) {
     if (t->k == T_MAP) t->key = open_type(0);
     t->of = open_type(n);
     if (t->k == T_MAP) made_by(t, n);
-    return t;
+    return opened(n, t);
   }
   if (eq(name, "Ok") || eq(name, "Err")) {
     if (n->n != 1) fail(F, n->at, "%s(value) holds one value", name);
@@ -1435,7 +1458,7 @@ static Type *check_(Node *n) {
       if (i && real(of)->k == T_INT && core(n->kids[i]->t)->k == T_FLOAT) of->of = &t_float;
       keep_in(n->kids[i], t, "this list");
     }
-    return t;
+    return n->n ? t : opened(n, t);
   }
   case N_COMP: {
     int keep_vars = nvars;
@@ -1811,7 +1834,6 @@ static void check_statement_(Node *n) {
 /* best=null; for(x in xs){if(best==null||x<best){best=x;}}: while a variable has only been null, a mistake may come from that alone.
    go on, the code behind it may tell what the variable is for. if it does, everything is checked again, if not the mistake is real */
 static void check_statement(Node *n) {
-  if (!unsure) { check_statement_(n); return; }
   jmp_buf keep;
   memcpy(keep, give_up, sizeof keep);
   File *keep_f = F;
@@ -1822,6 +1844,7 @@ static void check_statement(Node *n) {
   Var *keep_broken = broken;
   if (!setjmp(give_up)) check_statement_(n);
   else {
+    if (!unsure) { memcpy(give_up, keep, sizeof keep); longjmp(give_up, 1); }
     in_raw = keep_raw;
     F = keep_f;
     env = keep_env;

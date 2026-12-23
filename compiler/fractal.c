@@ -84,7 +84,8 @@ static void report(File *f, int pos, const char *msg) {
 }
 static File *lib_file; /* inside a library function a mistake belongs to who called it */
 static int lib_at;
-static bool unsure; /* a variable of this function has only been null so far: mistakes wait in doubt */
+static bool unsure; /* a variable of this function has only been null so far, or a mistake was met before something was put into some []: mistakes wait in doubt */
+static bool still_open(void);
 static char *doubt;
 static File *doubt_f;
 static int doubt_at;
@@ -99,6 +100,7 @@ _Noreturn static void fail(File *f, int pos, const char *m, ...) {
   va_start(a, m);
   vsnprintf(buf, sizeof buf, m, a);
   va_end(a);
+  if (!unsure) unsure = still_open();
   if (!unsure) complain(f, pos, buf);
   else if (!doubt) { doubt = fmt("%s", buf); doubt_f = f; doubt_at = pos; }
   longjmp(give_up, 1);
@@ -381,7 +383,7 @@ struct Node {
   Node *te;     /* Enemy[].from_json(text): the type */
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
-  Type *hint; int epoch; /* what a later line of the same function told about it */
+  Type *hint, *hint_key; int epoch; /* what a later line of the same function told about it */
   int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
   /* filled by lifetime.c, for what makes an object */
   int level, inner; /* how many loops are around the block that owns it, and how long what is in it is needed */
@@ -1225,11 +1227,13 @@ int main(int argc, char **argv) {
   }
   bool test = eq(what, "test"), go = eq(what, "run") || test, show = eq(what, "show"), pack = eq(what, "pack");
   if (eq(what, "serve")) return serve(root ? root : ".");
+  if (eq(what, "write") && root) return write_code(root, given != 0, release, given, given ? (int)(argv + argc - given) : 0);
   if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check") || (asked && (eq(what, "read") || eq(what, "rename"))))) {
     fputs("fractal show <file or project folder>   prints the code for people to read\n"
           "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
           "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n"
           "fractal run <project folder> -- <what the program is given>\n"
+          "fractal write <project folder> [-- <what the program is given>]   puts the definitions that come on its input into their files, checks and tests everything, and runs the program if there is a --\n"
           "fractal serve [project folder]   for AI tools: an MCP server on its input and output\n", stderr);
     return 2;
   }

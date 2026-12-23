@@ -1199,6 +1199,7 @@ static void begin(void) { /* one round of checking */
   broken = 0;
   unsure = false;
   doubt = 0;
+  nopens = 0;
 }
 static void begin_code(Buf *body, Node *code) {
   temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = 0;
@@ -1269,7 +1270,9 @@ static void compile_function(Inst *in) {
     }
     check_block(d->body);
     done = ends(d->body);
+    learn();
     if (again) continue;
+    nopens = 0;
     no_doubt();
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
     break;
@@ -1439,7 +1442,9 @@ static void compile_test(Def *d, Node *t, int id) {
     again = false;
     begin();
     if (t->b) for (int i = 0; i < t->b->n - 1; i++) check_statement(t->b->kids[i]);
+    learn();
     if (again) continue;
+    nopens = 0;
     no_doubt();
     value(last);
     only(*last, &t_bool);
@@ -1564,6 +1569,7 @@ static Program write_program(bool test) {
     lib_file = 0;
     unsure = false;
     doubt = 0;
+    nopens = 0;
     I = 0;
     for (i = 0; i < ndefs; i++) {
       Def *d = defs[i];

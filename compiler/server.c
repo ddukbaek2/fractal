@@ -1157,20 +1157,19 @@ static bool step(Buf *out, char **arguments, const char *in, size_t n, bool with
   free(program.p);
   return !code;
 }
-static void work(Asked *a) {
-  Buf out = {0}, b = {0};
-  bool wrong = false;
-  put(&out, "");
+static bool answer(Asked *a, Buf *out) { /* false: it did not go well */
+  bool good = true;
+  put(out, "");
   if (a->tool == 'l') { /* the part about the command line is not needed here */
     const char *cut = strstr(keyword_table, "## Commands"), *rest = strstr(cut, "\n## ") + 1;
-    put_n(&out, keyword_table, (size_t)(cut - keyword_table));
-    put(&out, rest);
-    put(&out, "\n");
-    put(&out, library_table);
-  } else if (a->tool == 'r') wrong = !step(&out, (char *[]){"read", ".", "--asked", a->users ? "--users" : 0, 0}, a->text, strlen(a->text), false);
+    put_n(out, keyword_table, (size_t)(cut - keyword_table));
+    put(out, rest);
+    put(out, "\n");
+    put(out, library_table);
+  } else if (a->tool == 'r') good = step(out, (char *[]){"read", ".", "--asked", a->users ? "--users" : 0, 0}, a->text, strlen(a->text), false);
   else {
-    bool ok = !renames(a->text) || step(&out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
-    if (!cancelled) ok &= step(&out, (char *[]){"test", ".", "--asked", 0}, a->text, strlen(a->text), false);
+    bool ok = !renames(a->text) || step(out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
+    if (!cancelled) ok &= step(out, (char *[]){"test", ".", "--asked", 0}, a->text, strlen(a->text), false);
     if (!cancelled && ok && (a->runs || a->release)) {
       char **all = calloc((size_t)a->narguments + 6, sizeof *all);
       int n = 3;
@@ -1181,11 +1180,17 @@ static void work(Asked *a) {
       if (a->release) all[n++] = "--release";
       if (a->runs) all[n++] = "--";
       for (int i = 0; i < a->narguments; i++) all[n++] = a->arguments[i];
-      step(&out, all, a->input ? a->input : "", a->ninput, true);
+      ok = step(out, all, a->input ? a->input : "", a->ninput, true);
       free(all);
     }
+    good = ok;
   }
-  while (out.n && strchr(" \n", out.p[out.n - 1])) out.n--;
+  while (out->n && strchr(" \n", out->p[out->n - 1])) out->n--;
+  return good;
+}
+static void work(Asked *a) {
+  Buf out = {0}, b = {0};
+  bool wrong = !answer(a, &out) && a->tool == 'r';
   put(&b, "{\"content\":[{\"type\":\"text\",\"text\":");
   put_quoted(&b, out.p, out.n);
   put(&b, wrong ? "}],\"isError\":true" : "}]");
@@ -1307,6 +1312,22 @@ static void take_lines(void) { /* everything that is complete. calls wait for th
     from = i < input.n ? i + 1 : i;
   }
   if (from) memmove(input.p, input.p + from, input.n -= from);
+}
+static int write_code(const char *folder, bool runs, bool release, char **given, int ngiven) { /* the tool write, without a server: the code is the input */
+  Asked a = {.tool = 'w', .text = all_input(), .runs = runs, .release = release, .arguments = given, .narguments = ngiven};
+  Buf out = {0};
+#if defined(_WIN32)
+  _mkdir(folder);
+  if (_chdir(folder)) { fprintf(stderr, "fractal: there is no folder %s\n", folder); return 2; }
+#else
+  mkdir(folder, 0777);
+  if (chdir(folder)) { fprintf(stderr, "fractal: there is no folder %s\n", folder); return 2; }
+#endif
+  os_begin();
+  bool good = answer(&a, &out);
+  put(&out, "\n");
+  fwrite(out.p, 1, out.n, stdout);
+  return !good;
 }
 static int serve(const char *folder) {
 #if defined(_WIN32)
