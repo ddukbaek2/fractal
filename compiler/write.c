@@ -452,7 +452,7 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
   if (!file || file->k != D_CONST || file->body->k != N_TEXT) fail(d->outer->f, d->outer->at, "a foreign library says where it is: string FILE=\"user32\";");
   Type *of = d->ret ? type_in(d->f, d->outer, d->outer, d->ret) : &t_none;
   Buf in = {0}, v = {0};
-  foreign_code = true;
+  if (!d->f->lib) foreign_code = true; /* the library asks for the system first */
   if (anywhere_ends) ending();
   if (anywhere_drops) dropping();
   for (int i = 0; i < n->n; i++) {

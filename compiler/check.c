@@ -120,7 +120,7 @@ static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold 
   if (last->from->hint != to || last->from->epoch != epoch) { last->from->hint = to; last->from->epoch = epoch; again = true; }
   return true;
 }
-static Type *function_type(Def *d);
+static Type *function_type(Def *d), *written_type(Def *d);
 static bool same(Type *a, Type *b);
 static bool same_error(Type *a, Type *b) { /* what two Results have for an Err. a Boss goes where an Enemy is asked */
   Type *x = real(a), *y = real(b);
@@ -689,13 +689,13 @@ static bool fits_function(Node *n, Type *w) {
   Type *r = imagined_call(t, w, n->at)->t;
   return same(w->of, r) || (numeric(w->of) && numeric(r));
 }
-static Type *function_type(Def *d) { /* as it is written: void(Enemy,int) */
-  if (d->f->lib) return 0;
+static Type *written_type(Def *d) { /* of a function: void(Enemy,int) */
   Type *t = new_type(T_FN), *of = d->ret ? type_in(d->f, d->outer, d->outer, d->ret) : &t_none;
   t->of = d->null ? maybe(of) : of;
   for (int i = 0; i < d->nfields; i++) { Type *p = parameter(d, d->outer, i); ADD(t->in, t->nin, p); }
   return t;
 }
+static Type *function_type(Def *d) { return d->f->lib ? 0 : written_type(d); }
 static Type *function_value(Node *n, char *name) {
   Type *t = new_type(T_FN);
   int b = built(F, name);

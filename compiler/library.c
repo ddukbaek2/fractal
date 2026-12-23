@@ -174,7 +174,7 @@ static void names_from(Def *d, bool functions, Def *top, Buf *b) {
   if (functions) {
     for (int i = 0; i < d->nmembers; i++) if (d->members[i]->k == D_FUNCTION && member_of(top, d->members[i]->name) == d->members[i]) NAME(d->members[i]->name);
     for (int i = 0; i < d->nfrom; i++) if (d->origin && d->origin[i]) names_from(d->origin[i], true, top, b);
-  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last old rest clients turn handle more web limit stream frames masks quiet over ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
+  } else for (int i = 0; i < d->nfields; i++) if (!d->fields[i].remove && !(d->f->lib && strstr(" socket last old rest clients turn handle more web limit stream frames masks quiet over letters stage ", fmt(" %s ", d->fields[i].name)))) NAME(d->fields[i].name); /* those belong to the library alone */
 }
 #undef NAME
 static char *names_of(Def *d, bool functions) { /* what a struct or enum has instead */
@@ -1013,7 +1013,7 @@ static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) 
 static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and what a Ptr can do. a C struct stands behind the rt_obj of its object */
   if (b == B_POINTER) {
     if (t->k == T_FN) {
-      Type *to = function_type(t->def);
+      Type *to = written_type(t->def);
       return temp(n->t, pointer(t, to, n, true));
     }
     char *o = object(n->kids[0]);

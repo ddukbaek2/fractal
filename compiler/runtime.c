@@ -3936,6 +3936,8 @@ static void *rt_foreign(str file, const char *name, const char *at, const char *
   if (!f) rt_stop(at, h ? no_name : no_file);
   return f;
 }
+#else
+static void *rt_foreign(str file, const char *name, const char *at, const char *no_name, const char *no_file) { rt_stop(at, no_file); }
 #endif
 static str rt_c_text(const char *p) { /* up to the 0. null when it is not UTF-8 */
   if (!p) return (str){0};
