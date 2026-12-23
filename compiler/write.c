@@ -369,7 +369,7 @@ static int pushes(Node *n, Room *r) { /* how often on each way through n. -1: no
 }
 static bool stops_early(Node *n, bool own) { /* own: a break of this loop */
   if (!n) return false;
-  if (n->k == N_RETURN || n->k == N_TRY || n->k == N_DESTROY || (own && n->k == N_BREAK)) return true;
+  if (n->k == N_RETURN || n->k == N_TRY || n->k == N_DESTROY || (own && (n->k == N_BREAK || n->k == N_CONTINUE))) return true;
   bool in = own && n->k != N_FOR && n->k != N_WHILE;
   for (int i = 0; i < n->n; i++) if (stops_early(n->kids[i], in)) return true;
   return stops_early(n->a, in) || stops_early(n->b, in) || stops_early(n->c, in);
@@ -867,9 +867,21 @@ static void close_scopes(int down_to) { /* for return and break: end what the op
   }
   if (!down_to && keeps_text) line("rt_top = mark0;");
 }
+static bool goes_on(Node *n) { /* a continue of this loop */
+  if (!n || n->k == N_FOR || n->k == N_WHILE) return false;
+  if (n->k == N_CONTINUE) return true;
+  for (int i = 0; i < n->n; i++) if (goes_on(n->kids[i])) return true;
+  return goes_on(n->b) || goes_on(n->c);
+}
+static int round_end; /* the label behind the body of the innermost loop: a continue goes there */
 static void gen_body(Node *n, Rounds *r) { /* a loop body, in the block of its rounds */
+  int keep = round_end;
+  bool on = goes_on(n);
+  round_end = on ? temps++ : 0;
   gen_block(n);
-  if (r && !ends(n)) end_round(r, false);
+  if (on) line("next%d:;", round_end);
+  if (r && (on || !ends(n))) end_round(r, false);
+  round_end = keep;
 }
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
@@ -1138,6 +1150,7 @@ static void gen_statement(Node *n) {
   }
   case N_FOR: gen_loop(n); break;
   case N_BREAK: line("break;"); break;
+  case N_CONTINUE: line("goto next%d;", round_end); break;
   case N_RETURN: {
     Type *t = real(I->rt);
     if (!n->a) { close_scopes(0); line("return;"); break; }

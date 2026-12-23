@@ -362,7 +362,7 @@ typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *wa
 typedef struct Inst Inst;
 typedef enum {
   N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
-  N_SET, N_IF, N_WHILE, N_FOR, N_BREAK, N_RETURN, N_EXPR, N_BLOCK, N_MATCH, N_ARM
+  N_SET, N_IF, N_WHILE, N_FOR, N_BREAK, N_CONTINUE, N_RETURN, N_EXPR, N_BLOCK, N_MATCH, N_ARM
 } NKind;
 typedef struct Field Field;
 struct Node {
@@ -463,7 +463,6 @@ static void habit(File *f, int at, const char *w) {
     {"not", "write !x"}, {"and", "write &&"}, {"or", "write ||"}, {"True", "write true"}, {"False", "write false"},
     {"None", "write null"}, {"nil", "write null"}, {"NULL", "write null"}, {"nullptr", "write null"}, {"undefined", "write null"},
     {"do", "there is no do: while(true){... if(c){break;}}"},
-    {"continue", "there is no continue: put the rest of the round into if(...){...}"},
     {"throw", "there are no exceptions: return Err(e);"}, {"raise", "there are no exceptions: return Err(e);"}, {"catch", "there are no exceptions: match(result){Ok(x){...}Err(e){...}}"}, {"except", "there are no exceptions: match(result){Ok(x){...}Err(e){...}}"},
     {"new", "write Name(field:value), without new"}, {"delete", "write destroy(x);"}, {"free", "write destroy(x);"}, {"del", "write destroy(x);"},
     {"switch", "write match(x){PATTERN{...}PATTERN{...}}"}, {"case", "write match(x){PATTERN{...}PATTERN{...}}"}, {"foreach", "write for(x in xs){...}"},
@@ -516,7 +515,7 @@ static void want(Lex *L, const char *s) {
 static bool symbol(Tok *t, const char *s);
 static bool copying; /* inside a struct or enum that is a copy: base is the original there */
 static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
-  static const char *w[] = {"void", "function", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "return", "try", "this", "spawn", "true", "false", "null", 0};
+  static const char *w[] = {"void", "function", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "try", "this", "spawn", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -861,6 +860,7 @@ static Node *statement(Lex *L) {
     n->a = condition(L);
     if (n->a->k != N_NAME && n->a->k != N_FIELD && n->a->k != N_INDEX) fail(L->f, n->a->at, "destroy a variable, a field or an element");
   } else if (got(L, "break")) n = node(L, N_BREAK, t->at);
+  else if (got(L, "continue")) n = node(L, N_CONTINUE, t->at);
   else if (got(L, "return")) { n = node(L, N_RETURN, t->at); if (!is(L, ";")) n->a = expr(L); }
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");

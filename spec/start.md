@@ -1,8 +1,8 @@
-# Fractal 0.0.38
+# Fractal 0.0.39
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
-## A program
+## Two programs
 ```
 struct Task{
 int id;
@@ -24,11 +24,23 @@ Err(message){io.print_error(message);return 1;}
 
 Result<Command,string> parse_command(string[] words){
 if(words.length()==0){return Ok(Command.Help);}
-if(words[0]=="done"){
+match(words[0]){
+"add"{return Ok(Command.Add(words[1..].join(" ")));}
+"done"{
 id=try parse_id(words[1]);
 return Ok(Command.Done(id));
 }
-return Err($"unknown command {words[0]}");
+_{return Err($"unknown command {words[0]}");}
+}
+}
+
+int execute(Command command){
+match(command){
+Help{io.print("add TEXT, done ID");}
+Add(text){io.print($"added {Task(id:1,text:text,tags:[],done:false)}");}
+Done(id){io.print($"{id} is done");}
+}
+return 0;
 }
 
 Result<int,string> parse_id(string text){
@@ -38,19 +50,69 @@ return Ok(n);
 }
 test parse_id("12")==Ok(12);
 ```
+```
+struct City{
+string name;
+int days;
+float rain;
+float[] amounts;
+float average(){return this.rain/this.days;}
+}
+
+int main(){
+match(read_cities("rain.csv")){
+Ok(cities){
+cities.sort_by(City.average);
+cities.reverse();
+for(i in 0..cities.length()){
+city=cities[i];
+io.print($"{i+1,3}. {city.name,-12}{city.average(),9:F1}{city.amounts.maximum(),9:F1}");
+}
+return 0;
+}
+Err(message){io.print_error(message);return 1;}
+}
+}
+
+Result<City[],string> read_cities(string path){
+match(file.read(path)){
+Ok(all){text=all;}
+Err(error){return Err($"cannot read {path}: {error}");}
+}
+cities=Map();
+number=0;
+for(line in text.lines()){
+number=number+1;
+if(line.trim()==""){continue;}
+parts=line.split(",");
+amount=parts[1].trim().parse_float();
+if(amount==null){return Err($"line {number}: bad number {parts[1]}");}
+city=cities.get(parts[0]);
+if(city==null){
+city=City(name:parts[0],days:0,rain:0.0,amounts:[]);
+cities.put(parts[0],city);
+}
+city.days=city.days+1;
+city.rain=city.rain+amount;
+city.amounts.push(amount);
+}
+return Ok(cities.values());
+}
+```
 
 ## What is different
 - A variable has no type in front of it and no var: `n=5; names=[]; counts=Map(); seen=Set();`. Fields, parameters and results have one: `int id  float price  string[] names  Map<string,int> counts`. int has 64 bits, float is a double.
 - Objects are made without new, with the names of the fields: `Task(id:1,text:"a",tags:[])`. A field that is left out is null. A case of an enum takes its values in order: `Add("milk")`.
 - There are only structs, enums and functions. A struct behaves like a class of C#: two variables can name the same object. `==` compares what is in it.
 - Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no namespace, no using.
-- `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`. No continue, no ++ and no +=: `i=i+1;`. No `?:`, no `??`: use if.
+- `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`. No `?:`, no `??`: use if.
 - Text is only built with `$"{t.id} {t.text,-10} {price:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
 - Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by(Task.key)` a function of the struct that gives the key.
 - Instead of switch: `match(x){Add(text){...} Help{...} 5|6{...} "a"{...} null{...} _{...}}`.
 - Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller. `file.read(path)` and `file.write(path,text)` give one too.
 - A constant is a definition of its own: `int LIMIT=10;`, `string[] DAYS=["mon","tue"];`.
 - Memory is freed by itself. No comments. Line ends and spaces mean nothing: leave out the indentation.
+- What can only mean one thing is put right for you: `int x=5; x++; x+=2; new Task(id:1)`, comments.
 
 ## The library
 A function belongs to a value: `xs.push(v)`. All others stand behind the name of their group: `math.floor(x)`.
@@ -81,3 +143,6 @@ END
 puts the definitions into the project, checks them, runs the tests behind them and then the program with `add milk`. Any number at once, in any order. Each gets its own file. A definition that is there already is replaced; `-parse_id;` deletes it.
 `fractal run FOLDER -- add milk`, `fractal test FOLDER` for files that you wrote in another way: when one holds several definitions, each gets its own.
 `fractal build FOLDER --release` makes the fast program: FOLDER/build/NAME_OF_FOLDER.exe
+
+## Now
+Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

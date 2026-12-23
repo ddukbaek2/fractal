@@ -43,6 +43,15 @@ dir=$(mktemp -d)
 "$fractal" serve "$dir" < tests/serve.txt | sed 's/"version":"[^"]*"//; s/\r//' | LC_ALL=C sort > "$dir/served"
 diff tests/served.txt "$dir/served" && echo "the server answers" || { bad=1; echo "FAILED the server"; }
 rm -rf "$dir"
+# the programs of the page to begin with
+dir=$(mktemp -d)
+for part in 1 3; do
+  mkdir "$dir/page$part"
+  awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part/main.fractal"
+  "$fractal" test "$dir/page$part" > /dev/null 2>&1 || { bad=1; echo "FAILED page: program $part"; "$fractal" test "$dir/page$part"; }
+done
+echo "the first page is right"
+rm -rf "$dir"
 # what people write in other languages is put into the one form, and every definition into its own file
 dir=$(mktemp -d)
 mkdir "$dir/habits"

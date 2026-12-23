@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.38
+# Fractal keyword table 0.0.39
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -90,7 +90,7 @@ S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
      _                       everything else. required when the value came from outside
 S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
 S4 while(c){...}       repeat. while(true){...}: until break or return
-S5 break;   ends the loop around it, also from inside a match.  return value;  return;   there is no continue: use if
+S5 break;  continue;   for the loop around it, also from inside a match.  return value;  return;
 S6 test f(args)==value;   or   test{x=f(1); x==2;}  whose last statement is a bool. at the end of the file, behind the last } of the function, struct or enum
 
 ## Wrong access and failure
@@ -160,5 +160,5 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
-void struct enum public from if else match for in while break return try as test where it this base raw spawn true false null
+void struct enum public from if else match for in while break continue return try as test where it this base raw spawn true false null
 from where as test raw base it may be names of variables too   [c] use

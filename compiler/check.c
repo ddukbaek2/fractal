@@ -1661,7 +1661,7 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
 }
 static bool ends(Node *n) { /* does control never pass the end of n? */
   switch (n->k) {
-  case N_RETURN: case N_BREAK: return true;
+  case N_RETURN: case N_BREAK: case N_CONTINUE: return true;
   case N_BLOCK: return n->n && ends(n->kids[n->n - 1]);
   case N_IF: return n->c && ends(n->b) && ends(n->c);
   case N_MATCH: for (int i = 0; i < n->n; i++) if (!ends(n->kids[i]->b)) return false; return n->n > 0;
@@ -1678,16 +1678,16 @@ static bool has_break(Node *n) {
   if (n->k == N_BLOCK || n->k == N_MATCH) for (int i = 0; i < n->n; i++) if (has_break(n->kids[i])) return true;
   return false;
 }
-static Var *broken; /* the variables where a break leaves the innermost loop, or 0 */
+static Var *broken, *continued; /* the variables where a break leaves the innermost loop, and where a continue goes to its next round, or 0 */
 static int broken_n;
 static void check_loop(Node *n, Node *body, char *name, Type *of) {
   int base = nvars, keep_n = broken_n;
-  Var *keep = broken;
+  Var *keep = broken, *keep_continued = continued;
   Filled was = filled_now();
   broken_n = base;
   for (int round = 0;; round++) {
     Var *before = snap();
-    broken = 0;
+    broken = continued = 0;
     nfilled = 0;
     if (name) { n->slot = slot_for(name, of); new_var(name, n->slot, n->at); }
     if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); known(n->a, true); }
@@ -1697,6 +1697,8 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
     nvars = base;
     n->outside = base;
     n->before = before;
+    if (continued && ends(body)) memcpy(vars, continued, sizeof *vars * (size_t)base);
+    else if (continued) { Var *end = snap(); merge(end, base, continued); }
     Var *after = snap();
     bool changed = false;
     for (int i = 0; i < base; i++) changed |= ((before[i].slot != after[i].slot || before[i].gone != after[i].gone) && !before[i].mixed) || (before[i].some && !after[i].some);
@@ -1710,6 +1712,7 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
   if (broken && n->k == N_WHILE && n->a->k == N_BOOL && n->a->v) memcpy(vars, broken, sizeof *vars * (size_t)base);
   else if (broken) { Var *end = snap(); merge(end, base, broken); }
   broken = keep;
+  continued = keep_continued;
   broken_n = keep_n;
 }
 static void check_set(Node *n) {
@@ -1899,6 +1902,11 @@ static void check_statement_(Node *n) {
     if (!loops) fail(F, n->at, "break outside a loop");
     if (broken) { Var *now = snap(); merge(broken, broken_n, now); broken = snap(); memcpy(vars, now, sizeof *vars * (size_t)nvars); }
     else broken = snap();
+    break;
+  case N_CONTINUE:
+    if (!loops) fail(F, n->at, "continue outside a loop");
+    if (continued) { Var *now = snap(); merge(continued, broken_n, now); continued = snap(); memcpy(vars, now, sizeof *vars * (size_t)nvars); }
+    else continued = snap();
     break;
   case N_RETURN:
     if (n->a) check(n->a);

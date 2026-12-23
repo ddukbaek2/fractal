@@ -362,7 +362,7 @@ static void put_once(Slot *s, Node *h, Node *mark) { /* the variable s is put in
 static Node top; /* the block of the function */
 static bool leaves(Node *n) { /* could it end the function or the round? */
   if (!n) return false;
-  if (n->k == N_RETURN || n->k == N_BREAK || n->k == N_TRY) return true;
+  if (n->k == N_RETURN || n->k == N_BREAK || n->k == N_CONTINUE || n->k == N_TRY) return true;
   for (int i = 0; i < n->n; i++) if (leaves(n->kids[i])) return true;
   return leaves(n->a) || (n->k != N_CALL && (leaves(n->b) || leaves(n->c)));
 }

@@ -1,4 +1,4 @@
-# Fractal std 0.0.38
+# Fractal std 0.0.39
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.

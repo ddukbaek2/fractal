@@ -269,10 +269,10 @@ int main(){
 m=Map(); m.put("a","x");
 if 5>3 {}
 return 0; }
-=== there is no continue
+=== continue outside a loop
 int main(){
 m=Map(); m.put("a","x");
-while(true){ continue; }
+if(m.length()>5){ continue; }
 return 0; }
 === there is no do
 int main(){
