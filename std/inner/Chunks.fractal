@@ -1,13 +1,31 @@
 struct Chunks{
 u8[] content;
+int left;
+bool ending;
+int extra;
 int place;
 int read(u8[] source,int limit){
 while(true){
+if(this.left==null){
 end=this.line_end(source);
 if(end==null){
+if(source.length()-this.place>4096){
+return 400;
+}
 return 100;
 }
-size=inner.chunk_size(source[this.place..end]);
+line=source[this.place..end];
+this.place=end+2;
+if(this.ending){
+this.extra=this.extra+line.length()+2;
+if(line.length()==0){
+return 200;
+}
+if(this.extra>65536){
+return 431;
+}
+}else{
+size=inner.chunk_size(line);
 if(size==null){
 return 400;
 }
@@ -15,18 +33,31 @@ if(size+this.content.length()>limit){
 return 413;
 }
 if(size==0){
-return this.read_end(source,end+2);
+this.ending=true;
+}else{
+this.left=size;
 }
-if(source.length()<end+2+size+2){
+}
+}else if(this.left>0){
+count=math.minimum(this.left,source.length()-this.place);
+if(count==0){
 return 100;
 }
-for(byte in source[end+2..end+2+size]){
-this.content.push(byte);
+for(i in this.place..this.place+count){
+this.content.push(source[i]);
 }
-if(source[end+2+size]!=13||source[end+3+size]!=10){
+this.place=this.place+count;
+this.left=this.left-count;
+}else{
+if(source.length()<this.place+2){
+return 100;
+}
+if(source[this.place]!=13||source[this.place+1]!=10){
 return 400;
 }
-this.place=end+size+4;
+this.place=this.place+2;
+this.left=null;
+}
 }
 }
 int line_end(u8[] source){
@@ -36,21 +67,5 @@ return i-1;
 }
 }
 return null;
-}
-int read_end(u8[] source,int start){
-before=this.place;
-this.place=start;
-while(true){
-end=this.line_end(source);
-if(end==null){
-this.place=before;
-return 100;
-}
-last=end==this.place;
-this.place=end+2;
-if(last){
-return 200;
-}
-}
 }
 }

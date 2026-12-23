@@ -1,5 +1,5 @@
 string full_type(string type,bool is_text){
-if(type==null){
+if(type==null||type==""){
 if(is_text){
 return "text/plain; charset=utf-8";
 }

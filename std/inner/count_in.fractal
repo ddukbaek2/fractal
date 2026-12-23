@@ -1,0 +1,11 @@
+int count_in(string text){
+if(text==""){
+return null;
+}
+for(byte in text.bytes()){
+if(byte<48||byte>57){
+return null;
+}
+}
+return text.parse_int();
+}

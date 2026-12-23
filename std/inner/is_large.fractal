@@ -1,3 +1,6 @@
 bool is_large(Request request){
-return request.bytes!=null||request.body!=null&&request.body.length()>10000;
+if(inner.is_text(request.body,request.bytes)){
+return request.body.length()>10000;
+}
+return request.bytes!=null;
 }

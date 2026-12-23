@@ -10,24 +10,33 @@ server.clients.remove(i);
 i=i-1;
 }
 sockets=[server.socket];
+listening=[];
 wait=1000;
 for(client in server.clients){
-sockets.push(client.socket);
 wait=math.minimum(wait,client.patience());
+if(client.listens()){
+sockets.push(client.socket);
+listening.push(client);
+}
 }
 came=false;
 for(k in inner.ready(sockets,wait)){
 if(k==0){
 came=true;
 }else{
-server.clients[k-1].read();
+listening[k-1].read();
 }
 }
+count=0;
 while(came){
 door=inner.accept(server.socket,false);
 if(door==null){
+if(count==0){
+inner.sleep(10000000);
+}
 break;
 }
-server.clients.push(inner.Client(socket:door,waiting:[],looked:0,asked:0,part:false,done:false,gone:false,left:0,since:inner.clock(),broken:false));
+count=count+1;
+server.clients.push(inner.Client(socket:door,waiting:[],looked:0,asked:0,open:false,web:false,part:false,done:false,gone:false,left:0,since:inner.clock(),came:0,broken:false));
 }
 }

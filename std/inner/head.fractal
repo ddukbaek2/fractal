@@ -1,16 +1,17 @@
-string head(Request request,Response response,string[] length,bool full){
-status=response.status;
-if(status==null){
-status=200;
-}
+string head(Request request,int status,Response response,string[] length,bool full){
 lines=[$"HTTP/1.1 {status} {inner.reason(status)}",$"date: {inner.http_date(date.now().utc())}"].concatenate(length);
-if(response.type!=null||full){
-lines.push($"content-type: {inner.full_type(response.type,response.bytes==null)}");
+if(full||response.type!=null&&response.type!=""){
+lines.push($"content-type: {inner.full_type(response.type,response.bytes==null||inner.is_text(response.body,response.bytes))}");
 }
 if(response.headers!=null){
 for(name in response.headers){
-if(!["content-length","content-type","connection","date","transfer-encoding"].contains(name.lower())){
-lines.push(inner.one_line($"{name}: {response.headers.get(name)}"));
+value=response.headers.get(name);
+if(name.lower()=="set-cookie"){
+for(cookie in value.lines()){
+lines.push(inner.one_line($"{name}: {cookie}"));
+}
+}else if(!["content-length","content-type","connection","date","transfer-encoding"].contains(name.lower())){
+lines.push(inner.one_line($"{name}: {value}"));
 }
 }
 }

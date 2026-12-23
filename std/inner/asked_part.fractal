@@ -1,0 +1,29 @@
+int[] asked_part(Request request,int size){
+range=request.headers.get("range");
+if(range==null||request.headers.contains("if-range")||!range.starts("bytes=")){
+return null;
+}
+ends=range[6..].split("-");
+if(ends.length()!=2){
+return null;
+}
+from=inner.count_in(ends[0]);
+to=inner.count_in(ends[1]);
+if(from==null&&ends[0]!=""||to==null&&ends[1]!=""||from==null&&to==null){
+return null;
+}
+if(from==null){
+from=math.maximum(size-to,0);
+to=size-1;
+}
+if(to==null){
+to=size-1;
+}
+if(from>=size){
+return [];
+}
+if(to<from){
+return null;
+}
+return [from,math.minimum(to,size-1)+1];
+}

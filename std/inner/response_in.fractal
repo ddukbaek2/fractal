@@ -1,13 +1,7 @@
 Result<Response,IoError> response_in(u8[] all){
 start=0;
 while(true){
-end=null;
-for(i in start+3..all.length()){
-if(all[i]==10&&all[i-1]==13&&all[i-2]==10&&all[i-3]==13){
-end=i+1;
-break;
-}
-}
+end=inner.head_end(all,start+3);
 if(end==null){
 return Err(IoError.Other("this answer is not HTTP"));
 }
@@ -28,15 +22,13 @@ more=all.length()>=end+5&&all[end..end+5].text()=="HTTP/";
 if(more&&(status<200||(status>=300&&status<400))){
 start=end;
 }else{
-response=Response(status:status,body:all[end..].text());
+response=Response(status:status,bytes:all[end..]);
+response.body=inner.or_empty(response.bytes.text());
 response.headers=inner.header_fields(lines[1..]);
 if(response.headers==null){
 response.headers=Map();
 }
-response.type=response.headers.get("content-type");
-if(response.body==null){
-response.bytes=all[end..];
-}
+response.type=inner.or_empty(response.headers.get("content-type"));
 return Ok(response);
 }
 }

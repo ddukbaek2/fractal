@@ -53,7 +53,7 @@ Err(e){break;}
 Err(e){good=false;}
 }
 old=speak(port,["GET /bytes HTTP/1.0\r\n\r\n"]);
-head=speak(port,["HEAD /slow HTTP/1.1\r\nconnection: close\r\n\r\n"]);
+head=speak(port,["HEAD /slow HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n"]);
 good&&size==100003&&old.starts("HTTP/1.1 201 Created|connection: close||")&&head=="HTTP/1.1 200 OK|transfer-encoding: chunked|connection: close|"&&task.join()==1;}
 test lines_of(Request(url:"http://127.0.0.1:1/"),5)==["Other(\"nobody answers at this address\")"];
 test lines_of(Request(url:"file:///etc/hosts"),5)==["Other(\"this address does not begin with http:// or https://\")"];

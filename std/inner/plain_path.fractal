@@ -1,0 +1,20 @@
+string plain_path(string path){
+if(!path.starts("/")||!path.contains("/.")&&!path.contains("\\")){
+return path;
+}
+parts=[];
+all=path.replace("\\","/").split("/");
+for(i in 1..all.length()){
+if(all[i]!=".."&&all[i]!="."){
+parts.push(all[i]);
+}else{
+if(all[i]==".."){
+parts.pop();
+}
+if(i==all.length()-1){
+parts.push("");
+}
+}
+}
+return $"/{parts.join("/")}";
+}

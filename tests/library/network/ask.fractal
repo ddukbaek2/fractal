@@ -1,6 +1,7 @@
 string ask(Request request){
 match(request.send()){
 Ok(response){response.headers=null;
+if(response.body!=""){response.bytes=null;}
 return $"{response}";}
 Err(e){return $"{e}";}
 }
@@ -18,6 +19,6 @@ said.push(ask(Request(method:"POST",url:$"{home}/",bytes:[0,255,10])));
 said.push(ask(Request(method:"DELETE",url:$"{home}/x")));
 said.push(ask(Request(method:"HEAD",url:$"{home}/hello?name=x")));
 task.join();
-said==["Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"hello a b c\",bytes:null)","Response(status:200,type:\"image/png\",headers:null,body:null,bytes:[255,0,254])","Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"hello moved\",bytes:null)","Response(status:201,type:\"application/json\",headers:null,body:\"[\\\"application/json\\\",\\\"a \\\\\\\"b\\\\\\\" \\\\\\\\ é\\\",\\\"@{\\\\\\\"a\\\\\\\":\\\\\\\"\\\\\\\\n\\\\\\\"}\\\\n\\\\t한\\\"][null]\",bytes:null)","Response(status:201,type:\"application/json\",headers:null,body:\"[\\\"application/octet-stream\\\",null,null][[0,255,10]]\",bytes:null)","Response(status:404,type:\"text/plain; charset=utf-8\",headers:null,body:\"DELETE\",bytes:null)","Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"\",bytes:null)"];}
+said==["Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"hello a b c\",bytes:null)","Response(status:200,type:\"image/png\",headers:null,body:\"\",bytes:[255,0,254])","Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"hello moved\",bytes:null)","Response(status:201,type:\"application/json\",headers:null,body:\"[\\\"application/json\\\",\\\"a \\\\\\\"b\\\\\\\" \\\\\\\\ é\\\",\\\"@{\\\\\\\"a\\\\\\\":\\\\\\\"\\\\\\\\n\\\\\\\"}\\\\n\\\\t한\\\"][[]]\",bytes:null)","Response(status:201,type:\"application/json\",headers:null,body:\"[\\\"application/octet-stream\\\",null,\\\"\\\"][[0,255,10]]\",bytes:null)","Response(status:404,type:\"text/plain; charset=utf-8\",headers:null,body:\"DELETE\",bytes:null)","Response(status:200,type:\"text/plain; charset=utf-8\",headers:null,body:\"\",bytes:[])"];}
 test ask(Request(url:"http://127.0.0.1:1/")).contains("curl: (7)")&&ask(Request(url:"file:///etc/hosts")).contains("curl:");
 test http.encode("a b/é&~")=="a%20b%2F%C3%A9%26~"&&http.decode("a%20b%2F%c3%A9%26~%")=="a b/é&~%"&&http.decode("%ff")=="%ff";

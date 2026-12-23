@@ -1,0 +1,6 @@
+bool has_word(string field,string word){
+if(field==null){
+return false;
+}
+return [part.trim() for part in field.lower().split(",")].contains(word);
+}

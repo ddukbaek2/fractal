@@ -1,0 +1,10 @@
+int host_end(string rest){
+end=rest.length();
+for(mark in ["/","?","#"]){
+place=rest.find(mark);
+if(place!=null){
+end=math.minimum(end,place);
+}
+}
+return end;
+}

@@ -11,6 +11,7 @@ moved.headers.put("location","/hello?name=moved");
 return moved;
 }
 if(request.method=="POST"){
+if(request.body!=""){request.bytes=[];}
 return Response(status:201,type:"application/json",body:$"{[request.type,request.headers.get("x-token"),request.body]}{[request.bytes]}");
 }
 return Response(status:404,body:request.method);

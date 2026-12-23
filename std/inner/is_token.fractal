@@ -1,0 +1,8 @@
+bool is_token(string text){
+for(byte in text.bytes()){
+if(!(byte>=97&&byte<=122||byte>=65&&byte<=90||byte>=48&&byte<=57||byte==45||byte==95)&&!inner.SIGNS.contains(byte)){
+return false;
+}
+}
+return text!="";
+}

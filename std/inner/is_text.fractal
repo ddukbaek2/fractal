@@ -1,0 +1,3 @@
+bool is_text(string body,u8[] bytes){
+return body!=null&&(body!=""||bytes==null);
+}

@@ -65,7 +65,7 @@ Platform platform()   enum Platform{Windows,Linux,Mac}
 ## http   (https too: it uses the program curl of the system)
 Result<Response,IoError> get(url)   for the rest build a Request: Request(method:"POST",url:url,type:"application/json",body:order.json()).send()
 Request: string method url type body   u8[] bytes (instead of body)   Map<string,string> headers   Duration timeout (5 minutes when left out)
-Response: int status   string type   Map<string,string> headers (names in lower case)   string body, or null when it is not text   u8[] bytes, then
+Response: int status   string type   Map<string,string> headers (names in lower case. several set-cookie: one per line)   string body ("" when it is not text)   u8[] bytes (always there)
 a status like 404 is Ok too: look at status. redirects are followed
 Result<Incoming,IoError> start()   of a Request, instead of send(): the answer is read while it comes
 Incoming: int status   string type   headers as above   Result<string,IoError> read_line() (IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end

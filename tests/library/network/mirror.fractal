@@ -1,0 +1,29 @@
+void mirror(Channel<int> ports){
+match(http.listen(0)){
+Ok(server){
+ports.send(server.port);
+server.body_limit=1000;
+while(true){
+request=server.next();
+path=request.path();
+if(path=="/stop"){
+request.answer(Response());
+return;
+}
+if(path=="/digits"){
+request.answer(Response(body:"0123456789"));
+}else if(path=="/cookies"){
+answer=Response(headers:Map());
+answer.headers.put("set-cookie","a=1\nb=2");
+answer.headers.put("x-a","1\r\nx-b: 2");
+request.answer(answer);
+}else if(path=="/none"){
+going=request.start_answer(Response(status:204));
+}else{
+request.answer(Response(body:$"{path} {request.bytes.length()}"));
+}
+}
+}
+Err(e){ports.send(0);}
+}
+}

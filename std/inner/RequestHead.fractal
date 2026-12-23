@@ -1,0 +1,13 @@
+struct RequestHead{
+string method;
+string url;
+bool old;
+bool last;
+bool web;
+Map<string,string> fields;
+bool chunked;
+int size;
+bool expects;
+int wrong;
+string why;
+}

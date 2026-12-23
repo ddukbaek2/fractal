@@ -1,0 +1,67 @@
+inner.RequestHead request_head(u8[] bytes){
+for(i in 0..bytes.length()){
+byte=bytes[i];
+if(byte==127||byte<32&&byte!=9&&!(byte==13&&i+1<bytes.length()&&bytes[i+1]==10)&&!(byte==10&&i>0&&bytes[i-1]==13)){
+return inner.RequestHead(wrong:400,why:"the headers have characters that cannot stand there");
+}
+}
+text=bytes.text();
+if(text==null){
+return inner.RequestHead(wrong:400,why:"the headers are not text");
+}
+lines=text.split("\r\n");
+first=lines[0].split(" ");
+if(first.length()!=3||!inner.is_token(first[0])||first[1]==""||!first[2].starts("HTTP/")){
+return inner.RequestHead(wrong:400,why:"this is not HTTP");
+}
+if(first[2]!="HTTP/1.1"&&first[2]!="HTTP/1.0"){
+return inner.RequestHead(wrong:505,why:"this server speaks HTTP/1.1");
+}
+old=first[2]=="HTTP/1.0";
+if(lines.length()>201){
+return inner.RequestHead(wrong:431,why:"there are too many headers");
+}
+fields=inner.header_fields(lines[1..]);
+if(fields==null){
+return inner.RequestHead(wrong:400,why:"this is not HTTP");
+}
+for(name in fields){
+if(!inner.is_token(name)){
+return inner.RequestHead(wrong:400,why:"the headers have characters that cannot stand there");
+}
+}
+url=first[1];
+start=url.find("://");
+if(start!=null&&["http","https"].contains(url[0..start].lower())){
+rest=url[start+3..];
+end=inner.host_end(rest);
+fields.put("host",rest[0..end]);
+url=rest[end..];
+if(!url.starts("/")){
+url=$"/{url}";
+}
+}
+host=fields.get("host");
+if(host==null&&!old||host!=null&&(host.contains(",")||host.contains(" ")||host.contains("/")||host.contains("@"))){
+return inner.RequestHead(wrong:400,why:"this needs one host header");
+}
+if(!url.starts("/")&&!(url=="*"&&first[0]=="OPTIONS")){
+return inner.RequestHead(wrong:400,why:"this address cannot be read");
+}
+coding=fields.get("transfer-encoding");
+length=fields.get("content-length");
+size=0;
+if(length!=null){
+size=inner.count_in(length);
+}
+if(size==null||coding!=null&&(old||length!=null||coding.lower()!="chunked")){
+return inner.RequestHead(wrong:400,why:"this length is not clear");
+}
+expects=fields.get("expect");
+if(expects!=null&&expects.lower()!="100-continue"){
+return inner.RequestHead(wrong:417,why:"this cannot be expected");
+}
+web=inner.has_word(fields.get("upgrade"),"websocket");
+last=old||web||inner.has_word(fields.get("connection"),"close");
+return inner.RequestHead(method:first[0],url:url,old:old,last:last,web:web,fields:fields,chunked:coding!=null,size:size,expects:expects!=null&&!old);
+}

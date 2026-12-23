@@ -1,0 +1,28 @@
+string strict(int port,string[] parts){
+said=speak(port,parts);
+words=said.split(" ");
+if(words.length()<2){
+return "nothing";
+}
+if(words[1]!="200"){
+return words[1];
+}
+return said.split("||")[1..].join("||");
+}
+test{ports=Channel();
+task=spawn mirror(ports);
+port=ports.receive();
+get="GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n";
+post="POST / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n";
+chunked=$"{post}transfer-encoding: chunked\r\n\r\n";
+good=[$"{get}\r\n",$"\r\n\r\n{get}\r\n",$"{post}content-length: 3\r\n\r\nabc",$"{chunked}2;a=b\r\nab\r\n1\r\nc\r\n0\r\nx: y\r\n\r\n",$"{chunked}{["1\r\na\r\n" for i in 0..1000].join("")}0\r\n\r\n"];
+bad=[$"{get}a: b\nc: d\r\n\r\n",$"{get}a: b\rc\r\n\r\n",$"{get}a: \0\r\n\r\n",$"{get}a(b: c\r\n\r\n",$"{get}a: b\r\n c\r\n\r\n",$"{get}host: y\r\n\r\n","GET / HTTP/1.1\r\n\r\n","G(T / HTTP/1.1\r\nhost: x\r\n\r\n","GET a HTTP/1.1\r\nhost: x\r\n\r\n","GET / HTTP/2.0\r\nhost: x\r\n\r\n","POST / HTTP/1.0\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n",$"{post}content-length: 3\r\ncontent-length: 3\r\n\r\nabc",$"{post}content-length: +3\r\n\r\nabc",$"{post}content-length: 1001\r\n\r\n",$"{post}transfer-encoding: gzip, chunked\r\n\r\n",$"{chunked}2\r\nabc\r\n",$"{chunked}-1\r\n",$"{chunked}1;a\nb\r\na\r\n",$"{chunked}1;{["x" for i in 0..5000].join("")}",$"{chunked}0\r\n{["a: b\r\n" for i in 0..20000].join("")}",$"{chunked}3e9\r\n",$"{get}{["a: b\r\n" for i in 0..300].join("")}\r\n",$"{get}a: {["x" for i in 0..70000].join("")}",$"{post}expect: more\r\ncontent-length: 3\r\n\r\nabc"];
+paths=["/a/../../b","/%2e%2e/%2E%2e/b/","/..%5C..%5cb","/a/./b/.","/a/..","/a..b/...","http://x:1/a?b","https://x?b"];
+[strict(port,[one]) for one in good]==["/ 0","/ 0","/ 3","/ 3","/ 1000"]
+&&[strict(port,[one]) for one in bad]==["400","400","400","400","400","400","400","400","400","505","400","400","400","413","400","400","400","400","400","431","413","431","431","417"]
+&&[strict(port,[$"GET {path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n"]) for path in paths]==["/b 0","/b/ 0","/b 0","/a/b/ 0","/ 0","/a..b/... 0","/a 0","/ 0"]
+&&[speak(port,[$"GET /digits HTTP/1.1\r\nhost: x\r\nconnection: close\r\nrange: {range}\r\n\r\n"]) for range in ["bytes=2-4","bytes=7-","bytes=-1","bytes=5-99","bytes=10-","bytes=1-2,4-5"]]==["HTTP/1.1 206 Partial Content|content-range: bytes 2-4/10|content-length: 3|connection: close||234","HTTP/1.1 206 Partial Content|content-range: bytes 7-9/10|content-length: 3|connection: close||789","HTTP/1.1 206 Partial Content|content-range: bytes 9-9/10|content-length: 1|connection: close||9","HTTP/1.1 206 Partial Content|content-range: bytes 5-9/10|content-length: 5|connection: close||56789","HTTP/1.1 416 Range Not Satisfiable|content-range: bytes */10|content-length: 0|connection: close|","HTTP/1.1 200 OK|content-length: 10|connection: close||0123456789"]
+&&speak(port,["GET /cookies HTTP/1.0\r\n\r\n"])=="HTTP/1.1 200 OK|content-length: 0|set-cookie: a=1|set-cookie: b=2|x-a: 1  x-b: 2|connection: close|"
+&&speak(port,["GET /none HTTP/1.0\r\n\r\n"])=="HTTP/1.1 204 No Content|connection: close|"
+&&speak(port,["POST /a HTTP/1.1\r\nhost: x\r\nconnection: close\r\nexpect: 100-continue\r\ncontent-length: 3\r\n\r\n","abc"]).ends("/a 3")
+&&strict(port,["GET /stop HTTP/1.0\r\n\r\n"])=="";}

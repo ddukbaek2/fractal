@@ -2,24 +2,33 @@ struct Client{
 Channel<u8> socket;
 u8[] waiting;
 int looked;
-int needs;
-bool told;
+u8[] head;
+int size;
+bool expects;
 inner.Chunks chunks;
 int asked;
+bool open;
+bool web;
 bool part;
 bool done;
 bool gone;
 int left;
 int since;
+int came;
 bool broken;
 void read(){
 got=inner.receive(this.socket,0);
 if(got==null){
+if(inner.error_text()!="timed out"){
 this.end();
+}
 }else if(got.length()==0){
 this.gone=true;
 }else if(!this.done){
+if(this.came==0){
 this.since=inner.clock();
+}
+this.came=this.came+got.length();
 this.part=false;
 for(byte in got){
 this.waiting.push(byte);
@@ -30,35 +39,38 @@ void end(){
 this.broken=true;
 inner.shut(this.socket);
 }
+bool listens(){
+return !this.open||inner.left(this.socket)>0||!this.web&&this.waiting.length()<65536;
+}
 int patience(){
-open=inner.answered(this.socket)<this.asked;
-if(open&&inner.users(this.socket)==1){
+if(this.open&&inner.answered(this.socket)>=this.asked||this.open&&inner.users(this.socket)==1){
 return 0;
 }
-if(!this.gone&&(this.waiting.length()==0||this.part)){
-return 1000;
-}
-if(open){
+if(this.open&&(this.gone||this.waiting.length()>0)){
 return 10;
 }
+if(!this.open&&!this.done&&!this.part&&this.waiting.length()>0){
 return 0;
+}
+return 1000;
 }
 Request go_on(int limit){
 if(this.broken){
 return null;
 }
+if(this.open){
 if(inner.answered(this.socket)<this.asked){
 if(inner.users(this.socket)>1){
-if(this.waiting.length()>limit+65536){
-this.end();
-}
 return null;
 }
 this.refuse(500,"the program did not answer this request");
 }
+this.open=false;
+this.since=inner.clock();
+}
 rest=inner.left(this.socket);
 if(rest>0){
-if(rest!=this.left){
+if(this.left==0||rest+60000<this.left){
 this.left=rest;
 this.since=inner.clock();
 }else if(inner.clock()-this.since>60000000000){
@@ -66,126 +78,125 @@ this.end();
 }
 return null;
 }
-if(!this.done&&this.waiting.length()>0){
+if(this.left>0){
+this.left=0;
+this.since=inner.clock();
+}
+if(!this.done&&!this.part&&this.waiting.length()>0){
 request=this.take(limit);
 if(request!=null){
 this.asked=this.asked+1;
+this.open=true;
+this.web=request.web;
 this.done=request.last;
+this.came=this.waiting.length();
 return request;
 }
 this.part=true;
 }
-most=60000000000;
-if(this.done){
-most=2000000000;
-}
-if(this.gone||inner.clock()-this.since>most){
+passed=inner.clock()-this.since;
+if(this.gone||this.done&&passed>2000000000){
 this.end();
+}else if(!this.done&&passed>60000000000+this.came*1000000){
+if(this.came==0){
+this.end();
+}else{
+this.refuse(408,"this request came too slowly");
+}
 }
 return null;
 }
 void refuse(int status,string why){
 this.asked=inner.answered(this.socket)+1;
 this.done=true;
-destroy(this.waiting);
-this.waiting=[];
+this.drop(this.waiting.length());
 this.since=inner.clock();
-Request(method:"GET",socket:this.socket,last:true).answer(Response(status:status,body:$"{why}\n"));
+Request(method:"GET",socket:this.socket.clone(),last:true).answer(Response(status:status,body:$"{why}\n"));
 }
-int head_end(){
-for(i in math.maximum(this.looked,3)..this.waiting.length()){
-if(this.waiting[i]==10&&this.waiting[i-1]==13&&this.waiting[i-2]==10&&this.waiting[i-3]==13){
-this.looked=i;
-return i+1;
-}
-}
-this.looked=this.waiting.length();
-return null;
+void drop(int count){
+rest=this.waiting[count..];
+destroy(this.waiting);
+this.waiting=rest;
+this.looked=0;
 }
 Request take(int limit){
-if(this.needs!=null&&this.waiting.length()<this.needs){
-return null;
+top=null;
+if(this.head==null){
+start=0;
+while(start+1<this.waiting.length()&&this.waiting[start]==13&&this.waiting[start+1]==10){
+start=start+2;
 }
-end=this.head_end();
+if(start>0){
+this.drop(start);
+}
+end=inner.head_end(this.waiting,this.looked);
 if(end==null||end>65536){
+this.looked=this.waiting.length();
 if(this.waiting.length()>65536){
 this.refuse(431,"the headers are too long");
 }
 return null;
 }
-head=this.waiting[0..end-4].text();
-if(head==null){
-this.refuse(400,"the headers are not text");
+bytes=this.waiting[0..end-4];
+top=inner.request_head(bytes);
+this.drop(end);
+if(top.wrong==null&&top.size>limit){
+top.wrong=413;
+top.why="the body is too long";
+}
+if(top.wrong==null&&top.web&&(top.size>0||top.chunked||this.waiting.length()>0)){
+top.wrong=400;
+top.why="nothing can come before the answer to this";
+}
+if(top.wrong!=null){
+this.refuse(top.wrong,top.why);
 return null;
 }
-lines=head.split("\r\n");
-first=lines[0].split(" ");
-fields=inner.header_fields(lines[1..]);
-if(first.length()!=3||!first[2].starts("HTTP/1.")||fields==null){
-this.refuse(400,"this is not HTTP");
-return null;
+if(!top.chunked&&this.waiting.length()>=top.size){
+whole=this.waiting[0..top.size];
+this.drop(top.size);
+return this.request(top,whole,limit);
 }
-stop=end;
-content=null;
-coding=fields.get("transfer-encoding");
-length=fields.get("content-length");
-if(coding!=null){
-if(coding.lower()!="chunked"||length!=null){
-this.refuse(400,"this length is not clear");
-return null;
+this.head=bytes;
+this.size=top.size;
+this.expects=top.expects;
+if(top.chunked){
+this.chunks=inner.Chunks(content:[],ending:false,extra:0,place:0);
 }
-if(this.chunks==null){
-this.chunks=inner.Chunks(content:[],place:end);
 }
+state=100;
+if(this.chunks!=null){
 state=this.chunks.read(this.waiting,limit);
-if(state!=200){
-if(state!=100){
+this.drop(this.chunks.place);
+this.chunks.place=0;
+if(state!=100&&state!=200){
 this.refuse(state,"this body cannot be read");
-}else{
-this.welcome(fields);
+return null;
+}
+}else if(this.waiting.length()>=this.size){
+state=200;
+}
+if(state==100){
+if(this.expects){
+this.expects=false;
+inner.reply(this.socket,"HTTP/1.1 100 Continue\r\n\r\n");
 }
 return null;
 }
-stop=this.chunks.place;
-content=this.chunks.content;
-}else if(length!=null){
-size=length.parse_int();
-if(size==null||size<0||length.starts("+")){
-this.refuse(400,"this length is not clear");
-return null;
-}
-if(size>limit){
-this.refuse(413,"the body is too long");
-return null;
-}
-stop=end+size;
-if(this.waiting.length()<stop){
-this.needs=stop;
-this.welcome(fields);
-return null;
-}
-content=this.waiting[end..stop];
-}
-rest=this.waiting[stop..];
-destroy(this.waiting);
-this.waiting=rest;
-this.looked=0;
-this.needs=null;
-this.told=null;
-request=Request(method:first[0],url:first[1],type:fields.get("content-type"),headers:fields,socket:this.socket.clone(),last:inner.is_last(first[2],fields.get("connection")),old:first[2]=="HTTP/1.0");
-if(content!=null){
-request.body=content.text();
-if(request.body==null){
-request.bytes=content;
-}
-}
+content=null;
+if(this.chunks!=null){
+content=this.chunks.content[0..];
+destroy(this.chunks.content);
 destroy(this.chunks);
-return request;
+}else{
+content=this.waiting[0..this.size];
+this.drop(this.size);
 }
-void welcome(Map<string,string> fields){
-if(this.told==null&&fields.contains("expect")){
-inner.send(this.socket,"HTTP/1.1 100 Continue\r\n\r\n");
-this.told=true;
+top=inner.request_head(this.head);
+destroy(this.head);
+return this.request(top,content,limit);
 }
+Request request(inner.RequestHead head,u8[] content,int limit){
+return Request(method:head.method,url:head.url,type:inner.or_empty(head.fields.get("content-type")),headers:head.fields,body:inner.or_empty(content.text()),bytes:content,socket:this.socket.clone(),last:head.last,old:head.old,web:head.web,limit:limit);
 }
 }

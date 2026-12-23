@@ -31,7 +31,7 @@ if(fields==null){
 fields=Map();
 }
 if(status>=200&&!([301,302,303,307,308].contains(status)&&fields.contains("location"))){
-return Ok(Incoming(status:status,type:fields.get("content-type"),headers:fields,handle:running));
+return Ok(Incoming(status:status,type:inner.or_empty(fields.get("content-type")),headers:fields,handle:running));
 }
 }
 }

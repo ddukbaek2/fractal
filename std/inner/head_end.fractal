@@ -1,0 +1,8 @@
+int head_end(u8[] bytes,int from){
+for(i in math.maximum(from,3)..bytes.length()){
+if(bytes[i]==10&&bytes[i-1]==13&&bytes[i-2]==10&&bytes[i-3]==13){
+return i+1;
+}
+}
+return null;
+}

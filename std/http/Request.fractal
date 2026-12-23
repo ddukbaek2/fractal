@@ -9,8 +9,10 @@ Duration timeout;
 Channel<u8> socket;
 bool last;
 bool old;
+bool web;
+int limit;
 string path(){
-return http.decode(this.url.split("?")[0]);
+return inner.plain_path(http.decode(this.url.split("?")[0]));
 }
 Map<string,string> query(){
 values=Map();
@@ -29,31 +31,62 @@ return values;
 }
 void answer(Response response){
 status=response.status;
+if(status==null){
+status=200;
+}
+is_text=inner.is_text(response.body,response.bytes);
 size=0;
-if(response.bytes!=null){
-size=response.bytes.length();
-}else if(response.body!=null){
+if(is_text){
 size=response.body.length();
+}else if(response.bytes!=null){
+size=response.bytes.length();
 }
 length=[];
-if(status==null||status>=200&&status!=204&&status!=304){
+part=null;
+if(status==200&&this.method=="GET"){
+part=inner.asked_part(this,size);
+}
+if(part!=null){
+if(part.length()==0){
+status=416;
+length.push($"content-range: bytes */{size}");
+part=[0,0];
+}else{
+status=206;
+length.push($"content-range: bytes {part[0]}-{part[1]-1}/{size}");
+}
+size=part[1]-part[0];
+}
+if(status>=200&&status!=204&&status!=304){
 length.push($"content-length: {size}");
 }
-head=inner.head(this,response,length,size>0);
+head=inner.head(this,status,response,length,size>0);
 if(this.method=="HEAD"||size==0||status==204||status==304){
 inner.reply(this.socket,head);
-}else if(response.bytes!=null){
-inner.reply(this.socket,head);
-inner.reply_bytes(this.socket,response.bytes);
-}else{
+}else if(is_text&&part==null){
 inner.reply(this.socket,$"{head}{response.body}");
+}else{
+inner.reply(this.socket,head);
+content=response.bytes;
+if(is_text){
+content=response.body.bytes();
+}
+if(part!=null){
+content=content[part[0]..part[1]];
+}
+inner.reply_bytes(this.socket,content);
 }
 if(this.last){
 inner.finish(this.socket);
 }
 inner.answer(this.socket);
+destroy(this.socket);
 }
 Outgoing start_answer(Response response){
+status=response.status;
+if(status==null){
+status=200;
+}
 how=1;
 length=["transfer-encoding: chunked"];
 if(this.old){
@@ -61,17 +94,24 @@ this.last=true;
 length=[];
 how=0;
 }
+if(status==204||status==304){
+length=[];
+how=2;
+}
 if(this.method=="HEAD"){
-how=how+2;
+how=bits.or(how,2);
 }
 if(this.last){
 how=how+4;
 }
-inner.reply(this.socket,inner.head(this,response,length,true));
+inner.reply(this.socket,inner.head(this,status,response,length,status!=204&&status!=304));
 going=Outgoing(socket:inner.stream(this.socket,how));
-if(response.body!=null){
+if(inner.is_text(response.body,response.bytes)){
 inner.stream_send(going.socket,response.body);
+}else if(response.bytes!=null){
+inner.stream_send_bytes(going.socket,response.bytes);
 }
+destroy(this.socket);
 return going;
 }
 Result<Incoming,IoError> start(){
