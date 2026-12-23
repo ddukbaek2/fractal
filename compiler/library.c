@@ -949,8 +949,8 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_JOIN:
     head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(t->of), name, is_ref(t->of) ? "rt_obj *to, " : "");
-    if (real(t->of)->k == T_NONE) put(&b, "  rt_join_task(a, at);\n");
-    else put(&b, fmt("  rt_task *t = rt_join_task(a, at);\n  return %s;\n", unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of)))));
+    if (real(t->of)->k == T_NONE) put(&b, "  rt_join_task(a, at, -1);\n");
+    else put(&b, fmt("  rt_task *t = rt_join_task(a, at, -1);\n  return %s;\n", unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of)))));
     break;
   case H_SEND:
     head = fmt("static void %s(rt_handle *a, %s v, const char *at)", name, ctype(t->of));
@@ -962,7 +962,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
   case H_RECEIVE: {
     Type *gives = maybe(wide(t->of));
     head = fmt("static %s %s(%srt_handle *a, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
-    put(&b, fmt("  rt_message *m = rt_receive(a, at);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
+    put(&b, fmt("  rt_message *m = rt_receive(a, at, -1);\n  if (!m) return %s;\n  %s v = %s;\n  rt_message_end(m);\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)m->v", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
     break;
   }
   default: break;

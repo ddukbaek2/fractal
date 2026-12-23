@@ -462,6 +462,7 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
   }
   char *c = fmt("c%d_%s", d->id, d->name), *head = fmt("static void *%s;\n", c), *what = file->body->s;
   if (!protos.n || !strstr(protos.p, head)) put(&protos, head);
+  line("rt_bind();");
   line("if (RARE(!%s)) %s = rt_foreign(%s, \"%s\", %s, \"%s has no function %s\", \"cannot open %s\");", c, c, literal(what, file->body->v), d->name, where(n), what, d->name, what);
   return finish_call(n, fmt("((%s (*)(%s))%s)(%s)", stype(of), n->n ? in.p : "void", c, n->n ? v.p : ""), of);
 }
