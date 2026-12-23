@@ -399,7 +399,7 @@ struct Def {
   DKind k;
   File *f;
   int at;
-  char *name;
+  char *name, *full; /* full: with its codespace, see full_name */
   Field *fields; int nfields;
   Node *ret, *where, *body;
   Node **tests; int ntests;
@@ -407,6 +407,7 @@ struct Def {
   Def **origin;
   Def *limit; Type *base;   /* struct Health from int where it>=0{}: the function that checks a value, and what it is */
   Def *outer;               /* the struct or enum it was written in */
+  Def *next;                /* see bucket_of */
   Def **members; int nmembers; /* functions, types and constants written in it */
   char **gone; int ngone;      /* members of the originals that this copy leaves out */
   int state; /* 0 new, 1 resolving, 2 done */

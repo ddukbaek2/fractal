@@ -157,8 +157,8 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
    by its name alone, from outside through the type: Enemy.State. Everything else is found by name from anywhere;
    a name that exists twice needs its full path. The standard library is written with its codespace, except its types. */
 static char *full_name(Def *d) {
-  if (d->outer) return fmt("%s.%s", full_name(d->outer), d->name);
-  char *s = *d->f->dir ? fmt("%s.%s", d->f->dir, d->name) : fmt("%s", d->name);
+  if (d->full) return d->full;
+  char *s = d->full = d->outer ? fmt("%s.%s", full_name(d->outer), d->name) : *d->f->dir ? fmt("%s.%s", d->f->dir, d->name) : d->name;
   for (char *c = s; *c; c++) if (*c == '/') *c = '.';
   return s;
 }
@@ -202,6 +202,19 @@ static Def *descend(Def *d, char *rest) { /* rest: .State.Idle or nothing */
   }
   return d;
 }
+static Def **bucket_of(const char *name, size_t k) { /* where all definitions with this name are found */
+  static Def **all;
+  static int size, known;
+  if (known != ndefs) {
+    for (size = 64; size < ndefs * 2; size *= 2) {}
+    all = need(sizeof *all * (size_t)size);
+    known = ndefs;
+    for (int i = ndefs - 1; i >= 0; i--) if (!defs[i]->outer) { Def **b = bucket_of(defs[i]->name, strlen(defs[i]->name)); defs[i]->next = *b; *b = defs[i]; }
+  }
+  unsigned h = 0;
+  for (size_t i = 0; i < k; i++) h = h * 31 + (unsigned char)name[i];
+  return &all[h & (unsigned)(size - 1)];
+}
 static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) { /* 0 when there is none */
   Def **hit = 0;
   int n = 0;
@@ -211,15 +224,17 @@ static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) {
     d = d ? descend(d, rest) : 0;
     if (d && (d->k == k1 || d->k == k2)) return d;
   }
-  for (int pass = 0; pass < 2 && !n; pass++) for (int i = 0; i < ndefs; i++) {
-    Def *d = defs[i];
-    if (d->outer || (!pass && d->f->lib != from->lib) || (pass && d->f->lib == from->lib)) continue; /* a project's own first, the library's own first */
-    char *full = full_name(d);
-    size_t k = strlen(full), m = strlen(d->name);
-    char *left = !strncmp(name, full, k) && (!name[k] || name[k] == '.') ? (char *)name + k : 0;
-    if (!left && (!d->f->lib || is_type(d)) && !strncmp(name, d->name, m) && (!name[m] || name[m] == '.')) left = (char *)name + m;
-    Def *e = left ? descend(d, left) : 0;
-    if (e && (e->k == k1 || e->k == k2)) ADD(hit, n, e);
+  for (int pass = 0; pass < 2 && !n; pass++) for (const char *part = name, *end; part; part = *end ? end + 1 : 0) {
+    end = part + strcspn(part, ".");
+    for (Def *d = *bucket_of(part, (size_t)(end - part)); d; d = d->next) {
+      if ((!pass && d->f->lib != from->lib) || (pass && d->f->lib == from->lib)) continue; /* a project's own first, the library's own first */
+      char *full = full_name(d);
+      size_t k = strlen(full), m = strlen(d->name);
+      char *left = !strncmp(name, full, k) && (!name[k] || name[k] == '.') ? (char *)name + k : 0;
+      if (!left && (!d->f->lib || is_type(d)) && !strncmp(name, d->name, m) && (!name[m] || name[m] == '.')) left = (char *)name + m;
+      Def *e = left ? descend(d, left) : 0;
+      if (e && (e->k == k1 || e->k == k2) && !(n && hit[n - 1] == e)) ADD(hit, n, e);
+    }
   }
   return only_one(from, at, name, hit, n);
 }
