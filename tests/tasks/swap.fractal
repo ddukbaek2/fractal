@@ -1,0 +1,15 @@
+int swap(Channel<int> out,Channel<int> back,int rounds){
+sum=0;
+for(i in 0..rounds){
+out.send(i);
+sum=sum+back.receive();
+}
+return sum;
+}
+test{
+left=Channel();
+right=Channel();
+other=spawn swap(left,right,20000);
+sum=swap(right,left,20000);
+sum==199990000&&other.join()==sum;
+}

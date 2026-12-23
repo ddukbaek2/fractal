@@ -3270,6 +3270,7 @@ typedef struct rt_queue { rt_spin lock; u32 count, taken; rt_task *first[2], *la
 typedef struct rt_worker { /* a thread */
   rt_queue queue;
   rt_task *next; /* goes on next: it got something from the one that runs, which mostly waits soon. others take it only when it stays here for long */
+  rt_task *first; /* goes on at once, see rt_turn_to */
   u32 turns, ticked; /* how many tasks it ran, and how many at the last tick */
   u32 quick; /* how often it took what it had put there soon enough itself. then it does not wake up another thread for that */
   int searching, away; /* away: it is inside of a call of the system, or only works for one task */
@@ -3587,7 +3588,15 @@ static void rt_turn_to(rt_worker *w, void **from, rt_task *t) { /* this thread g
       c->task = t;
       __atomic_store_n(&t->c, c, __ATOMIC_SEQ_CST);
       to = os_first(c->cell + STACK_TOP, c->cell + (c == rt_contexts ? 0 : CELL / 2), rt_begun);
-    } else for (int i = 0; !(to = __atomic_load_n(&c->sp, __ATOMIC_ACQUIRE)); i++) if (i < 500) os_relax(); else os_yield(); /* the thread that it waited in is about to leave it */
+    } else for (int i = 0; !(to = __atomic_load_n(&c->sp, __ATOMIC_ACQUIRE)); i++) { /* the thread that it waited in is about to leave it */
+      if (i < 100) os_relax();
+      else if (from != &w->sp) { /* that thread may wait in the same way for the task that this one leaves: leave it first */
+        w->first = t;
+        rt_switch(from, w->sp);
+        return;
+      } else if (i < 500) os_relax();
+      else os_yield();
+    }
     c->sp = 0;
     c->on = w;
   }
@@ -3603,8 +3612,10 @@ static void rt_work(void *with) { /* a thread. it does not use anything that is 
   w->thread = OpenThread(0x1FFFFF, 0, GetCurrentThreadId());
 #endif
   for (;;) {
-    rt_turn_to(w, &w->sp, rt_next_task(w));
-    while (w->bound) { /* it only works for one task, and that one waits */
+    rt_task *t = w->first;
+    w->first = 0;
+    rt_turn_to(w, &w->sp, t ? t : rt_next_task(w));
+    while (w->bound && !w->first) { /* it only works for one task, and that one waits */
       rt_context *c = w->bound;
       os_lock(&rt_lock);
       __atomic_store_n(&w->away, 1, __ATOMIC_RELAXED);
