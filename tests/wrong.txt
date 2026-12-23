@@ -420,6 +420,24 @@ return 0;
 }
 --- work.fractal
 Result<int,string> work(Channel<int> c){c.send(1);return Ok(1);}
+=== main.fractal:4:5: error: cancel is not a function here: write task.stop()
+int main(){
+c=Channel();
+task=spawn work(c);
+task.cancel();
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){x=c.receive();}
+=== main.fractal:4:4: error: receive_timeout is not a function here: write channel.receive(2.0)
+int main(){
+c=Channel();
+task=spawn work(c);
+x=c.receive_timeout(2.0);
+return 0;
+}
+--- work.fractal
+void work(Channel<int> c){x=c.receive();}
 === main.fractal:4: stopped: every task waits, so none can go on: receive() at main.fractal:4, receive() at work.fractal:1
 int main(){
 c=Channel();
