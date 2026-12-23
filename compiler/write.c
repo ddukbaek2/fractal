@@ -201,9 +201,9 @@ static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at) { 
   if (core(t)->k == T_TEXT) return fmt("rt_store_text(%s, %s)", owner, v);
   return v;
 }
-/* what stands there gets another value. a variable may still hold the old text. alone: nothing but owner refers to the old object */
-static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, bool alone) {
-  if (is_ref(t) && alone) { replaces = true; dropping(); line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", place, stored(v, t, owner, fits, at), owner, parts_known(t)); return; }
+/* what stands there gets another value. a variable may still hold the old text. alone: the owner, when nothing else refers to the old object */
+static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, Node *alone) {
+  if (is_ref(t) && alone) { replaces = true; dropping(); line("{ ref *p = &%s, old = *p; *p = %s; %s, old, %d); }", place, stored(v, t, owner, fits, at), drop_from(owner, alone), parts_known(t)); return; }
   if (core(t)->k != T_TEXT) { line("%s = %s;", place, stored(v, t, owner, fits, at)); return; }
   line("{ str *p = &%s, old = *p; *p = %s; rt_drop_text(old); }", place, stored(v, t, owner, fits, at));
   dropping();
@@ -1122,8 +1122,8 @@ static void gen_set(Node *n) {
     v = stored(v, t, owner, n->fits, n);
     replaces = true;
     dropping();
-    line("{ ref *p = &%s, old = *p; *p = %s; rt_drop(%s, old, %d); }", to, v, owner, (f && f->leaks >> 1 & 1) || parts_known(t));
-  } else replace(to, t, owner, v, n->fits, n, false);
+    line("{ ref *p = &%s, old = *p; *p = %s; %s, old, %d); }", to, v, f ? fmt("rt_drop(%s", owner) : drop_from(owner, o->a), (f && f->leaks >> 1 & 1) || parts_known(t));
+  } else replace(to, t, owner, v, n->fits, n, 0);
 }
 static void gen_destroy(Node *n) {
   Node *o = n->a;

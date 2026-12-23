@@ -507,7 +507,19 @@ static int rt_few_lines(void) {
   return rt_lines++ < 32;
 }
 static void rt_flush(void) { OUTPUT_BEGIN; rt_flush_(); OUTPUT_END; }
-static void rt_exit(int code) { rt_flush(); os_exit(code); }
+#if defined(WATCHED) || defined(TAKEN)
+static u64 rt_taken; /* from the system, for what the program makes */
+#endif
+static void rt_exit(int code) {
+  rt_flush();
+#ifdef TAKEN
+  char t[] = "taken: 0000 MB\n"; /* for tests */
+  u64 n = rt_taken >> 20;
+  for (int i = 10; i > 6; i--, n /= 10) t[i] = (char)('0' + n % 10);
+  os_write(2, t, sizeof t - 1);
+#endif
+  os_exit(code);
+}
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
 __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where, const char *why, i64 n) {
   OUTPUT_BEGIN; /* for good: the first one that stops is the one that says why */
@@ -519,6 +531,14 @@ __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where
   for (;;) os_exit(101);
 }
 __attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where, const char *why) { rt_stop_(where, why, rt_cstr(why)); }
+#if defined(WATCHED) || defined(TAKEN)
+static int os_more(char *p, u64 n) { /* a debug build: a loop that keeps everything shall not take the memory of the whole computer */
+  if (__atomic_add_fetch(&rt_taken, n, 0) > 4ull << 30) rt_stop("program", "more than 4 GB of memory: something keeps what it does not need any more. take it out of its list or Map, or destroy(x); it. (a --release build has no such limit)");
+  return os_commit(p, n);
+}
+#else
+#define os_more os_commit
+#endif
 static void rt_need(i64 n) {
   if (rt_end - rt_top >= n) return;
 #ifdef TASKS
@@ -527,7 +547,7 @@ static void rt_need(i64 n) {
 #else
   u64 more = ((u64)n + 0xFFFFF) & ~0xFFFFFull;
 #endif
-  if ((u64)(rt_end - rt_base) + more > rt_text_room || !os_commit(rt_end, more)) rt_stop("program", "out of memory");
+  if ((u64)(rt_end - rt_base) + more > rt_text_room || !os_more(rt_end, more)) rt_stop("program", "out of memory");
   rt_end += more;
 }
 /* a string leaving its scope moves down to the start of that scope */
@@ -690,7 +710,7 @@ static u32 rt_piece_find(int obj, int size) { /* under rt_memory. 0: there is no
   u64 n = PIECE << size;
   if ((u64)(rt_usable[obj] - rt_unused[obj]) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull, i = (u64)(rt_usable[obj] - rt_region[obj]) / PIECE;
-    if ((u64)(rt_until[obj] - rt_usable[obj]) < more || !os_commit(rt_usable[obj], more) || !os_commit((char *)&rt_pieces[obj][i], more / PIECE * sizeof(rt_piece))) return 0;
+    if ((u64)(rt_until[obj] - rt_usable[obj]) < more || !os_more(rt_usable[obj], more) || !os_commit((char *)&rt_pieces[obj][i], more / PIECE * sizeof(rt_piece))) return 0;
     rt_usable[obj] += more;
   }
   rt_unused[obj] += n;
@@ -795,7 +815,7 @@ __attribute__((noinline)) static void *hp_more(int obj, int c) {
   u64 n = hp_size(c);
   if ((u64)(*end - *top) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull;
-    if ((u64)(*end - base) + more > HP_REGION || !os_commit(*end, more)) rt_stop("program", "out of memory");
+    if ((u64)(*end - base) + more > HP_REGION || !os_more(*end, more)) rt_stop("program", "out of memory");
     *end += more;
   }
   void *r = *top;
@@ -1037,6 +1057,16 @@ static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing el
     if (x->kind != TEXT) rt_put(rt_home(o), x);
   }
   rt_way(o, o->born);
+}
+static void rt_drop_deep(int deep, void *h, ref r, int leaks) { /* h is in a list, and so on: something else refers to it when it does not belong to that */
+  rt_obj *x = h;
+  int ends = deep < 0;
+  for (deep = ends ? -deep : deep; deep > 0; deep--, ends = 0) {
+    x = x->parent ? AT(x->parent) : 0;
+    if (!x) return;
+    if (x->kind == BLOCK) { if (ends) break; return; }
+  }
+  rt_drop(h, r, leaks);
 }
 static void rt_leave(void *v) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) rt_way(o, o->born); } /* a list that only one variable had, and that has another one now */
 static void rt_moves(void *v) { /* this list took elements over from the one whose place it gets: they belong to it now */
@@ -2085,7 +2115,7 @@ static mf rt_parse_float(str s) { /* the nearest float. digits, a point, an expo
   m.n = 0;
   for (; i < s.n; i++) {
     char c = s.p[i];
-    if (c == '.' && !point && digits) { point = 1; continue; }
+    if (c == '.' && !point) { point = 1; continue; }
     if (c < '0' || c > '9') break;
     digits++;
     if (used < 800) { /* 767 digits decide everything */
@@ -2096,7 +2126,7 @@ static mf rt_parse_float(str s) { /* the nearest float. digits, a point, an expo
       if (point) exp--;
     } else { over |= c != '0'; if (!point) exp++; }
   }
-  if (!digits || s.p[i - 1] == '.') return (mf){0};
+  if (!digits) return (mf){0}; /* .5 and 5. are numbers */
   if (i < s.n && (s.p[i] == 'e' || s.p[i] == 'E')) {
     mi k = rt_parse_int((str){s.p + i + 1, s.n - i - 1});
     if (!k.some) return (mf){0};
@@ -2327,6 +2357,7 @@ static inline i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_b
 }
 
 /* ---------- std.io ---------- */
+static void rt_write(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(1, s.p, s.n); OUTPUT_END; } /* a question to whoever sits there */
 static void rt_print(str s) {
   OUTPUT_BEGIN;
   if (rt_outn + s.n + 1 > (i64)sizeof rt_out) rt_flush_();
@@ -3139,7 +3170,7 @@ static void rt_input_begin(void), rt_input_end(void);
 #define rt_input_begin()
 #define rt_input_end()
 #endif
-static str rt_next_line(void) { /* without the line end. null at the end of the input, with rt_error set */
+static str rt_next_line(int all) { /* without the line end. null at the end of the input, with rt_error set. all: everything that is left, as it is */
   static char in[1 << 16];
   static i64 at, end;
   static int over;
@@ -3150,19 +3181,19 @@ static str rt_next_line(void) { /* without the line end. null at the end of the 
       end = over ? 0 : rt_input(in, sizeof in);
       at = 0;
       if (end < 0) { end = 0; return (str){0}; }
-      if (!end) { over = 1; if (any) return sb_end(s); rt_error = 3; return (str){0}; }
+      if (!end) { over = 1; if (any || all) return sb_end(s); rt_error = 3; return (str){0}; }
     }
     i64 i = at;
-    while (i < end && in[i] != '\n') i++;
+    while (i < end && (all || in[i] != '\n')) i++;
     sb_put(in + at, i - at);
     at = i;
     if (i < end) { at++; if (rt_top > s && rt_top[-1] == '\r') rt_top--; return sb_end(s); }
   }
 }
-static str rt_read_line(void) {
+static str rt_read_line(int all) {
   rt_flush();
   rt_input_begin();
-  str s = rt_next_line();
+  str s = rt_next_line(all);
   rt_input_end();
   return s;
 }

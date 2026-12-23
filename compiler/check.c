@@ -224,7 +224,9 @@ static bool c_type(Type *t) { t = real(t); return t->k == T_INT || t->k == T_FLO
 static Def *only_one(File *from, int at, const char *name, Def **hit, int n) {
   if (n < 2) return n ? hit[0] : 0;
   Buf b = {0};
-  for (int i = 0; i < n; i++) put(&b, fmt("%s%s", i ? " or " : "", full_name(hit[i])));
+  char *plain_ = 0; /* it lies in no folder, so its full path is this name again */
+  for (int i = 0; i < n; i++) if (eq(full_name(hit[i]), name)) plain_ = hit[i]->f->path; else put(&b, fmt("%s%s", b.n ? " or " : "", full_name(hit[i])));
+  if (plain_) fail(from, at, "%s is defined in %d places: write %s, or give the one in %s another name", name, n, b.p, plain_);
   fail(from, at, "%s is defined in %d places: write %s", name, n, b.p);
 }
 static char *library_name(File *from, const char *s), *names_in(const char *space), *names_of(Def *d, bool functions);
@@ -1039,6 +1041,7 @@ static Type *check_build(Node *n) {
     int count = c ? c->nsub : d->nfields;
     Buf form = {0};
     for (int i = 0; i < count; i++) put(&form, fmt(c ? "%s%s" : "%s%s:value", i ? "," : "", all[i].name));
+    if (!c && n->n && !n->names[0]) mend_made(n, d);
     for (int i = 0; i < n->n; i++) if (c ? n->names[i] != 0 : !n->names[i]) fail(F, n->kids[i]->at, c ? "the values of a case stand in order, without names: %s(%s)" : "write the field names: %s(%s)", c ? name : n->s, count ? form.p : "");
     if (c && n->n != count) fail(F, n->at, "%s holds %d values but got %d: %s(%s)", name, count, n->n, name, form.p);
     for (int i = 0; c && i < count; i++) n->names[i] = all[i].name;
@@ -1117,14 +1120,26 @@ static void ended(int at, const char *name) { /* a variable of a block that is o
   }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name)) fail(F, at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", name, name);
 }
+static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a queue, but the last one of a stack */
+  Node *of = n->n ? n->kids[0] : 0;
+  static const char *const first_[] = {"remove(0)", "dequeue(", "Dequeue(", "popleft(", "shift(", "poll("}, *const last_[] = {"pop()", "Pop("};
+  bool queue = false, stack = false;
+  for (int i = 0; of && (of->k == N_NAME || of->k == N_FIELD) && i < nfiles; i++) if (files[i] == F || (of->k == N_FIELD && !files[i]->lib)) {
+    for (size_t k = 0; k < sizeof first_ / sizeof *first_; k++) queue |= strstr(files[i]->text, fmt("%s.%s", of->s, first_[k])) != 0;
+    for (size_t k = 0; k < sizeof last_ / sizeof *last_; k++) stack |= strstr(files[i]->text, fmt("%s.%s", of->s, last_[k])) != 0;
+  }
+  if (queue != stack) mend_call(n, n->i, queue ? "xs[0]" : "xs[xs.length()-1]");
+  fail(F, n->at, "peek is not a function here: the first of a queue is xs[0], the last of a stack xs[xs.length()-1]");
+}
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
+  if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
   static const char *known_[][3] = {
     {"list", " append add push_back Add Push enqueue ", "xs.push(x)"},
     {"list", " size count len Count ", "xs.length()"},
     {"list", " get at elementAt ElementAt item ", "xs[i]"},
     {"list", " set put ", "xs[i]=x;"},
     {"list", " first front head ", "xs[0]"},
-    {"list", " last back tail peek ", "xs[xs.length()-1]"},
+    {"list", " last back tail ", "xs[xs.length()-1]"},
     {"list", " is_empty isEmpty empty ", "xs.length()==0"},
     {"list", " sorted toSorted ", "ys=xs.clone();ys.sort();"},
     {"list", " reversed toReversed ", "ys=xs.clone();ys.reverse();"},
@@ -1136,10 +1151,13 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " shift pop_front dequeue popleft ", "xs.remove(0)"},
     {"list", " unshift push_front prepend ", "xs.insert(0,x)"},
     {"list", " delete remove_at RemoveAt erase splice ", "xs.remove(i)"},
+    {"list", " Remove remove_value remove_item discard ", "at=xs.find(x);if(at!=null){xs.remove(at);}. remove(i) takes a place"},
     {"list", " clear Clear ", "xs=[];"},
     {"list", " enumerate ", "for(i in 0..xs.length()){...}"},
     {"list", " copy to_list toList to_array toArray to_vec collect ", "xs.clone()"},
     {"list", " hexdigest digest ", "text.bytes().sha256().hex()"},
+    {"string", " remove_value Insert ", "$\"{s[0..i]}{s[i+1..]}\""},
+    {"string", " to_char_array ToCharArray ", "s.chars()"},
     {"string", " repeat ", "[s for it in 0..n].join(\"\")"},
     {"string", " starts_with startsWith startswith StartsWith has_prefix HasPrefix ", "s.starts(part)"},
     {"string", " ends_with endsWith endswith EndsWith has_suffix HasSuffix ", "s.ends(part)"},
@@ -1172,13 +1190,13 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"map", " get_or getOrDefault get_or_default getOrElse GetValueOrDefault setdefault entry unwrap_or ", "x=m.get(k);if(x==null){x=0;}"},
     {"map", " set insert add Add Set append update ", "m.put(k,v)"},
     {"map", " items entries iter iteritems each ", "for(k in m){v=m.get(k);...}"},
-    {"map", " delete erase pop Remove ", "m.remove(k)"},
+    {"map", " delete erase pop Remove remove_value ", "m.remove(k)"},
     {"map", " size count len Count ", "m.length()"},
     {"map", " is_empty isEmpty empty ", "m.length()==0"},
     {"map", " clear Clear ", "m=Map();"},
     {"set", " insert push append put Add ", "s.add(x)"},
     {"set", " has includes exists Contains ", "s.contains(x)"},
-    {"set", " delete discard erase pop Remove ", "s.remove(x)"},
+    {"set", " delete discard erase pop Remove remove_value ", "s.remove(x)"},
     {"set", " size count len Count ", "s.length()"},
     {"set", " is_empty isEmpty empty ", "s.length()==0"},
     {"set", " clear Clear ", "s=Set();"},
@@ -1209,7 +1227,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"Math", " Pow pow ", "math.power(x,n)"},
     {"Math", " Floor floor ", "math.floor(x)"},
     {"Math", " Ceiling ceil Ceil ", "math.ceiling(x)"},
-    {"Math", " Round round ", "math.round(x)"},
+    {"Math", " Round round ", "math.round(x): 2.5 becomes 3, -2.5 becomes -3"},
     {"Math", " Max max ", "math.maximum(a,b)"},
     {"Math", " Min min ", "math.minimum(a,b)"},
     {"math", " max ", "math.maximum(a,b)"},
@@ -1440,6 +1458,11 @@ static Type *check_(Node *n) {
   case N_FLOAT: return &t_float;
   case N_BOOL: return &t_bool;
   case N_CHAR: return &t_char;
+  case N_CAST: {
+    Type *t = core(check(n->a));
+    mend_cast(n, t);
+    fail(F, n->at, "no casts: math.truncate(x) c.code() char.from_code(n) text.parse_int(). mixed numbers compute together, x*1.0 is a float");
+  }
   case N_TEXT:
     for (char *s = strchr(n->s, '{'), *e; s; s = strchr(s + 1, '{')) { /* a forgotten $ would go unnoticed */
       for (e = s + 1; isalnum((unsigned char)*e) || *e == '_' || *e == '.'; e++) {}
@@ -1532,6 +1555,7 @@ static Type *check_(Node *n) {
       if (a->k == T_LIST && b->k == T_LIST && *n->s == '+') fail(F, n->at, "write a.concatenate(b)");
       if (a->k == T_OPEN && numeric(b)) { a->of = b->k == T_FLOAT ? &t_float : &t_int; a = core(a); } /* the first thing known about the values of a Map */
       if (b->k == T_OPEN && numeric(a)) { b->of = a->k == T_FLOAT ? &t_float : &t_int; b = core(b); }
+      if ((a->k == T_CHAR || b->k == T_CHAR) && (a->k == T_CHAR || numeric(a)) && (b->k == T_CHAR || numeric(b))) mend_code(n->at, a->k == T_CHAR, b->k == T_CHAR), fail(F, n->at, "a char is no number: c.code(), and char.from_code(n) back");
       number(n->a);
       number(n->b);
       return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
@@ -1896,7 +1920,10 @@ static void check_statement_(Node *n) {
     if (n->a->k != N_CALL && n->a->k != N_TRY) fail(F, n->a->at, "this value is not used");
     if (real(n->a->t)->k == T_RESULT) fail(F, n->a->at, "this Result is ignored: match on it, or write try");
     break;
-  case N_SET: check_set(n); break;
+  case N_SET:
+    check_set(n);
+    if (n->fmt && n->b->t) mend_float(n, core(n->b->t)->k == T_INT), fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
+    break;
   case N_DESTROY:
     not_flat(check(n->a));
     spill();

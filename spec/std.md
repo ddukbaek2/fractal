@@ -1,4 +1,4 @@
-# Fractal std 0.0.40
+# Fractal std 0.0.41
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -38,7 +38,7 @@ Set: int length()   add(v)   remove(v)   bool contains(v)
 Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
-absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x)   bool is_nan(x) is_finite(x)   PI E
+absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) truncate(x)   bool is_nan(x) is_finite(x)   PI E
 minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
@@ -46,7 +46,7 @@ sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n) (0 comes in from the left, also when a<0)
 
 ## io
-print(s) print_error(s) (add \n; print_error: stderr)   Result<string,IoError> read_line()   string[] arguments()   string environment(name) or null
+print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n)   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null
 
 ## file   paths use / on every OS
 Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)

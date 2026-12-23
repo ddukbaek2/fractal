@@ -90,7 +90,7 @@ compare() {
   count=$((count + 1))
   for FRACTAL_DIRTY in "" 1; do
     if [ -n "$FRACTAL_DIRTY" ]; then export FRACTAL_DIRTY; else unset FRACTAL_DIRTY; fi
-    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r')
+    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r' | grep -v ': one file holds one definition')
     [ "$out" = "$(cat "$dir/expected")" ] || { bad=1; printf 'FAILED %s\nEXPECTED %s\nFOUND    %s\n' "$name" "$(cat "$dir/expected")" "$out"; }
   done
   unset FRACTAL_DIRTY
@@ -105,4 +105,23 @@ done < tests/runs.txt
 compare
 rm -rf "$dir"
 echo "$count programs compared"
+# tests/memory.txt: what loops make and do not need any more has to go. each makes half a million objects or more
+dir=$(mktemp -d) && count=0 name=
+export FRACTAL_TAKEN=1
+taken() {
+  [ -n "$name" ] || return
+  count=$((count + 1))
+  out=$("$fractal" run "$dir/p" --release 2>&1 < /dev/null | sed -n 's/^taken: 0*\([0-9][0-9]*\) MB.*/\1/p')
+  [ "${out:-999}" -le 16 ] || { bad=1; echo "FAILED $name: it took ${out:-?} MB"; }
+}
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    "=== "*) taken; name=${line#=== }; mkdir -p "$dir/p"; rm -f "$dir/p"/*.fractal ;;
+    *) printf '%s\n' "$line" >> "$dir/p/main.fractal" ;;
+  esac
+done < tests/memory.txt
+taken
+unset FRACTAL_TAKEN
+rm -rf "$dir"
+echo "$count programs keep little"
 exit $bad

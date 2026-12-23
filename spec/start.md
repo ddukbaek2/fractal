@@ -1,4 +1,4 @@
-# Fractal 0.0.40
+# Fractal 0.0.41
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
@@ -127,7 +127,7 @@ Set<T>      int length()  add(v)  remove(v)  bool contains(v)
 io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
 file        Result<string,IoError> read(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)  Result<string[],IoError> list(folder)  bool exists(path)
             enum IoError{NotFound,Denied,End,Other(string message)}
-math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x)  minimum(a,b) maximum(a,b)
+math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)
 date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: year month day  add_days(n)  compare(other)  int weekday()  (1 Monday)
 ```
 More about one of these with `fractal language http json`: Task Channel (code that runs at the same time) pattern (regular expressions) process http net window image sound time date random json math bits file foreign (C functions).

@@ -1,0 +1,7 @@
+Result<string,IoError> read_all(){
+text=inner.read_all();
+if(text==null){
+return Err(inner.io_error());
+}
+return Ok(text);
+}

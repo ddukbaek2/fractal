@@ -1659,3 +1659,132 @@ return 0;
 found 20
 ab|true
 12!!!
+=== casts-choices-and-filled-maps
+--- main.fractal
+int main(){
+x=7.9;c='b';n=5;
+io.print($"{(int)x} {(int)-7.9} {(int)c} {(char)(c+1)} {(char)(n+'a')} {(double)n/2} {c-'a'} {(int)(x*2)}");
+a=3;Console.WriteLine("x "+(a>2?"big":"small")+"!");
+Console.WriteLine($"{(a>2?"y":"n")} {a} {(a==3?a*2:0),4}");
+f=Math.Max(a>1?1:0,a<1?5:2);string kind;if(a>1){kind="p";}else{kind="q";}
+if((a>2?1:0)==1){io.print($"{f}{kind}");}
+var m=new Dictionary<string,int>{["a"]=1,["b"]=2};var k=new Dictionary<int,string>{{1,"x"},{2,"y,z"}};
+var s=new HashSet<int>{1,2,2};var t=new HashSet<int>(new int[]{4,4});
+io.print($"{m} {k} {s} {t.length()}");
+foreach(char l in "a1 B"){Console.WriteLine(char.IsDigit(l)?"d":char.IsLetter(l)?"l":"-");}
+double half=n/2;Console.WriteLine($"{half/4:F2} {(half>1?"more":"less")}");
+return 0;
+}
+--- ../expected
+7 -7 98 c f 2.5 1 15
+x big!
+y 3    6
+2p
+{"a":1,"b":2} {1:"x",2:"y,z"} {1,2} 1
+l
+d
+-
+l
+0.50 more
+=== bits-builders-and-constructors
+--- main.fractal
+using System.Text;
+class Item{
+public string Name{get;set;}
+private long price=3;
+public int Count{get;private set;}=2;
+public Item(string name,int count){Name=name;this.Count=count;}
+public double Total(double factor){return this.price*this.Count*factor;}
+}
+struct Point{int x;int y;}
+static List<double> halves(List<int> xs,Dictionary<string,List<int>> more){var made=new List<double>();foreach(var x in xs){made.Add(x*0.5);}made.Add(more["k"].Count);return made;}
+static void Main(string[] args){
+int a=12,b=10;
+Console.WriteLine($"{a&b} {a|b} {a^b} {1<<4} {~a}");
+a|=1;a&=~4;Console.WriteLine(a);
+if((a&1)==1&&(b&1)==0){Console.WriteLine("odd "+(a&3|8));}
+var sb=new StringBuilder();
+for(int i=0;i<3;i++){sb.Append(i).Append(", ");if(i==1)sb.Append('x');}
+sb.AppendLine("end");sb.Append(sb.Length>5?"long":"short");
+Console.WriteLine(sb.ToString());
+var item=new Item("pen",4);Point p=new Point(3,4);
+Console.WriteLine($"{item.Name} {item.Total(0.5):F1} {p.x+p.y}");
+long[] ns={5,6};int[][] rows={{1,2},{3}};
+Console.WriteLine($"{ns.Length} {rows[1][0]} {new string('-',5)}");
+Dictionary<string,List<int>> m=new Dictionary<string,List<int>>();m["k"]=new List<int>{1,2};
+Console.WriteLine(string.Join(" ",halves(new List<int>{1,4},m)));
+Console.WriteLine($"{Math.Pow(2,3)/3:F2} {(int)Math.Pow(a,2)}");
+}
+--- ../expected
+8 14 6 16 -13
+9
+odd 9
+0, 1, x2, end
+long
+pen 6.0 7
+2 3 -----
+0.5 2 2
+2.67 81
+=== nulls-properties-and-two-keys
+--- Shape.fractal
+interface Shape{double Area();string Name();}
+--- Box.fractal
+class Box:Shape{
+private double w;private double h=1;
+public Box(double w){this.w=w;}
+public double Area()=>w*h;
+public string Name(){return w==h?"square":"box";}
+public bool Big=>this.w>3;
+}
+--- Node.fractal
+class Node{public string Name{get;set;}public Node Next{get;set;}public int Rank;}
+--- main.fractal
+int main(){
+Node none=null;var a=new Node{Name="a",Rank=2};var b=new Node{Name="b",Next=a,Rank=1};var c=new Node{Name="c",Rank=2};
+Console.WriteLine($"{none?.Name ?? "nobody"} {b.Next?.Name ?? "end"} {a.Next?.Name ?? "end"}");
+none=a;Console.WriteLine(none.Rank);
+Node at=b;while(at?.Next!=null){at=at.Next;}Console.WriteLine(at.Name);
+int? missing=null;int total=(missing??4)+(missing??5);Console.WriteLine(total);
+var all=new List<Node>{a,b,c};
+all.Sort((x,y)=>x.Rank!=y.Rank?x.Rank.CompareTo(y.Rank):y.Name.CompareTo(x.Name));
+Console.WriteLine(string.Join(" ",all.Select(n=>n.Name)));
+var ages=new Dictionary<string,int>{["x"]=1,["y"]=2};
+foreach(KeyValuePair<string,int> kv in ages){Console.WriteLine($"{kv.Key,-3}|{kv.Value:D2}");}
+if(ages.TryGetValue("y",out int found)){Console.WriteLine("found "+found);}
+if(!ages.TryGetValue("z",out var other)){Console.WriteLine("no z");}
+Shape s=new Box(4);Console.WriteLine(string.Format("{0} has {1:F1} {2,6}|","it",s.Area(),s.Name()));
+var box=new Box(1);Console.WriteLine($"{box.Name()} {box.Big} {"ab".PadLeft(4)}|{5.ToString("D3")}");
+Console.WriteLine(@"C:\temp\new");
+return 0;}
+--- ../expected
+nobody a end
+2
+a
+9
+b c a
+x  |01
+y  |02
+found 2
+no z
+it has 4.0    box|
+square false   ab|005
+C:\temp\new
+=== written-without-a-line-end-and-everything-read
+--- main.fractal
+int main(){
+io.write("a");Console.Write("b");print("c",end="");
+match(io.read_all()){Ok(text){io.print($"[{text}] {math.pi:F2} {Math.E:F2}");}Err(e){io.print($"{e}");}}
+return 0;}
+--- ../expected
+abc[] 3.14 2.72
+=== a queue and a stack as in other languages, looked at without taking anything
+--- main.fractal
+int main(){
+var q=new Queue<int>();q.Enqueue(5);q.Enqueue(6);Console.WriteLine(q.Peek());Console.WriteLine(q.Dequeue()+q.Peek());
+var s=new Stack<string>();s.Push("a");s.Push("b");Console.WriteLine(s.Peek());Console.WriteLine(s.Pop()+s.Peek());
+return 0;}
+--- ../expected
+5
+11
+b
+ba

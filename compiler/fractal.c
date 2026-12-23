@@ -190,7 +190,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
         while (i < b && n < 78 && isdigit((unsigned char)s[i])) d[n++] = s[i++];
       }
       d[n] = 0;
-      if (!n || isalpha((unsigned char)s[i])) fail(f, at, "not a number");
+      if (!n || isalpha((unsigned char)s[i])) fail(f, at, "not a number: they are written without letters behind them, 5 or 2.5");
       errno = 0;
       if (!real && (strtoull(d, 0, base) > (base == 10 ? 1ull << 63 : ~0ull) || errno)) fail(f, at, "this number does not fit in 64 bits");
       PUSH(real ? K_FLOAT : K_INT, at, i);
@@ -356,12 +356,13 @@ typedef struct Slot {
   uint64_t up; /* it may go into something that was there before: see demand() */
   bool changes; struct Node *first, *put, *into; /* it gets another value. the one place that puts it into an object, and that object */
   int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
+  Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
-  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
+  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_CAST, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
   N_SET, N_IF, N_WHILE, N_FOR, N_BREAK, N_CONTINUE, N_RETURN, N_EXPR, N_BLOCK, N_MATCH, N_ARM
 } NKind;
 typedef struct Field Field;
@@ -396,6 +397,7 @@ struct Node {
   bool take;    /* what is put into an object here belongs to it from now on */
   bool filters; /* this.shots=[s for(s in this.shots) if(s.on)]; what stays belongs to the new list */
   Node *round;  /* a call: the loop around it */
+  Field *whole; /* a name: the field of a new object that it goes into */
   uint64_t up;  /* like Slot.up */
   bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
   Slot *carried;
@@ -435,6 +437,7 @@ struct Def {
   Lent *lends; int nlends; /* it returns what this field holds, or an element of that. see leaks() */
   uint64_t takes, shared; /* a bit for each parameter: it is put into one object, that it belongs to then. some call gives it what something else knows */
   bool valued; /* used as a value: nobody knows who calls it */
+  uint64_t asked, common; int deep[16]; /* a bit for each parameter: is it the only list or Map that refers to what is in it? common: not in every call. deep: how many lists that one is in, see alone() */
   bool known; /* something else can refer to what it gives */
   bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
@@ -489,6 +492,13 @@ static void habits(Lex *L) { /* something else was expected here: is it a habit 
   Tok *look_at[] = {t, p, first_};
   if (symbol(t, ",") && symbol(pp, "<") && L->p > 2 && t[-3].k == K_ID) fail(L->f, t[-3].at, "write m=Map(); what goes in says the types. only fields, parameters and results are written with a type");
   if (symbol(t, "/") && symbol(t + 1, "*")) fail(L->f, t->at, "no comments in Fractal");
+  for (Tok *k = t > L->t + 1 ? t - 2 : L->t; k <= t; k++) if (k->k == K_ID && (eq(k->s, "out") || eq(k->s, "ref")) && k[1].k == K_ID) fail(L->f, k->at, "there is no %s: a function gives its result back. several values: a struct. what can fail: a Result, or null", k->s);
+  if (symbol(p, "(") && pp->k == K_ID && L->p > 2 && t->k == K_ID && t[1].k == K_ID && strchr("{};", t[-3].k == K_SYM ? *t[-3].s : '(')) fail(L->f, pp->at, "a function says the type of its result first, or void. what a constructor does is a function of its own: Item make_item(string name){...return Item(name:name);}");
+  if (symbol(t, "=") && symbol(t + 1, ">")) fail(L->f, t->at, "no lambdas: [x.price for x in cards if x.price>5]. sorted: ys=xs.clone();ys.sort_by([y.price for y in ys]);, or by two keys with a function of the struct: Comparison compare(Card other){...} and ys.sort()");
+  if (symbol(t, ">") && symbol(p, ">")) fail(L->f, p->at, "write bits.shift_right(a,n): 0 comes in from the left, also when a<0");
+  if (symbol(t, ">=") && symbol(p, ">")) fail(L->f, p->at, "write a=bits.shift_right(a,n);: 0 comes in from the left, also when a<0");
+  if (symbol(t, "{") && p->k == K_ID && eq(p->s, "try")) fail(L->f, p->at, "there are no exceptions: what can fail gives a Result: match(r){Ok(x){...}Err(e){...}}");
+  for (Tok *k = t > L->t ? t - 1 : t; k <= t; k++) if (symbol(k, "[") && symbol(k + 1, ",")) fail(L->f, k->at, "rows of rows instead: int[][] rows, made with rows=[[0 for x in 0..width] for y in 0..height], read with rows[y][x]");
   if (t->k == K_ID && eq(t->s, "in")) fail(L->f, t->at, "write xs.contains(x)");
   if (t->k == K_ID && eq(t->s, "if")) fail(L->f, t->at, "if is a statement: if(c){x=a;}else{x=b;}");
   if (p == first_ && p < t && p->k == K_ID && (eq(p->s, "if") || eq(p->s, "while") || eq(p->s, "match"))) fail(L->f, t->at, "write %s(...){...}", p->s);
@@ -753,6 +763,10 @@ static Node *unary(Lex *L) {
     n->a = a;
     return n;
   }
+  if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-")) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
+    static const char *const casts[] = {"int", "long", "char", "double", "float", 0};
+    for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
+  }
   if (got(L, "!")) { Node *n = node(L, N_NOT, at); n->a = unary(L); return n; }
   if (got(L, "try")) {
     Node *n = node(L, N_TRY, at);
@@ -867,7 +881,9 @@ static Node *statement(Lex *L) {
     if (t->k == K_ID && L->t[L->p + 1].k != K_SYM && !eq(t->s, "int") && !eq(t->s, "float") && !eq(t->s, "string") && !eq(t->s, "bool")) habit(L->f, t->at, t->s);
     if (t->k == K_ID && !word(t->s) && symbol(t + 1, "<") && t[2].k == K_ID && (symbol(t + 3, ",") || symbol(t + 3, ">")) && isupper((unsigned char)*t->s)) fail(L->f, t->at, "a variable is written without a type: x=...;");
     if (t->k == K_ID && (eq(t->s, "print") || eq(t->s, "echo") || eq(t->s, "println")) && (L->t[L->p + 1].k == K_ID || L->t[L->p + 1].k == K_STR)) fail(L->f, t->at, "write io.print($\"{x}\");");
-    if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
+    bool real_ = t->k == K_ID && (eq(t->s, "float") || eq(t->s, "double")) && t[1].k == K_ID && symbol(t + 2, "="); /* float half=n/2;: what is put right depends on the type of n */
+    if (real_) L->p++;
+    if (!real_ && t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
     Tok *o = cur(L);
     if (o->k == K_SYM && strchr("+-*/%", *o->s) && L->t[L->p + 1].k == K_SYM) fail(L->f, o->at, "write x=x%s...;", o->s);
@@ -877,6 +893,7 @@ static Node *statement(Lex *L) {
       if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, "cannot give this a value");
       n->a = e;
       n->b = expr(L);
+      if (real_) { n->fmt = "float"; n->v = t->at; }
     } else { n = node(L, N_EXPR, t->at); n->a = e; }
   }
   want(L, ";");
@@ -896,7 +913,7 @@ static char *last_part(char *path);
 static void check_name(File *f, Def *d) {
   bool small = d->k == D_FUNCTION;
   if (small && d->outer && d->outer->nfrom && !d->body && eq(last_part(d->outer->from[0]), "Library")) return; /* C has its own names */
-  if (small ? !islower((unsigned char)d->name[0]) : !isupper((unsigned char)d->name[0])) fail(f, d->at, small ? "functions start with a small letter" : "types and constants start with a capital letter");
+  if (small ? !islower((unsigned char)d->name[0]) : !isupper((unsigned char)d->name[0])) fail(f, d->at, small ? "functions start with a small letter" : d->k == D_STRUCT || d->k == D_ENUM ? "types start with a capital letter" : "constants start with a capital letter: LIMIT. there are no variables outside of functions: give such a value to the functions that need it, or keep it in an object");
 }
 static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) where ... {body} tests */
   File *f = L->f;
@@ -1073,6 +1090,10 @@ static void mend_sorted(Node *n);
 static void mend_last(int at);
 static void mend_char(int at);
 static void mend_text_char(int at);
+static void mend_made(Node *n, Def *d);
+static void mend_cast(Node *n, Type *t);
+static void mend_code(int at, bool left, bool right);
+static void mend_float(Node *n, bool whole);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
 #include "check.c"
@@ -1372,7 +1393,7 @@ int main(int argc, char **argv) {
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
   char *defines = fmt("%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
-                      getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : ""); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again. what C leaves undefined ends the program */
+                      getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : getenv("FRACTAL_TAKEN") ? "#define TAKEN\n" : release ? "" : "#define WATCHED\n"); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again. what C leaves undefined ends the program */
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
 #if defined(_WIN32)

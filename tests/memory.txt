@@ -1,0 +1,107 @@
+=== param-list
+struct Row{int a;int[] b;}
+void run(Row[] out,int i){r=Row(a:i,b:[i]);if(i%100000==0){out.push(r);}}
+int main(){out=[];for(i in 0..500000){run(out,i);}io.print($"{out.length()}");return 0;}
+=== best
+struct Row{int a;int[] b;}
+int main(){best=Row(a:0-1,b:[]);for(i in 0..500000){r=Row(a:i%1000,b:[i]);if(r.a>best.a){best=r;}}io.print($"{best.a}");return 0;}
+=== into-map
+struct Row{int a;int[] b;}
+int main(){m=Map();for(i in 0..500000){r=Row(a:i,b:[i]);if(i%100000==0){m.put(i,r);}}io.print($"{m.length()}");return 0;}
+=== returned
+struct Row{int a;int[] b;}
+Row find(int n){for(i in 0..n){r=Row(a:i,b:[i]);if(r.a==n-1){return r;}}return null;}
+int main(){io.print($"{find(500000).a}");return 0;}
+=== with-list-inside
+struct Row{int a;int[] b;}
+int main(){out=[];for(i in 0..500000){xs=[i];xs.push(i+1);r=Row(a:i,b:xs);if(i%100000==0){out.push(r);}}io.print($"{out.length()}");return 0;}
+=== this-list
+struct Row{int a;int[] b;}
+struct Box{Row[] rows;void add(int i){r=Row(a:i,b:[i]);if(i%100000==0){this.rows.push(r);}}}
+int main(){x=Box(rows:[]);for(i in 0..500000){x.add(i);}io.print($"{x.rows.length()}");return 0;}
+=== two-lists
+struct Row{int a;int[] b;}
+int main(){xs=[];ys=[];for(i in 0..500000){r=Row(a:i,b:[i]);if(i%100000==0){xs.push(r);}else if(i%100000==1){ys.push(r);}}io.print($"{xs.length()+ys.length()}");return 0;}
+=== inner-loop
+struct Row{int a;int[] b;}
+int main(){out=[];for(i in 0..500000){r=Row(a:i,b:[i]);for(k in 0..3){if(i%100000==k){out.push(r);break;}}}io.print($"{out.length()}");return 0;}
+=== field
+struct Node{int a;Node next;}
+struct Chain{Node first;}
+int main(){c=Chain();for(i in 0..500000){n=Node(a:i);if(i%100000==0){n.next=c.first;c.first=n;}}io.print($"{c.first.a}");return 0;}
+=== helper
+struct Row{int a;int[] b;}
+void maybe(Row[] out,Row r){if(r.a%100000==0){out.push(r);}}
+int main(){out=[];for(i in 0..500000){r=Row(a:i,b:[i]);maybe(out,r);}io.print($"{out.length()}");return 0;}
+=== result
+struct Row{int a;int[] b;}
+Result<Row,string> parse(int i){if(i%10==0){return Err($"bad {i}");}return Ok(Row(a:i,b:[i]));}
+int main(){out=[];bad=0;for(i in 0..500000){match(parse(i)){Ok(r){if(r.a%100000==1){out.push(r);}}Err(e){bad=bad+1;}}}io.print($"{out.length()} {bad}");return 0;}
+=== maybe-null
+struct Row{int a;int[] b;}
+Row make(int i){if(i%2==0){return null;}return Row(a:i,b:[i]);}
+int main(){out=[];for(i in 0..500000){r=make(i);if(r!=null&&r.a%100000==1){out.push(r);}}io.print($"{out.length()}");return 0;}
+=== list-and-map
+struct Row{int a;int[] b;}
+int main(){out=[];m=Map();for(i in 0..500000){r=Row(a:i,b:[i]);if(i%100000==0){out.push(r);m.put(i,r);}}io.print($"{out.length()+m.length()}");return 0;}
+=== rows-of-values
+enum Value{Num(int n),Str(string s)}
+int main(){out=[];left=[Value.Num(i) for i in 0..10];for(i in 0..500000){r=left.clone();r.push(Value.Num(i));if(i%100000==0){out.push(r);}}io.print($"{out.length()}");return 0;}
+=== replaced-in-map
+struct Row{int a;int[] b;}
+int main(){m=Map();for(i in 0..500000){r=Row(a:i,b:[i]);if(i%3==0){m.put(i%100,r);}}io.print($"{m.length()}");return 0;}
+=== swap-of-lists
+int main(){now=[1,2,3];for(i in 0..500000){next=[];for(x in now){if(x!=i){next.push(x+1);}}if(next.length()>0){now=next;}}io.print($"{now[0]}");return 0;}
+=== tokens
+struct Token{string text;int kind;}
+int main(){n=0;for(i in 0..500000/10){tokens=[];for(w in $"a {i} b c".split(" ")){t=Token(text:w,kind:1);if(w!="b"){tokens.push(t);}}n=n+tokens.length();}io.print($"{n}");return 0;}
+=== queue
+struct Job{int id;int[] data;}
+int main(){q=[];for(i in 0..500000){j=Job(id:i,data:[i]);if(i%2==0){q.push(j);}else{q.remove(0);}}io.print($"{q.length()}");return 0;}
+=== tree-replaced
+struct Tree{int v;Tree left;Tree right;}
+Tree build(int d,int v){t=Tree(v:v);if(d>0){t.left=build(d-1,v*2);t.right=build(d-1,v*2+1);}return t;}
+struct Holder{Tree tree;}
+int main(){h=Holder();for(i in 0..500000/100){t=build(4,i);if(i%2==0){h.tree=t;}}io.print($"{h.tree.v}");return 0;}
+=== values-in-a-row
+enum Value{Num(int n),Str(string s)}
+struct Row{int id;Value[] values;}
+int main(){out=[];for(i in 0..500000){vs=[];for(k in 0..3){vs.push(Value.Num(k+i));}r=Row(id:i,values:vs);if(i%100000==0){out.push(r);}}io.print($"{out.length()}");return 0;}
+=== rows-in-a-table
+enum Value{Num(int n),Str(string s)}
+struct Table{Value[][] rows;}
+int main(){t=Table(rows:[]);for(i in 0..500000){r=[];for(k in 0..3){v=Value.Num(k+i);r.push(v);}if(i%100000==0){t.rows.push(r);}}io.print($"{t.rows.length()}");return 0;}
+=== updated-rows
+enum Value{Num(int n),Str(string s)}
+struct Table{Value[][] rows;}
+void update(Table t,int i,Value v){t.rows[i][1]=v;}
+int main(){t=Table(rows:[[Value.Num(k),Value.Str("a")] for k in 0..10]);for(i in 0..500000){update(t,i%10,Value.Str($"n{i}"));}io.print($"{t.rows.length()}");return 0;}
+=== environment
+struct Scope{Map<string,int> names;Scope up;}
+int walk(Scope up,int d){s=Scope(names:Map(),up:up);s.names.put("x",d);if(d==0){return s.names.get("x");}return walk(s,d-1)+s.names.get("x");}
+int main(){n=0;for(i in 0..500000/10){n=n+walk(null,5);}io.print($"{n}");return 0;}
+=== filter-and-sort
+struct Item{int id;string name;}
+int main(){all=[Item(id:i,name:$"n{i}") for i in 0..20];n=0;for(i in 0..500000/20){some=[x for x in all if x.id%3==i%3];some.sort_by([x.name for x in some]);n=n+some[0].id;}io.print($"{n}");return 0;}
+=== cache
+struct Entry{int key;string text;}
+int main(){c=Map();for(i in 0..500000){k=i%50;e=c.get(k);if(e==null||e.key!=i){e=Entry(key:i,text:$"t{i}");c.put(k,e);}}io.print($"{c.length()}");return 0;}
+=== alias-of-a-row
+enum Value{Num(int n),Str(string s)}
+struct Table{Value[][] rows;}
+int main(){t=Table(rows:[[Value.Num(k),Value.Str("a")] for k in 0..10]);for(i in 0..500000){row=t.rows[i%10];row[1]=Value.Str($"n{i}");}io.print($"{t.rows.length()}");return 0;}
+=== rows-in-a-loop
+enum Value{Num(int n),Str(string s)}
+struct Table{Value[][] rows;}
+int main(){t=Table(rows:[[Value.Num(k),Value.Str("a")] for k in 0..10]);for(i in 0..500000/10){for(row in t.rows){v=Value.Str($"n{i}");row[1]=v;}}io.print($"{t.rows.length()}");return 0;}
+=== list-parameter
+enum Value{Num(int n),Str(string s)}
+struct Machine{Value[] st;}
+void setv(Value[] a,int i,Value v){a[i]=v;}
+int main(){m=Machine(st:[Value.Num(1),Value.Str("a")]);for(i in 0..500000){setv(m.st,i%2,Value.Num(i));}io.print($"{m.st[0]}");return 0;}
+=== groups
+struct Item{int id;int[] more;}
+int main(){g=Map();for(i in 0..500000){k=i%10;list=g.get(k);if(list==null){list=[];g.put(k,list);}list.push(Item(id:i,more:[i]));if(list.length()>5){list.remove(0);}}io.print($"{g.get(3).length()}");return 0;}
+=== grid
+struct Cell{int v;int[] more;}
+int main(){g=[[Cell(v:x*y,more:[]) for x in 0..8] for y in 0..8];for(i in 0..500000){g[i%8][i/8%8]=Cell(v:i,more:[i]);}io.print($"{g[3][3].v}");return 0;}

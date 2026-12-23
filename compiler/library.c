@@ -17,7 +17,9 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"io.print_error", B_SIGN, 1, "n:s", "rt_eprint($1)"},
   {"io.arguments", B_SIGN, 0, "S:", "rt_arguments()"},
   {"io.environment", B_SIGN, 1, "s?:s", "rt_environment($1)"},
-  {"inner.read_line", B_SIGN, 0, "s?:", "rt_read_line()"},
+  {"io.write", B_SIGN, 1, "n:s", "rt_write($1)"},
+  {"inner.read_line", B_SIGN, 0, "s?:", "rt_read_line(0)"},
+  {"inner.read_all", B_SIGN, 0, "s?:", "rt_read_line(1)"},
   {"inner.error", B_SIGN, 0, "i:", "rt_error"},
   {"inner.error_text", B_SIGN, 0, "s:", "rt_error_text()"},
   {"list.length", B_LENGTH, 1},
@@ -77,6 +79,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"math.power", B_POWER, 2},
   {"math.square_root", B_SIGN, 1, "f:f", "__builtin_sqrt($1)"},
   {"math.floor", B_SIGN, 1, "i:f", "rt_floor($1)"},
+  {"math.truncate", B_SIGN, 1, "i:f", "rt_f2i($1)"},
   {"math.ceiling", B_SIGN, 1, "i:f", "(i64)(0 - (u64)rt_floor(-$1))"},
   {"math.round", B_SIGN, 1, "i:f", "rt_round($1)"},
   {"math.is_nan", B_SIGN, 1, "b:f", "($1 != $1)"},
@@ -1029,7 +1032,7 @@ static void may(Def *d);
 static void dropping(void);
 static char *empty(Type *t);
 static char *field_in(char *o, Node *a, Field *f);
-static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, bool alone);
+static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node *at, Node *alone);
 static Inst *order_of(Node *n) { /* the compare that needs_order found */
   Node *c = n->b && n->b->k == N_SOME ? n->b->a : n->b;
   if (!c) return 0;
@@ -1041,9 +1044,11 @@ static Inst *order_of(Node *n) { /* the compare that needs_order found */
 static char *looked(char *from, Type *t) { char *v = next_temp(); line("%s %s = %s;", is_ref(t) ? "ref" : ctype(wide(t)), v, from); return v; }
 static bool replaces; /* some place gets rid of what it held */
 static bool alone(Node *h), parts_known(Type *t);
+static int deep(Node *h);
+static char *drop_from(char *l, Node *h) { int n = deep(h); return n ? fmt("rt_drop_deep(%d, %s", n, l) : fmt("rt_drop(%s", l); } /* C: the beginning of the call */
 static void let_go(char *was, Type *t, char *l, Node *h) {
   if (core(t)->k == T_TEXT) { line("rt_drop_text(%s);", was); dropping(); }
-  else if (is_ref(t) && alone(h)) { replaces = true; line("rt_drop(%s, %s, %d);", l, was, parts_known(t)); dropping(); }
+  else if (is_ref(t) && alone(h)) { replaces = true; line("%s, %s, %d);", drop_from(l, h), was, parts_known(t)); dropping(); }
 }
 static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) - sizeof(rt_obj))", struct_name(real(t)->def)) : fmt("sizeof(%s)", stype(t)); }
@@ -1128,7 +1133,7 @@ static char *gen_built_(Node *n) {
     for (int i = 1; i < n->n; i++) {
       Field *f = field_of(t->def, n->names[i]);
       char *x = temp(f->t, gen_into(n->kids[i], f->t, r));
-      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i], false);
+      if (mixed) replace(field_in(r, n->kids[0], f), f->t, r, x, n->kids[i]->fits, n->kids[i], 0);
       else line("%s->f_%s = %s;", r, f->name, stored(x, f->t, r, n->kids[i]->fits, n->kids[i]));
     }
     return r;
@@ -1260,7 +1265,7 @@ static char *gen_built_(Node *n) {
   if (adds) {
     char *e = next_temp();
     line("struct M%d *%s = %s(%s, %s, %s);", m, e, helper(H_PUT, t, 0), l, k, at);
-    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], alone(n->kids[0]));
+    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], alone(n->kids[0]) ? n->kids[0] : 0);
     return "";
   }
   char *j = temp(&t_int, fmt("%s->live ? %s(%s, %s, rt_short(%s), %s) : -1", l, helper(H_FIND, t, 0), l, k, hashed(key, k, at), at));

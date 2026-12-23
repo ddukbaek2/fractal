@@ -77,8 +77,8 @@ static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside o
 #define UP_TO(I) ((I) < end ? (I) + 1 : end)
   int i = a + same_word(w, a, "public");
   while (sign(w, i, 'a') && sign(w, i + 1, 'a') && (same_word(w, i, "static") || same_word(w, i, "private") || same_word(w, i, "internal") || same_word(w, i, "abstract") || same_word(w, i, "sealed") || same_word(w, i, "partial") || same_word(w, i, "export"))) i++;
-  if (same_word(w, i, "struct") || same_word(w, i, "enum") || (same_word(w, i, "class") && sign(w, i + 1, 'a') && sign(w, i + 2, '{'))) {
-    p.k = same_word(w, i, "class") ? 's' : w->s[w->w[i].from];
+  if (same_word(w, i, "struct") || same_word(w, i, "enum") || ((same_word(w, i, "class") || same_word(w, i, "interface")) && sign(w, i + 1, 'a') && (sign(w, i + 2, '{') || sign(w, i + 2, ':') || same_word(w, i + 2, "extends") || same_word(w, i + 2, "implements")))) {
+    p.k = !same_word(w, i, "struct") && !same_word(w, i, "enum") ? 's' : w->s[w->w[i].from];
     p.path = i + 1;
     p.name = path_end(w, i + 1);
     p.open = find_sign(w, i, end, '{');
@@ -164,10 +164,12 @@ static char *dotted(File *f) { char *s = *f->dir ? fmt("%s.%s", f->dir, f->base)
 static bool same_name(File *f) { for (int i = 0; i < nfiles; i++) if (files[i] != f && !files[i]->lib && eq(files[i]->base, f->base)) return true; return false; }
 static char *short_name(File *f) { return same_name(f) ? dotted(f) : f->base; } /* as code calls it */
 static char *begins_with(char *path, const char *name) { size_t k = strlen(name); return !strncmp(path, name, k) && (!path[k] || path[k] == '.') ? path + k + (path[k] != 0) : 0; }
+static char *its_folder; /* a file is taken apart: each name stands for the one in its own folder */
 /* The file of shop.Order.total, and in rest what comes behind it: total. folder: where a name alone is looked for first. 0: there is none, why says more when there are several. */
 static File *locate(char *path, const char *folder, char **rest, char **why) {
   File *hit = 0;
   size_t longest = 0;
+  if (its_folder) { for (int i = 0; i < nfiles; i++) if (!files[i]->lib && eq(files[i]->dir, its_folder) && eq(files[i]->base, path)) return files[i]; return 0; }
   for (int i = 0; i < nfiles; i++) {
     if (files[i]->lib) continue;
     char *full = dotted(files[i]), *left = begins_with(path, full);
@@ -528,7 +530,7 @@ static void change(char *text) { /* what the AI wrote goes into the files */
   char *better = tidy(text);
   if (better) text = better;
   Words w = words_of(text);
-  char *folder = 0, *path, *rest, *why;
+  char *folder = its_folder, *path, *rest, *why;
   File **changed = 0, *last = 0; /* last: tests that follow belong to it */
   int nchanged = 0;
   bool whole = false, first_test = false;
@@ -640,14 +642,19 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
     if (i != from && !strchr(";{}", w->w[i - 1].k)) continue;
     int t = type_end(w, i, end);
     if (t > i && sign(w, t, 'a') && sign(w, t + 1, '=') && !sign(w, t + 2, '=') && !is_upper(word_at(w, t))) {
+      if (sign(w, t - 1, ']') && sign(w, t + 2, '{')) { /* int[] xs={1,2}; */
+        int close_ = closing(w, t + 2, end);
+        for (int k = t + 2; k <= close_ && close_ < end; k++) if (sign(w, k, '{') && strchr("={,", w->w[k - 1].k)) { cut_words(w, k, k + 1, "["); cut_words(w, closing(w, k, end), closing(w, k, end) + 1, "]"); }
+      }
       /* only where the type changes nothing: float x=n; and u8 x=n; would, and int x=y*0.5; too */
       bool real_ = false;
       int stop = find_sign(w, t, end, ';');
       for (int k = t + 2; k < stop; k++) if (sign(w, k, '0')) { char *n = word_at(w, k); real_ |= n[0] == '0' && (n[1] | 32) == 'x' ? false : strpbrk(n, ".eE") != 0; if (sign(w, k + 1, '.') && sign(w, k + 2, '0')) real_ = true; }
-      if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || (same_word(w, i, "int") && !real_) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");
+      if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || ((same_word(w, i, "int") || same_word(w, i, "long")) && !real_) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");
       else if (same_word(w, i, "float") || same_word(w, i, "double")) {
-        if (real_ && (stop == t + 3 || (stop == t + 5 && sign(w, t + 3, '.')))) cut_words(w, i, t, ""); /* 0.5 */
-        else if (!real_ && sign(w, t + 2, '0') && stop == t + 3) { cut_words(w, i, t, ""); cut_words(w, t + 2, t + 3, fmt("%s.0", word_at(w, t + 2))); } /* float sum=0; */
+        int n = t + 2 + sign(w, t + 2, '-');
+        if (real_ && (stop == n + 1 || (stop == n + 3 && sign(w, n + 1, '.')))) cut_words(w, i, t, ""); /* 0.5 */
+        else if (!real_ && sign(w, n, '0') && stop == n + 1) { cut_words(w, i, t, ""); cut_words(w, n, n + 1, fmt("%s.0", word_at(w, n))); } /* float sum=0; */
       }
       continue;
     }
@@ -681,15 +688,21 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
 static void tidy_inside(Words *w, int from, int end) {
   int was = nhabits;
   if (from >= end) return;
-  if (pairs_of(w, from, end)) return;
+  if (pairs_of(w, from, end) || filled_map(w, from, end) || gives_out(w, from, end)) return;
   shape(w, from, end);
+  if (nhabits == was && (built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
   if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
+  if (nhabits == was) choices(w, from, end);
 }
 static void tidy_piece(Words *w, Piece *p) {
+  if (constructor(w, p)) return;
   tidy_head(w, p);
+  bool outer = in_interface;
+  in_interface = is_holder(p) && (same_word(w, p->path - 1, "interface"));
   if (is_holder(p)) for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false); tidy_piece(w, &in); i = in.b > i ? in.b : i + 1; }
   else if (p->k == 'f' && p->open >= 0) tidy_inside(w, p->open + 1, p->b - 1);
   else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_inside(w, p->a + 2, p->b - 1);
+  in_interface = outer;
 }
 static int by_place(const void *a, const void *b) { return ((const Habit *)a)->from - ((const Habit *)b)->from; }
 static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces a text is written as everywhere, "a". 0: there was nothing to do */
@@ -756,6 +769,13 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   char *names[16];
   int n = 0;
   nhabits = 0;
+  for (int i = 1; i + 3 < w.n; i++) if (sign(&w, i, '{') && sign(&w, i - 1, 'a') && same_word(&w, i + 1, "get") && sign(&w, i + 2, ';')) { /* string Owner{get;set;} */
+    int c = closing(&w, i, w.n);
+    bool plain_ = c < w.n;
+    for (int k = i + 1; k < c; k++) plain_ &= sign(&w, k, ';') || same_word(&w, k, "get") || same_word(&w, k, "set") || same_word(&w, k, "init") || same_word(&w, k, "private");
+    if (plain_) { cut_words(&w, i, c + 1, sign(&w, c + 1, '=') ? "" : ";"); i = c; }
+  }
+  if (nhabits) return with_habits(text);
   for (int i = 0; i < w.n;) {
     int k = i;
     if ((same_word(&w, i, "using") || same_word(&w, i, "import") || same_word(&w, i, "namespace")) && sign(&w, i + 1, 'a')) {
@@ -783,7 +803,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
 static char *tidy_once(char *text);
 static char *tidy(char *text) { /* 0: there was nothing to do */
   char *better = 0;
-  for (int i = 0; i < 40; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; } /* one habit can stand in another */
+  for (int i = 0; i < 200; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; } /* one habit can stand in another */
   return better;
 }
 static char *tidy_once(char *text) {
@@ -827,7 +847,9 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
     if (near_) remove(f->path);
-    change(fmt("%s%s%s", f->dir, *f->dir ? "/\n" : "", f->text));
+    its_folder = f->dir;
+    change(fmt("%s", f->text));
+    its_folder = 0;
     if (near_ && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
     else if (!stays && !near_ && !problems.p) remove(f->path);
     if (chdir(back)) {}
