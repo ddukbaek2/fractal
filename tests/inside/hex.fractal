@@ -26,4 +26,4 @@ match(inner.response_in(from_curl.bytes())){
 Ok(r){text=$"{r}";}
 Err(e){text=$"{e}";}
 }
-text=="Response(status:200,type:\"text/html\",headers:{\"set-cookie\":\"a=1\\nb=2\",\"x-a\":\"1, 2\",\"content-type\":\"text/html\"},body:\"HTTP/ is a name\",bytes:null)";}
+text=="Response(status:200,type:\"text/html\",headers:{\"set-cookie\":\"a=1\\nb=2\",\"x-a\":\"1, 2\",\"content-type\":\"text/html\"},body:\"HTTP/ is a name\",bytes:[72,84,84,80,47,32,105,115,32,97,32,110,97,109,101])";}

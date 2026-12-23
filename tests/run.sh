@@ -3,6 +3,8 @@
 cd "$(dirname "$0")/.." || exit 1
 fractal="${1:-bin}/fractal"
 bad=0
+same=$(git ls-files std examples tests | sort -f | uniq -di) # one file on Windows and Mac
+[ -z "$same" ] || { bad=1; echo "FAILED: only capital letters differ: $same"; }
 for mode in "" --release --dirty; do
   unset FRACTAL_DIRTY
   [ "$mode" = --dirty ] && export FRACTAL_DIRTY=1 # what has ended is overwritten, so that nobody can use it unnoticed
