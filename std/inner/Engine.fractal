@@ -16,27 +16,27 @@ bool next(string text){
 if(this.from>text.length()){
 return false;
 }
-end=this.ahead.run(text,this.from,false);
-if(end<0){
+stop=this.ahead.run(text,this.from,false);
+if(stop<0){
 return false;
 }
-start=this.from;
+first=this.from;
 if(this.program.begin!=this.program.start){
-start=this.back.run_back(text,this.from,end);
+first=this.back.run_back(text,this.from,stop);
 }
-this.start=start;
-this.end=end;
-this.from=end;
-if(start==end){
-this.from=end+1;
-if(end<text.length()){
-this.from=end+inner.code_size(inner.code_at(text,end));
+this.start=first;
+this.end=stop;
+this.from=stop;
+if(first==stop){
+this.from=stop+1;
+if(stop<text.length()){
+this.from=stop+inner.code_size(inner.code_at(text,stop));
 }
 }
 return true;
 }
 Match found(string text){
-return Match(start:this.start,end:this.end,groups:this.groups(text),names:this.program.names);
+return Match(start:this.start,end:this.end,groups:this.groups(text),pattern:this.program.text);
 }
 string[] groups(string text){
 all=[text[this.start..this.end]];
@@ -65,56 +65,56 @@ steps=this.mark_steps.pop();
 destroy(steps);
 }
 void fill(string text,int low){
-back=this.back;
-program=this.program;
-trace=this.trace;
+machine=this.back;
+plan=this.program;
+states=this.trace;
 last=this.mark_steps.length()-1;
 at=this.marks[last*2];
-back.empty(back.work);
+machine.empty(machine.work);
 for(step in this.mark_steps[last]){
-back.work.push(step);
+machine.work.push(step);
 }
-state=back.row(this.marks[last*2+1]);
-age=back.age;
-back.empty(trace);
-trace.push(state);
+state=machine.row(this.marks[last*2+1]);
+age=machine.age;
+machine.empty(states);
+states.push(state);
 while(at>low){
 code=inner.code_before(text,at);
-state=back.step(state,program.kind_of(code));
+state=machine.step(state,plan.kind_of(code));
 if(state==-1){
-state=program.width;
+state=plan.width;
 }else if(state<0){
 state=-state;
 }
 at=at-inner.code_size(code);
-if(back.age!=age){
-age=back.age;
-row=state/program.width;
-back.empty(trace);
-this.mark(at,back.items[back.item_at[row]..back.item_at[row+1]],back.row_sides[row]);
+if(machine.age!=age||states.length()==1000000){
+age=machine.age;
+row=state/plan.width;
+machine.empty(states);
+this.mark(at,machine.items[machine.item_at[row]..machine.item_at[row+1]],machine.row_sides[row]);
 }
-trace.push(state);
+states.push(state);
 }
 }
 int[] places(string text){
-program=this.program;
-slots=[-1 for i in 0..program.names.length()*2];
-trace=this.trace;
+plan=this.program;
+slots=[-1 for i in 0..plan.names.length()*2];
+states=this.trace;
 at=this.start;
-this.mark(this.end,[0],program.side_after(text,this.end));
+this.mark(this.end,[0],plan.side_after(text,this.end));
 this.fill(text,at);
-step=program.start;
+step=plan.start;
 while(true){
-if(trace.length()==0){
+if(states.length()==0){
 this.unmark();
 this.fill(text,at);
 }
-state=trace.pop();
-step=this.choice(step,state/program.width,at,text,slots);
+state=inner.popped(states);
+step=this.choice(step,state/plan.width,at,text,slots);
 if(step==0){
 break;
 }
-step=program.two[step];
+step=plan.two[step];
 at=at+inner.code_size(inner.code_at(text,at));
 }
 while(this.mark_steps.length()>0){
@@ -123,38 +123,38 @@ this.unmark();
 return slots;
 }
 int choice(int from,int row,int at,string text,int[] slots){
-program=this.program;
-came=this.came;
+plan=this.program;
+before=this.came;
 stack=this.trace_stack;
-left=program.side_before(text,at);
-right=program.side_after(text,at);
+left=plan.side_before(text,at);
+right=plan.side_after(text,at);
 this.stamp=this.stamp+1;
 stack.push(from);
 stack.push(from);
 while(true){
-before=stack.pop();
-step=stack.pop();
+last=inner.popped(stack);
+step=inner.popped(stack);
 if(this.seen[step]!=this.stamp){
 this.seen[step]=this.stamp;
-came[step]=before;
-what=program.what[step];
+before[step]=last;
+what=plan.what[step];
 if(what==1||what==5){
 if(this.back.has(row,step)){
 place=step;
 while(place!=from){
-place=came[place];
-if(program.what[place]==3){
-slots[program.one[place]]=at;
+place=before[place];
+if(plan.what[place]==3){
+slots[plan.one[place]]=at;
 }
 }
 this.back.empty(stack);
 return step;
 }
-}else if(what!=4||inner.holds(program.one[step],left,right)){
-stack.push(program.two[step]);
+}else if(what!=4||inner.holds(plan.one[step],left,right)){
+stack.push(plan.two[step]);
 stack.push(step);
 if(what==2){
-stack.push(program.one[step]);
+stack.push(plan.one[step]);
 stack.push(step);
 }
 }
@@ -163,17 +163,14 @@ stack.push(step);
 }
 void finish(){
 for(automaton in [this.ahead,this.back]){
-destroy(automaton.table);
-destroy(automaton.items);
-destroy(automaton.item_at);
-destroy(automaton.row_sides);
-destroy(automaton.slots);
-destroy(automaton.starts);
-destroy(automaton.seen);
-destroy(automaton.stack);
-destroy(automaton.work);
-destroy(automaton.ready);
+automaton.finish();
 destroy(automaton);
 }
+for(list in [this.trace,this.marks,this.seen,this.came,this.trace_stack]){
+destroy(list);
+}
+destroy(this.mark_steps);
+this.program.finish();
+destroy(this.program);
 }
 }

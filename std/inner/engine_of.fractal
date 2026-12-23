@@ -1,18 +1,9 @@
 Engine engine_of(string text){
-kept=inner.engines();
-engine=kept.get(text);
+engine=inner.engines().get(text);
 if(engine==null){
-match(inner.program_of(text)){
-Ok(program){
-if(kept.length()>=200){
-for(old in kept.keys()){
-other=kept.remove(old);
-other.finish();
-destroy(other);
-}
-}
-engine=inner.Engine(program:program,ahead:inner.automaton_of(program,false),back:inner.automaton_of(program,true),trace:[],marks:[],mark_steps:[],seen:[0 for x in program.what],came:[0 for x in program.what],trace_stack:[],stamp:0);
-kept.put(text,engine);
+match(inner.read_engine(text)){
+Ok(new){
+engine=new;
 }
 Err(wrong){
 inner.stop(wrong);

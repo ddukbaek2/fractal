@@ -1045,7 +1045,7 @@ static rt_map *rt_map_new(void *to) {
   m->x = rt_list_new(m);
   return m;
 }
-static rt_map *rt_kept_map(void) { if (!rt_h.kept) rt_h.kept = NO(rt_map_new(rt_forever)); return AT(rt_h.kept); }
+static rt_map *rt_kept_map(void) { if (!rt_h.kept) rt_h.kept = NO(rt_map_new(rt_forever)); return (rt_map *)AT(rt_h.kept); }
 static rt_map *rt_map_copy(void *to, const rt_map *a, u64 size) {
   rt_map *m = rt_map_new(to);
   rt_fill(m->e, a->e->p, size, (i64)a->e->n);

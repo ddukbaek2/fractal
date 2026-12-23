@@ -11,26 +11,24 @@ int last;
 bool looks;
 string prefix;
 int width;
-int[] kinds;
+u16[] kinds;
 int[] cuts;
 int[] kind_at;
 int[] codes;
 int[] sides;
-int[] pages;
-int[] page_kinds;
+u16[] pages;
+u16[] page_kinds;
 int[] before_at;
 int[] before;
 int kind_of(int code){
 page=bits.shift_right(code,8);
-at=this.pages[page];
-if(at==0){
-at=this.fill(page);
+if(this.pages[page]==0){
+this.fill(page);
 }
-return this.page_kinds[at+bits.and(code,255)];
+return this.page_kinds[this.pages[page]*256+bits.and(code,255)-256];
 }
-int fill(int page){
-at=this.page_kinds.length();
-this.pages[page]=at;
+void fill(int page){
+this.pages[page]=this.page_kinds.length()/256+1;
 low=0;
 high=this.cuts.length()-1;
 while(low<high){
@@ -47,7 +45,19 @@ low=low+1;
 }
 this.page_kinds.push(this.kind_at[low]);
 }
-return at;
+}
+void finish(){
+for(list in [this.what,this.one,this.two,this.cuts,this.kind_at,this.codes,this.sides,this.before_at,this.before]){
+destroy(list);
+}
+for(set in this.sets){
+destroy(set);
+}
+destroy(this.sets);
+destroy(this.names);
+destroy(this.kinds);
+destroy(this.pages);
+destroy(this.page_kinds);
 }
 int side_before(string text,int at){
 if(!this.looks){
@@ -71,29 +81,29 @@ bool takes(int step,int kind){
 return inner.in_ranges(this.sets[this.one[step]],this.codes[kind]);
 }
 void sort_kinds(){
-cuts=[0];
+places=[0];
 for(set in this.sets){
 for(i in 0..set.length()/2){
-cuts.push(set[i*2]);
-cuts.push(set[i*2+1]+1);
+places.push(set[i*2]);
+places.push(set[i*2+1]+1);
 }
 }
-cuts.sort();
-places=[];
-for(cut in cuts){
-if(cut<1114112&&(places.length()==0||places[places.length()-1]!=cut)){
-places.push(cut);
+places.sort();
+borders=[];
+for(cut in places){
+if(cut<1114112&&(borders.length()==0||borders[borders.length()-1]!=cut)){
+borders.push(cut);
 }
 }
-group=[0 for cut in places];
+group=[0 for x in borders];
 other=[0];
 stamp=[-1];
 for(s in 0..this.sets.length()){
 set=this.sets[s];
 i=0;
 for(r in 0..set.length()/2){
-i=inner.place_of(places,set[r*2],i);
-while(i<places.length()&&places[i]<=set[r*2+1]){
+i=inner.place_of(borders,set[r*2],i);
+while(i<borders.length()&&borders[i]<=set[r*2+1]){
 old=group[i];
 if(stamp[old]!=s){
 stamp[old]=s;
@@ -107,20 +117,20 @@ i=i+1;
 }
 }
 number=[0 for x in other];
-codes=[0];
-for(i in 0..places.length()){
+first=[0];
+for(i in 0..borders.length()){
 if(number[group[i]]==0){
-number[group[i]]=codes.length();
-codes.push(places[i]);
+number[group[i]]=first.length();
+first.push(borders[i]);
 }
 group[i]=number[group[i]];
 }
-this.cuts=places;
+this.cuts=borders;
 this.kind_at=group;
-this.codes=codes;
-this.width=codes.length()+1;
+this.codes=first;
+this.width=first.length()+1;
 this.pages=[0 for i in 0..4352];
-this.page_kinds=[0];
+this.page_kinds=[];
 this.kinds=[0 for i in 0..256];
 for(code in 0..128){
 this.kinds[code]=this.kind_of(code);
@@ -138,15 +148,15 @@ for(i in 0..counts.length()){
 sum=sum+counts[i];
 counts[i]=sum;
 }
-before=[0 for i in 0..sum];
+earlier=[0 for i in 0..sum];
 for(i in 0..this.what.length()){
 for(next in this.after(i)){
 counts[next]=counts[next]-1;
-before[counts[next]]=i;
+earlier[counts[next]]=i;
 }
 }
 this.before_at=counts;
-this.before=before;
+this.before=earlier;
 }
 int[] after(int step){
 if(step>this.last){

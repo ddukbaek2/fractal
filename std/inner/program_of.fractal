@@ -5,7 +5,7 @@ made=inner.Assembler(what:[],one:[],two:[],sets:[],known:Map(),work:0);
 end=made.add(5,0,0);
 start=made.place(node,end);
 if(made.is_full()){
-return Err($"the pattern is too large: {text}");
+return Err("the pattern is too large");
 }
 last=made.what.length()-1;
 looks=made.what.contains(4);
@@ -22,7 +22,7 @@ letters=[];
 if(begin!=start){
 inner.first_letters(node,letters);
 }
-program=inner.Program(text:text,names:reader.names,what:made.what,one:made.one,two:made.two,sets:made.sets,start:start,begin:begin,last:last,looks:looks,prefix:letters.text());
+program=inner.Program(text:text,names:reader.names,what:made.what,one:made.one,two:made.two,sets:made.sets,start:start,begin:begin,last:last,looks:looks,prefix:letters.text(),width:0);
 program.sort_kinds();
 program.sides=[3 for x in program.codes];
 if(looks){

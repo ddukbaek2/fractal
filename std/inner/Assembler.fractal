@@ -41,9 +41,9 @@ return at;
 }
 3{
 starts=[this.place(part,next) for part in node.parts];
-at=starts.pop();
+at=inner.popped(starts);
 while(starts.length()>0){
-at=this.add(2,starts.pop(),at);
+at=this.add(2,inner.popped(starts),at);
 }
 return at;
 }

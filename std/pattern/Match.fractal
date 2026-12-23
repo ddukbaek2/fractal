@@ -2,8 +2,8 @@ struct Match{
 int start;
 int end;
 string[] groups;
-string[] names;
-string named(string name where this.names.contains(name)){
-return this.groups[this.names.find(name)];
+string pattern;
+string named(string name where inner.engine_of(this.pattern).program.names.contains(name)){
+return this.groups[inner.engine_of(this.pattern).program.names.find(name)];
 }
 }

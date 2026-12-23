@@ -88,8 +88,9 @@ static bool unsure; /* a variable of this function has only been null so far: mi
 static char *doubt;
 static File *doubt_f;
 static int doubt_at;
+static int line_of(File *f, int pos) { int n = 1; for (int i = 0; i < pos; i++) n += f->text[i] == '\n'; return n; }
 static void complain(File *f, int pos, char *m) {
-  if (f->lib && lib_file && !lib_file->lib) report(lib_file, lib_at, fmt("%s (in %s:%d)", m, f->path, 1));
+  if (f->lib && lib_file && !lib_file->lib) report(lib_file, lib_at, fmt("%s (in %s:%d)", m, f->path, line_of(f, pos)));
   else report(f, pos, m);
 }
 _Noreturn static void fail(File *f, int pos, const char *m, ...) {
@@ -108,7 +109,6 @@ static void no_doubt(void) { /* nothing new was learned: the mistake is real */
   complain(doubt_f, doubt_at, doubt);
   longjmp(give_up, 1);
 }
-static int line_of(File *f, int pos) { int n = 1; for (int i = 0; i < pos; i++) n += f->text[i] == '\n'; return n; }
 
 /* ---------- words ---------- */
 typedef enum { K_END, K_ID, K_INT, K_FLOAT, K_STR, K_CHAR, K_INTERP, K_SYM } Kind;
