@@ -1,0 +1,21 @@
+string made(){
+names=[];
+for(i in 0..3){
+for(w in $"a{i} b{i}".split(" ")){
+names.push($"{w}!");
+}
+}
+for(w in["x-y","z"].join("-").split("-")){
+names.push(w);
+}
+return names.join(",");
+}
+test pieces("the quick brownish fox stop now")=="brownish the [\"the\",\"quick\",\"brownish\",\"fox\"] [3,5,8,3,4,3]";
+test pieces("")==" null [] []";
+test pieces("  a ")=="a a [\"a\"] [1]";
+test rows("a=1, b=2\r\nc, d\nb=3, e=4=5")=="[\"c\",\"d\"] {\"a\":\"1\",\"b\":\"3\",\"e\":\"4=5\"} b=3, e=4=5 3 gone";
+test rows("\n\nx\n")=="[\"\",\"\",\"x\"] {} x 0 gone";
+test rows("x\r")=="[\"x\\r\"] {} x\r 0 gone";
+test the_one("ab cd\nef gh","g")=="gh";
+test the_one("ab cd\nef gh","z")==null;
+test made()=="a0!,b0!,a1!,b1!,a2!,b2!,x,y,z";

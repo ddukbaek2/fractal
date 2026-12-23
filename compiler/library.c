@@ -242,8 +242,8 @@ static Type *check_built(Node *n, int at) {
       Type *w = sign_type(in[i], false), *have = real(n->kids[i]->t);
       if (in[i] == 'S' && have->k == T_LIST && real(have->of)->k == T_MAYBE && core(have->of)->k == T_TEXT) continue; /* looked at while the program runs */
       if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
-      if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
-      if (!i && eq(name, "list.join") && !same(n->kids[0]->t, w)) fail(F, n->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
+      if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) mend_text(n), fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
+      if (!i && eq(name, "list.join") && !same(n->kids[0]->t, w)) mend_join(n), fail(F, n->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
       if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
     }
     return sign_type(*s, s[1] == '?');

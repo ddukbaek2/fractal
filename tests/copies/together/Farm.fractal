@@ -1,9 +1,9 @@
 struct Farm{
-Animal[] animals;
+Animal[]animals;
 Animal favorite;
-Map<string,Animal> homes;
+Map<string,Animal>homes;
 string voices(){
-return [animal.speak() for animal in this.animals].join(", ");
+return[animal.speak()for animal in this.animals].join(", ");
 }
 int weight(){
 sum=0;
@@ -42,7 +42,7 @@ test{
 others=[adopt("dog"),adopt("puppy"),adopt("cat")];
 others.sort();
 names=[animal.name for animal in others].join(" ");
-others.sort_by(Animal.speak);
+others.sort_by([it.speak()for it in others]);
 copied=others.clone();
 copied[0].feed(1);
 names=="Bit Tom Rex"&&others[2].name=="Tom"&&copied[0].weight==10&&others[0].weight==8&&copied!=others;

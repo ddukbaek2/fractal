@@ -415,6 +415,22 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     line("%s = at%d;", var(s), id);
     return 0;
   }
+  while (src->k == N_CALL && src->v && !src->inst && eq(library[src->v - 1].name, "string.chars")) src = src->kids[0];
+  bool split = src->k == N_CALL && src->inst && src->inst->d->f->lib && eq(src->inst->d->f->path, "std/string/split.fractal");
+  if (split || (src->k == N_CALL && src->inst && src->inst->d->f->lib && eq(src->inst->d->f->path, "std/string/lines.fractal"))) { /* the parts are looked for one after the other: no list of them is made */
+    char *v = temp(&t_text, as(src->kids[0], &t_text)), *b = split ? temp(&t_text, as(src->kids[1], &t_text)) : "((str){\"\\n\", 1})";
+    if (split) line("if (%s.n <= 0) rt_stop(%s, \"a where of split is false\");", b, where(src));
+    line("%s = rt_store_text(%s, %s);", v, made_in(src), v); /* the parts last as long as the list would */
+    if (rounds) *rounds = open_rounds(at, 0, body);
+    line("for (i64 at%d = 0, next%d; at%d %s; at%d = next%d) {", id, id, id, split ? ">= 0" : fmt("< %s.n", v), id, id);
+    level++;
+    line("mi end%d = rt_find(%s, %s, at%d);", id, v, b, id);
+    if (split) line("next%d = end%d.some ? end%d.v + %s.n : -1;", id, id, id, b);
+    else line("next%d = (end%d.some ? end%d.v : %s.n) + 1;", id, id, id, v);
+    line("%s = (str){%s.p + at%d, (end%d.some ? end%d.v : %s.n) - at%d};", var(s), v, id, id, id, v, id);
+    if (!split) line("if (end%d.some && %s.n && %s.p[%s.n - 1] == '\\r') %s.n--;", id, var(s), var(s), var(s), var(s));
+    return v;
+  }
   Type *t = real(src->t);
   if (t->k == T_CHANNEL) { /* until it is closed and empty. what comes out of it belongs to the round */
     char *c = temp(src->t, object(src));

@@ -1,4 +1,4 @@
-# Fractal 0.0.39
+# Fractal 0.0.40
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
@@ -62,8 +62,7 @@ float average(){return this.rain/this.days;}
 int main(){
 match(read_cities("rain.csv")){
 Ok(cities){
-cities.sort_by(City.average);
-cities.reverse();
+cities.sort_by([-city.average() for city in cities]);
 for(i in 0..cities.length()){
 city=cities[i];
 io.print($"{i+1,3}. {city.name,-12}{city.average(),9:F1}{city.amounts.maximum(),9:F1}");
@@ -107,19 +106,19 @@ return Ok(cities.values());
 - Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no namespace, no using.
 - `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`. No `?:`, no `??`: use if.
 - Text is only built with `$"{t.id} {t.text,-10} {price:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
-- Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by(Task.key)` a function of the struct that gives the key.
+- Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by([t.due for t in tasks])` takes one key for each element.
 - Instead of switch: `match(x){Add(text){...} Help{...} 5|6{...} "a"{...} null{...} _{...}}`.
 - Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller. `file.read(path)` and `file.write(path,text)` give one too.
 - A constant is a definition of its own: `int LIMIT=10;`, `string[] DAYS=["mon","tue"];`.
 - Memory is freed by itself. No comments. Line ends and spaces mean nothing: leave out the indentation.
-- What can only mean one thing is put right for you: `int x=5; x++; x+=2; new Task(id:1)`, comments.
+- What means the same in C#, JavaScript or Python is put right for you: `int x=5; x++; new Task(id:1); m["k"]; a?b:c; "a"+b; t=>t.due`, comments.
 
 ## The library
 A function belongs to a value: `xs.push(v)`. All others stand behind the name of their group: `math.floor(x)`.
 ```
 every type  T clone()  Comparison compare(other)  string json()
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
-            reverse()  sort()  sort_by(key)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
+            reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
 string      int length()  (bytes)  string[] split(between)  string[] lines()  char[] chars()  trim() trim_start() trim_end()  upper()  lower()
             replace(old,new)  int find(part) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)

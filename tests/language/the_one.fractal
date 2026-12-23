@@ -1,0 +1,10 @@
+string the_one(string text,string start){
+for(line in text.lines()){
+for(w in line.split(" ")){
+if(w.starts(start)){
+return w;
+}
+}
+}
+return null;
+}

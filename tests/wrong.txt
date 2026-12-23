@@ -14,14 +14,6 @@ struct Enemy{ int hp; void hit(){ hp=0; } }
 int main(){ io.print($"{Enemy(hp:1).get()}"); return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; int get(){ hp=null; if(this.hp>3){hp=5;} return 1; } }
-=== hp is a field: write this.hp
-int main(){ return 0; }
---- Enemy.fractal
-struct Enemy{ int hp; int get(){ return hp; } }
-=== heal belongs to Enemy: write this.heal(...)
-int main(){ return 0; }
---- Enemy.fractal
-struct Enemy{ int hp; void heal(){ this.hp=9; } void hit(){ heal(); } }
 === show does not belong to Enemy: write show(...)
 int main(){ Enemy(hp:1).show(); return 0; }
 --- Enemy.fractal
@@ -244,26 +236,6 @@ int main(){
 m=Map(); m.put("a","x");
 u8 x=5;
 return 0; }
-=== write !x
-int main(){
-m=Map(); m.put("a","x");
-x=not false;
-return 0; }
-=== write &&
-int main(){
-m=Map(); m.put("a","x");
-if(5>3 and 2>1){}
-return 0; }
-=== write null
-int main(){
-m=Map(); m.put("a","x");
-x=None;
-return 0; }
-=== a block always has { }: if(...){...}
-int main(){
-m=Map(); m.put("a","x");
-if(true) io.print("a");
-return 0; }
 === write if(...){...}
 int main(){
 m=Map(); m.put("a","x");
@@ -273,11 +245,6 @@ return 0; }
 int main(){
 m=Map(); m.put("a","x");
 if(m.length()>5){ continue; }
-return 0; }
-=== there is no do
-int main(){
-m=Map(); m.put("a","x");
-do{ }while(true);
 return 0; }
 === there are no exceptions: return Err(e);
 int main(){
@@ -293,16 +260,6 @@ return 0; }
 int main(){
 m=Map(); m.put("a","x");
 x=(float)5;
-return 0; }
-=== write match(x)
-int main(){
-m=Map(); m.put("a","x");
-switch(5){ }
-return 0; }
-=== write else if(...){...}
-int main(){
-m=Map(); m.put("a","x");
-x=1; if(x==1){}elif(x==2){}
 return 0; }
 === write a..b
 int main(){
@@ -324,40 +281,15 @@ int main(){
 m=Map(); m.put("a","x");
 x=5; x=x&1;
 return 0; }
-=== write x.length()
-int main(){
-m=Map(); m.put("a","x");
-x=len("abc");
-return 0; }
-=== write xs.contains(x)
-int main(){
-m=Map(); m.put("a","x");
-x="a" in m;
-return 0; }
-=== length is a function: write .length()
-int main(){
-m=Map(); m.put("a","x");
-x="abc".length;
-return 0; }
 === write [f(x) for x in xs if c]
 int main(){
 m=Map(); m.put("a","x");
 x=[1,2].map(f);
 return 0; }
-=== elements are counted from the front: xs[xs.length()-1]
-int main(){
-m=Map(); m.put("a","x");
-x=[1,2]; y=x[-1];
-return 0; }
 === write $"..." to put x into the text
 int main(){
 m=Map(); m.put("a","x");
 x=5; io.print("x is {x}");
-return 0; }
-=== write io.print($"{x}")
-int main(){
-m=Map(); m.put("a","x");
-io.print(5);
 return 0; }
 === write a.concatenate(b)
 int main(){
@@ -415,15 +347,6 @@ return 0;
 }
 --- work.fractal
 Result<int,string> work(Channel<int> c){c.send(1);return Ok(1);}
-=== main.fractal:4:5: error: cancel is not a function here: write task.stop()
-int main(){
-c=Channel();
-task=spawn work(c);
-task.cancel();
-return 0;
-}
---- work.fractal
-void work(Channel<int> c){x=c.receive();}
 === main.fractal:4:4: error: receive_timeout is not a function here: write channel.receive(2.0)
 int main(){
 c=Channel();
@@ -544,13 +467,6 @@ int main(){
 x=JSON.parse("{}");
 return 0;
 }
-=== main.fractal:2:14: error: to_json is not a function here: write x.json()
-int main(){
-s=Enemy(hp:1).to_json();
-return 0;
-}
---- Enemy.fractal
-struct Enemy{int hp;}
 === write the type in front: Enemy.from_json(text)
 int main(){
 text="{}";
@@ -634,12 +550,6 @@ int main(){
 process.run("git",["status"]);
 return 0;
 }
-=== write 0 in front of ..
-int main(){
-xs=[1,2,3];
-ys=xs[..2];
-return 0;
-}
 === x has no value on every way that leads here: set it in every branch
 int main(){
 if(io.arguments().length()==0){
@@ -655,11 +565,6 @@ return 0;
 === an int goes where a float is needed
 int main(){
 return 3.to_float();
-}
-=== write Request(method:"POST",url:url,type:"application/json",body:x.json()).send()
-int main(){
-r=http.post("http://localhost","a");
-return 0;
 }
 === write Request(method:"DELETE",url:url).send()
 int main(){
@@ -735,7 +640,7 @@ return deeper(1);
 int deeper(int n){
 return deeper(n+1)+1;
 }
-=== rename is not a function here: write file.move(path,to)
+=== this Result is ignored: match on it, or write try
 int main(){ file.rename("a","b"); return 0; }
 === write file.exists(path)&&!file.is_file(path)
 int main(){ if(file.is_dir("a")){} return 0; }
@@ -781,22 +686,10 @@ int main(){ HOME.x=5; return 0; }
 Point HOME=Point(x:1);
 --- Point.fractal
 struct Point{int x;}
-=== append is not a function here: write xs.push(x)
-int main(){ xs=[1];xs.append(2); return 0; }
-=== repeat is not a function here: write [s for i in 0..n].join
-int main(){ s="a".repeat(3); return 0; }
 === items is not a function here: write for(k in m)
 int main(){ m=Map();m.put(1,1);for(e in m.items()){} return 0; }
-=== join puts texts together
-int main(){ s=[1,2].join(","); return 0; }
 === duration needs a Duration: write time.seconds(5)
 int main(){ time.sleep(1); return 0; }
-=== max is not a function here: write math.maximum
-int main(){ n=max(1,2); return 0; }
-=== sum is a function: write .sum()
-int main(){ xs=[1];n=xs.sum; return 0; }
-=== println is not a function here: write io.print(s)
-int main(){ io.println("a"); return 0; }
 === xs has no value on every way that leads here: set it in every branch
 int main(){ if(1==1){xs=[1];} n=xs.length(); return 0; }
 === command has no value on every way that leads here: set it in every branch
@@ -901,8 +794,6 @@ return 0;
 int main(){ io.print($"{1,}"); return 0; }
 === expected int but this is string
 int main(){ io.print($"{1,"a"}"); return 0; }
-=== write s.trim_end()
-int main(){ io.print("a ".rstrip()); return 0; }
 === write Command.Help
 enum Command{Help,Add(string text)}
 int main(){ c=Help; return 0; }

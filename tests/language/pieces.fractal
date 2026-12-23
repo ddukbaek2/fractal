@@ -1,0 +1,22 @@
+string pieces(string text){
+longest="";
+kept=[];
+first=null;
+for(word in text.split(" ")){
+if(word==""){
+continue;
+}
+if(word.length()>longest.length()){
+longest=word;
+}
+if(first==null){
+first=word;
+}
+if(word=="stop"){
+break;
+}
+kept.push(word);
+}
+sizes=[w.length()for w in text.split(" ")if w!=""];
+return $"{longest} {first} {kept} {sizes}";
+}

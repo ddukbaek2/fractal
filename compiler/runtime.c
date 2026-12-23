@@ -1223,7 +1223,7 @@ static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more ele
 static void rt_close(rt_list *l, u64 elem, i64 i) { i64 n = (i64)l->n; rt_copy(l->p + (u64)i * elem, l->p + (u64)(i + 1) * elem, (n - i - 1) * (i64)elem); l->n = (char *)(n - 1); }
 static void rt_arrange(rt_list *l, u64 elem, const rt_list *order, const char *w) { /* element order[i] goes to i */
   i64 n = (i64)l->n;
-  if ((i64)order->n != n) rt_stop(w, "the list changed while it was being sorted");
+  if ((i64)order->n != n) rt_stop(w, "sort_by takes one key for each element");
   char *t = rt_raw((u64)n * elem);
   for (i64 i = 0; i < n; i++) { i64 j = ((const i64 *)order->p)[i]; if ((u64)j >= (u64)n) rt_stop(w, "index out of range"); rt_copy(t + (u64)i * elem, l->p + (u64)j * elem, (i64)elem); }
   rt_copy(l->p, t, n * (i64)elem);

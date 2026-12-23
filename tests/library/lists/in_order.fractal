@@ -1,4 +1,4 @@
-bool in_order(Pair[] all,Comparison(Pair,Pair) compare){
+bool in_order(Pair[]all,Comparison(Pair,Pair)compare){
 for(i in 1..all.length()){
 order=compare(all[i-1],all[i]);
 if(order==Comparison.Greater||order==Comparison.Equal&&all[i-1].place>all[i].place){
@@ -7,25 +7,31 @@ return false;
 }
 return true;
 }
-test{good=true;
-for(count in [0,1,2,15,16,17,255,256,257,3000]){
+test{
+good=true;
+for(count in[0,1,2,15,16,17,255,256,257,3000]){
 all=lists.pairs(count);
-all.sort_by(Pair.number);
+all.sort_by([it.number()for it in all]);
 good=good&&all.length()==count&&in_order(all,Pair.by_number);
 all=lists.pairs(count);
-all.sort_by(Pair.fraction);
+all.sort_by([it.fraction()for it in all]);
 good=good&&all.length()==count&&in_order(all,Pair.by_fraction);
 all=lists.pairs(count);
-all.sort_by(Pair.text);
+all.sort_by([it.text()for it in all]);
 good=good&&all.length()==count&&in_order(all,Pair.by_text);
 }
-good;}
-test{odd=[1.5,0.0/0.0,-2.0,1.0/0.0,-1.0/0.0,0.0];
+good;
+}
+test{
+odd=[1.5,0.0/0.0,-2.0,1.0/0.0,-1.0/0.0,0.0];
 few=odd.clone();
 few.sort();
-many=[odd[i%6] for i in 0..600];
+many=[odd[i%6]for i in 0..600];
 many.sort();
-$"{few}"=="[-Infinity,-2,0,1.5,Infinity,NaN]"&&math.is_nan(many[599])&&math.is_nan(many[500])&&many[499]==1.0/0.0&&many[0]==-1.0/0.0&&many[250]==0.0;}
-test{texts=["b","ab","a","","a\0","aaaaaaaab","aaaaaaaaa","aaaaaaaa","é","z","aaaaaaaa\0"];
+$"{few}"=="[-Infinity,-2,0,1.5,Infinity,NaN]"&&math.is_nan(many[599])&&math.is_nan(many[500])&&many[499]==1.0/0.0&&many[0]==-1.0/0.0&&many[250]==0.0;
+}
+test{
+texts=["b","ab","a","","a\0","aaaaaaaab","aaaaaaaaa","aaaaaaaa","é","z","aaaaaaaa\0"];
 texts.sort();
-texts==["","a","a\0","aaaaaaaa","aaaaaaaa\0","aaaaaaaaa","aaaaaaaab","ab","b","z","é"];}
+texts==["","a","a\0","aaaaaaaa","aaaaaaaa\0","aaaaaaaaa","aaaaaaaab","ab","b","z","é"];
+}

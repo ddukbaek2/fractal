@@ -48,6 +48,7 @@ static Words words_of(char *s) { /* never fails. a comment becomes spaces: there
       if (s[k] == '\\' && s[k + 1] == 'u') while (s[k] && s[k] != '}' && s[k] != '\n') k++;
       else if (s[k] == '\\') k++;
       if (s[k]) for (k++; (s[k] & 0xC0) == 0x80; k++) {}
+      if (s[k] != '\'') { for (k = i + 1; s[k] && s[k] != '\n' && s[k] != '\''; k++) if (s[k] == '\\' && s[k + 1]) k++; } /* 'abc', as in other languages */
       if (s[k] == '\'') w.to = k + 1;
     }
     ADD(all.w, all.n, w);
@@ -75,8 +76,9 @@ static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside o
   Piece p = {.k = '?', .a = a, .b = end, .open = -1, .path = -1, .name = -1, .second = -1};
 #define UP_TO(I) ((I) < end ? (I) + 1 : end)
   int i = a + same_word(w, a, "public");
-  if (same_word(w, i, "struct") || same_word(w, i, "enum")) {
-    p.k = w->s[w->w[i].from];
+  while (sign(w, i, 'a') && sign(w, i + 1, 'a') && (same_word(w, i, "static") || same_word(w, i, "private") || same_word(w, i, "internal") || same_word(w, i, "abstract") || same_word(w, i, "sealed") || same_word(w, i, "partial") || same_word(w, i, "export"))) i++;
+  if (same_word(w, i, "struct") || same_word(w, i, "enum") || (same_word(w, i, "class") && sign(w, i + 1, 'a') && sign(w, i + 2, '{'))) {
+    p.k = same_word(w, i, "class") ? 's' : w->s[w->w[i].from];
     p.path = i + 1;
     p.name = path_end(w, i + 1);
     p.open = find_sign(w, i, end, '{');
@@ -521,7 +523,10 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
   f->text = splice(f->text, w.w[at].from, w.w[at + n - 1].to, slice(code->s, code->w[p->second].to, end_ < code->n ? code->w[end_].from : code->w[code->n - 1].to));
 }
 static char *tidy(char *text);
+static char *tidy(char *text);
 static void change(char *text) { /* what the AI wrote goes into the files */
+  char *better = tidy(text);
+  if (better) text = better;
   Words w = words_of(text);
   char *folder = 0, *path, *rest, *why;
   File **changed = 0, *last = 0; /* last: tests that follow belong to it */
@@ -594,7 +599,10 @@ static void put_n(Buf *b, const char *s, size_t n);
 typedef struct { int from, to; char *text; } Habit;
 static Habit *habits_;
 static int nhabits;
-static void cut_words(Words *w, int a, int b, char *text) { Habit k = {w->w[a].from, b < w->n ? w->w[b].from : w->w[b - 1].to, text}; ADD(habits_, nhabits, k); }
+static void cut_words(Words *w, int a, int b, char *text) {
+  size_t n = strlen(text);
+  if (n && b < w->n && name_sign(text[n - 1]) && strchr("a0", w->w[b].k)) text = fmt("%s ", text);
+  Habit k = {w->w[a].from, b < w->n ? w->w[b].from : w->w[b - 1].to, text}; ADD(habits_, nhabits, k); }
 static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, string[]. i: no type */
   int a = i;
   if (!sign(w, i, 'a')) return a;
@@ -649,7 +657,7 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
     for (b = path_end(w, a) + 1; b < end && (sign(w, b, '[') || sign(w, b, '.'));) {
       if (sign(w, b, '.')) { b = path_end(w, b + 1) + 1; continue; }
       int close_ = closing(w, b, end);
-      for (int k = b + 1; k < close_; k++) plain_ &= !strchr("(\"", w->w[k].k) || (sign(w, k, '(') && sign(w, k + 1, ')') && same_word(w, k - 1, "length"));
+      for (int k = b + 1; k < close_; k++) plain_ &= (!sign(w, k, '(') && !(sign(w, k, '"') && w->s[w->w[k].from] == '$')) || (sign(w, k, '(') && sign(w, k + 1, ')') && same_word(w, k - 1, "length"));
       b = close_ + 1;
     }
     if (!plain_ || b >= end) continue;
@@ -669,10 +677,19 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
     }
   }
 }
+#include "habits.c"
+static void tidy_inside(Words *w, int from, int end) {
+  int was = nhabits;
+  if (from >= end) return;
+  if (pairs_of(w, from, end)) return;
+  shape(w, from, end);
+  if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
+}
 static void tidy_piece(Words *w, Piece *p) {
+  tidy_head(w, p);
   if (is_holder(p)) for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false); tidy_piece(w, &in); i = in.b > i ? in.b : i + 1; }
-  else if (p->k == 'f' && p->open >= 0) tidy_code(w, p->open + 1, p->b - 1);
-  else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_code(w, p->a + 2, p->b - 1);
+  else if (p->k == 'f' && p->open >= 0) tidy_inside(w, p->open + 1, p->b - 1);
+  else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_inside(w, p->a + 2, p->b - 1);
 }
 static int by_place(const void *a, const void *b) { return ((const Habit *)a)->from - ((const Habit *)b)->from; }
 static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces a text is written as everywhere, "a". 0: there was nothing to do */
@@ -712,12 +729,7 @@ static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces 
   put(&b, text + done);
   return b.p;
 }
-static char *tidy(char *text) { /* 0: there was nothing to do */
-  char *quotes = plain_quotes(text);
-  if (quotes) { text = tidy(quotes); return text ? text : quotes; }
-  Words w = words_of(fmt("%s", text));
-  nhabits = 0;
-  for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
+static char *with_habits(char *text) { /* 0: there was nothing to do */
   if (!nhabits) return 0;
   qsort(habits_, (size_t)nhabits, sizeof *habits_, by_place);
   Buf b = {0};
@@ -725,6 +737,63 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
   for (int i = 0; i < nhabits; i++) if (habits_[i].from >= at) { put_n(&b, text + at, (size_t)(habits_[i].from - at)); put(&b, habits_[i].text); at = habits_[i].to; }
   put(&b, text + at);
   return b.p;
+}
+static bool stands_alone_(Words *w, int from, int end) { /* a class that only holds static functions: they need none */
+  bool any = false;
+  for (int i = from; i < end;) {
+    Piece p = piece_at(w, i, end, false);
+    bool fixed = p.k == 's' || p.k == 'e';
+    for (int k = p.a; k < p.b && k < p.a + 4; k++) fixed |= same_word(w, k, "static") || same_word(w, k, "const");
+    if (!fixed || p.k == '?') return false;
+    any |= p.k == 'f' && p.open >= 0;
+    i = p.b > i ? p.b : i + 1;
+  }
+  return any;
+}
+static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
+  static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
+  Words w = words_of(fmt("%s", text));
+  char *names[16];
+  int n = 0;
+  nhabits = 0;
+  for (int i = 0; i < w.n;) {
+    int k = i;
+    if ((same_word(&w, i, "using") || same_word(&w, i, "import") || same_word(&w, i, "namespace")) && sign(&w, i + 1, 'a')) {
+      k = path_end(&w, i + 1) + 1;
+      if (sign(&w, k, '.') && sign(&w, k + 1, '*')) k += 2;
+      if (sign(&w, k, ';')) { cut_words(&w, i, k + 1, ""); i = k + 1; continue; }
+      if (sign(&w, k, '{') && closing(&w, k, w.n) < w.n) { int e = closing(&w, k, w.n); cut_words(&w, i, k + 1, ""); cut_words(&w, e, e + 1, ""); return with_habits(text); }
+      k = i;
+    }
+    while (in_words(&w, k, extra)) k++;
+    if (same_word(&w, k, "class") && sign(&w, k + 1, 'a') && sign(&w, k + 2, '{') && n < 16) {
+      int e = closing(&w, k + 2, w.n);
+      if (e < w.n && stands_alone_(&w, k + 3, e)) { names[n++] = word_at(&w, k + 1); cut_words(&w, i, k + 3, ""); cut_words(&w, e, e + 1, ""); i = e + 1; continue; }
+    }
+    Piece p = piece_at(&w, i, w.n, true);
+    i = p.b > i ? p.b : i + 1;
+  }
+  if (n) for (int i = 0; i + 2 < w.n; i++) if (sign(&w, i + 1, '.') && sign(&w, i, 'a') && !sign(&w, i - 1, '.')) for (int k = 0; k < n; k++) if (same_word(&w, i, names[k])) cut_words(&w, i, i + 2, ""); /* Program.twice(2) */
+  if (n) for (int i = 0; i < w.n; i++) if (sign(&w, i, '"') && w.s[w.w[i].from] == '$') for (int c = w.w[i].from + 2, in = 0; c < w.w[i].to; c++) { /* and in $"{Program.twice(2)}" */
+    in += w.s[c] == '{' ? 1 : w.s[c] == '}' ? -1 : 0;
+    for (int k = 0; k < n && in > 0; k++) { int m = (int)strlen(names[k]); if (!strncmp(w.s + c, names[k], (size_t)m) && w.s[c + m] == '.' && !name_sign(w.s[c - 1]) && w.s[c - 1] != '.') { Habit h = {c, c + m + 1, ""}; ADD(habits_, nhabits, h); } }
+  }
+  return with_habits(text);
+}
+static char *tidy_once(char *text);
+static char *tidy(char *text) { /* 0: there was nothing to do */
+  char *better = 0;
+  for (int i = 0; i < 40; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; } /* one habit can stand in another */
+  return better;
+}
+static char *tidy_once(char *text) {
+  char *quotes = unwrapped(text);
+  if (quotes || (quotes = plain_quotes(text))) return quotes;
+  if ((quotes = joined_text(text))) return quotes;
+  Words w = words_of(fmt("%s", text));
+  nhabits = 0;
+  for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
+  return with_habits(text);
 }
 static bool same_file(const char *a, const char *b) { for (; *a && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {} return !*a && !*b; } /* for Windows and Mac */
 static void take_apart(const char *root) { /* a file with several definitions, as in other languages: each gets its own. whatever is unclear stays as it is, and the parser says so */
@@ -771,7 +840,6 @@ static void take_apart(const char *root) { /* a file with several definitions, a
 typedef struct { File *f; char *to; } Move;
 static Move *moves_;
 static int nmoves;
-typedef struct { File *f; int from, to; char *text; } Spot;
 static Spot *spots; /* every word that gets a new name */
 static int nspots;
 static int by_spot(const void *a, const void *b) { const Spot *x = a, *y = b; return x->f != y->f ? strcmp(x->f->path, y->f->path) : y->from - x->from; }

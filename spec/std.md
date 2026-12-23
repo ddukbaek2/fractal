@@ -1,4 +1,4 @@
-# Fractal std 0.0.39
+# Fractal std 0.0.40
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -11,7 +11,7 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 ## T[]
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
-sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     string[]: string join(between)
+sort() (in place, stable)   sort_by(K[] keys): cards.sort_by([card.price for card in cards])     string[]: string join(between)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
    u8[] gzip() zlib()   Result<u8[],string> from_gzip() from_zlib()   int crc32()

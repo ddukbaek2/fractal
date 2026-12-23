@@ -1,6 +1,6 @@
 string[]sorted_keys(Map<string,int>m){
 keys=m.keys();
-keys.sort_by(string.length);
+keys.sort_by([it.length()for it in keys]);
 return keys;
 }
 test sorted_keys(filled(["ccc","a","bb"]))==["a","bb","ccc"];

@@ -1,4 +1,10 @@
 // a program as people write it in other languages
+using System;
+using System.Collections.Generic;
+static class Tools {
+  const int LIMIT = 10;
+  public static int Thrice(int x) { return x * 3; }
+}
 struct Point {
   int x;
   int LIMIT = 5;
@@ -29,7 +35,7 @@ int main() {
   var ages = Map<string, int>();
   ages.put("k", 7);
   int it = 9;
-  io.print($"{sum} {half} {p.x} {same} {xs} {n} {s} {words} {names} {seen} {twice(2)} {ages.get(\"k\")} {ages.get(\"z\") == null} {it}");
+  io.print($"{sum} {half} {p.x} {same} {xs} {n} {s} {words} {names} {seen} {twice(2)} {ages.get(\"k\")} {ages.get(\"z\") == null} {it} {Tools.Thrice(2)} {LIMIT}");
   return 0;
 }
 test { int a = 1; a += 2; a == 3; }

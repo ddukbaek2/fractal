@@ -1,6 +1,6 @@
 Interval[]joined(Interval[]all){
 sorted=[x for x in all];
-sorted.sort_by(Interval.first);
+sorted.sort_by([it.first()for it in sorted]);
 out=[];
 for(x in sorted){
 if(out.length()>0&&x.from_day<=out[out.length()-1].to_day){

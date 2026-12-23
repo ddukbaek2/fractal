@@ -1068,7 +1068,7 @@ v=Vec(x:3.0,y:4.0);
 w=v.plus(Vec(x:1.0,y:0.5));
 io.print($"{v} {w} {v.size()} {v==w} {v==Vec(x:3.0,y:4.0)} {v!=null}");
 edges=[Edge(to:i,cost:(i*7)%5,kind:i) for i in 0..6];
-edges.sort_by(Edge.price);
+edges.sort_by([edge.price() for edge in edges]);
 io.print($"{edges}");
 last=edges.pop();
 io.print($"{last} {last.cost} {edges.length()}");
@@ -1577,3 +1577,85 @@ return 0;
 [     é] [é     ] [  é] [  1.50] [2   ] [  é]
 [abcdefgh] [abcdefgh] [ abcdefgh] [  1.50] [8   ] [abcdefgh]
 [a b  ] [  a b] []
+=== written-as-in-c-sharp
+--- Card.fractal
+public class Card{public string Name;public int Cost;private bool? used;public int Twice(){return Cost*2;}}
+--- main.fractal
+public static void Main(string[] args){
+string s="a,b,cc";var parts=s.Split(',');
+foreach(var x in parts){Console.WriteLine(x.ToUpper()+":"+x.Length);}
+var cards=new List<Card>{new Card(Name:"b",Cost:2),new Card(Name:"a",Cost:3)};
+cards.Sort((x,y)=>x.Name.CompareTo(y.Name));
+Console.WriteLine(cards[0].Name+cards[0].Twice());
+cards.Sort((x,y)=>y.Cost-x.Cost);
+Console.WriteLine(string.Join("/",cards.Select(c=>c.Name)));
+int big=cards.Where(c=>c.Cost>2).Count();int sum=cards.Sum(c=>c.Cost);
+Console.WriteLine($"{big} {sum} {cards.Any(c=>c.Cost==2)} {cards.All(c=>c.Cost==2)} {1.5:F2}");
+var m=new Dictionary<string,int>();m["k"]=1;m["k"]+=4;
+foreach(var e in m){Console.WriteLine(e.Key+"="+e.Value);}
+int i=10;while(i>0) i-=3;do{i++;}while(i<5);
+for(int j=5;j>=0;j--){if(j==2) continue;i+=j;}
+switch(i%3){case 0:case 1:Console.WriteLine("low");break;default:Console.WriteLine("high "+i.ToString());break;}
+string? t=null;t??="empty";string u=i>100?"big":i>10?"mid":"small";
+if(t!=null&&!parts.Contains("zz")) Console.WriteLine($"{t} {u} {Math.Max(3,4)} {Math.Abs(-2)}");
+int[] a=new int[3];a[1]++;Console.WriteLine($"{a}");
+}
+--- ../expected
+A:1
+B:1
+CC:2
+a6
+a/b
+1 5 true false 1.50
+k=5
+low
+empty mid 4 2
+[0,1,0]
+=== written-as-in-python
+--- main.fractal
+int main(){
+xs=[3,1,2];ys=[0]*2;
+print(f"{len(xs)} {sum(xs)} {max(xs)} {xs[-1]} {ys}");
+for(i,x in enumerate(xs)){print(str(i)+" "+str(x*1.5)+"-"*3);}
+m=Map();m.put("a",1);
+for(k,v in m.items()){print(f"{k:>3}|{v:03d}|{v*2.0:.1f}");}
+if(not xs.is_empty() and xs[0]==3 or False){print("yes");}
+elif(True){print("no");}
+xs.sort(key=lambda x:-x);print(",".join([str(x) for x in xs]));
+print(sum(x*x for x in xs));
+s='it is';if('is' in s){print(s.upper().replace('I','i'));}
+n=None;print(n is None);
+return 0;
+}
+--- ../expected
+3 6 3 2 [0,0]
+0 4.5---
+1 1.5---
+2 3---
+  a|001|2.0
+yes
+3,2,1
+14
+iT iS
+true
+=== written-as-in-javascript
+--- main.fractal
+int main(){
+const xs=[1,2,3,4];let total=0;
+for(const x of xs){total+=x;}
+xs.forEach(x=>{total+=x;});
+const twice=xs.filter(x=>x%2===0).map(x=>x*2);
+console.log(`${total} ${twice.length} ${twice[0]}`);
+console.log(xs.map(x=>x+1).join(","));
+if(xs.includes(3)&&total!==0){console.log('found '+total);}
+const text="  Ab ";console.log(text.trim().toLowerCase()+"|"+text.trim().startsWith("A"));
+for(let i=0;i<xs.length;i++){if(i==1){continue;}total-=xs[i];}
+console.log(total.toString()+"!".repeat(3));
+return 0;
+}
+--- ../expected
+20 2 4
+2,3,4,5
+found 20
+ab|true
+12!!!

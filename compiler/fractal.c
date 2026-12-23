@@ -471,7 +471,7 @@ static void habit(File *f, int at, const char *w) {
     {"extends", "write struct Boss from Enemy{...}"}, {"implements", "write struct Boss from Enemy{...}"},
     {"import", "there are no imports: everything is found by its name"}, {"using", "there are no imports: everything is found by its name"}, {"include", "there are no imports: everything is found by its name"},
     {"def", "write the type of the result first: int name(int x){...}. no result: void"}, {"fn", "write the type of the result first: int name(int x){...}. no result: void"}, {"func", "write the type of the result first: int name(int x){...}. no result: void"}, {"fun", "write the type of the result first: int name(int x){...}. no result: void"},
-    {"lambda", "no lambdas: write a function and give its name"},
+    {"lambda", "no lambdas: write [x.price for x in cards if x.price>5], cards.sort_by([x.price for x in cards]), or a function and give its name"},
     {"is", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"instanceof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"typeof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"},
     {"as", "no casts: mixed numbers compute together. from float to int: math.floor(x) math.round(x)"}, {"int", "no casts: math.floor(x) math.round(x) text.parse_int()"}, {"float", "no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()"}, {"string", "write $\"{x}\""}, {"str", "write $\"{x}\""}, {"bool", "no casts: write x!=0"},
     {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object has its own file"},
@@ -495,14 +495,14 @@ static void habits(Lex *L) { /* something else was expected here: is it a habit 
   if (symbol(t, "=") && (eq(first_->s ? first_->s : "", "if") || eq(first_->s ? first_->s : "", "while"))) fail(L->f, t->at, "write == to compare");
   for (int i = 0; i < 3; i++) if (look_at[i]->k == K_ID && !(look_at[i] < t && (symbol(look_at[i] + 1, "=") || symbol(look_at[i] + 1, ".")))) habit(L->f, look_at[i]->at, look_at[i]->s);
   if (t->k == K_ID && symbol(p, ")") && (eq(first_->s, "if") || eq(first_->s, "while") || eq(first_->s, "for"))) fail(L->f, t->at, "a block always has { }: %s(...){...}", first_->s);
-  if (first_ < t && first_->k == K_ID && eq(first_->s, "for")) fail(L->f, t->at, "write for(i in 0..n){ or for(x in list){");
+  if (first_ < t && first_->k == K_ID && eq(first_->s, "for")) fail(L->f, t->at, "write for(i in 0..n){ or for(x in list){ or for(k in map){v=map.get(k);");
   if (symbol(p, ")") && pp->k == K_ID && L->p > 2 && symbol(t - 3, "(")) habit(L->f, pp->at, pp->s);
   if (symbol(t, "{") && symbol(p, "=")) fail(L->f, t->at, "write m=Map(); m.put(key,value);");
   if (symbol(t, "<") && symbol(p, "<")) fail(L->f, p->at, "write bits.shift_left(x,n)");
   if (symbol(t, ">") && symbol(p, ">")) fail(L->f, p->at, "write bits.shift_right(x,n)");
   if (symbol(t, "*") && symbol(p, "*")) fail(L->f, p->at, "write math.power(x,n)");
   if (symbol(t, "=") && symbol(p, "==")) fail(L->f, p->at, "write ==");
-  if (symbol(t, ">") && (symbol(p, "=") || symbol(p, "-"))) fail(L->f, p->at, "no lambdas: write a function and give its name");
+  if (symbol(t, ">") && (symbol(p, "=") || symbol(p, "-"))) fail(L->f, p->at, "no lambdas: write [x.price for x in cards if x.price>5], cards.sort_by([x.price for x in cards]), or a function and give its name");
   if (symbol(t, ":") && first_ < t) for (Tok *x = p; x > first_ && x->k != K_END; x--) if (symbol(x, "[")) fail(L->f, t->at, "write xs[a..b]");
   if (symbol(p, "*") && symbol(pp, "/")) fail(L->f, pp->at, "no comments in Fractal");
 }
@@ -833,7 +833,7 @@ static Node *statement(Lex *L) {
   if (got(L, "for")) {
     n = node(L, N_FOR, t->at);
     want(L, "(");
-    if (L->t[L->p + 1].k == K_ID && !eq(L->t[L->p + 1].s, "in")) fail(L->f, cur(L)->at, "write for(i in 0..n){ or for(x in list){");
+    if (L->t[L->p + 1].k == K_ID && !eq(L->t[L->p + 1].s, "in")) fail(L->f, cur(L)->at, "write for(i in 0..n){ or for(x in list){ or for(k in map){v=map.get(k);");
     n->s = got(L, "_") ? "_" : ident(L, "a name");
     want(L, "in");
     n->a = range_or_expr(L);
@@ -1060,6 +1060,21 @@ static void read_library(void) {
   }
 }
 
+typedef struct { File *f; int from, to; char *text; } Spot;
+static Spot *mends; /* what can only mean one thing, and how it is written: habits.c */
+static int nmends;
+static void mend_call(Node *n, bool value, const char *hint);
+static void mend_name(int at, const char *old, const char *new_);
+static void mend_field(int at, const char *name, const char *new_);
+static void mend_key(int at);
+static void mend_plus(int at);
+static void mend_text(Node *n);
+static void mend_sorted(Node *n);
+static void mend_last(int at);
+static void mend_char(int at);
+static void mend_text_char(int at);
+static char *small_name(const char *s);
+static void mend_join(Node *n);
 #include "check.c"
 #include "lifetime.c"
 #include "write.c"
@@ -1220,6 +1235,26 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #include "server.c"
 
 static int failed(void) { fputs(errors.p, stderr); return 1; }
+static int once_more(char **argv) { /* the texts were put right: from the beginning */
+  char *n = getenv("FRACTAL_AGAIN"), *next = fmt("%d", (n ? atoi(n) : 0) + 1);
+#if defined(_WIN32)
+  _putenv(fmt("FRACTAL_AGAIN=%s", next));
+  STARTUPINFOW start = {.cb = sizeof start};
+  PROCESS_INFORMATION made;
+  DWORD code = 2;
+  (void)argv;
+  if (!CreateProcessW(0, GetCommandLineW(), 0, 0, TRUE, 0, 0, 0, &start, &made)) return failed();
+  WaitForSingleObject(made.hProcess, INFINITE);
+  GetExitCodeProcess(made.hProcess, &code);
+  return (int)code;
+#else
+  char self[4096] = {0};
+  setenv("FRACTAL_AGAIN", next, 1);
+  own_path(self, sizeof self);
+  execv(self, argv);
+  return failed();
+#endif
+}
 int main(int argc, char **argv) {
   const char *what = argc > 1 ? argv[1] : "", *root = 0, *target = HOST "-" CPU;
   if (eq(what, "language")) return show_language(argc - 2, argv + 2);
@@ -1270,7 +1305,7 @@ int main(int argc, char **argv) {
     if (problems.p) { fputs(problems.p, stderr); return 1; }
   }
   char *text = 0;
-  if (asked && !eq(what, "run") && !eq(what, "build")) {
+  if (asked && !eq(what, "run") && !eq(what, "build") && !getenv("FRACTAL_AGAIN")) {
 #if defined(_WIN32)
     _setmode(0, _O_BINARY);
     _setmode(1, _O_BINARY);
@@ -1303,9 +1338,18 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
-  if (!settle_types()) return failed();
+  char *again_ = getenv("FRACTAL_AGAIN");
+  bool may_mend = !again_ || atoi(again_) < 30;
+  if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);
-  if (nerrors) return failed();
+  if (nerrors) return may_mend && mended(root) ? once_more(argv) : failed();
+  if (again_) {
+#if defined(_WIN32)
+    _putenv("FRACTAL_AGAIN=");
+#else
+    unsetenv("FRACTAL_AGAIN");
+#endif
+  }
   if (!program.entry && !test) { fprintf(stderr, "fractal: no main.fractal in %s\n", root); return 1; }
   if (eq(what, "check")) return 0;
 

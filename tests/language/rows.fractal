@@ -1,0 +1,24 @@
+string rows(string text){
+last="";
+best=Map();
+out=[];
+for(line in text.lines()){
+text="gone";
+last=line;
+for(part in line.split(", ")){
+at=part.find("=");
+if(at==null){
+out.push(part);
+continue;
+}
+best.put(part[0..at],part[at+1..]);
+}
+}
+signs=0;
+for(c in last.chars()){
+if(c=='='){
+signs=signs+1;
+}
+}
+return $"{out} {best} {last} {signs} {text}";
+}
