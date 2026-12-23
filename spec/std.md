@@ -15,11 +15,18 @@ sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     
 pop, remove and a new value in its place do not end an element: destroy does (M2)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
+   u8[] gzip() zlib()   Result<u8[],string> from_gzip() from_zlib()   int crc32()
+   zip archives are a Map of path and content: u8[] files.zip()   Result<Map<string,u8[]>,string> from_zip()
 
 ## string
 int length() (bytes)   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
 trim()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
+
+## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
+date=Pattern(text:"(?<year>\\d{4})-(\\d\\d)");   wrong ones are build errors. any other text: Result<Pattern,string> pattern.parse(text)
+Pattern: bool is_in(text)   Match find(text) or null   Match[] find_all(text)   string[] split(text)   string replace(text,"$2 ${year} $$")
+Match: int start end (bytes)   string[] groups (0: all of it. null: took no part)   string named("year")
 
 ## char
 bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)
@@ -66,7 +73,7 @@ Platform platform()   enum Platform{Windows,Linux,Mac}
 Result<Response,IoError> get(url)   for the rest build a Request: Request(method:"POST",url:url,type:"application/json",body:order.json()).send()
 Request: string method url type body   u8[] bytes (instead of body)   Map<string,string> headers   Duration timeout (5 minutes when left out)
 Response: int status   string type   Map<string,string> headers (names in lower case. several set-cookie: one per line)   string body ("" when it is not text)   u8[] bytes (always there)
-a status like 404 is Ok too: look at status. redirects are followed
+a status like 404 is Ok too: look at status. redirects are followed. gzip is done for you, in answer too
 Result<Incoming,IoError> start()   of a Request, instead of send(): the answer is read while it comes
 Incoming: int status   string type   headers as above   Result<string,IoError> read_line() (IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end
 Result<Server,IoError> listen(port) (for this computer) listen_public(port) (for others too)
