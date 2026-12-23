@@ -1466,7 +1466,7 @@ static Type *check_(Node *n) {
       Node *p = n->kids[i];
       if (p->k != N_EXPR) continue;
       Type *t = real(check(p->a));
-      if (!null_or_flat(t)) t = real(used(&p->a));
+      if (t->k != T_MAYBE) t = real(used(&p->a)); /* what is null has a text too: null */
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
@@ -1735,7 +1735,7 @@ static void check_set(Node *n) {
   char *name = n->a->s;
   spill_way(name, true);
   if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
-  if (eq(name, "it") || eq(name, "this")) fail(F, n->a->at, "%s is a word of the language", name);
+  if (eq(name, "this")) fail(F, n->a->at, "%s is a word of the language", name);
   Var *v = find_var(name);
   Type *r = real(t);
   if (v && !v->mixed) {

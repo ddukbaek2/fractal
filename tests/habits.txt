@@ -26,7 +26,10 @@ int main() {
   xs[1] *= 3;
   xs[xs.length() - 1]++;
   n %= 3;
-  io.print($"{sum} {half} {p.x} {same} {xs} {n} {s} {words} {names} {seen} {twice(2)}");
+  var ages = Map<string, int>();
+  ages.put("k", 7);
+  int it = 9;
+  io.print($"{sum} {half} {p.x} {same} {xs} {n} {s} {words} {names} {seen} {twice(2)} {ages.get(\"k\")} {ages.get(\"z\") == null} {it}");
   return 0;
 }
 test { int a = 1; a += 2; a == 3; }

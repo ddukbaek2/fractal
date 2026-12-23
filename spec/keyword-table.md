@@ -161,4 +161,4 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 
 ## Keywords
 void struct enum public from if else match for in while break return try as test where it this base raw spawn true false null
-from where as test raw base may be names of variables too   [c] use
+from where as test raw base it may be names of variables too   [c] use

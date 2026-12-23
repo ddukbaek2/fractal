@@ -49,7 +49,7 @@ mkdir "$dir/habits"
 cp tests/habits.txt "$dir/habits/main.fractal"
 for round in 1 2; do
   out=$("$fractal" run "$dir/habits" 2> /dev/null | tr -d '\r')
-  [ "$out" = '3 0.5 1 true [1,6,4] 2 <axx>!<bx>! ["axx","bx"] ["x"] {"a":[1]} 4' ] || { bad=1; echo "FAILED habits: $out"; }
+  [ "$out" = '3 0.5 1 true [1,6,4] 2 <axx>!<bx>! ["axx","bx"] ["x"] {"a":[1]} 4 7 true 9' ] || { bad=1; echo "FAILED habits: $out"; }
 done
 [ "$(cd "$dir/habits" && echo *.fractal)" = "Point.fractal main.fractal twice.fractal" ] && grep -q '^names=\[\];$' "$dir/habits/main.fractal" && echo "habits are put right" || { bad=1; echo "FAILED habits: the files"; }
 rm -rf "$dir"

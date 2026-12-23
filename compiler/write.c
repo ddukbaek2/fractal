@@ -635,7 +635,13 @@ static char *gen_text(Node *n, Slot *onto) { /* onto: s=$"{s}..." makes the text
     if (p->k == N_TEXT) { char *t = literal(p->s, p->v); line("sb_put(%s, %lld);", fmt("(%s).p", t), (long long)p->v); continue; }
     char *from = s;
     if (wide[i]) { from = next_temp(); line("char *%s = rt_top;", from); }
-    put_text(v[i], p->a->t, p->fmt);
+    Type *t = real(p->a->t);
+    if (t->k == T_MAYBE && !null_or_flat(t)) {
+      line("if (%s) sb_put(\"null\", 4); else {", is_null(v[i], t));
+      put_text(boxed(t) ? fmt("%s.v", v[i]) : v[i], core(t), p->fmt);
+      line("}");
+    }
+    else put_text(v[i], p->a->t, p->fmt);
     if (wide[i]) line("sb_align(%s, %s);", from, wide[i]);
   }
   if (!onto) return temp(&t_text, fmt("sb_end(%s)", s));

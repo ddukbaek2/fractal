@@ -1,0 +1,11 @@
+string absent(){
+ages=Map();
+ages.put("k",7);
+survey=Survey(answers:[1,null]);
+letters=['a'];
+text="";
+for(i in 0..2){text=$"{text}{ages.get("z")},";}
+number="x".parse_float();
+return $"{ages.get("k")} {ages.get("z")} {ages.get("z"),6}|{text} {number:F2} {"2".parse_float():F2} {survey.counted} {letters.pop()} {letters.pop()} {[1].find(3)} {"x".find("y"),-5}|";
+}
+test absent()=="7 null   null|null,null, null 2.00 null a null null null |";

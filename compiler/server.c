@@ -620,6 +620,11 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
       if (made && sign(w, t, '(') && sign(w, t + 1, ')')) cut_words(w, i, t + 2, made);
       else if (!made && t == path_end(w, i + 1) + 1 && sign(w, t, '(') && isupper((unsigned char)w->s[w->w[t - 1].from])) cut_words(w, i, i + 1, "");
     }
+    if (sign(w, i, 'a') && sign(w, i + 1, '<') && i > from && !same_word(w, i - 1, "new") && !strchr(".<,", w->w[i - 1].k)) { /* m=Map<string,int>() */
+      int t = type_end(w, i, end);
+      char *made = same_word(w, i, "List") ? "[]" : same_word(w, i, "Map") || same_word(w, i, "Dictionary") || same_word(w, i, "HashMap") ? "Map()" : same_word(w, i, "Set") || same_word(w, i, "HashSet") ? "Set()" : 0;
+      if (made && t > i + 1 && sign(w, t, '(') && sign(w, t + 1, ')')) cut_words(w, i, t + 2, made);
+    }
     if (same_word(w, i, "for") && sign(w, i + 1, '(')) { /* for(int x in xs) */
       int t = type_end(w, i + 2, end);
       if (t > i + 2 && sign(w, t, 'a') && same_word(w, t + 1, "in")) cut_words(w, i + 2, t, "");
@@ -670,7 +675,46 @@ static void tidy_piece(Words *w, Piece *p) {
   else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_code(w, p->a + 2, p->b - 1);
 }
 static int by_place(const void *a, const void *b) { return ((const Habit *)a)->from - ((const Habit *)b)->from; }
+static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces a text is written as everywhere, "a". 0: there was nothing to do */
+  Buf b = {0};
+  int done = 0;
+  for (int i = 0; text[i];) {
+    if (text[i] == '/' && text[i + 1] == '/') { while (text[i] && text[i] != '\n') i++; continue; }
+    if (text[i] == '/' && text[i + 1] == '*') { char *e = strstr(text + i + 2, "*/"); if (!e) break; i = (int)(e - text) + 2; continue; }
+    if (text[i] == '\'') { for (i++; text[i] && text[i] != '\'' && text[i] != '\n'; i++) if (text[i] == '\\' && text[i + 1]) i++; if (text[i]) i++; continue; }
+    if (text[i] != '"') { i++; continue; }
+    bool open = i && text[i - 1] == '$';
+    int deep = 0;
+    for (i++; text[i] && text[i] != '\n';) {
+      if (!deep) {
+        if (text[i] == '\\' && text[i + 1]) { i += 2; continue; }
+        if (text[i] == '"') { i++; break; }
+        if (open && text[i] == '{') { if (text[i + 1] == '{') { i += 2; continue; } deep = 1; }
+        i++;
+        continue;
+      }
+      if (text[i] == '\\' && text[i + 1] == '"') {
+        int e = i + 2;
+        while (text[e] && text[e] != '\n' && text[e] != '"' && text[e] != '\\') e++;
+        if (text[e] != '\\' || text[e + 1] != '"') return 0; /* unclear */
+        put_n(&b, text + done, (size_t)(i - done));
+        put_n(&b, text + i + 1, (size_t)(e - i - 1));
+        put(&b, "\"");
+        done = i = e + 2;
+        continue;
+      }
+      if (text[i] == '"') { for (i++; text[i] && text[i] != '"' && text[i] != '\n'; i++) if (text[i] == '\\' && text[i + 1]) i++; if (text[i] == '"') i++; continue; }
+      deep += text[i] == '{' ? 1 : text[i] == '}' ? -1 : 0;
+      i++;
+    }
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
 static char *tidy(char *text) { /* 0: there was nothing to do */
+  char *quotes = plain_quotes(text);
+  if (quotes) { text = tidy(quotes); return text ? text : quotes; }
   Words w = words_of(fmt("%s", text));
   nhabits = 0;
   for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
@@ -695,7 +739,7 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     char *text = fmt("%s", f->text), **names = 0;
     Words w = words_of(text);
     int n = 0;
-    bool clear = true, stays = false;
+    bool clear = true, stays = false, near_ = false; /* near_: calc.fractal holds a Calc. on Windows and Mac that is the same file */
     Buf again_ = {0}; /* those that had a file: what was written last counts */
     for (int j = 0; j < w.n && clear;) {
       Piece p = piece_at(&w, j, w.n, true);
@@ -703,18 +747,20 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       if (p.k == 't' && n) continue;
       if (!strchr("sefc", p.k) || p.name != p.path || p.name < 0) { clear = false; break; }
       char *name = word_at(&w, p.name);
-      for (int k = 0; k < n; k++) clear &= !same_file(names[k], name);
+      for (int k = 0; k < n; k++) if (clear && same_file(names[k], name)) { report(f, w.w[p.name].from, fmt(eq(names[k], name) ? "%s is defined twice: there is no overloading, give the second one another name" : "%s and %s would be the same file on Windows and Mac: give one of them another name", names[k], name)); clear = false; }
       for (int k = 0; k < nfiles; k++) if (k != i && eq(files[k]->dir, f->dir) && same_file(files[k]->base, name)) { clear &= eq(files[k]->base, name); put(&again_, fmt(" %s", name)); }
       if (eq(name, f->base)) stays = true;
-      else clear &= !same_file(name, f->base);
+      else near_ |= same_file(name, f->base);
       ADD(names, n, name);
     }
     if (!clear || n < 2) continue;
     char *back = getcwd(0, 0);
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
+    if (near_) remove(f->path);
     change(fmt("%s%s%s", f->dir, *f->dir ? "/\n" : "", f->text));
-    if (!stays && !problems.p) remove(f->path);
+    if (near_ && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
+    else if (!stays && !near_ && !problems.p) remove(f->path);
     if (chdir(back)) {}
     free(back);
     fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");

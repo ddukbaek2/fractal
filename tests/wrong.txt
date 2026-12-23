@@ -244,11 +244,6 @@ int main(){
 m=Map(); m.put("a","x");
 u8 x=5;
 return 0; }
-=== write m=Map(); what goes in says the types
-int main(){
-m=Map(); m.put("a","x");
-x=Map<string,int>();
-return 0; }
 === write !x
 int main(){
 m=Map(); m.put("a","x");
@@ -917,7 +912,15 @@ int main(){ c=Add; return 0; }
 === Command has no case Helpp: Help, Add
 enum Command{Help,Add(string text)}
 int main(){ c=Command.Help; match(c){Helpp{}_{}} return 0; }
-=== one file holds one definition
+=== f is defined twice: there is no overloading
 int main(){ return 0; }
 int f(){ return 1; }
 int f(int x){ return 1; }
+=== Calc and calc would be the same file
+struct Calc{int x;}
+int main(){ return 0; }
+int calc(int x){ return 1; }
+=== write io.print($"{x}");
+int main(){ x=5;
+print x;
+return 0; }

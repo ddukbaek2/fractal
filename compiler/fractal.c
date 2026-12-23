@@ -866,6 +866,7 @@ static Node *statement(Lex *L) {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
     if (t->k == K_ID && L->t[L->p + 1].k != K_SYM && !eq(t->s, "int") && !eq(t->s, "float") && !eq(t->s, "string") && !eq(t->s, "bool")) habit(L->f, t->at, t->s);
     if (t->k == K_ID && !word(t->s) && symbol(t + 1, "<") && t[2].k == K_ID && (symbol(t + 3, ",") || symbol(t + 3, ">")) && isupper((unsigned char)*t->s)) fail(L->f, t->at, "a variable is written without a type: x=...;");
+    if (t->k == K_ID && (eq(t->s, "print") || eq(t->s, "echo") || eq(t->s, "println")) && (L->t[L->p + 1].k == K_ID || L->t[L->p + 1].k == K_STR)) fail(L->f, t->at, "write io.print($\"{x}\");");
     if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
     Tok *o = cur(L);
@@ -1265,6 +1266,7 @@ int main(int argc, char **argv) {
   } else walk(root, "");
   if (!single) {
     take_apart(root);
+    if (nerrors) { fputs(errors.p, stderr); return 1; }
     if (problems.p) { fputs(problems.p, stderr); return 1; }
   }
   char *text = 0;

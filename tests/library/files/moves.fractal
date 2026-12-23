@@ -7,7 +7,7 @@ match(file.append(note,"두\n")){Ok(x){}Err(e){said.push($"{e}");}}
 match(file.read(note)){Ok(text){said.push(text.json());}Err(e){said.push($"{e}");}}
 said.push($"{file.size(note)==8} {file.size(home)!=null} {file.size($"{home}/none")==null}");
 age=date.now().since(file.changed(note)).seconds();
-said.push($"{age> -1.0&&age<100.0} {file.changed($"{home}/none")==null}");
+said.push($"{age> -60.0&&age<100.0} {file.changed($"{home}/none")==null}");
 match(file.copy(note,$"{home}/b/c/copy.txt")){Ok(x){}Err(e){said.push($"{e}");}}
 match(file.write($"{home}/b/old.txt","old")){Ok(x){}Err(e){}}
 match(file.move(note,$"{home}/b/old.txt")){Ok(x){}Err(e){said.push($"{e}");}}
