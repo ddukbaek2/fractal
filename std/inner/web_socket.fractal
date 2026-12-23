@@ -1,0 +1,9 @@
+WebSocket web_socket(Channel<u8> socket,bool masks,u8[] waiting,int limit){
+how=12;
+if(masks){
+how=20;
+}
+turn=Channel();
+turn.send(true);
+return WebSocket(socket:socket.clone(),stream:inner.stream(socket,how),turn:turn,frames:inner.Frames(waiting:waiting,used:0,masked:!masks,limit:limit),masks:masks,quiet:false);
+}

@@ -1,0 +1,4 @@
+struct Message{
+string body;
+u8[] bytes;
+}

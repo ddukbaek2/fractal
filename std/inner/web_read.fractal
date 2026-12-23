@@ -1,0 +1,26 @@
+void web_read(WebSocket socket){
+got=inner.receive(socket.socket,30000);
+wrong="the connection broke off";
+if(got==null){
+wrong=inner.error_text();
+}
+if(!inner.stream_send(socket.stream,"")){
+socket.over=IoError.End;
+return;
+}
+if(got!=null&&got.length()>0){
+socket.quiet=false;
+socket.frames.add(got);
+return;
+}
+if(wrong=="timed out"&&!socket.quiet){
+socket.quiet=true;
+inner.web_put(socket,9,[]);
+return;
+}
+if(wrong=="timed out"){
+wrong="the other side does not answer any more";
+}
+inner.shut(socket.socket);
+socket.over=IoError.Other(wrong);
+}

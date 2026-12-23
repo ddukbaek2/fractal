@@ -1,0 +1,31 @@
+inner.WebAddress web_address(string url){
+if(!url.lower().starts("ws://")||url.contains(" ")||url!=inner.one_line(url)){
+return null;
+}
+rest=url[5..].split("#")[0];
+end=inner.host_end(rest);
+name=rest[0..end];
+path=rest[end..];
+if(!path.starts("/")){
+path=$"/{path}";
+}
+host=name;
+port="80";
+after=0;
+if(name.starts("[")&&name.contains("]")){
+after=name.find("]")+1;
+host=name[1..after-1];
+}
+place=name[after..].find(":");
+if(place!=null){
+port=name[after+place+1..];
+if(after==0){
+host=name[0..place];
+}
+}
+number=inner.count_in(port);
+if(host==""||name.contains("@")||number==null||number<1||number>65535||after>0&&place!=0&&after<name.length()){
+return null;
+}
+return inner.WebAddress(name:name,host:host,port:number,path:path);
+}

@@ -1,0 +1,19 @@
+void mask(u8[] bytes,int from,u8[] key,int at){
+one=key[at];
+two=key[at+1];
+three=key[at+2];
+four=key[at+3];
+end=bytes.length();
+i=from;
+while(i+3<end){
+bytes[i]=bits.xor(bytes[i],one);
+bytes[i+1]=bits.xor(bytes[i+1],two);
+bytes[i+2]=bits.xor(bytes[i+2],three);
+bytes[i+3]=bits.xor(bytes[i+3],four);
+i=i+4;
+}
+while(i<end){
+bytes[i]=bits.xor(bytes[i],key[at+(i-from)%4]);
+i=i+1;
+}
+}

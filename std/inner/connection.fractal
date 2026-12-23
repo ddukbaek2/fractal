@@ -1,0 +1,11 @@
+Result<Connection,IoError> connection(string host,int port,int patience){
+wrong=IoError.Other($"no address for {host}");
+for(address in inner.addresses(host)){
+socket=inner.connect(address,port,patience);
+if(socket!=null){
+return Ok(Connection(socket:socket,rest:inner.Lines(bytes:[],used:0,looked:0)));
+}
+wrong=inner.io_error();
+}
+return Err(wrong);
+}

@@ -1,0 +1,28 @@
+u8[] web_frame(int kind,u8[] bytes,bool masks){
+size=bytes.length();
+made="".bytes();
+made.push(128+kind);
+mark=0;
+if(masks){
+mark=128;
+}
+if(size<126){
+made.push(mark+size);
+}else if(size<65536){
+made.push(mark+126);
+made.push(size/256);
+made.push(size%256);
+}else{
+made.push(mark+127);
+for(i in 0..8){
+made.push(bits.and(bits.shift_right(size,56-8*i),255));
+}
+}
+if(!masks){
+return made.concatenate(bytes);
+}
+start=made.length()+4;
+made=made.concatenate(random.secret(4)).concatenate(bytes);
+inner.mask(made,start,made,start-4);
+return made;
+}

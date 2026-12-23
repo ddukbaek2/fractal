@@ -1,0 +1,4 @@
+void web_fail(WebSocket socket,int code,string why){
+inner.web_last(socket,code);
+socket.over=IoError.Other(why);
+}

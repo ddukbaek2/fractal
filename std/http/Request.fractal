@@ -114,6 +114,30 @@ inner.stream_send_bytes(going.socket,response.bytes);
 destroy(this.socket);
 return going;
 }
+Result<WebSocket,IoError> accept(){
+wrong=inner.web_refusal(this);
+if(wrong!=null){
+this.answer(wrong);
+return Err(IoError.Other("this request does not ask for a WebSocket"));
+}
+made=inner.web_socket(this.socket,false,[],this.limit);
+if(!inner.stream_send(made.stream,$"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {inner.web_key(this.headers.get("sec-websocket-key"))}\r\n\r\n")){
+return Err(inner.io_error());
+}
+destroy(this.socket);
+return Ok(made);
+}
+Result<WebSocket,IoError> connect(){
+address=inner.web_address(this.url);
+if(address==null){
+return Err(IoError.Other("the address of a WebSocket is like ws://localhost:8080/path"));
+}
+patience=30000;
+if(this.timeout!=null){
+patience=math.maximum(this.timeout.milliseconds(),1);
+}
+return inner.web_open(this,address,patience);
+}
 Result<Incoming,IoError> start(){
 place=null;
 if(inner.is_large(this)){

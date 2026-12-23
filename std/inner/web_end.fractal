@@ -1,0 +1,27 @@
+void web_end(WebSocket socket,u8[] bytes){
+code=null;
+reason="";
+if(bytes.length()==1){
+inner.web_fail(socket,1002,"the other side ended this in a wrong way");
+return;
+}
+if(bytes.length()>1){
+code=bytes.u16_be(0);
+reason=bytes[2..].text();
+if(reason==null){
+inner.web_fail(socket,1007,"the other side ended this in a wrong way");
+return;
+}
+if(!(code>=1000&&code<=1003||code>=1007&&code<=1014||code>=3000&&code<=4999)){
+inner.web_fail(socket,1002,"the other side ended this in a wrong way");
+return;
+}
+}
+inner.web_last(socket,code);
+inner.shut(socket.socket);
+if(code==null||code==1000||code==1001){
+socket.over=IoError.End;
+}else{
+socket.over=IoError.Other($"the other side ended this with {code} {reason}".trim());
+}
+}

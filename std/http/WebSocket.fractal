@@ -1,0 +1,44 @@
+struct WebSocket{
+Channel<u8> socket;
+Channel<u8> stream;
+Channel<bool> turn;
+inner.Frames frames;
+bool masks;
+bool quiet;
+IoError over;
+Result<bool,IoError> send(string text){
+return inner.web_send(this,1,text.bytes());
+}
+Result<bool,IoError> send_bytes(u8[] bytes){
+return inner.web_send(this,2,bytes);
+}
+Result<Message,IoError> receive(){
+while(this.over==null){
+frame=this.frames.next();
+if(frame==null){
+inner.web_read(this);
+}else if(!inner.stream_send(this.stream,"")){
+this.over=IoError.End;
+}else if(frame.kind==1||frame.kind==2){
+text="";
+if(frame.kind==1){
+text=frame.bytes.text();
+}
+if(text!=null){
+return Ok(Message(body:text,bytes:frame.bytes));
+}
+inner.web_fail(this,1007,"a message is not UTF-8 text");
+}else if(frame.kind==8){
+inner.web_end(this,frame.bytes);
+}else if(frame.kind==9){
+inner.web_put(this,10,frame.bytes);
+}else if(frame.wrong!=null){
+inner.web_fail(this,frame.wrong,frame.why);
+}
+}
+return Err(this.over);
+}
+void close(){
+inner.web_last(this,1000);
+}
+}

@@ -1,0 +1,11 @@
+void web_last(WebSocket socket,int code){
+bytes="".bytes();
+if(code!=null){
+bytes.push(code/256);
+bytes.push(code%256);
+}
+frame=inner.web_frame(8,bytes,socket.masks);
+socket.turn.receive();
+inner.stream_last(socket.stream,frame);
+socket.turn.send(true);
+}

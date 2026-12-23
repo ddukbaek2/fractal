@@ -1,0 +1,49 @@
+u8[] sha1(u8[] bytes){
+all=bytes[0..];
+all.push(128);
+while(all.length()%64!=56){
+all.push(0);
+}
+for(i in 0..8){
+all.push(bits.and(bits.shift_right(bytes.length()*8,56-8*i),255));
+}
+state=[0x67452301,0xefcdab89,0x98badcfe,0x10325476,0xc3d2e1f0];
+words=[0 for i in 0..80];
+for(at in 0..all.length()/64){
+for(i in 0..16){
+words[i]=all.u32_be(at*64+i*4);
+}
+for(i in 16..80){
+words[i]=inner.turned(bits.xor(bits.xor(words[i-3],words[i-8]),bits.xor(words[i-14],words[i-16])),31);
+}
+a=state[0];
+b=state[1];
+c=state[2];
+d=state[3];
+e=state[4];
+for(i in 0..80){
+mix=0;
+if(i<20){
+mix=bits.or(bits.and(b,c),bits.and(bits.not(b),d))+0x5a827999;
+}else if(i<40){
+mix=bits.xor(bits.xor(b,c),d)+0x6ed9eba1;
+}else if(i<60){
+mix=bits.or(bits.or(bits.and(b,c),bits.and(b,d)),bits.and(c,d))+0x8f1bbcdc;
+}else{
+mix=bits.xor(bits.xor(b,c),d)+0xca62c1d6;
+}
+next=bits.and(inner.turned(a,27)+mix+e+words[i],0xffffffff);
+e=d;
+d=c;
+c=inner.turned(b,2);
+b=a;
+a=next;
+}
+state[0]=bits.and(state[0]+a,0xffffffff);
+state[1]=bits.and(state[1]+b,0xffffffff);
+state[2]=bits.and(state[2]+c,0xffffffff);
+state[3]=bits.and(state[3]+d,0xffffffff);
+state[4]=bits.and(state[4]+e,0xffffffff);
+}
+return [bits.and(bits.shift_right(state[i/4],24-i%4*8),255) for i in 0..20];
+}

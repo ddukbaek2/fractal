@@ -1,0 +1,47 @@
+Result<WebSocket,IoError> web_open(Request request,inner.WebAddress address,int patience){
+until=inner.clock()+patience*1000000;
+connection=try inner.connection(address.host,address.port,patience);
+key=random.secret(16).base64();
+lines=[$"GET {address.path} HTTP/1.1",$"Host: {address.name}","Upgrade: websocket","Connection: Upgrade",$"Sec-WebSocket-Key: {key}","Sec-WebSocket-Version: 13"];
+if(request.headers!=null){
+for(name in request.headers){
+if(!["host","upgrade","connection","sec-websocket-key","sec-websocket-version","sec-websocket-extensions","content-length","transfer-encoding"].contains(name.lower())){
+lines.push(inner.one_line($"{name}: {request.headers.get(name)}"));
+}
+}
+}
+try connection.send($"{lines.join("\r\n")}\r\n\r\n");
+came="".bytes();
+end=null;
+while(end==null){
+got=inner.receive(connection.socket,math.maximum((until-inner.clock())/1000000,1));
+if(got==null){
+return Err(inner.io_error());
+}
+if(got.length()==0||came.length()>65536){
+return Err(IoError.Other("the connection ended without an answer"));
+}
+before=came.length();
+for(byte in got){
+came.push(byte);
+}
+end=inner.head_end(came,before);
+}
+head=came[0..end-4].text();
+if(head==null){
+return Err(IoError.Other("this answer is not HTTP"));
+}
+lines=head.split("\r\n");
+words=inner.words(lines[0]);
+fields=inner.header_fields(lines[1..]);
+if(words.length()<2||!words[0].starts("HTTP/1.1")||fields==null){
+return Err(IoError.Other("this answer is not HTTP"));
+}
+if(words[1]!="101"){
+return Err(IoError.Other($"this address answered {words[1]} and opened no WebSocket"));
+}
+if(!inner.has_word(fields.get("upgrade"),"websocket")||!inner.has_word(fields.get("connection"),"upgrade")||fields.get("sec-websocket-accept")!=inner.web_key(key)||fields.contains("sec-websocket-extensions")){
+return Err(IoError.Other("this answer does not open a WebSocket as it must"));
+}
+return Ok(inner.web_socket(connection.socket,true,came[end..],67108864));
+}

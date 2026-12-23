@@ -1,0 +1,6 @@
+struct WebAddress{
+string name;
+string host;
+int port;
+string path;
+}

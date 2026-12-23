@@ -1,0 +1,90 @@
+struct Frames{
+u8[] waiting;
+int used;
+u8[] content;
+int kind;
+bool masked;
+int limit;
+void add(u8[] more){
+if(this.used>0){
+rest=this.waiting[this.used..];
+destroy(this.waiting);
+this.waiting=rest;
+this.used=0;
+}
+for(byte in more){
+this.waiting.push(byte);
+}
+}
+inner.WebFrame next(){
+while(true){
+have=this.waiting.length()-this.used;
+if(have<2){
+return null;
+}
+first=this.waiting[this.used];
+second=this.waiting[this.used+1];
+sort=bits.and(first,15);
+last=first>=128;
+size=bits.and(second,127);
+at=2;
+if(bits.and(first,112)!=0||(second>=128)!=this.masked||sort>10||sort>2&&sort<8){
+return inner.WebFrame(kind:0,wrong:1002,why:"this is not a frame of WebSocket");
+}
+if(sort>=8&&(!last||size>125)||sort<8&&(sort==0)==(this.kind==null)){
+return inner.WebFrame(kind:0,wrong:1002,why:"a frame stands where it cannot stand");
+}
+if(size==126){
+if(have<4){
+return null;
+}
+at=4;
+size=this.waiting.u16_be(this.used+2);
+}else if(size==127){
+if(have<10){
+return null;
+}
+at=10;
+size=this.waiting.i64_be(this.used+2);
+}
+if(at==4&&size<126||at==10&&size<65536){
+return inner.WebFrame(kind:0,wrong:1002,why:"a length is not written as it must be");
+}
+before=0;
+if(this.content!=null&&sort<8){
+before=this.content.length();
+}
+if(size>this.limit-before){
+return inner.WebFrame(kind:0,wrong:1009,why:$"a message is longer than {this.limit} bytes");
+}
+if(this.masked){
+at=at+4;
+}
+if(have<at+size){
+return null;
+}
+start=this.used+at;
+this.used=start+size;
+bytes=this.waiting[start..start+size];
+if(this.masked){
+inner.mask(bytes,0,this.waiting,start-4);
+}
+if(sort>=8||last&&sort>0){
+return inner.WebFrame(kind:sort,bytes:bytes);
+}
+if(sort>0){
+this.kind=sort;
+this.content=[];
+}
+for(byte in bytes){
+this.content.push(byte);
+}
+if(last){
+made=inner.WebFrame(kind:this.kind,bytes:this.content[0..]);
+destroy(this.content);
+this.kind=null;
+return made;
+}
+}
+}
+}

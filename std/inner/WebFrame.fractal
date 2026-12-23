@@ -1,0 +1,6 @@
+struct WebFrame{
+int kind;
+u8[] bytes;
+int wrong;
+string why;
+}
