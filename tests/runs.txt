@@ -2182,3 +2182,31 @@ enum Command{Help,Add(string text)}
 int size(){return 3;}
 --- ../expected
 Help 3
+=== a value for what a Map does not have, inside of an expression
+--- main.fractal
+int main(){
+counts=Map();
+for(w in ["a","b","a"]){counts[w]=(counts.get(w) ?? 0)+1;}
+io.print($"{counts} {counts.get("z") ?? 7} {(counts.get("a") ?? 0)*2}");
+if((counts.get("q") ?? 0)==0){io.print("none");}
+io.print($"{size(counts)}");
+return 0;
+}
+int size(Map<string,int> counts){return counts.get("b") ?? 9;}
+--- ../expected
+{"a":2,"b":1} 7 4
+none
+1
+=== functions of a value written in front of it, and math.minimum without math
+--- main.fractal
+int main(){
+xs=[4,2,9];
+push(xs,7);
+sort(xs);
+io.print($"{minimum(5,3)} {maximum(xs)} {minimum(xs)} {length(xs)} {contains(xs,9)} {xs[..minimum(2,xs.length())]}");
+io.print($"{trim(" a ")}|{join(["a","b"],"-")}|{replace("aba","a","c")}|{length("abc")}");
+return 0;
+}
+--- ../expected
+3 9 2 4 true [2,4]
+a|a-b|cbc|3

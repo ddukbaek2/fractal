@@ -617,7 +617,8 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     if (either || list || (before && looks) || reads) continue;
     char *name = "chosen";
     for (int n = 2;; n++) { bool there = false; for (int k = 0; k < w->n; k++) there |= same_word(w, k, name) || (sign(w, k, '"') && strstr(word_at(w, k), name)); if (!there) break; name = fmt("chosen%d", n); }
-    char *new_ = fmt("if(%s){%s=%s;}else{%s=%s;}", bare_(&x, a, q), name, bare_(&x, q + 1, o), name, bare_(&x, o + 1, e));
+    char *asked_ = bare_(&x, a, q), *value = bare_(&x, q + 1, o), *or_ = bare_(&x, o + 1, e);
+    char *new_ = eq(asked_, fmt("%s!=null", value)) && !eq(or_, "null") ? fmt("%s=%s;if(%s==null){%s=%s;}", name, value, name, name, or_) : fmt("if(%s){%s=%s;}else{%s=%s;}", asked_, name, value, name, or_);
     if (sign(&x, a - 1, '(') && sign(&x, e, ')') && !(a > 1 && strchr("a)]", x.w[a - 2].k) && !same_word(&x, a - 2, "return"))) a--, e++;
     Habit first = {w->w[start].from, w->w[start].from, new_}, second = {x.w[a].from, x.w[e - 1].to, name};
     ADD(habits_, nhabits, first);
@@ -798,6 +799,10 @@ static bool with_null(Words *w, int from, int end) { /* a??b: (a!=null?a:b). a?.
       if (sign(w, e + 1, '.') && !pair(w, e + 1, "..") && sign(w, e + 2, 'a')) { put(&path, fmt(".%s", word_at(w, e + 2))); e += 2; }
       else if (pair(w, e + 1, "?.") && sign(w, e + 3, 'a')) { put(&asks, fmt("%s%s!=null", asks.n ? "&&" : "", path.p)); put(&path, fmt(".%s", word_at(w, e + 3))); e += 3; }
       else break;
+    }
+    if (!asks.n && same_word(w, e, "get") && sign(w, e + 1, '(')) { /* counts[k]=(counts.get(k)??0)+1; to ask a Map twice changes nothing */
+      int c = closing(w, e + 1, end);
+      if (c < end && pair(w, c + 1, "??") && (plain_path(w, e + 2, c) || (c == e + 3 && !sign(w, e + 2, '$')))) { path = (Buf){0}; put(&path, part(w, i, c + 1)); e = c; }
     }
     bool other = pair(w, e + 1, "??") && !sign(w, e + 3, '=');
     if (e + 1 >= end && !asks.n) return false;

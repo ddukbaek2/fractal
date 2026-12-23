@@ -2,7 +2,7 @@
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
-## Two programs
+## Three programs
 ```
 struct Task{
 int id;
@@ -98,20 +98,44 @@ city.amounts.push(amount);
 return Ok(cities.values());
 }
 ```
+```
+string most_words(string text){
+word=[];
+counts=Map();
+for(c in $"{text}\n"){
+if((c>='a'&&c<='z')||c=='\''){word.push(c);continue;}
+if(word.length()==0){continue;}
+name=word.text();
+counts[name]=(counts.get(name) ?? 0)+1;
+word=[];
+}
+names=counts.keys();
+names.sort();
+names.sort_by([-counts.get(x) for x in names]);
+top=names[..math.minimum(3,names.length())];
+width=[x.length() for x in top].maximum() ?? 0;
+lines=[$"{"-".repeat(width)}-------"];
+for(x in top){lines.push($"{x,-width} {100.0*counts.get(x)/counts.length(),6:F1}");}
+return lines.join("\n");
+}
+test most_words("")=="-------";
+test most_words("it isn't; is it?").lines()[1]=="it      66.7";
+```
+The most frequent come first there, equal ones in the order of the alphabet: sort_by leaves what is equal as it was. s[i] is a char too.
 
 ## What is different
 - A variable has no type in front of it and no var: `n=5; names=[]; counts=Map(); seen=Set();`. Fields, parameters and results have one: `int id  float price  string[] names  Map<string,int> counts`. int has 64 bits, float is a double. Only a variable with small numbers gets a type too: `u32 hash=5; u8[] bytes=[];`.
 - Objects are made without new, with the names of the fields: `Task(id:1,text:"a",tags:[])`. A field that is left out is null. A case of an enum takes its values in order: `Add("milk")`.
 - There are only structs, enums and functions. A struct behaves like a class of C#: two variables can name the same object. `==` compares what is in it.
 - Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no using. In a big project folders are the namespaces: `float shapes.area(Shape s){...}` goes into shapes/area.fractal, and everybody calls `shapes.area(s)`, or `area(s)` while only one has that name.
-- `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`. No `?:`, no `??`: use if.
+- `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`.
 - Text is only built with `$"{t.id} {t.text,-width} {price,9:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
 - Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by([t.due for t in tasks])` takes one key for each element.
 - Instead of switch: `match(x){Add(text){...} Help{...} 5|6{...} "a"{...} null{...} _{...}}`.
 - Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller, as a text if the errors there are strings. `file.read(path)` and `file.write(path,text)` give one too.
 - A constant is a definition of its own: `int LIMIT=10;`, `string[] DAYS=["mon","tue"];`.
 - Memory is freed by itself. No comments. Line ends and spaces mean nothing: leave out the indentation.
-- What means the same in C#, JavaScript or Python is put right for you: `int x=5; x++; new Task(id:1); m["k"]; a?b:c; "a"+b; t=>t.due`, comments.
+- What means the same in C#, JavaScript or Python is put right for you: `int x=5; x++; new Task(id:1); m["k"]; a?b:c; x ?? 0; "a"+b; t=>t.due`, comments.
 
 ## The library
 A function belongs to a value: `xs.push(v)`. All others stand behind the name of their group: `math.floor(x)`.

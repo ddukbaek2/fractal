@@ -1497,7 +1497,15 @@ static Type *check_call(Node *n) {
   if (!d) other_form(n, out ? last_part(out) : "-");
   if (!d) other_name(n, out);
   if (!d && !out && isupper((unsigned char)*n->s) && find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION)) mend_name(n->at, n->s, small_name(n->s));
-  if (!d && !out && library_name(F, n->s) && !on_objects(library_name(F, n->s))) mend_name(n->at, n->s, library_name(F, n->s));
+  if (!d && !out && library_name(F, n->s)) {
+    char *there_ = library_name(F, n->s);
+    bool two = strstr(there_, " or ") != 0, both = two && (eq(n->s, "minimum") || eq(n->s, "maximum")); /* minimum(a,b) is math.minimum(a,b), minimum(xs) is xs.minimum() */
+    bool all_ = true; /* list.length or string.length or map.length: each of them belongs to a value */
+    for (char *one = there_; one; one = strstr(one, " or ") ? strstr(one, " or ") + 4 : 0) all_ &= on_objects(one);
+    if (both && n->n == 2) mend_name(n->at, n->s, fmt("math.%s", n->s));
+    else if ((both && n->n == 1) || (all_ && n->n && n->n < 4)) mend_call(n, false, fmt("x.%s(%s)", n->s, n->n == 1 ? "" : n->n == 2 ? "y" : "y,z")); /* trim(s): s.trim() */
+    else if (!two && !on_objects(there_)) mend_name(n->at, n->s, there_);
+  }
   if (!d && strchr(name, '.') && isupper((unsigned char)*name) && written && written->k == D_STRUCT) { /* Cells.length() in a function of the struct that has cells */
     char *first_ = slice(name, 0, (int)(strchr(name, '.') - name));
     if (field_of(written, small_name(first_))) mend_name(n->at, first_, fmt("this.%s", small_name(first_)));
