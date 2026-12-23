@@ -211,7 +211,7 @@ struct Point from foreign.CStruct{ i32 x; i32 y; }
 === foreign.pointer belongs in raw{...}
 int main(){ p=foreign.pointer([1]); return 0; }
 === the values of a case stand in order, without names: Circle(radius)
-int main(){ c=Shape.Circle(radius:5); return 0; }
+int main(){ c=Shape.Circle(size:5); return 0; }
 --- Shape.fractal
 enum Shape{Circle(int radius)}
 === Box holds 2 values but got 1: Box(width,height)
@@ -226,10 +226,10 @@ struct Point{int x;int y;}
 int main(){ p=shop.Point(5,6); return 0; }
 --- shop/Point.fractal
 struct Point{int x;int y;}
-=== a variable is written without a type: x=...;
+=== a variable is written without a type: twice=...;
 int main(){
 m=Map(); m.put("a","x");
-u8 x=5;
+int twice(int n){return n*2;}
 return 0; }
 === write if(...){...}
 int main(){
@@ -806,3 +806,16 @@ int main(){ return twice(2); }
 int twice(int n){return n*2;}
 --- tools/twice.fractal
 int twice(int n){return n*3;}
+=== a value of an enum ends by itself, like a number. destroy takes an object: a struct, a list, a Map
+enum Command{Help,Add(string text)}
+int main(){ c=Command.Add("a"); destroy(c); return 0; }
+=== nobody knows what this is: nothing is ever put into the [] or Map() that it comes from
+int main(){ xs=[]; for(x in xs){io.print(x.name);} return 0; }
+=== there is no \d in a text: write \\d
+int main(){ io.print("a\d"); return 0; }
+=== h is u32 but this is float: math.floor(x) or math.round(x)
+int main(){ u32 h=1.5; return h; }
+=== there is a variable h already, and it has its type from where it begins: h=...; or another name
+int main(){ h=1; u32 h=2; return h; }
+=== no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte
+int main(){ x=70000; return (short)x; }

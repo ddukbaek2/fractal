@@ -36,6 +36,11 @@ static char *if_else(Words *w, int a, int b, const char *head) { /* head c?x:y; 
   return fmt("if(%s){%s}%s", bare_(w, a, q), x, gives ? y : !strncmp(y, "if(", 3) ? fmt("else %s", y) : fmt("else{%s}", y));
 }
 static bool plain_path(Words *w, int a, int b) { for (int i = a; i < b; i++) if (!sign(w, i, (i - a) % 2 ? '.' : 'a')) return false; return (b - a) % 2 == 1; } /* a.b.c */
+static char *type_of_words(Words *w, int *at, int end);
+static bool type_stays(Words *w, int a, int t) { for (; a < t; a++) if (small_word(w, a)) return true; return false; } /* u8[] data=...; */
+static char *with_type(Words *w, int a, int t) { int at = a; char *new_ = type_of_words(w, &at, t); return new_ && at == t ? new_ : part(w, a, t); }
+static int value_end(Words *w, int i, int end);
+static const char *const index_[] = {"IndexOf", "indexOf", "index_of", 0};
 static char *simple_statement(Words *w, int a, int s) { /* a..s, ended by ; */
   if (same_word(w, a, "return")) {
     if (find_question(w, a + 1, s) < s) return if_else(w, a + 1, s, "return ");
@@ -49,13 +54,21 @@ static char *simple_statement(Words *w, int a, int s) { /* a..s, ended by ; */
   for (; e < s && !(sign(w, e, '=') && !pair(w, e, "==") && !pair(w, e, "=>")); e++) if (strchr("([{", w->w[e].k)) e = closing(w, e, s);
   if (e >= s || e == a || strchr("=!<>", w->w[e - 1].k)) return 0;
   int name = t > a && t + 1 == e && sign(w, t, 'a') ? t : a; /* int x=... */
+  bool small_ = name > a && type_stays(w, a, t);
+  char *type = small_ ? with_type(w, a, t) : "";
+  if (small_ && find_question(w, e + 1, s) < s) return strpbrk(type, "[<") ? 0 : fmt("%s %s=0;%s", type, word_at(w, name), if_else(w, e + 1, s, part(w, name, e + 1)));
   if (pair(w, e - 2, "??") && plain_path(w, name, e - 2)) return fmt("if(%s==null){%s=%s;}", part(w, name, e - 2), part(w, name, e - 2), part(w, e + 1, s));
   if (find_question(w, e + 1, s) < s) return if_else(w, e + 1, s, part(w, name, e + 1));
+  if (sign(w, s - 1, ')') && plain_path(w, name, e) && value_end(w, e + 1, s) == s) { /* i=s.IndexOf("x"); it is -1 when there is nothing */
+    int o = s - 2;
+    for (int deep = 0; o > e && !(sign(w, o, '(') && !deep); o--) deep += strchr(")]}", w->w[o].k) ? 1 : strchr("([{", w->w[o].k) ? -1 : 0;
+    if (in_words(w, o - 1, index_) && sign(w, o - 2, '.') && o - 2 > e + 1) return fmt("%s=%s.find%s;if(%s==null){%s=-1;}", part(w, name, e), part(w, e + 1, o - 2), part(w, o, s), part(w, name, e), part(w, name, e));
+  }
   for (int i = e + 1; i < s; i++) {
     if (strchr("([{", w->w[i].k)) { i = closing(w, i, s); continue; }
     if (pair(w, i, "??") && plain_path(w, name, e)) {
       char *x = part(w, name, e);
-      return fmt("%s=%s;if(%s==null){%s=%s;}", x, part(w, e + 1, i), x, x, part(w, i + 2, s));
+      return fmt("%s%s%s=%s;if(%s==null){%s=%s;}", type, small_ ? " " : "", x, part(w, e + 1, i), x, x, part(w, i + 2, s));
     }
   }
   return 0;
@@ -124,7 +137,7 @@ static char *named_anew(const char *code, const char *old, const char *new_) { /
   for (int i = 0; code[i]; i++) {
     char c = code[i];
     if (text && !in) {
-      if (c == '\\' && code[i + 1]) { put_n(&b, code + i++, 2); continue; }
+      if (c == '\\' && code[i + 1]) { int e = escape_end(code, i); put_n(&b, code + i, (size_t)(e - i)); i = e - 1; continue; }
       if (c == '"') text = false;
       if (filled && (c == '{' || c == '}') && code[i + 1] == c) { put_n(&b, code + i++, 2); continue; }
       if (filled && c == '{') { in = 1; deep = 0; }
@@ -371,6 +384,43 @@ static int added_up(Words *w, int i, int end) {
   cut_words(w, i, p, b.p);
   return p;
 }
+static int hex_at(const char *s, int n) { /* -1: there are not n digits */
+  int v = 0;
+  for (int i = 0; i < n; i++) { if (!isxdigit((unsigned char)s[i])) return -1; v = v * 16 + (s[i] <= '9' ? s[i] - '0' : (s[i] | 32) - 'a' + 10); }
+  return v;
+}
+static char *other_escapes(char *text) { /* "\x1b[1m" "\u00e9" "\b": \u{...}. 0: there was none */
+  Buf b = {0};
+  int done = 0;
+  for (int i = 0; text[i];) {
+    if (text[i] == '/' && text[i + 1] == '/') { while (text[i] && text[i] != '\n') i++; continue; }
+    if (text[i] == '/' && text[i + 1] == '*') { char *e = strstr(text + i + 2, "*/"); if (!e) break; i = (int)(e - text) + 2; continue; }
+    if (text[i] == '`') return 0; /* first that */
+    if (text[i] != '\\') { i++; continue; }
+    int c = -1, n = 2;
+    switch (text[i + 1]) {
+    case 'b': c = 8; break;
+    case 'f': c = 12; break;
+    case 'v': c = 11; break;
+    case 'e': c = 27; break;
+    case 'x': c = hex_at(text + i + 2, 2); n = 4; break;
+    case '0': if (text[i + 2] == '3' && text[i + 3] == '3') c = 27, n = 4; break;
+    case 'u':
+      c = hex_at(text + i + 2, 4);
+      n = 6;
+      if (c >= 0xD800 && c < 0xDC00) { int low = text[i + 6] == '\\' && text[i + 7] == 'u' ? hex_at(text + i + 8, 4) : -1; c = low >= 0xDC00 && low < 0xE000 ? 0x10000 + (c - 0xD800) * 0x400 + low - 0xDC00 : -1; n = 12; }
+      break;
+    default: break;
+    }
+    if (c < 0 || (c >= 0xD800 && c < 0xE000)) { i += text[i + 1] ? 2 : 1; continue; }
+    put_n(&b, text + done, (size_t)(i - done));
+    put(&b, c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : !c ? "\\0" : fmt("\\u{%x}", c));
+    done = i += n;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
 static char *joined_text(char *text) { /* `a ${b}`: $"a {b}". 0: there was none */
   Buf b = {0};
   int done = 0;
@@ -484,7 +534,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       char *s = w->s;
       for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1 && a < 0; k++) {
         if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
-        if (!in && s[k] == '\\') { k++; continue; }
+        if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
         if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
         if (s[k] == '{' && !in++) lo = k + 1;
         if (s[k] == '}' && in && !--in) {
@@ -646,7 +696,7 @@ static char *type_of_words(Words *w, int *at, int end) { /* List<double>: float[
   int i = *at;
   if (!sign(w, i, 'a')) return 0;
   bool list = in_words(w, i, lists) && sign(w, i + 1, '<'), more = sign(w, i + 1, '<');
-  char *name = in_words(w, i, maps) ? "Map" : in_words(w, i, sets_) ? "Set" : same_word(w, i, "String") ? "string" : same_word(w, i, "Boolean") || same_word(w, i, "boolean") ? "bool" : same_word(w, i, "double") ? "float" : same_word(w, i, "long") ? "int" : word_at(w, i);
+  char *name = in_words(w, i, maps) ? "Map" : in_words(w, i, sets_) ? "Set" : same_word(w, i, "String") ? "string" : same_word(w, i, "Boolean") || same_word(w, i, "boolean") ? "bool" : same_word(w, i, "double") ? "float" : same_word(w, i, "long") ? "int" : small_word(w, i) ? small_word(w, i) : word_at(w, i);
   Buf b = {0};
   if (!more) { int e = path_end(w, i); put(&b, e > i ? part(w, i, e + 1) : name); i = e + 1; }
   else {
@@ -977,7 +1027,7 @@ static void inside_text(Words *w, int i) { /* the same between the { } of a $"..
   char *s = w->s;
   for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1; k++) {
     if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
-    if (!in && s[k] == '\\') { k++; continue; }
+    if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
     if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
     if (s[k] == '{' && !in++) lo = k + 1;
     if (s[k] == '}' && in && !--in) {
@@ -994,10 +1044,23 @@ static void inside_text(Words *w, int i) { /* the same between the { } of a $"..
     }
   }
 }
+static bool in_list(Words *w, int i, int from) { /* is the innermost bracket around it a [ ? */
+  for (int depth = 0; --i >= from;) {
+    if (strchr(")]}", w->w[i].k)) depth++;
+    else if (strchr("([{", w->w[i].k) && !depth--) return sign(w, i, '[');
+    else if (sign(w, i, ';') && !depth) return false;
+  }
+  return false;
+}
 static void small_habits(Words *w, int from, int end) { /* words and signs that mean the same everywhere */
   static const char *const nothing[] = {"None", "nil", "nullptr", "NULL", "undefined", "Null", 0}, *const yes[] = {"True", "TRUE", 0}, *const no[] = {"False", "FALSE", 0}, *const fixed[] = {"const", "final", "readonly", 0};
   for (int i = from; i < end; i++) {
     bool begins = i == from || strchr("(,[={;}:?|&<>!", w->w[i - 1].k) || same_word(w, i - 1, "return") || same_word(w, i - 1, "in"), ends = i + 1 >= end || strchr(";,)]}|&=!?", w->w[i + 1].k);
+    if ((same_word(w, i, "for") || same_word(w, i, "foreach")) && sign(w, i + 1, '(') && i > from && in_list(w, i, from)) { /* [x*2 for(x in xs)] */
+      int c = closing(w, i + 1, end), in = i + 2;
+      while (in < c && !same_word(w, in, "in") && !same_word(w, in, "of")) in++;
+      if (c < end && in < c && in > i + 2 && sign(w, in - 1, 'a')) { cut_words(w, i, in + 1, fmt("for %s in ", word_at(w, in - 1))); cut_words(w, c, c + 1, " "); i = in; continue; }
+    }
     if (sign(w, i, '"') && w->s[w->w[i].from] == '$') { int was = nhabits; inside_text(w, i); if (nhabits > was) continue; }
     if ((begins || sign(w, i - 1, '+')) && sign(w, i, '"') && sign(w, i + 1, '*') && value_end(w, i + 2, end) > i + 2) { int e = value_end(w, i + 2, end); cut_words(w, i, e, fmt("[%s for it in 0..%s].join(\"\")", word_at(w, i), bare_(w, i + 2, e))); i = e - 1; continue; } /* "-"*9 */
     if (begins && !sign(w, i, '}') && !sign(w, i, ';')) { int p = added_up(w, i, end); if (p > i) { i = p - 1; continue; } }
@@ -1011,7 +1074,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (new_) { cut_words(w, i, c + 1, new_); i = c; continue; }
     }
     if (sign(w, i, 'a') && sign(w, i + 1, '.') && !sign(w, i - 1, '.')) { /* Console.WriteLine(x) */
-      static const char *const known[][2] = {{"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}};
+      static const char *const known[][2] = {{"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}, {"Directory.GetCurrentDirectory", "file.current"}, {"os.getcwd", "file.current"}, {"process.cwd", "file.current"}};
       int e = path_end(w, i);
       char *path = part(w, i, e + 1), *new_ = 0;
       for (size_t k = 0; k < sizeof known / sizeof *known; k++) if (eq(path, known[k][0])) new_ = fmt("%s", known[k][1]);
@@ -1035,6 +1098,16 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (a >= from && ((l || r) ? number_ : format)) { cut_words(w, a, c + 1, format ? fmt("$\"{%s:%s}\"", part(w, a, i), slice(f, 1, (int)strlen(f) - 1)) : fmt("$\"{%s,%s%s}\"", part(w, a, i), r ? "-" : "", word_at(w, i + 3))); i = c; continue; }
     }
     if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from) { int e = lambdas(w, i, end); if (e) { i = e; continue; } }
+    if (sign(w, i, '.') && in_words(w, i + 1, index_) && sign(w, i + 2, '(') && i > from && closing(w, i + 2, end) + 2 < end) { /* s.IndexOf("x")>=0: s.find("x")!=null */
+      int c = closing(w, i + 2, end), k = c + 1;
+      bool minus = false;
+      Buf op = {0};
+      put(&op, "");
+      for (; k < end && strchr("=!<>-", w->w[k].k); k++) if (sign(w, k, '-')) minus = true; else put(&op, (char[]){w->w[k].k, 0});
+      char *n = sign(w, k, '0') ? word_at(w, k) : "";
+      int there = eq(n, "1") && minus ? eq(op.p, "==") ? 0 : eq(op.p, "!=") || eq(op.p, ">") ? 1 : -1 : eq(n, "0") && !minus ? eq(op.p, ">=") ? 1 : eq(op.p, "<") ? 0 : -1 : -1;
+      if (there >= 0 && !strchr("+-*/%.", k + 1 < end ? w->w[k + 1].k : ';')) { cut_words(w, i + 1, i + 2, "find"); cut_words(w, c + 1, k + 1, there ? "!=null" : "==null"); i += 2; continue; }
+    }
     if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from) { /* names.Contains(x), not State.Walk(x) */
       char *name = word_at(w, i + 1), *left = word_at(w, i - 1);
       if (isupper((unsigned char)*name) && !is_upper(name) && !own_file(name) && !(sign(w, i + 3, 'a') && sign(w, i + 4, ':')) && (strchr(")]\"", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !isupper((unsigned char)*left)))) { cut_words(w, i + 1, i + 2, eq(name, "Remove") ? "remove_value" : small_name(name)); continue; } /* of a list it takes a value, remove(i) a place */
@@ -1274,7 +1347,7 @@ static Words words_at(File *f, int at) { /* the words around at. inside of $"{..
     if (!sign(&w, i, '"') || w.w[i].from >= at || s[w.w[i].from] != '$') return w;
     for (int k = w.w[i].from + 2, in = 0; k < w.w[i].to - 1; k++) {
       if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
-      if (!in && s[k] == '\\') { k++; continue; }
+      if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
       if (in && s[k] == '"') { for (k++; k < w.w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
       if (s[k] == '{' && !in++) lo = k + 1;
       if (s[k] == '}' && in && !--in) { hi = k; if (lo <= at && at < hi) break; lo = hi = -1; }
@@ -1413,6 +1486,13 @@ static void mend_text(Node *n) { /* io.print(5): io.print($"{5}") */
   put_right(F, w.w[name + 2].from, w.w[c - 1].to, fmt("$\"{%s}\"", part(&w, name + 2, c)));
 }
 static int by_spot(const void *a, const void *b);
+static void mend_found(int at, bool there) { /* s.find("x")>=0: s.find("x")!=null */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at), e = i + 1;
+  if (!strchr("=!<>", i < w.n ? w.w[i].k : ';')) return;
+  while (e < w.n && strchr("=-", w.w[e].k)) e++;
+  if (sign(&w, e, '0')) put_right(F, w.w[i].from, w.w[e].to, there ? "!=null" : "==null");
+}
 static void mend_last(int at) { /* xs[-1]: xs[xs.length()-1] */
   Words w = words_at(F, at);
   int i = word_index(&w, at), a;
@@ -1452,6 +1532,16 @@ static void mend_float(Node *n, bool whole) { /* float half=n/2;: half=1.0*(n/2)
   if (!whole) put_right(F, w.w[i].from, w.w[i + 1].from, "");
   else put_right(F, w.w[i].from, w.w[e].from, fmt(value_end(&w, i + 3, e) == e || !has_signs(&w, i + 3, e) ? "%s=1.0*%s" : "%s=1.0*(%s)", word_at(&w, i + 1), part(&w, i + 3, e)));
 }
+static void mend_case(Node *n, Field *sub, int count) { /* Wrong.Bad(text:s,at:0): Wrong.Bad(s,0) */
+  if (n->n != count) return;
+  for (int i = 0; i < count; i++) if (!n->names[i] || !eq(n->names[i], sub[i].name)) return;
+  for (int i = 0; i < count; i++) {
+    int at = first_at(n->kids[i], n->kids[i]->at);
+    Words w = words_at(F, at);
+    int k = word_index(&w, at);
+    if (sign(&w, k - 1, ':') && same_word(&w, k - 2, n->names[i])) put_right(F, w.w[k - 2].from, w.w[k].from, "");
+  }
+}
 static void mend_cast(Node *n, Type *t) { /* (int)x */
   Words w = words_at(F, n->at);
   int i = word_index(&w, n->at), minus = sign(&w, i + 3, '-'), e = value_end(&w, i + 3 + minus, w.n);
@@ -1459,6 +1549,9 @@ static void mend_cast(Node *n, Type *t) { /* (int)x */
   char *x = part(&w, i + 3, e), *bare = bare_(&w, i + 3, e);
   bool real_ = eq(n->s, "float") || eq(n->s, "double"), whole = eq(n->s, "int") || eq(n->s, "long"), letter = eq(n->s, "char");
   char *new_ = whole && t->k == T_FLOAT ? fmt("math.truncate(%s)", bare) : whole && t->k == T_INT ? x : whole && t->k == T_CHAR ? fmt("%s.code()", minus ? fmt("(%s)", x) : x) : letter && t->k == T_INT ? fmt("char.from_code(%s)", bare) : letter && t->k == T_CHAR ? x : real_ && (t->k == T_INT || t->k == T_FLOAT) ? fmt("(1.0*%s)", x) : 0;
+  const char *mask = 0, *small_ = small_word(&w, i + 1);
+  if (small_ && *small_ == 'u') mask = eq((char *)small_, "u8") ? "0xff" : eq((char *)small_, "u16") ? "0xffff" : eq((char *)small_, "u32") ? "0xffffffff" : 0;
+  if (mask) new_ = t->k == T_INT ? fmt("bits.and(%s,%s)", bare, mask) : t->k == T_FLOAT ? fmt("bits.and(math.truncate(%s),%s)", bare, mask) : t->k == T_CHAR ? eq((char *)small_, "u32") ? fmt("%s.code()", x) : fmt("bits.and(%s.code(),%s)", x, mask) : 0;
   if (new_) put_right(F, w.w[i].from, w.w[e - 1].to, new_);
 }
 static void mend_code(int at, bool left, bool right) { /* c-'a': c.code()-'a'.code() */

@@ -93,6 +93,7 @@ OS(void *) LoadLibraryW(const unsigned short *);
 OS(void *) GetProcAddress(void *, const char *);
 OS(unsigned short *) GetCommandLineW(void);
 OS(u32) GetEnvironmentVariableW(const unsigned short *, unsigned short *, u32);
+OS(u32) GetCurrentDirectoryW(u32, unsigned short *);
 OS(void *) AddVectoredExceptionHandler(u32, void *);
 OS(int) VirtualFree(void *, u64, u32);
 OS(int) CreatePipe(void **, void **, void *, u32);
@@ -524,9 +525,12 @@ static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
 __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where, const char *why, i64 n) {
   OUTPUT_BEGIN; /* for good: the first one that stops is the one that says why */
   rt_flush_();
-  os_write(2, where, rt_cstr(where));
+  i64 w = 0;
+  while (where[w] && where[w] != '\t') w++; /* file.fractal:12, and after a tab what it was */
+  os_write(2, where, w);
   os_write(2, ": stopped: ", 11);
   os_write(2, why, n);
+  if (where[w]) { os_write(2, ": ", 2); os_write(2, where + w + 1, rt_cstr(where + w + 1)); }
   os_write(2, "\n", 1);
   for (;;) os_exit(101);
 }
@@ -985,10 +989,12 @@ static inline void rt_renew(rt_obj *keep, rt_obj *hold, _Bool *mine, void *was, 
 
 static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { if (v && ((rt_obj *)v)->parent == NO(hold)) rt_put(to, v); } /* return v; in a loop: only this one of all that it made goes to the caller */
 
+static LOCAL int rt_stay_deep; /* see rt_stayer */
 /* text of an object */
 #ifdef TASKS
 static LOCAL int rt_abroad; /* a copy for another task, or of what another one gave: everything that can be reached is copied */
-struct rt_my3b { struct rt_my3 before; OWN(rt_abroad); };
+struct rt_my3b { struct rt_my3 before; OWN(rt_abroad); OWN(rt_stay_deep); };
+#define rt_stay_deep MY(rt_my3b)->rt_stay_deep
 #define rt_abroad MY(rt_my3b)->rt_abroad
 #else
 #define rt_abroad 0
@@ -1015,26 +1021,54 @@ static rt_obj *rt_way_out(rt_obj *o, u32 birth) {
   }
   return AT(round > home ? round : home);
 }
-static void rt_way(rt_obj *o, u32 birth) { /* it goes there, and counts as made there: whoever keeps it for longer moves it once more */
-  rt_obj *to = rt_way_out(o, birth), *x = o;
-  if (x->depth != to->depth) for (;;) {
-    if (x->kind != TEXT) { x->depth = to->depth; if (x->child) { x = AT(x->child); continue; } }
+static void rt_counts_as(rt_obj *o, u32 depth) { /* made in the block with that number */
+  rt_obj *x = o;
+  if (x->depth != depth) for (;;) {
+    if (x->kind != TEXT) { x->depth = depth; if (x->child) { x = AT(x->child); continue; } }
     while (x != o && !x->next) x = AT(x->parent);
     if (x == o) break;
     x = AT(x->next);
   }
+}
+static void rt_way(rt_obj *o, u32 birth) { /* it goes there, and counts as made there: whoever keeps it for longer moves it once more */
+  rt_obj *to = rt_way_out(o, birth);
+  rt_counts_as(o, to->depth);
   rt_put(to, o);
 }
 static void rt_drop_text(str s) { if (IN_HEAP(s.p)) { rt_obj *o = (rt_obj *)s.p - 1; rt_put(rt_way_out(o, o->birth), o); } } /* another one took its place */
 
+#if defined(ENDS) || defined(BORN)
+/* v ends early. what is in it and may be known elsewhere goes to the block `to`, where v would have ended. the compiler writes such a function for each type */
+typedef void rt_stayer(rt_obj *to, void *v);
+static inline void *rt_load(ref r);
+static void rt_all_stay(rt_obj *to, void *v) {
+  for (rt_obj *o = v, *x = o->child ? AT(o->child) : 0, *next; x; x = next) {
+    next = x->next ? AT(x->next) : 0;
+    if (x->kind != TEXT) rt_put(to, x);
+  }
+}
+static void rt_part_stays(rt_obj *to, rt_obj *in, rt_obj *aside, ref r, rt_stayer *f) { /* an element: it ends with what it is in, but not all that it has */
+  rt_obj *x = rt_load(r);
+  if (!x || x->parent != NO(in)) return;
+  if (f) f(to, x);
+  rt_put(aside, x);
+}
+static void rt_rest_stays(rt_obj *to, rt_obj *in, rt_obj *aside) { /* what is not an element any more */
+  rt_all_stay(to, in);
+  while (aside->child) rt_put(in, AT(aside->child));
+  rt_blocks--;
+}
+#endif
+
 /* destroy: only this object ends. what is in it goes when no variable can hold it any more, or stays where it is if something else may refer to it */
 #ifdef ENDS
-static void rt_destroy(void *v, int known) {
+static void rt_destroy(void *v, rt_stayer *f) {
   rt_obj *top = v;
   if (!top || top->kind == ENDED || !top->parent) return;
+  if (f) f(rt_home(top), top);
   for (rt_obj *x = top->child ? AT(top->child) : 0, *next; x; x = next) {
     next = x->next ? AT(x->next) : 0;
-    if (x->kind != TEXT) { if (known) rt_put(rt_home(top), x); else rt_way(x, x->born); }
+    if (x->kind != TEXT) rt_way(x, x->born);
   }
   rt_put(rt_way_out(top, top->born), top);
   if (top->kind == LIST && ((rt_list *)top)->p) { hp_raw_free(((rt_list *)top)->p, ((rt_list *)top)->cls); ((rt_list *)top)->p = 0; ((rt_list *)top)->n = ((rt_list *)top)->cap = 0; }
@@ -1044,29 +1078,54 @@ static void rt_destroy(void *v, int known) {
   top->gen++;
 }
 static inline void *rt_load(ref r) { rt_obj *o = AT((u32)r); return RARE(o->gen != (u32)(r >> 32)) ? 0 : o; }
-static void rt_destroy_in(ref *p, int known) { ref r = *p; *p = 0; rt_destroy(rt_load(r), known); } /* what a field or an element holds */
+static void rt_destroy_in(ref *p, rt_stayer *f) { ref r = *p; *p = 0; rt_destroy(rt_load(r), f); } /* what a field or an element holds */
 #else
 static inline void *rt_load(ref r) { return r ? AT(r) : 0; }
 #endif
 #if defined(ENDS) || defined(BORN)
-static void rt_drop(void *h, ref r, int leaks) { /* a field of h that nothing else refers to got another value. leaks: something in it may be known elsewhere */
+static _Bool rt_drop(void *h, ref r, rt_stayer *f) { /* a field of h that nothing else refers to got another value. f: something in it may be known elsewhere */
   rt_obj *o = rt_load(r);
-  if (!o || o->parent != NO((rt_obj *)h)) return;
-  if (leaks) for (rt_obj *x = o->child ? AT(o->child) : 0, *next; x; x = next) { /* that stays */
-    next = x->next ? AT(x->next) : 0;
-    if (x->kind != TEXT) rt_put(rt_home(o), x);
-  }
+  if (!o || o->parent != NO((rt_obj *)h)) return 0;
+  if (f) f(rt_home(o), o);
   rt_way(o, o->born);
+  return 1;
 }
-static void rt_drop_deep(int deep, void *h, ref r, int leaks) { /* h is in a list, and so on: something else refers to it when it does not belong to that */
+static _Bool rt_all_belong(int deep, void *h) { /* h is in a list, and so on: something else refers to it when it does not belong to that */
   rt_obj *x = h;
   int ends = deep < 0;
   for (deep = ends ? -deep : deep; deep > 0; deep--, ends = 0) {
     x = x->parent ? AT(x->parent) : 0;
-    if (!x) return;
-    if (x->kind == BLOCK) { if (ends) break; return; }
+    if (!x) return 0;
+    if (x->kind == BLOCK) return ends;
   }
-  rt_drop(h, r, leaks);
+  return 1;
+}
+static _Bool rt_drop_deep(int deep, void *h, ref r, rt_stayer *f) { return rt_all_belong(deep, h) && rt_drop(h, r, f); }
+/* c=undo.pop(); redo.push(c); nothing but variables knows it in between. it belongs to redo then, when it did to undo */
+static _Bool rt_leaves_it(int deep, void *h, ref r) { rt_obj *o = rt_load(r); return o && o->parent == NO((rt_obj *)h) && rt_all_belong(deep, h); }
+static ref rt_take_over(char *left, void *h, void *v, rt_lifter *f) {
+  rt_obj *o = v;
+  ref r = rt_store(h, v, f);
+  if (!*left || !o) return r;
+  *left = 0;
+  int far = 0;
+  for (rt_obj *x = h; x->parent && x->kind != BLOCK; x = AT(x->parent)) if (x == o || ++far > 32) return r; /* redo is in it, or that would take long to find out */
+  rt_counts_as(o, ((rt_obj *)h)->depth);
+  rt_put(h, o);
+  return r;
+}
+/* while(c!=null){...c=undo.pop();} it lasts for the next round, and ends with the round that gives c another value, if nothing took it */
+static void rt_outlive(void *v, rt_obj *to) {
+  rt_obj *o = v;
+  if (!o || AT(o->parent)->kind != BLOCK || AT(o->parent) <= to) return;
+  rt_counts_as(o, to->depth);
+  rt_put(to, o);
+}
+static void rt_release(void *v, rt_stayer *f) {
+  rt_obj *o = v;
+  if (!o || AT(o->parent)->kind != BLOCK) return;
+  if (f) f(rt_home(o), o);
+  rt_way(o, o->born);
 }
 static void rt_leave(void *v) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) rt_way(o, o->born); } /* a list that only one variable had, and that has another one now */
 static void rt_moves(void *v) { /* this list took elements over from the one whose place it gets: they belong to it now */
@@ -1085,12 +1144,14 @@ typedef struct { void *o; rt_lifter *f; } rt_rising;
 static LOCAL rt_obj *rt_rise_to;
 static LOCAL rt_rising *rt_risen;
 static LOCAL i64 rt_nrisen, rt_rise_room;
+static LOCAL _Bool rt_left; /* a function that gives what it took out of a list says whether it belonged to that */
 #ifdef TASKS
-struct rt_my4 { struct rt_my3b before; OWN(rt_rise_to); OWN(rt_risen); OWN(rt_nrisen); OWN(rt_rise_room); };
+struct rt_my4 { struct rt_my3b before; OWN(rt_rise_to); OWN(rt_risen); OWN(rt_nrisen); OWN(rt_rise_room); OWN(rt_left); };
 #define rt_rise_to MY(rt_my4)->rt_rise_to
 #define rt_risen MY(rt_my4)->rt_risen
 #define rt_nrisen MY(rt_my4)->rt_nrisen
 #define rt_rise_room MY(rt_my4)->rt_rise_room
+#define rt_left MY(rt_my4)->rt_left
 #endif
 static void rt_rise(rt_obj *o, rt_lifter *f) {
   rt_obj *in = AT(o->parent);
@@ -1241,6 +1302,11 @@ static rt_list *rt_slice(const rt_list *l, u64 elem, i64 a, i64 b, const char *w
 static rt_list *rt_slice_refs(const rt_list *l, i64 a, i64 b, const char *w, rt_lifter *f) { /* of objects that may end before the new list */
   rt_list *r = rt_slice(l, sizeof(ref), a, b, w);
   for (u64 i = 0; i < (u64)r->n; i++) rt_store(r, rt_load(((ref *)r->p)[i]), f);
+  return r;
+}
+static rt_list *rt_slice_own(const rt_list *l, i64 a, i64 b, const char *w, ref (*own)(void *, void *)) { /* each has its own value of an enum */
+  rt_list *r = rt_slice(l, sizeof(ref), a, b, w);
+  for (u64 i = 0; i < (u64)r->n; i++) ((ref *)r->p)[i] = own(r, rt_load(((ref *)r->p)[i]));
   return r;
 }
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
@@ -1459,9 +1525,11 @@ static i64 rt_f2i(double x) {
   return (i64)x;
 }
 static i64 rt_floor(double x) { i64 i = rt_f2i(x); return (double)i > x && i > -0x7FFFFFFFFFFFFFFFll ? i - 1 : i; }
+static i64 rt_ceiling(double x) { i64 i = rt_f2i(x); return (double)i < x && i < 0x7FFFFFFFFFFFFFFFll ? i + 1 : i; }
 static i64 rt_round(double x) { /* halves go away from zero */
   double a = x < 0 ? -x : x;
-  i64 i = rt_floor(a);
+  if (!(a < 4503599627370496.0)) return rt_f2i(x); /* these have no parts any more, or do not fit */
+  i64 i = (i64)a;
   if (a - (double)i >= 0.5) i++;
   return x < 0 ? -i : i;
 }
@@ -2510,6 +2578,17 @@ static str rt_environment(str name) { /* or null */
   rt_top = mark + s.n;
   return (str){mark, s.n};
 }
+static str rt_current_folder(void) {
+  char *mark = rt_top;
+  rt_need(1 << 16);
+  wide *out = (wide *)(((u64)rt_top + 1) & ~1ull);
+  u32 n = GetCurrentDirectoryW(1 << 14, out);
+  rt_top = (char *)(out + n);
+  str s = os_narrow(out, n);
+  rt_copy(mark, s.p, s.n);
+  rt_top = mark + s.n;
+  return (str){mark, s.n};
+}
 static i64 os_input(char *p, i64 n) { /* the keyboard gives UTF-16, everything else gives bytes */
   void *h = GetStdHandle((u32)-10);
   u32 mode, done = 0;
@@ -2772,6 +2851,13 @@ static rt_list *rt_arguments(void) { rt_list *l = rt_list_new(rt_to); for (int i
 static str rt_environment(str name) { /* or null */
   for (char **e = os_env(); *e; e++) { i64 n = rt_cstr(*e); if (n > name.n && (*e)[name.n] == '=' && rt_eq((str){*e, name.n}, name)) return (str){*e + name.n + 1, n - name.n - 1}; }
   return (str){0};
+}
+static str rt_current_folder(void) {
+  char *mark = rt_top;
+  rt_need(5000);
+  if (os_folder(mark, 4096) <= 0) return (str){".", 1};
+  rt_top = mark + rt_cstr(mark);
+  return (str){mark, rt_top - mark};
 }
 static i64 os_input(char *p, i64 n) { return os_read((void *)1, p, n); }
 #endif

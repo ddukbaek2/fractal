@@ -1,0 +1,3 @@
+string current(){
+return inner.current_folder().replace("\\","/");
+}

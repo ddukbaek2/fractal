@@ -1,4 +1,4 @@
-# Fractal 0.0.41
+# Fractal 0.0.42
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
@@ -100,15 +100,15 @@ return Ok(cities.values());
 ```
 
 ## What is different
-- A variable has no type in front of it and no var: `n=5; names=[]; counts=Map(); seen=Set();`. Fields, parameters and results have one: `int id  float price  string[] names  Map<string,int> counts`. int has 64 bits, float is a double.
+- A variable has no type in front of it and no var: `n=5; names=[]; counts=Map(); seen=Set();`. Fields, parameters and results have one: `int id  float price  string[] names  Map<string,int> counts`. int has 64 bits, float is a double. Only a variable with small numbers gets a type too: `u32 hash=5; u8[] bytes=[];`.
 - Objects are made without new, with the names of the fields: `Task(id:1,text:"a",tags:[])`. A field that is left out is null. A case of an enum takes its values in order: `Add("milk")`.
 - There are only structs, enums and functions. A struct behaves like a class of C#: two variables can name the same object. `==` compares what is in it.
-- Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no namespace, no using.
+- Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no using. In a big project folders are the namespaces: `float shapes.area(Shape s){...}` goes into shapes/area.fractal, and everybody calls `shapes.area(s)`, or `area(s)` while only one has that name.
 - `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`. No `?:`, no `??`: use if.
-- Text is only built with `$"{t.id} {t.text,-10} {price:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
+- Text is only built with `$"{t.id} {t.text,-width} {price,9:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
 - Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by([t.due for t in tasks])` takes one key for each element.
 - Instead of switch: `match(x){Add(text){...} Help{...} 5|6{...} "a"{...} null{...} _{...}}`.
-- Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller. `file.read(path)` and `file.write(path,text)` give one too.
+- Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller, as a text if the errors there are strings. `file.read(path)` and `file.write(path,text)` give one too.
 - A constant is a definition of its own: `int LIMIT=10;`, `string[] DAYS=["mon","tue"];`.
 - Memory is freed by itself. No comments. Line ends and spaces mean nothing: leave out the indentation.
 - What means the same in C#, JavaScript or Python is put right for you: `int x=5; x++; new Task(id:1); m["k"]; a?b:c; "a"+b; t=>t.due`, comments.
@@ -120,10 +120,10 @@ every type  T clone()  Comparison compare(other)  string json()
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
 string      int length()  (bytes)  string[] split(between)  string[] lines()  char[] chars()  trim() trim_start() trim_end()  upper()  lower()
-            replace(old,new)  int find(part) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
+            replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)
 Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in
-Set<T>      int length()  add(v)  remove(v)  bool contains(v)
+Set<T>      int length()  add(v)  remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
 io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
 file        Result<string,IoError> read(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)  Result<string[],IoError> list(folder)  bool exists(path)
             enum IoError{NotFound,Denied,End,Other(string message)}

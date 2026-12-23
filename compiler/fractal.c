@@ -116,6 +116,12 @@ static void no_doubt(void) { /* nothing new was learned: the mistake is real */
 
 /* ---------- words ---------- */
 typedef enum { K_END, K_ID, K_INT, K_FLOAT, K_STR, K_CHAR, K_INTERP, K_SYM } Kind;
+static int escape_end(const char *s, int i) { /* behind \n or \u{1F600} */
+  int k = i + 3;
+  if (s[i + 1] != 'u' || s[i + 2] != '{') return s[i + 1] ? i + 2 : i + 1;
+  while (isxdigit((unsigned char)s[k])) k++;
+  return s[k] == '}' ? k + 1 : i + 2;
+}
 typedef struct { Kind k; int at, end; char *s; int64_t i; double f; } Tok;
 typedef struct { File *f; Tok *t; int n, p; } Lex;
 
@@ -146,7 +152,7 @@ static char *unescape(File *f, int a, int b, bool braces, int *len) {
       else { r[n++] = (char)(0xF0 | c >> 18); r[n++] = (char)(0x80 | (c >> 12 & 63)); r[n++] = (char)(0x80 | (c >> 6 & 63)); r[n++] = (char)(0x80 | (c & 63)); }
       break;
     }
-    default: fail(f, i - 1, "unknown escape \\%c", s[i]);
+    default: fail(f, i - 1, "there is no \\%c in a text: write \\\\%c", s[i], s[i]);
     }
   }
   *len = n;
@@ -216,7 +222,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
       int from = i;
       for (;; i++) {
         if (i >= b || s[i] == '\n') fail(f, at, "text is not closed");
-        if (s[i] == '\\') { i++; continue; }
+        if (s[i] == '\\') { i = escape_end(s, i) - 1; continue; }
         if (!in && s[i] == '"') break;
         if (!interp) continue;
         if (in && s[i] == '"') { for (i++; i < b && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\') i++; continue; }
@@ -248,7 +254,8 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
   const char *s = f->text;
   int i = t->at, done = i;
   while (i < t->end) {
-    if (s[i] == '\\' || ((s[i] == '{' || s[i] == '}') && s[i + 1] == s[i])) { i += 2; continue; }
+    if (s[i] == '\\') { i = escape_end(s, i); continue; }
+    if ((s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i += 2; continue; }
     if (s[i] != '{') { i++; continue; }
     put(b, slice(s, done, ++i));
     int a = i, depth = 0;
@@ -356,6 +363,10 @@ typedef struct Slot {
   uint64_t up; /* it may go into something that was there before: see demand() */
   bool changes; struct Node *first, *put, *into; /* it gets another value. the one place that puts it into an object, and that object */
   int leaks; bool mixed; Node *sink; /* who else refers to its value, see leaks(). mixed: it is not always something new. sink: the one place that it is put into */
+  struct Field *in_case; /* match(v){Many(items){...}} */
+  Node *by; /* the line that begins it. a variable with the same name in another block is another one */
+  bool outs, twice, stored; /* c=undo.pop(); outs: a line gives it what left a list. twice: the same value can be put into two places. stored: it is put into one */
+  bool asks; Node *sure; /* asks: a C variable says whether nothing else has its value. sure: the only line that puts it anywhere, and that always comes */
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
@@ -395,6 +406,15 @@ struct Node {
   Node *goes;   /* it is put into this at once, and made where that lives */
   bool sole;    /* nothing else will refer to it: it ends with that */
   bool take;    /* what is put into an object here belongs to it from now on */
+  Node *copy;   /* best=v; in a loop: stands for the value of an enum that the variable gets for itself */
+  Node *over;   /* redo.push(undo.pop()); this pop. nothing but undo refered to it, so it can belong to redo now */
+  Slot *asks;   /* redo.push(c); the same for a variable */
+  char *left;   /* C, of that pop: did it belong to undo? */
+  int lets;     /* of that pop. 1: somebody asks `left`. 2: and takes it for sure, so it stays where it is until then */
+  bool had;     /* return c; it was put somewhere before */
+  bool copies;  /* an enum value is put into an object here, and something else has it too: it gets its own, as it would with a number or a text */
+  uint64_t *lost; /* of a loop: a bit for each type of which something can lose its place in it, see can_end() */
+  bool swaps;   /* t=a[i];a[i]=a[j];a[j]=t; one of the two that give: the list has the same things after it */
   bool filters; /* this.shots=[s for(s in this.shots) if(s.on)]; what stays belongs to the new list */
   Node *round;  /* a call: the loop around it */
   Field *whole; /* a name: the field of a new object that it goes into */
@@ -437,8 +457,10 @@ struct Def {
   Lent *lends; int nlends; /* it returns what this field holds, or an element of that. see leaks() */
   uint64_t takes, shared; /* a bit for each parameter: it is put into one object, that it belongs to then. some call gives it what something else knows */
   bool valued; /* used as a value: nobody knows who calls it */
+  uint64_t lost[4]; /* a bit for each type of which something can lose its place while it runs */
   uint64_t asked, common; int deep[16]; /* a bit for each parameter: is it the only list or Map that refers to what is in it? common: not in every call. deep: how many lists that one is in, see alone() */
   bool known; /* something else can refer to what it gives */
+  bool others, hands; /* Job next(){return this.jobs.remove(0);} hands: it gives what it took out of a list. others: not in every return, something else may refer to that */
   bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
@@ -584,7 +606,7 @@ static Node *interp(Lex *L, Tok *t) {
   int i = t->at, from = i;
   while (i <= t->end) {
     bool twice = i < t->end && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i];
-    if (i < t->end && s[i] == '\\') { i += 2; continue; }
+    if (i < t->end && s[i] == '\\') { i = escape_end(s, i); continue; }
     if (twice) { i += 2; continue; }
     if (i < t->end && s[i] != '{') { i++; continue; }
     if (i > from) {
@@ -764,7 +786,7 @@ static Node *unary(Lex *L) {
     return n;
   }
   if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-")) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
-    static const char *const casts[] = {"int", "long", "char", "double", "float", 0};
+    static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", 0};
     for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
   }
   if (got(L, "!")) { Node *n = node(L, N_NOT, at); n->a = unary(L); return n; }
@@ -811,6 +833,27 @@ static Node *range_or_expr(Lex *L) {
   n->b = expr(L);
   return n;
 }
+/* u32 h=5;  u8[] d=[];  the only variables that are written with a type: their numbers are small, whatever they get later */
+typedef struct { char *name; Node *te; } Small;
+static Small *smalls;
+static int nsmalls;
+static bool small_type(Tok *t) {
+  static const char *const all[] = {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", 0};
+  if (t->k == K_ID) for (int i = 0; all[i]; i++) if (eq(t->s, all[i])) return true;
+  return false;
+}
+static bool has_small(Node *te) { Tok t = {.k = K_ID, .s = te->s}; if (te->k == N_NAME && te->s && small_type(&t)) return true; for (int i = 0; i < te->n; i++) if (has_small(te->kids[i])) return true; return te->a && has_small(te->a); }
+static bool declares_small(Tok *t) { /* a type with such a number in it, a name and = */
+  bool found = false;
+  for (int i = 0; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
+    found |= small_type(t + i);
+    if (i && t[i].k == K_ID && symbol(t + i + 1, "=")) return found && (t[i - 1].k == K_ID || symbol(t + i - 1, "]") || symbol(t + i - 1, ">"));
+    if (t[i].k == K_ID && t[i + 1].k == K_ID && !symbol(t + i + 2, "=")) return false;
+  }
+  return false;
+}
+static void named(char *name, Node *te) { Small s = {name, te}; ADD(smalls, nsmalls, s); }
+static Node *small_of(char *name) { for (int i = nsmalls; i--;) if (eq(smalls[i].name, name)) return smalls[i].te; return 0; }
 static Node *block(Lex *L);
 static Node *pattern(Lex *L) { /* a number, a text, null, a case, or Case(names) */
   Tok *t = cur(L);
@@ -852,7 +895,10 @@ static Node *statement(Lex *L) {
     want(L, "in");
     n->a = range_or_expr(L);
     want(L, ")");
+    int was = nsmalls;
+    named(n->s, 0);
     n->b = block(L);
+    nsmalls = was;
     return n;
   }
   if (got(L, "match")) {
@@ -862,7 +908,10 @@ static Node *statement(Lex *L) {
     while (!got(L, "}")) {
       Node *arm = node(L, N_ARM, cur(L)->at);
       if (!got(L, "_")) do { Node *p = pattern(L); ADD(arm->kids, arm->n, p); } while (got(L, "|"));
+      int was = nsmalls;
+      for (int i = 0; i < arm->n; i++) if (arm->kids[i]->k == N_CASE) for (int j = 0; arm->kids[i]->names && j < arm->kids[i]->n; j++) named(arm->kids[i]->names[j], 0);
       arm->b = block(L);
+      nsmalls = was;
       ADD(n->kids, n->n, arm);
     }
     return n;
@@ -876,6 +925,18 @@ static Node *statement(Lex *L) {
   } else if (got(L, "break")) n = node(L, N_BREAK, t->at);
   else if (got(L, "continue")) n = node(L, N_CONTINUE, t->at);
   else if (got(L, "return")) { n = node(L, N_RETURN, t->at); if (!is(L, ";")) n->a = expr(L); }
+  else if (declares_small(t)) {
+    Node *te = type_expr(L);
+    char *name = ident(L, "a name");
+    n = node(L, N_SET, cur(L)->at);
+    want(L, "=");
+    n->a = node(L, N_NAME, t->at);
+    n->a->s = name;
+    n->b = expr(L);
+    n->te = te;
+    n->v = 1; /* it begins here */
+    named(name, te);
+  }
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
     if (t->k == K_ID && L->t[L->p + 1].k != K_SYM && !eq(t->s, "int") && !eq(t->s, "float") && !eq(t->s, "string") && !eq(t->s, "bool")) habit(L->f, t->at, t->s);
@@ -893,6 +954,7 @@ static Node *statement(Lex *L) {
       if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, "cannot give this a value");
       n->a = e;
       n->b = expr(L);
+      if (e->k == N_NAME && !real_) n->te = small_of(e->s);
       if (real_) { n->fmt = "float"; n->v = t->at; }
     } else { n = node(L, N_EXPR, t->at); n->a = e; }
   }
@@ -901,8 +963,10 @@ static Node *statement(Lex *L) {
 }
 static Node *block(Lex *L) {
   Node *n = node(L, N_BLOCK, cur(L)->at);
+  int was = nsmalls;
   want(L, "{");
   while (!got(L, "}")) { Node *s = statement(L); ADD(n->kids, n->n, s); }
+  nsmalls = was;
   return n;
 }
 static void not_taken(File *f) { /* the codespaces of the standard library */
@@ -932,7 +996,10 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   want(L, ")");
   if (is(L, "from")) fail(f, cur(L)->at, "a function is not a copy by itself: it comes along with its struct or enum");
   if (got(L, "where")) d->where = expr(L);
+  int was = nsmalls;
+  for (int i = 0; i < d->nfields; i++) named(d->fields[i].name, d->fields[i].te && has_small(d->fields[i].te) ? d->fields[i].te : 0);
   if (is(L, "{")) d->body = block(L); else want(L, ";");
+  nsmalls = was;
 }
 static Def *parse_type(Lex *L, Def *outer);
 static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a constant */
@@ -1084,6 +1151,8 @@ static void mend_call(Node *n, bool value, const char *hint);
 static void mend_name(int at, const char *old, const char *new_);
 static void mend_field(int at, const char *name, const char *new_);
 static void mend_key(int at);
+static void mend_found(int at, bool there);
+static void mend_case(Node *n, Field *sub, int count);
 static void mend_plus(int at);
 static void mend_text(Node *n);
 static void mend_sorted(Node *n);
@@ -1244,7 +1313,7 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 
 #define KERNEL32 "LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n" \
   "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n" \
-  "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n" \
+  "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nGetCurrentDirectoryW\nAddVectoredExceptionHandler\n" \
   "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\nSwitchToThread\nCreateEventW\nSetEvent\nWaitForMultipleObjects\nCreateIoCompletionPort\nGetQueuedCompletionStatusEx\nDeviceIoControl\nCancelIoEx\nWaitForSingleObjectEx\nQueueUserAPC\nCancelSynchronousIo\nOpenThread\nGetCurrentThreadId\n" \
   "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n"
 #if defined(_WIN32)

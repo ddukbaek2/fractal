@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.41
+# Fractal keyword table 0.0.42
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -64,12 +64,13 @@ D11 public                        before a definition: exported to other project
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
    if branches leave x with different structures, x cannot be used until assigned again. a Boss and a Slime meet as Enemy
    a variable that every branch of an if or match gives a value lives on behind it. otherwise it ends with the block it was first assigned in
+   only where the numbers shall be small it begins with its type: u32 h=2166136261;  u8[] data=[];  Map<string,u8> levels=Map();  every value it gets later is cut to that too
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with copies of everything in it.  b=a.clone(hp:50,target:a.target);  with these values instead
 A4 x=null;  no value, type stays. any variable, field, element or result can be null. a field left out when building is null
    what may be null is used like everything else: x.hp. compare x==null where null is an answer
-A5 destroy(x);  ends the object now (M2)
+A5 destroy(x);  ends the object now (M2): a struct, a list, a Map, a Set. the value of an enum is a value like a number: it ends with what it is in
 A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
 
@@ -100,13 +101,14 @@ E2 where c   which values the caller may give. only after a parameter: T p where
    the program stops at the caller. nowhere else: use if
 E3 Result<T,E> = Ok(T) or Err(E)   for what comes from outside: files, network, input, text to read. return Ok(x); return Err(e); an Err is never null
 E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as Case   returns Err(Case(e))
+   where the caller's errors are strings the error becomes what $"{e}" gives: text=try file.read(path);  in a Result<int,string>
 E5 ignoring a Result = build error
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
    every value but a Task or Channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  formats as in C#, same on every machine. {s,-10} {n,6} {s,-width} pad
-T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}. string is UTF-8 and never changes in place. char is a Unicode scalar
+T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}, also in $"". string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
 V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) IoError.Other("x")  a case: its values in order, without names.

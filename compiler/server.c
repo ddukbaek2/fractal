@@ -166,21 +166,28 @@ static char *short_name(File *f) { return same_name(f) ? dotted(f) : f->base; } 
 static char *begins_with(char *path, const char *name) { size_t k = strlen(name); return !strncmp(path, name, k) && (!path[k] || path[k] == '.') ? path + k + (path[k] != 0) : 0; }
 static char *its_folder; /* a file is taken apart: each name stands for the one in its own folder */
 /* The file of shop.Order.total, and in rest what comes behind it: total. folder: where a name alone is looked for first. 0: there is none, why says more when there are several. */
+static char *begins_in(char *path, File *f, char *name) { /* like begins_with, but only a struct or an enum has something inside: diff.compact is not in the function cmd.diff */
+  char *left = begins_with(path, name);
+  if (!left || !*left) return left;
+  Words w = words_of(f->text);
+  Piece top = piece_at(&w, 0, w.n, true);
+  return is_holder(&top) ? left : 0;
+}
 static File *locate(char *path, const char *folder, char **rest, char **why) {
   File *hit = 0;
   size_t longest = 0;
   if (its_folder) { for (int i = 0; i < nfiles; i++) if (!files[i]->lib && eq(files[i]->dir, its_folder) && eq(files[i]->base, path)) return files[i]; return 0; }
   for (int i = 0; i < nfiles; i++) {
     if (files[i]->lib) continue;
-    char *full = dotted(files[i]), *left = begins_with(path, full);
+    char *full = dotted(files[i]), *left = begins_in(path, files[i], full);
     if (left && strlen(full) > longest) { hit = files[i]; longest = strlen(full); *rest = left; }
-    if (folder && *folder && eq(files[i]->dir, folder) && (left = begins_with(path, files[i]->base))) { *rest = left; return files[i]; }
+    if (folder && *folder && eq(files[i]->dir, folder) && (left = begins_in(path, files[i], files[i]->base))) { *rest = left; return files[i]; }
   }
   if (hit || (folder && !strchr(path, '.'))) return hit;
   int n = 0;
   Buf all = {0};
   for (int i = 0; i < nfiles; i++) {
-    char *left = files[i]->lib ? 0 : begins_with(path, files[i]->base);
+    char *left = files[i]->lib ? 0 : begins_in(path, files[i], files[i]->base);
     if (!left) continue;
     put(&all, fmt("%s%s", n++ ? " or " : "", dotted(files[i])));
     hit = files[i];
@@ -621,6 +628,13 @@ static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, 
   while (sign(w, i, '[') && sign(w, i + 1, ']')) i += 2;
   return i;
 }
+static char *small_word(Words *w, int i) { /* 0: not one of the numbers that keep their type in a variable */
+  static const char *const all[][2] = {{"u8", "u8"}, {"u16", "u16"}, {"u32", "u32"}, {"u64", "u64"}, {"i8", "i8"}, {"i16", "i16"}, {"i32", "i32"}, {"i64", "i64"}, {"int64_t", "i64"}, {"f32", "f32"}, {"byte", "u8"}, {"sbyte", "i8"}, {"ushort", "u16"}, {"short", "i16"},
+    {"uint", "u32"}, {"ulong", "u64"}, {"uint8_t", "u8"}, {"uint16_t", "u16"}, {"uint32_t", "u32"}, {"uint64_t", "u64"}, {"int8_t", "i8"}, {"int16_t", "i16"}, {"int32_t", "i32"}, {"uint8", "u8"}, {"uint16", "u16"}, {"uint32", "u32"}, {"uint64", "u64"}};
+  for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (same_word(w, i, all[k][0]) && !sign(w, i - 1, '.') && !sign(w, i + 1, '.')) return (char *)all[k][1];
+  return 0;
+}
+static char *type_of_words(Words *w, int *at, int end);
 static bool is_upper(const char *s) { for (; *s; s++) if (islower((unsigned char)*s)) return false; return true; }
 static void tidy_code(Words *w, int from, int end) { /* the inside of a function */
   for (int i = from; i < end; i++) {
@@ -647,6 +661,14 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
         for (int k = t + 2; k <= close_ && close_ < end; k++) if (sign(w, k, '{') && strchr("={,", w->w[k - 1].k)) { cut_words(w, k, k + 1, "["); cut_words(w, closing(w, k, end), closing(w, k, end) + 1, "]"); }
       }
       /* only where the type changes nothing: float x=n; and u8 x=n; would, and int x=y*0.5; too */
+      bool small_ = false;
+      for (int k = i; k < t; k++) small_ |= small_word(w, k) != 0;
+      if (small_) { /* u32 h=5; */
+        int at = i;
+        char *type = type_of_words(w, &at, t);
+        if (type && at == t && !eq(type, slice(w->s, w->w[i].from, w->w[t - 1].to))) cut_words(w, i, t, fmt("%s ", type));
+        continue;
+      }
       bool real_ = false;
       int stop = find_sign(w, t, end, ';');
       for (int k = t + 2; k < stop; k++) if (sign(w, k, '0')) { char *n = word_at(w, k); real_ |= n[0] == '0' && (n[1] | 32) == 'x' ? false : strpbrk(n, ".eE") != 0; if (sign(w, k + 1, '.') && sign(w, k + 2, '0')) real_ = true; }
@@ -809,7 +831,7 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
 static char *tidy_once(char *text) {
   char *quotes = unwrapped(text);
   if (quotes || (quotes = plain_quotes(text))) return quotes;
-  if ((quotes = joined_text(text))) return quotes;
+  if ((quotes = joined_text(text)) || (quotes = other_escapes(text))) return quotes;
   Words w = words_of(fmt("%s", text));
   nhabits = 0;
   for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }

@@ -1,4 +1,4 @@
-# Fractal std 0.0.41
+# Fractal std 0.0.42
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -19,7 +19,7 @@ char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ 
 
 ## string
 int length() (bytes)   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
-trim() trim_start() trim_end()   upper()   lower()   replace(old,new)   int find(part) or null   bool contains(part) starts(part) ends(part)
+trim() trim_start() trim_end()   upper()   lower()   replace(old,new)   int find(part) find(part,start) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
@@ -52,7 +52,7 @@ print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n)   Resul
 Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)
 Result<bool,IoError> write(path,s) write_bytes(path,b) append(path,s) (they make the folders they need)
 Result<string[],IoError> list(folder) (full paths, sorted)   the same type: list_all(folder) (every file in it and in the folders below)
-bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null
+string current() (the folder that the program was started in)   bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null
 Result<bool,IoError> copy(path,to) move(path,to) (a file. move also takes a folder) delete(path) (a file or an empty folder) delete_all(folder) (with everything in it): all four give a Result
 string temporary()   a path that is free, for a file or folder of your own. delete it at the end
 enum IoError{NotFound,Denied,End (no more input),Other(string message)}

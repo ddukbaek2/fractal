@@ -105,3 +105,108 @@ int main(){g=Map();for(i in 0..500000){k=i%10;list=g.get(k);if(list==null){list=
 === grid
 struct Cell{int v;int[] more;}
 int main(){g=[[Cell(v:x*y,more:[]) for x in 0..8] for y in 0..8];for(i in 0..500000){g[i%8][i/8%8]=Cell(v:i,more:[i]);}io.print($"{g[3][3].v}");return 0;}
+=== nearest
+struct Pos{float x;}
+struct Enemy{int id;Pos pos;int hp;}
+struct World{Enemy[] enemies;int next;}
+float distance(Pos a,Pos b){return math.absolute(a.x-b.x);}
+Enemy nearest(World w,Pos p){best=null;d=1000000.0;for(e in w.enemies){n=distance(e.pos,p);if(n<d){d=n;best=e;}}return best;}
+int main(){w=World(enemies:[],next:0);for(i in 0..500000){w.enemies.push(Enemy(id:i,pos:Pos(x:i%17*1.0),hp:3));if(w.enemies.length()>5){e=nearest(w,Pos(x:3.0));e.hp=e.hp-1;if(e.hp==0||i%2==0){w.enemies.remove(0);}else{at=w.enemies.find(e);if(at!=null){w.enemies.remove(at);}}}}io.print($"{w.enemies.length()}");return 0;}
+=== last-of-many
+struct Item{int id;string name;}
+struct Shop{Item[] items;}
+int main(){s=Shop(items:[]);sum=0;for(i in 0..500000){s.items.push(Item(id:i,name:$"n{i}"));last=null;for(x in s.items){last=x;}sum=sum+last.id;if(s.items.length()>8){s.items.remove(0);}}io.print($"{sum}");return 0;}
+=== the-slowest-value
+enum Value{Num(int n),Str(string s)}
+struct Vm{Value[] vals;}
+Value biggest(Vm m){best=Value.Num(-1);for(v in m.vals){match(v){Num(n){match(best){Num(b){if(n>b){best=v;}}Str(s){}}}Str(s){}}}return best;}
+int main(){m=Vm(vals:[Value.Num(1),Value.Num(2),Value.Num(3)]);for(i in 0..500000){b=biggest(m);match(b){Num(n){m.vals[i%3]=Value.Num(n+1);}Str(s){}}}io.print($"{m.vals[0]}");return 0;}
+=== reduced
+enum Value{Num(int n),Str(string s)}
+struct Vm{Value[] vals;}
+Value step(Vm m,Value a,int i){match(a){Num(n){m.vals[i%3]=Value.Str($"s{i}");m.vals[(i+1)%3]=Value.Num(n+i);return m.vals[(i+1)%3];}Str(s){return Value.Num(s.length());}}}
+int main(){m=Vm(vals:[Value.Num(1),Value.Num(2),Value.Str("q")]);acc=Value.Num(0);for(i in 0..500000){acc=step(m,acc,i);if(i%1000==0){acc=m.vals[i%3];}}io.print($"{acc}");return 0;}
+=== inner-reduce
+enum Value{Num(int n),Str(string s)}
+struct Vm{Value[] vals;}
+Value step(Vm m,Value a,int i){match(a){Num(n){m.vals[i%3]=Value.Str($"w{i}");m.vals[(i+1)%3]=Value.Num((n+i)%1000);return m.vals[(i+1)%3];}Str(s){return Value.Num(s.length());}}}
+Value all(Vm m,int n){acc=Value.Num(0);for(i in 0..n){acc=step(m,acc,i);}return acc;}
+int main(){m=Vm(vals:[Value.Num(1),Value.Num(2),Value.Str("q")]);t=0;for(i in 0..500000/10){v=all(m,10);match(v){Num(n){t=t+n;}Str(s){}}}io.print($"{t} {m.vals[0]}");return 0;}
+=== undo-redo
+struct Cmd{string name;int[] was;}
+struct History{Cmd[] undo;Cmd[] redo;void run(Cmd c){this.undo.push(c);this.redo=[];}Cmd back(){if(this.undo.length()==0){return null;}c=this.undo.pop();this.redo.push(c);return c;}Cmd again(){if(this.redo.length()==0){return null;}c=this.redo.pop();this.undo.push(c);return c;}}
+int main(){h=History(undo:[],redo:[]);sum=0;
+for(i in 0..500000){h.run(Cmd(name:$"c{i}",was:[i,i+1]));if(i%2==0){c=h.back();sum=(sum+c.was[1])%1000003;}if(i%4==0){c=h.again();sum=(sum+c.was[0])%1000003;}while(h.undo.length()>20){h.undo.remove(0);}}
+io.print($"{sum} {h.undo.length()} {h.redo.length()}");return 0;}
+=== direct
+struct Box{int[] items;}
+int main(){a=[];b=[];sum=0;
+for(i in 0..500000){a.push(Box(items:[i,2,3]));if(a.length()>5){b.push(a.remove(0));}if(b.length()>5){x=b.pop();sum=(sum+x.items[0])%1000003;b=[];}}
+io.print($"{sum} {a.length()} {b.length()}");return 0;}
+=== conditional
+struct Job{int id;string text;}
+struct Shop{Job[] open;Job[] done;Map<int,Job> late;}
+int main(){s=Shop(open:[],done:[],late:Map());sum=0;
+for(i in 0..500000){s.open.push(Job(id:i,text:$"job {i}"));if(s.open.length()>8){j=s.open.remove(0);if(j.id%3==0){s.done.push(j);}else{sum=(sum+j.id)%1000003;}}
+if(i%5==0){j=s.open.pop();s.late.put(i%7,j);}if(s.done.length()>10){s.done=[];}}
+for(k,j in s.late){sum=(sum+j.id)%1000003;}
+io.print($"{sum} {s.open.length()} {s.done.length()}");return 0;}
+=== current
+struct Job{int id;string text;}
+struct Machine{Job[] queue;Job now;}
+int main(){m=Machine(queue:[],now:null);sum=0;
+for(i in 0..500000){m.queue.push(Job(id:i,text:$"job {i}"));if(m.queue.length()>3){m.now=m.queue.remove(0);sum=(sum+m.now.id+m.now.text.length())%1000003;}}
+io.print($"{sum} {m.now.id}");return 0;}
+=== heap
+struct Item{int key;string name;}
+struct Heap{Item[] items;void add(Item x){this.items.push(x);i=this.items.length()-1;while(i>0){p=(i-1)/2;if(this.items[p].key<=this.items[i].key){break;}t=this.items[p];this.items[p]=this.items[i];this.items[i]=t;i=p;}}
+Item least(){top=this.items[0];last=this.items.pop();n=this.items.length();if(n>0){this.items[0]=last;i=0;while(true){l=2*i+1;if(l>=n){break;}if(l+1<n&&this.items[l+1].key<this.items[l].key){l=l+1;}if(this.items[i].key<=this.items[l].key){break;}t=this.items[l];this.items[l]=this.items[i];this.items[i]=t;i=l;}}return top;}}
+int main(){h=Heap(items:[]);sum=0;
+for(i in 0..500000){h.add(Item(key:(i*7919)%1000,name:$"n{i}"));if(h.items.length()>10){x=h.least();sum=(sum+x.key+x.name.length())%1000003;}}
+io.print($"{sum} {h.items.length()}");return 0;}
+=== cards
+struct Card{int n;string suit;}
+struct Player{Card[] hand;}
+struct Table{Card[] deck;Card[] pile;Player[] players;}
+int main(){t=Table(deck:[],pile:[],players:[]);for(i in 0..3){t.players.push(Player(hand:[]));}for(i in 0..40){t.deck.push(Card(n:i,suit:$"s{i%4}"));}sum=0;
+for(i in 0..500000){p=t.players[i%3];if(t.deck.length()==0){while(t.pile.length()>0){t.deck.push(t.pile.pop());}t.deck.push(Card(n:i%50,suit:$"new{i}"));if(t.deck.length()>30){t.deck.remove(0);}}
+p.hand.push(t.deck.pop());if(p.hand.length()>4){c=p.hand.remove(i%4);t.pile.push(c);sum=(sum*3+c.n)%1000003;}}
+io.print($"{sum} {t.deck.length()} {t.pile.length()}");return 0;}
+=== wrapper
+struct Job{int id;string text;}
+struct Queue{Job[] jobs;void add(Job j){this.jobs.push(j);}Job next(){if(this.jobs.length()==0){return null;}return this.jobs.remove(0);}}
+struct Work{Queue open;Job[] done;}
+int main(){w=Work(open:Queue(jobs:[]),done:[]);sum=0;
+for(i in 0..500000){w.open.add(Job(id:i,text:$"job {i}"));if(i%2==1){j=w.open.next();sum=(sum+j.id)%1000003;w.done.push(j);j=w.open.next();w.done.push(j);}if(w.done.length()>10){w.done=[];}}
+io.print($"{sum} {w.done.length()}");return 0;}
+=== rows
+int main(){a=[];b=[];sum=0;
+for(i in 0..500000){a.push([[i],[i+1,i+2]]);if(a.length()>3){r=a.remove(0);r.push([i]);b.push(r);}if(b.length()>3){x=b.remove(0);sum=(sum+x[2][0]+x[1][1])%1000003;}}
+io.print($"{sum} {a.length()} {b.length()}");return 0;}
+=== maps
+struct User{string name;int[] marks;}
+int main(){on=Map();off=Map();sum=0;
+for(i in 0..500000){on.put(i%50,User(name:$"u{i}",marks:[i]));if(i%3==0){u=on.remove(i%50);u.marks.push(1);off.put(i%20,u);}if(i%7==0){u=off.remove(i%20);if(u!=null){sum=(sum+u.marks[0])%1000003;on.put(i%50,u);}}}
+io.print($"{sum} {on.length()} {off.length()}");return 0;}
+=== drained-by-while
+struct Job{int id;string text;}
+struct Queue{Job[] jobs;void add(Job j){this.jobs.push(j);}Job next(){if(this.jobs.length()==0){return null;}return this.jobs.remove(0);}}
+int main(){q=Queue(jobs:[]);done=[];sum=0;
+for(i in 0..500000){q.add(Job(id:i,text:$"job {i}"));if(i%8==7){j=q.next();while(j!=null){sum=(sum*3+j.id+j.text.length())%1000003;if(j.id%3==0){done.push(j);}j=q.next();}while(done.length()>9){done.pop();}}}
+io.print($"{sum} {done.length()}");return 0;}
+=== one-of-two
+struct Job{int id;string text;}
+int main(){open=[];good=[];bad=[];sum=0;
+for(i in 0..500000){open.push(Job(id:i,text:$"job {i}"));if(open.length()>4){j=open.remove(0);j.text=$"{j.text}!";if(j.id%3==0){good.push(j);}else if(j.id%3==1){bad.push(j);}else{sum=sum+1;}}if(good.length()>6){x=good.pop();sum=(sum+x.id)%1000003;}if(bad.length()>6){bad=[];}}
+io.print($"{sum} {good.length()} {bad.length()}");return 0;}
+=== pool
+struct Shot{int x;int[] trail;}
+struct Game{Shot[] free;Shot[] live;Shot take(){if(this.free.length()>0){return this.free.pop();}return Shot(x:0,trail:[]);}}
+int main(){g=Game(free:[],live:[]);sum=0;
+for(i in 0..500000){s=g.take();s.x=i;s.trail=[i];g.live.push(s);if(g.live.length()>10){o=g.live.remove(0);sum=(sum+o.x+o.trail[0])%1000003;if(i%3==0){g.free.push(o);}}}
+io.print($"{sum} {g.free.length()} {g.live.length()}");return 0;}
+=== shuffled
+struct Item{int key;string name;}
+int main(){xs=[Item(key:i,name:$"n{i}") for i in 0..8];sum=0;
+for(i in 0..500000){for(a in 0..7){if(xs[a].key<xs[a+1].key){t=xs[a];xs[a]=xs[a+1];xs[a+1]=t;}}xs[i%8]=Item(key:(i*7919)%1000,name:$"m{i}");t=xs[1];xs[1]=xs[xs.length()-1];xs[xs.length()-1]=t;sum=(sum+xs[0].key+xs[7].name.length())%1000003;}
+io.print($"{sum} {xs[3].key}");return 0;}
