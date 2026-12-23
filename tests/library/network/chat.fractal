@@ -1,0 +1,44 @@
+int chat(Channel<int> ports){
+heard=0;
+match(http.listen(0)){
+Ok(server){
+ports.send(server.port);
+match(server.next().accept()){
+Ok(socket){
+while(true){
+match(socket.receive()){
+Ok(message){
+heard=heard+1;
+if(message.body==""&&message.bytes.length()>0){
+match(socket.send_bytes(message.bytes)){Ok(_){}Err(e){break;}}
+}else{
+match(socket.send(message.body.upper())){Ok(_){}Err(e){break;}}
+}
+}
+Err(e){break;}
+}
+}
+}
+Err(e){}
+}
+}
+Err(e){ports.send(0);}
+}
+return heard;
+}
+test{ports=Channel();
+task=spawn chat(ports);
+said=[];
+match(Request(url:$"ws://localhost:{ports.receive()}/live").connect()){
+Ok(socket){
+for(word in ["one","é two","",["x" for i in 0..70000].join("")]){
+match(socket.send(word)){Ok(_){}Err(e){}}
+match(socket.receive()){Ok(message){said.push(message.body==word.upper());}Err(e){said.push(false);}}
+}
+match(socket.send_bytes([0,255,7])){Ok(_){}Err(e){}}
+match(socket.receive()){Ok(message){said.push(message.body==""&&message.bytes==[0,255,7]);}Err(e){said.push(false);}}
+socket.close();
+}
+Err(e){said.push(false);}
+}
+said==[true,true,true,true,true]&&task.join()==5;}

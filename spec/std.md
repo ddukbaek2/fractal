@@ -1,4 +1,4 @@
-# Fractal std 0.0.37
+# Fractal std 0.0.38
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -12,7 +12,6 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
 bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
 sort() (in place, stable)   sort_by(K(T) key): cards.sort_by(Card.price_of)     string[]: string join(between)
-pop, remove and a new value in its place do not end an element: destroy does (M2)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
 
@@ -79,11 +78,33 @@ Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);
 Outgoing start_answer(response)   of a request, instead of answer: it goes out in parts, and is complete when nothing refers to the Outgoing any more
 going=request.start_answer(Response(type:"text/event-stream"));try going.send($"data: {x.json()}\n\n");   Result<bool,IoError> send(text) send_bytes(bytes): Err when the other side is gone
 string encode(text) decode(text): %20 in a url
+WebSocket: in the server Result<WebSocket,IoError> request.accept()   from here to a server: Result<WebSocket,IoError> Request(url:"ws://localhost:8080/live").connect() (no wss)
+WebSocket: Result<bool,IoError> send(text) send_bytes(bytes)   Result<Message,IoError> receive() waits for one, IoError.End when the other side closed   close()   one task can receive while another one sends
+Message: string body ("" when it came as bytes) u8[] bytes (always there)
 
 ## net   (TCP)
 Result<Connection,IoError> connect(host,port)   Result<Listener,IoError> listen(port) listen_public(port), as in http. port 0: any free one
 Listener: int port   Result<Connection,IoError> accept() waits for one   close()
 Connection: Result<bool,IoError> send(text) send_bytes(bytes)   Result<string,IoError> read_line() (without \n, IoError.End at the end)   Result<u8[],IoError> receive() waits for some bytes, [] at the end   string address()   close(), also done when it ends
+
+## window   (Windows only so far: elsewhere open() is an Err)
+screen=try Window(title:"Game",width:640,height:480,frames:60).open();
+while(true){match(screen.next()){Event.Frame{draw(screen);}KeyDown(key){if(key==Key.Escape){return Ok(true);}}Event.Close{return Ok(true);}_{}}}
+a Window is an Image (see image) that is shown after each Frame: draw all of it there. next() waits for the next event. there are no callbacks
+frames: so many Frame events in a second, for what moves by itself. left out: a Frame only comes after another event
+fixed:true   width and height stay, a larger window shows it larger. left out: width and height change with the window, see Resize
+enum Event{Frame,KeyDown(Key key),KeyUp(Key key),Text(string text) (what was typed, any language),MouseDown(Key button,int x,int y),MouseUp(Key button,int x,int y),MouseMove(int x,int y),Wheel(int lines),Resize,Close}
+enum Key{A..Z,Digit0..Digit9,F1..F12,Left,Right,Up,Down,Enter,Escape,Space,Tab,Backspace,Delete,...,MouseLeft,MouseRight,MouseMiddle}   bool screen.is_down(key)
+Result<bool,IoError> copy(text)   string paste() (clipboard)   caret(x,y,font,color): where text is typed   close()
+
+## image
+Image: int width height   u32[] pixels (row after row)   a color is 0xRRGGBB. a byte in front makes it see-through: 0x80FF0000 is half red, 0xFF000000 nothing
+fill(color)   rectangle(x,y,width,height,color)   circle(x,y,radius,color)   line(x,y,to_x,to_y,width,color)   image(other,x,y,width,height)
+text(text,x,y,font,color)   int text_width(text,font) text_height(font)   Font(name:"Segoe UI",size:16,bold:true): only size must be there. text needs Windows so far
+Result<Image,IoError> image.read(path) (PNG, BMP)   Image image.empty(width,height) (see-through)   Image part(x,y,width,height)   Result<bool,IoError> write(path) (PNG)
+
+## sound
+Result<Sound,IoError> sound.read(path) (WAV)   Sound: play() (goes on at once, also several times over itself) repeat() stop()
 
 ## time
 Time now()   sleep(duration)   Duration seconds(x) milliseconds(n)

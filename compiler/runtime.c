@@ -93,7 +93,7 @@ OS(u32) GetFileType(void *);
 OS(u32) GetSystemDirectoryW(unsigned short *, u32);
 OS(u32) GetFullPathNameW(const unsigned short *, u32, unsigned short *, void *);
 OS(void *) CreateThread(void *, u64, void *, void *, u32, u32 *);
-int _fltused = 0;
+__attribute__((used)) int _fltused = 0;
 /* a function with a large frame touches the stack page by page */
 #if defined(__x86_64__)
 __asm__(".globl __chkstk\n__chkstk:\n push %rcx\n push %rax\n lea 24(%rsp),%rcx\n1: cmp $0x1000,%rax\n jb 2f\n sub $0x1000,%rcx\n test %rcx,(%rcx)\n sub $0x1000,%rax\n jmp 1b\n2: sub %rax,%rcx\n test %rcx,(%rcx)\n pop %rax\n pop %rcx\n ret\n");
@@ -3873,14 +3873,7 @@ static i64 rt_whole(void) {
 #endif
   return code;
 }
-#if defined(__APPLE__)
-static void *rt_main(void *none) { rt_exit((int)rt_whole()); return none; }
-int main(int argc, char **argv) {
-  rt_argc = argc;
-  rt_argv = argv;
-#else
-void rt_start(void) {
-#endif
+static void rt_first_things(void) {
 #if defined(_WIN32) && defined(WINDOW)
   if (!GetFileType(GetStdHandle((u32)-11))) AttachConsole((u32)-1); /* the one it was started from, if there is one: a program with a window gets none of its own */
 #endif
@@ -3907,15 +3900,24 @@ void rt_start(void) {
   rt_forever = rt_block();
   rt_forever->depth = 0;
   rt_watch();
+}
 #if defined(__APPLE__)
+static void *rt_main(void *none) { rt_exit((int)rt_whole()); return none; }
+int main(int argc, char **argv) {
+  rt_argc = argc;
+  rt_argv = argv;
+  rt_first_things();
   void *thread; /* a thread, because its stack can be large */
   if (!os_begin_thread(&thread, rt_main, 0, 1ull << 30)) rt_stop("program", "out of memory");
   pthread_join(thread, 0);
   return 0;
-#else
-  rt_exit((int)rt_whole());
-#endif
 }
+#else
+void rt_start(void) {
+  rt_first_things();
+  rt_exit((int)rt_whole());
+}
+#endif
 /* ---------- foreign code ---------- */
 #if defined(_WIN32)
 static void *rt_foreign(str file, const char *name, const char *at, const char *no_name, const char *no_file) {

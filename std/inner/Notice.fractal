@@ -1,4 +1,4 @@
-struct Message from foreign.CStruct{
+struct Notice from foreign.CStruct{
 i64 window;
 u32 kind;
 i64 first;

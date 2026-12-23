@@ -153,7 +153,7 @@ static void leaks(Node *n, int how) {
     if (n->field) known_in(kept_in(n), how);
     leaks(n->a, behind(how));
     return;
-  case N_SLICE: if (!is_ref(real(n->t)->of)) return; /* fall through */
+  case N_SLICE: if (!is_ref(real(n->t)->of) || n->filters) return; /* fall through */
   case N_INDEX: leaks(n->a, inside_of(how)); return;
   case N_BUILD: if (is_result(n)) leaks(n->kids[0], how); return;
   case N_CALL:
@@ -530,7 +530,7 @@ static Life visit(Node *n) {
     l = part_of(visit(n->a));
     if (of_text(n)) return nothing;
     if (!is_ref(real(n->t)->of)) return r;
-    leaks(n->a, 2);
+    if (!n->filters) leaks(n->a, 2);
     demand_part(n->a, least(n->level, n->inner), least(n->level, n->inner), holders(r));
     if (telling) n->sound = longer(l, r);
     r.in = l.lo;
@@ -549,7 +549,7 @@ static Life visit(Node *n) {
     }
     visit(n->a);
     for (int i = 0; i < n->n; i++) put_in(n, &r, n->kids[i], n->field || core(n->t)->k != T_STRUCT ? 0 : first_field(core(n->t)->def, n->names[i]));
-    return r;
+    return is_ref(n->t) ? r : nothing;
   case N_LIST: for (int i = 0; i < n->n; i++) put_in(n, &r, n->kids[i], 0); return r;
   case N_COMP:
     l = visit(n->b);
@@ -604,6 +604,12 @@ static void hands(Node *n) { /* return n; in a loop */
 }
 static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)]; */
   Node *c = without_some(set->b);
+  if (c->k == N_SLICE && !c->value && is_ref(set->b->t) && is_ref(real(c->t)->of)) { /* this.shots=this.shots[1..]; */
+    bool f = same_place(set->a, c->a) && alone(set->a) && !(set->a->k == N_NAME && set->a->slot->sink);
+    if (f != c->filters) moved = true;
+    c->filters = set->filters = f;
+    return;
+  }
   if (c->k != N_COMP || c->value || !c->slot || !is_ref(c->slot->type) || !is_ref(set->b->t)) return;
   Node *v = without_some(c->a);
   bool f = v->k == N_NAME && v->slot == c->slot && !c->slot->first && same_place(set->a, c->b) && alone(set->a) && !(set->a->k == N_NAME && set->a->slot->sink);

@@ -18,7 +18,7 @@ timer=inner.Kernel32.CreateWaitableTimerExW(null,null,2,0x1F0003);
 if(timer==0){
 timer=inner.Kernel32.CreateWaitableTimerExW(null,null,0,0x1F0003);
 }
-window.stage=inner.Stage(handle:handle,timer:timer,scale:1.0,columns:0,rows:0,left:0,top:0,wide:0,high:0,title:window.title,down:Set(),seen:false,drawn:false,asked:true,since:0,due:0,half:0,turned:0,mouse:-1,input:[],message:inner.Message());
+window.stage=inner.Stage(handle:handle,timer:timer,scale:1.0,columns:0,rows:0,left:0,top:0,wide:0,high:0,title:window.title,down:Set(),seen:false,drawn:false,asked:true,since:0,due:0,half:0,turned:0,mouse:-1,input:[],message:inner.Notice());
 }
 inner.fit_window(window);
 return true;

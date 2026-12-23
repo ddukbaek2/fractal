@@ -1,0 +1,16 @@
+Image flag(){
+made=image.empty(6,4);
+made.fill(0x0000FF);
+made.rectangle(1,1,4,2,0x80FF0000);
+made.line(0,3,5,3,1,0x00FF00);
+return made;
+}
+test{made=flag();
+[made.pixels[0],made.pixels[7],made.pixels[18],made.pixels[23]]==[0x0000FF,0x7E0080,0x00FF00,0x00FF00];}
+test{part=flag().part(1,1,4,2);
+part.width==4&&part.height==2&&part.pixels==[0x7E0080 for i in 0..8];}
+test{outside=image.empty(2,2);
+outside.rectangle(-5,-5,3,3,0xFFFFFF);
+outside.circle(100,100,5,0xFFFFFF);
+outside.line(-9,-9,-3,-1,2,0xFFFFFF);
+outside.pixels==[0xFF000000 for i in 0..4];}

@@ -10,7 +10,8 @@ static int epoch;          /* counts functions, so that hints of another functio
 static Def *written, *home; /* the struct or enum the code stands in, and the copy of it that is being compiled */
 
 static Type *new_type(TKind k) { Type *t = need(sizeof *t); t->k = k; return t; }
-static bool object_type(Type *t) { return t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || t->k == T_TASK || t->k == T_CHANNEL || (t->k == T_ENUM && t->def->data); }
+static bool in_place(Type *t) { return (t->k == T_STRUCT || t->k == T_ENUM) && t->def->flat; }
+static bool object_type(Type *t) { return !in_place(t) && (t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || t->k == T_TASK || t->k == T_CHANNEL || (t->k == T_ENUM && t->def->data)); }
 static Type *real(Type *t) {
   while (t->k == T_OPEN && t->of) t = t->of;
   if (t->k != T_MAYBE) return t;
@@ -489,15 +490,63 @@ static void becomes(char *name, Type *t) { /* a variable that starts as null tur
 static Var *find_var(const char *name) { for (int i = nvars - 1; i >= 0; i--) if (eq(vars[i].name, name)) return &vars[i]; return 0; }
 static void add_var(char *name, Slot *s) { Var v = {.name = name, .slot = s}; ADD(vars, nvars, v); }
 static Var *snap(void) { Var *s = need(sizeof *s * (size_t)(nvars + 1)); memcpy(s, vars, sizeof *s * (size_t)nvars); return s; }
-static void known(Node *c, bool yes) { /* the condition c turned out to be yes: which variables cannot be null then? */
-  if (c->k == N_NOT) { known(c->a, !yes); return; }
+/* lists that hold something at this place of the code, by the names that lead there: this.items. l.length()>0 was asked, l[i] was read, or something was pushed.
+   pop() gives no null then. every call that could take something out of any list makes all of it uncertain again */
+static char **filled;
+static int nfilled, spills;
+static char *way_to(Node *n) {
+  if (n->k == N_SOME) n = n->a;
+  if (n->value || n->v) return 0;
+  if (n->k == N_NAME) return n->slot ? n->s : 0;
+  char *to = n->k == N_FIELD && n->field ? way_to(n->a) : 0;
+  return to ? fmt("%s.%s", to, n->s) : 0;
+}
+static bool is_filled(Node *n) { char *w = way_to(n); for (int i = 0; w && i < nfilled; i++) if (eq(filled[i], w)) return true; return false; }
+static void fill(Node *n) { char *w = way_to(n); if (w && !is_filled(n)) ADD(filled, nfilled, w); }
+static void spill(void) { nfilled = 0; spills++; }
+static void spill_way(char *word, bool first) { /* this variable or field gets another value */
+  int kept = 0;
+  for (int i = 0; i < nfilled; i++) {
+    bool on = false;
+    for (char *c = filled[i]; c && !on; c = first ? 0 : strchr(c, '.')) { if (*c == '.') c++; size_t n = strlen(word); on = !strncmp(c, word, n) && (!c[n] || c[n] == '.'); }
+    if (!on) filled[kept++] = filled[i];
+  }
+  if (kept < nfilled) spills++;
+  nfilled = kept;
+}
+typedef struct { char **all; int n, spills; } Filled;
+static Filled filled_now(void) { Filled f = {need(sizeof(char *) * (size_t)(nfilled + 1)), nfilled, spills}; memcpy(f.all, filled, sizeof(char *) * (size_t)nfilled); return f; }
+static void filled_again(Filled f) { nfilled = 0; for (int i = 0; i < f.n; i++) ADD(filled, nfilled, f.all[i]); }
+static void filled_after(Filled f) { if (spills == f.spills) filled_again(f); else nfilled = 0; } /* what stood between may have run or not, or often */
+static void filled_both(Filled f) { /* two ways lead here */
+  int kept = 0;
+  for (int i = 0; i < nfilled; i++) for (int j = 0; j < f.n; j++) if (eq(filled[i], f.all[j])) { filled[kept++] = filled[i]; break; }
+  nfilled = kept;
+}
+static Node *length_of(Node *n);
+static bool can_spill(Node *n);
+static void known_length(Node *c, bool yes) { /* l.length()>0 */
+  static const char *ops[] = {"<", "<=", ">", ">=", "==", "!="}, *others[] = {">=", ">", "<=", "<", "!=", "=="}, *turned[] = {">", ">=", "<", "<=", "==", "!="};
+  Node *l = length_of(c->a), *k = c->b;
+  int op = -1;
+  for (int i = 0; i < 6; i++) if (eq(c->s, ops[i])) op = i;
+  if (op < 0) return;
+  const char *is = yes ? ops[op] : others[op];
+  if (!l) { l = length_of(c->b); k = c->a; for (int i = 0; i < 6; i++) if (eq(is, ops[i])) { is = turned[i]; break; } }
+  if (!l || k->k != N_INT) return;
+  if (eq(is, ">") ? k->v >= 0 : eq(is, ">=") || eq(is, "==") ? k->v >= 1 : eq(is, "!=") && !k->v) fill(l);
+}
+static void known_(Node *c, bool yes, bool lengths) { /* the condition c turned out to be yes: which variables cannot be null then? */
+  if (c->k == N_NOT) { known_(c->a, !yes, lengths); return; }
   if (c->k != N_BIN) return;
-  if (eq(c->s, yes ? "&&" : "||")) { known(c->a, yes); known(c->b, yes); return; }
+  if (eq(c->s, yes ? "&&" : "||")) { known_(c->a, yes, lengths); known_(c->b, yes, lengths); return; }
+  if (lengths) known_length(c, yes);
   if (!eq(c->s, yes ? "!=" : "==")) return;
   Node *x = c->a->k == N_NULL ? c->b : c->b->k == N_NULL ? c->a : 0;
   Var *v = x && x->k == N_NAME && !x->value ? find_var(x->s) : 0;
   if (v && v->slot == x->slot) v->some = true;
 }
+static void known(Node *c, bool yes) { known_(c, yes, !can_spill(c)); }
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
   if (find_var(name) || (written && written->k == D_STRUCT && field_of(written, name))) unsure = false; /* whatever it holds */
   if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
@@ -509,6 +558,56 @@ static void new_var(char *name, Slot *s, int at) { /* a parameter may have the n
 static Type *check(Node *n);
 static void check_block(Node *n);
 static void check_statement(Node *n);
+/* Vec2{float x;float y;}: when no line changes a field of one, and none destroys one, nobody can see whether two places hold the same one or each its own */
+static int flat_def(Def *d);
+static int flat_size(Type *t) { /* the bytes in a place that holds t. 0: it holds an object or a text */
+  int more = real(t)->k == T_MAYBE ? 8 : 0;
+  t = core(t);
+  if (t->k == T_INT || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_CHAR || (t->k == T_ENUM && !t->def->data)) return 8 + more;
+  return in_place(t) ? flat_def(t->def) + more : 0;
+}
+static int flat_def(Def *d) {
+  int all = 0;
+  for (int i = 0; i < d->nfields; i++) {
+    Field *f = &d->fields[i];
+    int one = d->k == D_STRUCT ? flat_size(f->t) : 8;
+    for (int j = 0; j < f->nsub; j++) { int s = flat_size(f->sub[j].t); if (!s) return 0; one += s; }
+    if (!one || f->remove) return 0;
+    all = d->k == D_STRUCT ? all + one : one > all ? one : all;
+  }
+  return all;
+}
+static void find_flat(void) {
+  for (int i = 0; i < ndefs; i++) for (int j = 0; defs[i]->origin && j < defs[i]->nfrom; j++) if (defs[i]->origin[j]) defs[i]->changed = defs[i]->origin[j]->changed = true; /* one of them can stand where the other is declared */
+  for (bool more = true; more; ) {
+    more = false;
+    for (int i = 0; i < ndefs; i++) {
+      Def *d = defs[i];
+      if (d->flat || d->changed || d->f->lib || d->limit || d->nkept || !(d->k == D_STRUCT || (d->k == D_ENUM && d->data)) || needs_more(d)) continue;
+      int size = flat_def(d);
+      if (size && size <= 64) d->flat = more = true;
+    }
+  }
+}
+static void not_flat_(Type *t, int line) {
+  t = core(t);
+  if (t->k != T_STRUCT && t->k != T_ENUM) return;
+  t->def->changed = true;
+  if (!t->def->flat) return;
+  if (getenv("FRACTAL_WHY")) fprintf(stderr, "%s is an object: compiler line %d, %s\n", t->def->name, line, F ? F->path : "");
+  t->def->flat = false;
+  dirty = true;
+  for (int i = 0; i < ndefs; i++) if (defs[i]->flat && !flat_def(defs[i])) not_flat_(&defs[i]->type, line);
+}
+#define not_flat(t) not_flat_(t, __LINE__)
+static Type *there(Node **p) { /* the program stops here if it is null */
+  Node *s = node(0, N_SOME, (*p)->at);
+  s->a = *p;
+  s->t = real((*p)->t)->of;
+  *p = s;
+  return s->t;
+}
+static bool null_or_flat(Type *t) { return real(t)->k == T_MAYBE && in_place(core(t)); }
 /* n is used, not only passed on: from here on it is not null. the program stops if it was */
 static Type *used(Node **p) {
   Node *n = *p;
@@ -516,12 +615,10 @@ static Type *used(Node **p) {
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
   if (t->k == T_NULL) fail(F, n->at, "null is used here");
   if (t->k != T_MAYBE) return n->t;
-  Node *s = node(0, N_SOME, n->at);
-  s->a = n;
-  s->t = t->of;
-  *p = s;
-  return s->t;
+  if (in_place(core(t))) { not_flat(t); return n->t; } /* an object may be null here: it has to be one */
+  return there(p);
 }
+static Type *checked(Node **p) { check(*p); return real(null_or_flat((*p)->t) ? there(p) : (*p)->t); } /* a field of it is asked for */
 static Type *value(Node **p) { check(*p); return used(p); }
 static void number(Node *n) {
   if (real(n->t)->k == T_CHAR) fail(F, n->at, "a char is not a number: c.code()");
@@ -544,6 +641,7 @@ static void fits(Node *n, Type *want, const char *where) {
   Type *t = real(n->t), *w = real(want), *t0 = n->t;
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
   if (t->k == T_NULL && (is_ref(w) || w->k == T_PTR || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
+  if (t->k == T_NULL && in_place(w)) { not_flat(w); return; }
   if (t->k == T_NULL) fail(F, n->at, "%s cannot be null", where);
   if (w->k == T_MAYBE) { want = w->of; w = real(want); }
   if (t->k == T_MAYBE) t0 = t = real(t->of);
@@ -577,7 +675,7 @@ static bool keep_field(Node *n, Field *f) {
 /* a value goes into a list, a Map or a Result. null makes it one that holds null */
 static void keep_in(Node *n, Type *list, const char *where) {
   Type *t = real(n->t);
-  if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where);
+  if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) { if (in_place(core(real(list)->of))) { not_flat(real(list)->of); return; } fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where); }
   fits(n, real(list)->of, where);
 }
 static Type *element(Node *n) { /* what for gives */
@@ -653,7 +751,7 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
     Type *w = parameter(d, copy, i);
     env = keep_env;
     Type *t = real(n->kids[i]->t);
-    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE && w->k != T_OPEN && !((!hidden_ || i) && takes_null(d, i))) t = real(used(&n->kids[i]));
+    if ((lib || (hidden_ && !i)) && t->k == T_MAYBE && w->k != T_OPEN && !((!hidden_ || i) && takes_null(d, i))) t = real(hidden_ && !i && in_place(core(t)) ? there(&n->kids[i]) : used(&n->kids[i]));
     pt[i] = w;
     if (real(w)->k != T_OPEN && !equal_type(t, w) && adapts(t, w)) pt[i] = t;
     else keep(n->kids[i], &pt[i], d->fields[i].name);
@@ -675,6 +773,12 @@ static Type *call_def(Node *n, Def *d) { /* x.f(...) is the function that x has 
   return call_this(n, d, !is_this(n->kids[0]) && (copy->nkept || !d->body));
 }
 #include "library.c"
+static bool can_spill(Node *n) {
+  if (!n) return false;
+  if (n->k == N_CALL && (n->inst || n->foreign || !n->v || library[n->v - 1].changes)) return true;
+  for (int i = 0; i < n->n; i++) if (can_spill(n->kids[i])) return true;
+  return can_spill(n->a) || can_spill(n->b) || can_spill(n->c);
+}
 /* a function by name, given where w is wanted: called with the values w gives, it must give what w gives */
 static Node *imagined_call(Type *t, Type *w, int at) {
   Node *c = node(0, N_CALL, at);
@@ -846,7 +950,7 @@ static Type *check_build(Node *n) {
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
   if (n->a) {
-    Type *t = real(check(n->a));
+    Type *t = checked(&n->a);
     if (!d || t->k != T_STRUCT) fail(F, n->a->at, "..x takes fields from a struct but this is %s", tname(t));
     if (t->def == d) fail(F, n->a->at, "this is a %s already: write x.clone(name:value)", name);
   }
@@ -1251,8 +1355,9 @@ static Type *check_(Node *n) {
     for (int i = 0; i < n->n; i++) {
       Node *p = n->kids[i];
       if (p->k != N_EXPR) continue;
-      Type *t = real(value(&p->a));
-      TKind k = t->k;
+      Type *t = real(check(p->a));
+      if (!null_or_flat(t)) t = real(used(&p->a));
+      TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
       if (p->fmt) {
@@ -1272,8 +1377,10 @@ static Type *check_(Node *n) {
     check(n->a);
     if (eq(n->s, "&&") || eq(n->s, "||")) { /* the second is only looked at when the first says so */
       Var *before = snap();
+      Filled was = filled_now();
       known(n->a, n->s[0] == '&');
       check(n->b);
+      filled_after(was);
       memcpy(vars, before, sizeof *vars * (size_t)nvars);
     } else check(n->b);
     if (!equal) { used(&n->a); used(&n->b); }
@@ -1313,10 +1420,13 @@ static Type *check_(Node *n) {
     int keep_vars = nvars;
     Var *before = snap();
     if (n->b->k == N_RANGE) check(n->b); else value(&n->b);
+    Filled was = filled_now();
+    nfilled = 0;
     n->slot = slot_for(n->s, element(n->b));
     new_var(n->s, n->slot, n->at);
     if (n->c) { value(&n->c); only(n->c, &t_bool); known(n->c, true); }
     if (real(check(n->a))->k == T_NONE) fail(F, n->a->at, "this gives no value");
+    filled_after(was);
     nvars = keep_vars;
     memcpy(vars, before, sizeof *vars * (size_t)nvars);
     Type *of = open_type(n), *t = list_of(of), *a = real(n->a->t);
@@ -1334,6 +1444,7 @@ static Type *check_(Node *n) {
     value(&n->b);
     only(n->b, &t_int);
     if (n->c) { value(&n->c); only(n->c, &t_int); }
+    if (n->k == N_INDEX && t->k == T_LIST) fill(n->a);
     if (n->k == N_SLICE) { if (t->k != T_LIST && t->k != T_TEXT) fail(F, n->at, "cannot take a part of %s", tname(t)); return t; }
 
     if (t->k == T_TEXT) fail(F, n->at, "a string has no [i]: for(c in s){ or s.chars()[i]");
@@ -1358,7 +1469,7 @@ static Type *check_(Node *n) {
     }
     if (path && isupper((unsigned char)n->s[0])) return constant(n, path);
     if (path) { Type *t = function_value(n, path); if (t) return t; }
-    Type *t = real(check(n->a));
+    Type *t = checked(&n->a);
     char *space = (char *)space_of(t), *whole = space ? fmt("%s.%s", space, n->s) : 0;
     if (t->k != T_STRUCT && whole && (built(F, whole) >= 0 || find_def(&library_file, n->at, whole, D_FUNCTION, D_FUNCTION))) fail(F, n->at, eq(space, "math") ? "write %s(x)" : "%s is a function: write .%s()", eq(space, "math") ? whole : n->s, n->s);
     if (t->k != T_STRUCT) fail(F, n->at, "%s has no fields", tname(t));
@@ -1385,7 +1496,12 @@ static Type *check_(Node *n) {
     } else if (!error_fits(r->key, t->key)) fail(F, n->at, "%s gives errors of %s but this one is %s: write try f(x) as Case", I->d->name, tname(r->key), tname(t->key));
     return wide(t->of);
   }
-  case N_CALL: return check_call(n);
+  case N_CALL: {
+    Type *t = check_call(n);
+    if (n->inst || n->foreign || !n->v || (library[n->v - 1].changes && library[n->v - 1].b != B_PUSH && library[n->v - 1].b != B_INSERT)) spill();
+    else if (library[n->v - 1].changes) fill(n->kids[0]);
+    return t;
+  }
   case N_SPAWN: {
     Type *t = new_type(T_TASK), *r = check(n->a);
     if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and spawn that" : n->a->v ? "%s belongs to the library: write a function that calls it, and spawn that" : "%s is a variable: spawn needs the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
@@ -1437,10 +1553,12 @@ static int broken_n;
 static void check_loop(Node *n, Node *body, char *name, Type *of) {
   int base = nvars, keep_n = broken_n;
   Var *keep = broken;
+  Filled was = filled_now();
   broken_n = base;
   for (int round = 0;; round++) {
     Var *before = snap();
     broken = 0;
+    nfilled = 0;
     if (name) { n->slot = slot_for(name, of); new_var(name, n->slot, n->at); }
     if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); known(n->a, true); }
     loops++;
@@ -1456,7 +1574,9 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
     if (round > 2) for (int i = 0; i < base; i++) vars[i].some = false; /* one variable can tell the next, one round each: enough */
     if (!changed || round > 8) break;
   }
+  filled_after(was);
   if (n->k == N_WHILE) known(n->a, false);
+  if (broken) filled_after(was);
   if (broken && n->k == N_WHILE && n->a->k == N_BOOL && n->a->v) memcpy(vars, broken, sizeof *vars * (size_t)base);
   else if (broken) { Var *end = snap(); merge(end, base, broken); }
   broken = keep;
@@ -1468,7 +1588,9 @@ static void check_set(Node *n) {
   if (n->a->k == N_FIELD) {
     check(n->a);
     not_constant(n->a);
+    if (n->a->field && !n->a->v) not_flat(n->a->a->t);
     if (n->a->value || !n->a->field || n->a->v) fail(F, n->a->at, "cannot change this");
+    spill_way(n->a->s, false);
     if (keep_field(n->b, n->a->field)) dirty = true;
     n->a->t = wide(n->a->field->t);
     return;
@@ -1481,6 +1603,7 @@ static void check_set(Node *n) {
     return;
   }
   char *name = n->a->s;
+  spill_way(name, true);
   if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
   if (eq(name, "it") || eq(name, "this")) fail(F, n->a->at, "%s is a word of the language", name);
   Var *v = find_var(name);
@@ -1554,17 +1677,19 @@ static void check_match(Node *n) {
   check(n->a);
   bool nulls = false;
   for (int i = 0; i < n->n; i++) for (int j = 0; j < n->kids[i]->n; j++) nulls |= n->kids[i]->kids[j]->k == N_NULL;
-  if (!nulls) used(&n->a);
+  if (!nulls) { if (null_or_flat(n->a->t)) there(&n->a); else used(&n->a); }
   Type *t = core(n->a->t);
   if (t->k == T_FLOAT || t->k == T_FN || t->k == T_NONE || (is_ref(t) && t->k != T_ENUM && t->k != T_RESULT && !nulls)) fail(F, n->a->at, "cannot match on %s", tname(t));
   int base = nvars;
   Var *before = snap(), *sum = 0;
+  Filled was = filled_now();
   bool rest = false, *covered = need((size_t)(t->k == T_ENUM ? t->def->nfields : 2) + 1);
   for (int i = 0; i < n->n; i++) {
     Node *arm = n->kids[i];
     if (rest) fail(F, arm->at, "nothing is left for this pattern");
     rest = !arm->n;
     memcpy(vars, before, sizeof *vars * (size_t)base);
+    filled_again(was);
     for (int j = 0; j < arm->n; j++) {
       Node *p = arm->kids[j];
       check_pattern(p, t, arm->n == 1);
@@ -1579,6 +1704,7 @@ static void check_match(Node *n) {
     sum = snap();
   }
   memcpy(vars, sum ? sum : before, sizeof *vars * (size_t)base);
+  filled_after(was);
   if (rest) return;
   if (t->k == T_ENUM) { for (int c = 0; c < t->def->nfields; c++) if (!covered[c]) fail(F, n->at, "%s.%s is not covered", t->def->name, t->def->fields[c].name); }
   else if (t->k == T_RESULT) { if (!covered[0] || !covered[1]) fail(F, n->at, "%s is not covered", covered[0] ? "Ok(value)" : "Err(error)"); }
@@ -1604,7 +1730,8 @@ static void check_statement_(Node *n) {
     break;
   case N_SET: check_set(n); break;
   case N_DESTROY:
-    check(n->a);
+    not_flat(check(n->a));
+    spill();
     if (n->a->value || (n->a->k == N_FIELD && (!n->a->field || n->a->v))) fail(F, n->a->at, "cannot destroy this");
     if (n->a->k == N_FIELD) { if (plain(n->a->field->t)) { n->a->field->t = maybe(n->a->field->t); dirty = true; } }
     else if (n->a->k == N_INDEX && !is_ref(n->a->t)) fail(F, n->a->at, "xs.remove(i) takes an element out");
@@ -1615,13 +1742,18 @@ static void check_statement_(Node *n) {
     only(n->a, &t_bool);
     int base = nvars;
     Var *before = snap();
+    Filled was = filled_now();
     known(n->a, true);
     check_block(n->b);
+    Filled then = filled_now();
+    filled_again(was);
     nvars = base;
     Var *one = snap();
     memcpy(vars, before, sizeof *vars * (size_t)base);
     known(n->a, false);
     if (n->c) { if (n->c->k == N_IF) check_statement(n->c); else check_block(n->c); }
+    if (n->c && ends(n->c)) filled_again(then);
+    else if (!ends(n->b)) filled_both(then);
     nvars = base;
     Var *two = snap();
     if (ends(n->b)) memcpy(vars, two, sizeof *vars * (size_t)base);

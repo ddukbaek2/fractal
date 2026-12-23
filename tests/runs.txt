@@ -856,3 +856,272 @@ return 0;
 struct Other{int z;}
 --- ../expected
 3 x
+=== places
+--- Kind.fractal
+enum Kind{Fixed(int n),Free,Moving(Spot from_here,float speed)}
+--- Spot.fractal
+struct Spot{int x;int y;Spot moved(int by){return Spot(x:this.x+by,y:this.y);}}
+--- World.fractal
+struct World{Spot[] all;Spot at;Kind kind;
+Spot find(int x){for(s in this.all){if(s.x==x){return s;}}return null;}
+Spot first(){for(s in this.all){return s;}return null;}
+Result<Spot,string> checked(int i){if(i>=this.all.length()){return Err("none");}return Ok(this.all[i]);}
+}
+--- main.fractal
+int main(){
+w=World(all:[],at:Spot(x:1,y:2),kind:Kind.Fixed(3));
+for(i in 0..3){w.all.push(Spot(x:i,y:i*2));}
+a=w.all[1];
+w.all[1]=Spot(x:9,y:9);
+io.print($"{a} {w.all[1]} {w.all}");
+b=w.at;
+w.at=w.at.moved(5);
+io.print($"{b} {w.at}");
+c=w.find(9);
+d=w.find(77);
+io.print($"{c} {d} {d==null}");
+if(c!=null){io.print($"{c.x+c.y}");}
+match(w.kind){Fixed(n){io.print($"{n}");}Kind.Free{io.print("free");}Moving(s,t){io.print($"{s} {t}");}}
+w.kind=Kind.Moving(a,2.5);
+match(w.kind){Fixed(n){io.print($"{n}");}Kind.Free{io.print("free");}Moving(s,t){io.print($"{s.y} {t}");}}
+io.print($"{w.kind==Kind.Moving(Spot(x:1,y:2),2.5)} {w.kind!=Kind.Free} {w}");
+far=[s for s in w.all if s.x>1];
+io.print($"{far} {far.contains(Spot(x:2,y:4))} {far.find(Spot(x:9,y:9))}");
+u=w.clone();
+u.all[0]=Spot(x:50,y:50);
+io.print($"{w.all[0]} {u.all[0]}");
+m=Map();
+m.put("a",Spot(x:1,y:1));
+m.put("a",Spot(x:2,y:1));
+io.print($"{m.get("a")} {m.get("b")} {m.remove("a")} {m}");
+last=w.all.pop();
+io.print($"{last} {w.all.length()}");
+e=w.first();
+io.print($"{e}");
+r=w.checked(1);
+match(r){Ok(s){io.print($"{s}");}Err(t){io.print(t);}}
+match(w.checked(8)){Ok(s){io.print($"{s}");}Err(t){io.print(t);}}
+return 0;
+}
+--- ../expected
+Spot(x:1,y:2) Spot(x:9,y:9) [Spot(x:0,y:0),Spot(x:9,y:9),Spot(x:2,y:4)]
+Spot(x:1,y:2) Spot(x:6,y:2)
+Spot(x:9,y:9) null true
+18
+3
+2 2.5
+true true World(all:[Spot(x:0,y:0),Spot(x:9,y:9),Spot(x:2,y:4)],at:Spot(x:6,y:2),kind:Moving(Spot(x:1,y:2),2.5))
+[Spot(x:9,y:9),Spot(x:2,y:4)] true 0
+Spot(x:0,y:0) Spot(x:50,y:50)
+Spot(x:2,y:1) null Spot(x:2,y:1) {}
+Spot(x:2,y:4) 2
+Spot(x:0,y:0)
+Spot(x:9,y:9)
+none
+=== pops
+--- Bag.fractal
+struct Bag{int[] items;int last(){if(this.items.length()==0){return -1;}return this.items.pop();}}
+--- main.fractal
+int main(){
+l=[1,2,3];
+while(l.length()>0){x=l.pop();y=l.pop();if(y==null){io.print($"{x} none");}else{io.print($"{x} {y}");}}
+l.push(5);
+m=l;
+if(l.length()>0){a=m.pop();b=l.pop();io.print($"{a} {b==null}");}
+l.push(7);
+for(i in 0..2){z=l.pop();io.print($"{z==null}");}
+l.push(1);
+if(l.length()>0&&l.pop()==1&&l.pop()==null){io.print("both");}
+b=Bag(items:[1,2]);
+if(b.items.length()!=0){b.items=[];c=b.items.pop();io.print($"{c==null}");}
+b.items.push(4);
+take(b);
+d=b.items.pop();
+io.print($"{d==null}");
+b.items.push(8);
+e=b.items.pop();
+io.print($"{e+1}");
+if(!(b.items.length()==0)){io.print("no");}else{f=b.items.pop();io.print($"{f==null}");}
+io.print($"{b.last()} {Bag(items:[3]).last()}");
+g=[4,5];
+while(true){if(g.length()==0){break;}h=g.pop();io.print($"{h}");}
+k=g.pop();
+io.print($"{k==null}");
+w=[9];
+match(w.length()){1{w.pop();}_{w.push(1);}}
+v=w.pop();
+io.print($"{v==null}");
+n=[1];
+q=n[0]+n.pop();
+r=n.pop();
+io.print($"{q} {r==null}");
+return 0;
+}
+--- take.fractal
+void take(Bag b){b.items.pop();}
+--- ../expected
+3 2
+1 none
+5 true
+false
+true
+both
+true
+true
+9
+true
+-1 3
+5
+4
+true
+true
+2 true
+=== rooms
+--- Pair.fractal
+struct Pair{string name;int n;}
+--- main.fractal
+int main(){
+for(n in -1..4){
+row=[];
+for(x in 0..n){if(x%2==0){row.push(x);}else{row.push(-x);}}
+io.print($"{row} {row.length()}");
+}
+a=[7];
+b=[];
+for(i in 2..5){a.push(i*i);b.push($"t{i}");}
+io.print($"{a} {b}");
+c=[];
+for(i in 0..3){c.push(Pair(name:$"p{i}",n:i));k=Pair(name:"z",n:9);if(k.n==1){io.print("");}}
+io.print($"{c}");
+d=[];
+for(i in 0..4){if(i==2){d.push(null);}else{d.push(i);}}
+io.print($"{d}");
+rows=[];
+for(y in 0..3){row=[];for(x in 0..3){row.push(x*y);}rows.push(row);}
+io.print($"{rows}");
+e=[];
+for(i in 0..5){e.push(i);if(e.length()>2){io.print("three");}}
+io.print($"{e}");
+f=[];
+for(i in 0..5){match(i%3){0{f.push(0);}1{f.push(1);}_{f.push(2);}}}
+f.push(9);
+io.print($"{f} {f.length()}");
+g=[];
+for(i in 0..5){g.push(i);if(i==2){break;}}
+io.print($"{g}");
+h=[];
+for(i in 0..3){h.push(small(i));}
+h.push(300);
+io.print($"{h}");
+s=0;
+w=[5,6,7];
+o=[];
+for(i in 0..3){o.push(w[i]+s);s=s+w[i];}
+io.print($"{o} {s}");
+return 0;
+}
+--- small.fractal
+int small(int i){l=[i];l.push(i);return l.sum();}
+--- ../expected
+[] 0
+[] 0
+[0] 1
+[0,-1] 2
+[0,-1,2] 3
+[7,4,9,16] ["t2","t3","t4"]
+[Pair(name:"p0",n:0),Pair(name:"p1",n:1),Pair(name:"p2",n:2)]
+[0,1,null,3]
+[[0,0,0],[0,1,2],[0,2,4]]
+three
+three
+three
+[0,1,2,3,4]
+[0,1,2,0,1,9] 6
+[0,1,2]
+[0,2,4,300]
+[5,11,18] 18
+=== values
+--- Edge.fractal
+struct Edge{int to;int cost;u8 kind;int price(){return this.cost;}}
+--- Enemy.fractal
+struct Enemy{string name;Vec pos;int hp;Shape shape;}
+--- Line.fractal
+struct Line{Vec a;Vec b;Edge edge;}
+--- Moved.fractal
+struct Moved{int n;}
+--- Shape.fractal
+enum Shape{Circle(float r),Box(float w,float h),Empty}
+--- Vec.fractal
+struct Vec{
+float x;
+float y;
+Vec plus(Vec o){return Vec(x:this.x+o.x,y:this.y+o.y);}
+float size(){return math.square_root(this.x*this.x+this.y*this.y);}
+}
+--- area.fractal
+float area(Shape s){match(s){Circle(r){return 3.0*r*r;}Box(w,h){return w*h;}Shape.Empty{return 0.0;}}}
+--- far.fractal
+Vec far(Vec v){return v.plus(v);}
+--- main.fractal
+int main(){
+v=Vec(x:3.0,y:4.0);
+w=v.plus(Vec(x:1.0,y:0.5));
+io.print($"{v} {w} {v.size()} {v==w} {v==Vec(x:3.0,y:4.0)} {v!=null}");
+edges=[Edge(to:i,cost:(i*7)%5,kind:i) for i in 0..6];
+edges.sort_by(Edge.price);
+io.print($"{edges}");
+last=edges.pop();
+io.print($"{last} {last.cost} {edges.length()}");
+l=Line(a:v,b:w,edge:edges[0]);
+io.print($"{l.a.x} {l.b.y} {l.edge.to} {l}");
+m=Moved(n:1);
+k=m;
+k.n=5;
+io.print($"{m.n}");
+e=Enemy(name:"orc",pos:v,hp:3,shape:Shape.Circle(2.0));
+e.pos=e.pos.plus(w);
+io.print($"{e} {area(e.shape)}");
+e.shape=Shape.Empty;
+io.print($"{e.shape} {area(e.shape)} {area(Shape.Box(2.0,3.0))} {e.shape==Shape.Empty}");
+near=nearest([v,w],Vec(x:0.0,y:0.0));
+none=nearest([],v);
+io.print($"{near} {none} {none==null}");
+seen=Map();
+seen.put(Edge(to:1,cost:2,kind:3),"a");
+seen.put(Edge(to:1,cost:2,kind:3),"b");
+seen.put(Edge(to:2,cost:2,kind:3),"c");
+io.print($"{seen} {seen.get(Edge(to:2,cost:2,kind:3))}");
+text=l.json();
+io.print(text);
+match(Line.from_json(text)){Ok(x){io.print($"{x==l}");}Err(p){io.print(p);}}
+match(Shape[].from_json([Shape.Box(1.0,2.0),Shape.Empty].json())){Ok(x){io.print($"{x}");}Err(p){io.print(p);}}
+c=v.clone(y:9.0);
+io.print($"{c} {v.y}");
+both=[v,null];
+io.print($"{both}");
+t=spawn far(v);
+io.print($"{t.join()}");
+return 0;
+}
+--- nearest.fractal
+Vec nearest(Vec[] all,Vec p){
+best=null;
+for(v in all){if(best==null||v.x-p.x<best.x-p.x){best=v;}}
+return best;
+}
+--- ../expected
+Vec(x:3,y:4) Vec(x:4,y:4.5) 5 false true true
+[Edge(to:0,cost:0,kind:0),Edge(to:5,cost:0,kind:5),Edge(to:3,cost:1,kind:3),Edge(to:1,cost:2,kind:1),Edge(to:4,cost:3,kind:4),Edge(to:2,cost:4,kind:2)]
+Edge(to:2,cost:4,kind:2) 4 5
+3 4.5 0 Line(a:Vec(x:3,y:4),b:Vec(x:4,y:4.5),edge:Edge(to:0,cost:0,kind:0))
+5
+Enemy(name:"orc",pos:Vec(x:7,y:8.5),hp:3,shape:Circle(2)) 12
+Empty 0 6 true
+Vec(x:3,y:4) null true
+{Edge(to:1,cost:2,kind:3):"b",Edge(to:2,cost:2,kind:3):"c"} c
+{"a":{"x":3,"y":4},"b":{"x":4,"y":4.5},"edge":{"to":0,"cost":0,"kind":0}}
+true
+[Box(1,2),Empty]
+Vec(x:3,y:9) 4
+[Vec(x:3,y:4),null]
+Vec(x:6,y:8)

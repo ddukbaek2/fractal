@@ -396,6 +396,7 @@ struct Node {
   bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
   Slot *carried;
   char *into;   /* C: the block or the object that it is made in */
+  char *put;    /* C: a push in a loop that made room for all of them: where the next one goes */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef struct { Field *f; int how; } Lent;
@@ -435,8 +436,9 @@ struct Def {
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
   bool limits; /* the function that checks a value for a struct with a condition */
+  bool flat, changed; /* flat: small, nothing but numbers in it, and never changed. it stands where it is kept and is no object. changed: it cannot be that */
 };
-struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
+struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned, often; char *head; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
 static int ndefs;
 
@@ -1149,17 +1151,20 @@ static int run_with(const char *exe, char **arguments) { /* the program with wha
   return run(b.p);
 #endif
 }
-static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself, or "" for the clang that is installed */
-  char p[4096] = {0};
+static void own_path(char *p, int size) { /* where fractal itself is */
 #if defined(_WIN32)
-  GetModuleFileNameA(0, p, sizeof p - 1);
+  GetModuleFileNameA(0, p, (DWORD)size - 1);
   for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
 #elif defined(__APPLE__)
-  uint32_t n = sizeof p - 1;
+  uint32_t n = (uint32_t)size - 1;
   _NSGetExecutablePath(p, &n);
 #else
-  if (readlink("/proc/self/exe", p, sizeof p - 1) < 0) p[0] = 0;
+  if (readlink("/proc/self/exe", p, (size_t)size - 1) < 0) p[0] = 0;
 #endif
+}
+static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself, or "" for the clang that is installed */
+  char p[4096] = {0};
+  own_path(p, sizeof p);
   for (char *s; (s = strrchr(p, '/'));) {
     *s = 0;
     for (int i = 0; i < 2; i++) {
@@ -1189,6 +1194,17 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #define CPU "x64"
 #endif
 
+#define KERNEL32 "LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n" \
+  "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n" \
+  "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n" \
+  "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n" \
+  "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n"
+#if defined(_WIN32)
+#define HOST_EXE "%s.exe"
+#else
+#define HOST_EXE "%s"
+#endif
+#include "parts.c"
 #include "server.c"
 
 static int failed(void) { fputs(errors.p, stderr); return 1; }
@@ -1287,57 +1303,68 @@ int main(int argc, char **argv) {
   base = strrchr(full, '/') ? strrchr(full, '/') + 1 : full;
   bool win = !strncmp(target, "windows", 7), mac = !strncmp(target, "mac", 3), arm = strstr(target, "arm64") != 0;
   char *stem = fmt("%s/build/%s%s", full, base, test ? "-test" : ""), *c = fmt("%s.c", stem), *exe = fmt("%s%s", stem, win ? ".exe" : "");
-  FILE *f = fopen(c, "wb");
-  if (!f) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
-  const char *cut = strstr(runtime_c, "@UNICODE@");
+  FILE *f;
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
-  if (window) fputs("#define WINDOW\n", f);
-  if (program.tasks) fputs("#define TASKS\n", f);
-  if (program.ends) fputs("#define ENDS\n", f);
-  if (program.drops) fputs("#define BORN\n", f);
-  if (program.ncases) {
-    fprintf(f, "#define CASES %d\nstatic const int rt_tags[] = {", program.ncases);
-    for (int i = 0; i < program.ncases; i++) fprintf(f, "%d,", program.cases[i]);
-    fputs("};\n", f);
-  }
-  if (getenv("FRACTAL_DIRTY")) fputs("#define DIRTY\n", f); /* for tests: what has ended is overwritten, and its place is not used again */
-  fwrite(runtime_c, 1, (size_t)(cut - runtime_c), f);
-  fputs(unicode_c, f);
-  fputs(cut + 9, f);
-  fputs(program.code, f);
-  fclose(f);
-  char *link;
+  char *defines = fmt("%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
+                      getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : ""); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again */
+  const char *cut = strstr(runtime_c, "@UNICODE@");
+  char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
 #if defined(_WIN32)
   if ((f = fopen(exe, "rb"))) { /* Windows does not let go of a program that runs */
     fclose(f);
-    if (!(f = fopen(exe, "r+b"))) { if (!keep) remove(c); fprintf(stderr, "fractal: %s still runs: stop it first\n", exe); return 2; }
+    if (!(f = fopen(exe, "r+b"))) { fprintf(stderr, "fractal: %s still runs: stop it first\n", exe); return 2; }
     fclose(f);
   }
 #endif
   if (program.foreign && !win && !mac) fputs("fractal: foreign code on Linux has never been tried yet\n", stderr);
+  char *lib = 0;
   if (win) {
-    char *def = fmt("%s/build/kernel32.def", full), *lib = fmt("%s/build/kernel32.lib", full);
-    if ((f = fopen(def, "wb"))) {
-      fputs("LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nReadFile\nWriteConsoleW\nReadConsoleW\nGetConsoleMode\nMultiByteToWideChar\nWideCharToMultiByte\nVirtualAlloc\nExitProcess\n"
-            "CreateFileW\nCloseHandle\nGetFileAttributesW\nGetFileAttributesExW\nMoveFileExW\nCopyFileW\nDeleteFileW\nSetFileAttributesW\nRemoveDirectoryW\nCreateDirectoryW\nFindFirstFileW\nFindNextFileW\nFindClose\nGetLastError\nGetSystemTimePreciseAsFileTime\nFileTimeToSystemTime\nSystemTimeToTzSpecificLocalTimeEx\nSystemTimeToFileTime\nQueryPerformanceCounter\nQueryPerformanceFrequency\n"
-            "LoadLibraryW\nGetProcAddress\nSleep\nGetCommandLineW\nGetEnvironmentVariableW\nAddVectoredExceptionHandler\n"
-            "AcquireSRWLockExclusive\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWakeConditionVariable\nCreateThread\nGetActiveProcessorCount\n"
-            "VirtualFree\nCreatePipe\nSetHandleInformation\nInitializeProcThreadAttributeList\nUpdateProcThreadAttribute\nDeleteProcThreadAttributeList\nCreateProcessW\nGetExitCodeProcess\nWaitForSingleObject\nCreateWaitableTimerExW\nSetWaitableTimer\nGetConsoleCP\nGetSystemDirectoryW\nGetFullPathNameW\nAttachConsole\nGetFileType\nCreateJobObjectW\nSetInformationJobObject\nAssignProcessToJobObject\nTerminateJobObject\nResumeThread\nGetEnvironmentStringsW\nFreeEnvironmentStringsW\n", f);
-      fclose(f);
+    static const char names[] = KERNEL32;
+    char *cache = cache_folder(), *stem_ = fmt("%s/kernel32-%s-%08x", *cache ? cache : fmt("%s/build", full), arm ? "arm64" : "x64", (unsigned)hash_text(names));
+    lib = fmt("%s.lib", stem_);
+    if (!there_is(lib)) {
+      char *def = fmt("%s-%ld.def", stem_, this_process()), *made_ = fmt("%s-%ld.lib", stem_, this_process());
+      if (!write_file(def, names) || end_process(start_process(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, made_))) || !move_file(made_, lib)) return 2;
+      remove(def);
     }
-    if (run(fmt("\"%sllvm-dlltool\" -m %s -d \"%s\" -l \"%s\"", tools, arm ? "arm64" : "i386:x86-64", def, lib))) return 2;
-    link = fmt("--target=%s-pc-windows-msvc -fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824%s \"%s\"", arm ? "aarch64" : "x86_64", window ? "windows" : "console", program.tasks ? " -Wl,-include:_tls_used" : "", lib);
-  } else if (mac) link = fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64");
-  else link = fmt("--target=%s-linux-gnu -fuse-ld=lld %s%s", arm ? "aarch64" : "x86_64", program.foreign ? "-DFOREIGN -lc" : "-static", arm ? " -mno-outline-atomics" : "");
-  int r = run(fmt("\"%sclang\" -std=gnu11 %s -w -ffreestanding %s -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident \"%s\" -o \"%s\" %s", tools, release ? "-O3" : "-O0", mac ? "" : "-nostdlib", c, exe, link));
-  if (win) { remove(fmt("%s/build/kernel32.def", full)); remove(fmt("%s/build/kernel32.lib", full)); }
-  if (r) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
-  if (!keep) remove(c);
+  }
+  char *system_ = win ? fmt("--target=%s-pc-windows-msvc", arm ? "aarch64" : "x86_64") : mac ? fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64") : fmt("--target=%s-linux-gnu%s%s", arm ? "aarch64" : "x86_64", program.foreign ? " -DFOREIGN" : "", arm ? " -mno-outline-atomics" : "");
+  char *link = win ? fmt("-fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824%s \"%s\"", window ? "windows" : "console", program.tasks ? " -Wl,-include:_tls_used" : "", lib)
+             : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
+  char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident %s", system_), *clang = fmt("%sclang", tools);
+  bool built = false;
+  if (!release && !keep && !getenv("FRACTAL_WHOLE")) {
+    Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0};
+    job.link = win && *tools ? fmt("\"%slld-link\" -nologo -nodefaultlib -entry:rt_start -subsystem:%s -stack:1073741824%s -out:\"%s\" \"%s\"", tools, window ? "windows" : "console", program.tasks ? " -include:_tls_used" : "", exe, lib)
+                             : fmt("\"%s\" %s %s -o \"%s\" %s", clang, system_, mac ? "" : "-nostdlib", exe, link);
+    built = build_parts(&job, &program, defines);
+    if (!built && getenv("FRACTAL_PARTS")) { fputs("fractal: the build of parts failed\n", stderr); return 2; }
+  }
+  if (!built) {
+    Buf all = {0};
+    put(&all, defines);
+    if (program.ncases) {
+      put(&all, fmt("#define CASES %d\nstatic const int rt_tags[] = {", program.ncases));
+      for (int i = 0; i < program.ncases; i++) put(&all, fmt("%d,", program.cases[i]));
+      put(&all, "};\n");
+    }
+    put(&all, runtime);
+    put(&all, program.numbers);
+    put(&all, program.code);
+    char *cmd = fmt("\"%s\" %s %s %s \"%s\" -o \"%s\" %s", clang, options, release ? "-O3" : "-O0", mac ? "" : "-nostdlib", c, exe, link), *parts = fmt("%s.parts", stem);
+    if (keep || !still_linked(parts, exe, hash_of(hash_text(all.p), cmd, strlen(cmd)))) {
+      if (!write_file(c, all.p)) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
+      if (end_process(start_process(cmd))) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
+      if (!keep) remove(c);
+      make_folder(parts);
+      now_linked(parts, exe, hash_of(hash_text(all.p), cmd, strlen(cmd)));
+    }
+  }
   if (!go) return 0;
   if (!here) { printf("%s: %d tests for %s, not run: run this file there\n", exe, program.tests, target); return 0; }
   if (asked) { putchar(1); fflush(stdout); } /* from here on the program speaks */
-  r = given && *given ? run_with(exe, given) : run(fmt("\"%s\"", exe));
+  int r = given && *given ? run_with(exe, given) : run(fmt("\"%s\"", exe));
   if (test && !r) printf("%d tests passed\n", program.tests);
   return r ? r : problems.p != 0;
 }

@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.37
+# Fractal keyword table 0.0.38
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -75,8 +75,9 @@ A7 no casts. mixed numbers compute in the wider type. storing into a smaller typ
 M1 you never write how long an object lives: the compiler puts the code that ends it into the program. it never ends while something can still refer to it
    so make it, put it in, take it out and return it in any order:  items=[];items.push(Item(name:"pen"));return Shop(items:items);
    what nothing refers to any more ends by itself, mostly at the end of the round of a loop or of the function
+   what a list, Map or field lets go of ends by itself too, unless other objects were given it as well: then it stays as long as they do
 M2 destroy(x) ends x now. every variable, field and element that refers to it is null then. what is in x does not end with it
-   a program that runs for long needs it for what leaves a list or Map that stays:  enemy=this.enemies.remove(i);destroy(enemy);
+   needed only for what other objects refer to, in a program that runs for long:  enemy=this.enemies.remove(i);destroy(enemy);
    objects may refer to each other in circles
 
 ## Statements

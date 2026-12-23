@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 fractal="${1:-bin}/fractal"
 bad=0
+export FRACTAL_PARTS=1 # a debug build is made of parts. when that does not work it would silently be made in one piece
 same=$(git ls-files std examples tests | sort -f | uniq -di) # one file on Windows and Mac
 [ -z "$same" ] || { bad=1; echo "FAILED: only capital letters differ: $same"; }
 for mode in "" --release --dirty; do
@@ -30,6 +31,10 @@ for project in tests/*/; do
     "$clang" -std=gnu11 -w -ffreestanding -fsyntax-only --target=$system "$c" || { bad=1; echo "FAILED $project for $system"; }
   done
   rm -f "$c"
+done
+# and the parts of a debug build must fit together there
+for target in windows-arm64 linux-x64 linux-arm64; do
+  "$fractal" test tests/tasks/ --target=$target > /dev/null || { bad=1; echo "FAILED parts for $target"; }
 done
 echo "all systems checked"
 unset FRACTAL_LIBRARY

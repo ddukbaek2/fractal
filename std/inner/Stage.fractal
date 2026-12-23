@@ -19,5 +19,5 @@ int half;
 int turned;
 int mouse;
 i32[]input;
-inner.Message message;
+inner.Notice message;
 }

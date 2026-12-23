@@ -40,6 +40,7 @@ static int place_of(Type ***all, int *n, Type *t) {
 }
 static char *struct_name(Def *d) { return fmt("struct S%d_%s", d->id, d->name); }
 static bool small(Type *t) { t = real(t); return (t->k == T_INT && t->w && t->w != -64) || (t->k == T_FLOAT && t->w); }
+static char *flat_or_null(Def *d) { return fmt("struct N%d_%s", d->id, d->name); } /* one that stands in its place, or null */
 static char *ctype(Type *t) { /* in a variable */
   t = real(t);
   switch (t->k) {
@@ -51,13 +52,13 @@ static char *ctype(Type *t) { /* in a variable */
   case T_LIST: return "rt_list *";
   case T_MAP: case T_SET: return "rt_map *";
   case T_RESULT: return fmt("struct R%d *", place_of(&results, &nresults, t));
-  case T_TASK: case T_CHANNEL: has_tasks = true; return "rt_handle *";
-  case T_STRUCT: return fmt("%s *", struct_name(t->def));
-  case T_ENUM: return t->def->data ? fmt("%s *", struct_name(t->def)) : "i64";
+  case T_TASK: case T_CHANNEL: has_tasks = true; if (in_place(core(t->of)) && flat_size(t->of) > 16) not_flat(t->of); return "rt_handle *";
+  case T_STRUCT: return fmt(in_place(t) ? "%s" : "%s *", struct_name(t->def));
+  case T_ENUM: return in_place(t) ? struct_name(t->def) : t->def->data ? fmt("%s *", struct_name(t->def)) : "i64";
   case T_FN: case T_NULL: case T_PTR: return "void *";
   case T_MAYBE: {
     Type *c = core(t);
-    return c->k == T_TEXT ? "str" : c->k == T_FN ? "void *" : c->k == T_FLOAT ? "mf" : c->k == T_BOOL ? "mb" : c->k == T_CHAR ? "mc" : c->k == T_INT && c->w == -64 ? "mu" : "mi";
+    return in_place(c) ? flat_or_null(c->def) : c->k == T_TEXT ? "str" : c->k == T_FN ? "void *" : c->k == T_FLOAT ? "mf" : c->k == T_BOOL ? "mb" : c->k == T_CHAR ? "mc" : c->k == T_INT && c->w == -64 ? "mu" : "mi";
   }
   default: return t->w == -64 ? "u64" : "i64";
   }
@@ -145,7 +146,7 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
   if (small(to)) return fmt("(%s)%s", stype(to), v);
   return v;
 }
-static char *as(Node *n, Type *want) { char *v = gen(n); return convert(v, n->t, want, n); }
+static char *as(Node *n, Type *want) { if (null_or_flat(n->t) && real(want)->k != T_MAYBE) not_flat(n->t); char *v = gen(n); return convert(v, n->t, want, n); }
 static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_SPAWN || n->k == N_LIST || n->k == N_COMP || n->k == N_SLICE || new_one(n); } /* never null */
 
 /* ---------- who owns what is made ---------- */
@@ -209,6 +210,7 @@ static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node 
 }
 static char *place(Node *n);
 static char *object(Node *n) {
+  if (in_place(core(n->t))) return convert(gen(n), n->t, core(n->t), n);
   if ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && !n->v && is_ref(n->t)) return temp(n->t, fmt("rt_%s_some(%s, %s)", mortal(n->t) ? "load" : "get", place(n), where(n)));
   if (careful && n->k == N_NAME && !n->value && is_ref(n->t) && mortal(n->t)) line("rt_alive(%s, %s);", var(n->slot), where(n));
   char *v = gen(n);
@@ -252,6 +254,7 @@ static char *index_of(Node *n) { char *i = gen(n); return calls(n) ? temp(&t_int
 static char *offset_one(Def *d, void *name) { return fmt("__builtin_offsetof(%s, f_%s)", struct_name(d), (char *)name); }
 static char *field_in(char *o, Node *a, Field *f) { /* a field of o, the value of a. in a copy it may stand somewhere else */
   Type *t = core(a->t);
+  if (in_place(t)) return fmt("(%s).f_%s", o, f->name);
   if (!t->def->nkept || is_this(a)) return fmt("%s->f_%s", o, f->name);
   return fmt("(*(%s *)((char *)%s + (%s)))", stype(f->t), o, choose(o, t->def, offset_one, f->name));
 }
@@ -341,10 +344,71 @@ static void leave(Rounds *r) { /* behind the C loop */
   if (r) { end_round(r, true); nscopes--; }
   depth_now--;
 }
+/* row=[];for(x in a..b){..row.push(v);..}: when each round pushes just one and nothing else speaks of row, there is room for all of them before the loop */
+typedef struct { Slot *slot; Node *push[8]; int npush, id; } Room;
+static Room rooms[4];
+static int nrooms;
+static bool speaks(Node *n, Slot *s) {
+  if (!n) return false;
+  if (n->k == N_NAME && n->slot == s) return true;
+  for (int i = 0; i < n->n; i++) if (speaks(n->kids[i], s)) return true;
+  return speaks(n->a, s) || speaks(n->b, s) || speaks(n->c, s);
+}
+static Slot *pushed(Node *n) { return n->k == N_EXPR && n->a->k == N_CALL && !n->a->inst && !n->a->foreign && n->a->v && library[n->a->v - 1].b == B_PUSH && n->a->kids[0]->k == N_NAME && !n->a->kids[0]->value ? n->a->kids[0]->slot : 0; }
+static int pushes(Node *n, Room *r) { /* how often on each way through n. -1: nobody knows */
+  if (!n) return 0;
+  if (n->k == N_BLOCK) { int all = 0; for (int i = 0; i < n->n; i++) { int one = pushes(n->kids[i], r); if (one < 0) return -1; all += one; } return all; }
+  if (n->k == N_IF) { int a = pushes(n->b, r), b = pushes(n->c, r); return speaks(n->a, r->slot) || a != b ? -1 : a; }
+  if (n->k == N_MATCH) {
+    int one = n->n ? pushes(n->kids[0]->b, r) : -1;
+    for (int i = 1; i < n->n; i++) if (pushes(n->kids[i]->b, r) != one) return -1;
+    return speaks(n->a, r->slot) ? -1 : one;
+  }
+  if (pushed(n) == r->slot && !speaks(n->a->kids[1], r->slot)) { if (r->npush == 8) return -1; r->push[r->npush++] = n->a; return 1; }
+  return speaks(n, r->slot) ? -1 : 0;
+}
+static bool stops_early(Node *n, bool own) { /* own: a break of this loop */
+  if (!n) return false;
+  if (n->k == N_RETURN || n->k == N_TRY || n->k == N_DESTROY || (own && n->k == N_BREAK)) return true;
+  bool in = own && n->k != N_FOR && n->k != N_WHILE;
+  for (int i = 0; i < n->n; i++) if (stops_early(n->kids[i], in)) return true;
+  return stops_early(n->a, in) || stops_early(n->b, in) || stops_early(n->c, in);
+}
+static void find_rooms(Node *block, int at) { /* for the loop block->kids[at] */
+  Node *loop = block->kids[at];
+  nrooms = 0;
+  if (loop->k != N_FOR || loop->a->k != N_RANGE || stops_early(loop->b, true)) return;
+  for (int i = at - 1; i >= 0 && nrooms < 4; i--) {
+    Node *set = block->kids[i];
+    if (set->k != N_SET && set->k != N_EXPR) break;
+    if (set->k != N_SET || set->a->k != N_NAME || set->b->k != N_LIST || set->b->value) continue;
+    Room r = {set->a->slot};
+    bool other = speaks(loop->a, r.slot);
+    for (int j = i + 1; j < at; j++) other |= speaks(block->kids[j], r.slot);
+    if (!other && pushes(loop->b, &r) == 1) rooms[nrooms++] = r;
+  }
+}
+static void open_rooms(Room *r, int n, char *a, char *b, Node *at) { /* in front of the loop */
+  for (int i = 0; i < n; i++) {
+    char *l = var(r[i].slot), *E = stype(real(r[i].slot->type)->of);
+    r[i].id = temps++;
+    line("if (%s < %s) rt_room(%s, sizeof(%s), (i64)%s->n + (i64)((u64)%s - (u64)%s), %s);", a, b, l, E, l, b, a, where(at));
+    line("%s *put%d = (%s *)%s->p + (i64)%s->n;", E, r[i].id, E, l, l);
+    for (int j = 0; j < r[i].npush; j++) r[i].push[j]->put = fmt("put%d", r[i].id);
+  }
+}
+static void close_rooms(Room *r, int n) {
+  for (int i = 0; i < n; i++) {
+    char *l = var(r[i].slot);
+    line("%s->n = (char *)(u64)(put%d - (%s *)%s->p);", l, r[i].id, stype(real(r[i].slot->type)->of), l);
+    for (int j = 0; j < r[i].npush; j++) r[i].push[j]->put = 0;
+  }
+}
 static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds) { /* opens a C loop that gives the variable each element */
   int id = temps++;
   if (src->k == N_RANGE) {
     char *a = temp(&t_int, gen(src->a)), *b = temp(&t_int, gen(src->b));
+    if (at->k == N_FOR) open_rooms(rooms, nrooms, a, b, at);
     if (rounds) *rounds = open_rounds(at, 0, body);
     line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, a, id, b, id);
     level++;
@@ -403,16 +467,20 @@ static char *pointer(Type *from, Type *to, Node *n, bool c) { /* a C function th
     ADD(thunks, nthunks, t);
     Buf b = {0};
     bool gives = !c && is_ref(to->of);
-    put(&b, fmt("static %s p%d(%s", c ? stype(to->of) : ctype(to->of), i, gives ? to->nin ? "rt_obj *, " : "rt_obj *" : ""));
+    put(&b, fmt("static %s fn%d(%s", c ? stype(to->of) : ctype(to->of), i, gives ? to->nin ? "rt_obj *, " : "rt_obj *" : ""));
     for (int j = 0; j < to->nin; j++) put(&b, fmt("%s%s", j ? ", " : "", c ? stype(to->in[j]) : ctype(to->in[j])));
     put(&protos, fmt("%s%s);\n", b.p, to->nin || gives ? "" : "void"));
   }
-  return fmt("((void *)p%d)", i);
+  return fmt("((void *)fn%d)", i);
 }
 
 /* ---------- expressions ---------- */
 static bool null_inside(Type *t) { t = real(t); return t->k == T_LIST && real(t->of)->k == T_MAYBE; }
-static Inst *by_itself(Inst *in) { in = registered(in); if (~in->d->shared) { in->d->shared = ~0ull; dirty = true; } return in; } /* called, but not by a line of the program */
+typedef struct { Inst *from, *to; } Edge;
+static int in_comp;
+static Edge *edges; /* calls outside of loops, for `once` */
+static int nedges;
+static Inst *by_itself(Inst *in) { in = registered(in); in->often = true; if (~in->d->shared) { in->d->shared = ~0ull; dirty = true; } return in; } /* called, but not by a line of the program */
 static Inst *registered(Inst *in) { /* the one copy of a function for these types */
   for (int i = 0; i < ninsts; i++) {
     bool ok = insts[i]->d == in->d && insts[i]->chooses == in->chooses && null_inside(insts[i]->rt) == null_inside(in->rt);
@@ -429,6 +497,8 @@ static char *finish_call(Node *n, char *call, Type *gives) {
 }
 static char *gen_inst(Node *n) {
   Inst *in = n->inst = registered(n->inst);
+  if (depth_now || in_comp) in->often = true;
+  else { Edge call = {I, in}; ADD(edges, nedges, call); }
   Buf b = {0};
   char **v = need(sizeof *v * (size_t)(n->n + 1));
   bool *more = need((size_t)n->n + 1);
@@ -634,7 +704,17 @@ static Def **empty_of; /* the cases without values that the program uses, of enu
 static int *empty_tags, nempty;
 static char *gen_build(Node *n) {
   Type *t = real(n->t);
-  char *name = last_part(n->s), *to = made_in(n);
+  char *name = last_part(n->s);
+  if (in_place(t)) {
+    if (n->a) n->d->s = temp(n->a->t, object(n->a));
+    char *o = temp(t, "{0}"), *at = n->field ? fmt("u.c%d.", (int)(n->field - t->def->fields)) : "";
+    if (n->field) line("%s.tag = %d;", o, (int)(n->field - t->def->fields));
+    Field *all = n->field ? n->field->sub : t->def->fields;
+    int count = n->field ? n->field->nsub : t->def->nfields;
+    for (int i = 0; i < n->n; i++) for (int j = 0; j < count; j++) if (eq(all[j].name, n->names[i])) { char *v = as(n->kids[i], all[j].t); line("%s.%sf_%s = %s;", o, at, n->names[i], v); }
+    return o;
+  }
+  char *to = made_in(n);
   if (t->k == T_MAP || t->k == T_SET) return temp(t, fmt("rt_map_new(%s)", to));
   if (t->k == T_CHANNEL) { has_tasks = true; return temp(t, fmt("rt_channel_new(%s)", to)); }
   if (t->k == T_RESULT) { /* what it has stands beside it */
@@ -653,7 +733,7 @@ static char *gen_build(Node *n) {
   Field *all = n->field ? n->field->sub : d->fields;
   int count = n->field ? n->field->nsub : d->nfields;
   if (n->a) n->d->s = temp(n->a->t, object(n->a));
-  char *o = temp(t, fmt("rt_new(%s, sizeof(%s), %d)", to, struct_name(d), walked(t))), *at = n->field ? fmt("u.c%d.", (int)(n->field - d->fields)) : "";
+  char *o = temp(t, fmt("rt_new(%s, sizeof(%s), W%d)", to, struct_name(d), walked(t))), *at = n->field ? fmt("u.c%d.", (int)(n->field - d->fields)) : "";
   bool more = begins(n, o);
   if (n->field) line("%s->tag = %d;", o, (int)(n->field - d->fields));
   for (int i = 0; i < n->n; i++) {
@@ -693,9 +773,10 @@ static char *gen(Node *n) {
     if (n->v) {
       Def *d = real(n->t)->def;
       int i = 0, tag = (int)(n->field - d->fields);
+      if (d->flat) return fmt("((%s){.tag = %d})", struct_name(d), tag);
       while (i < nempty && (empty_of[i] != d || empty_tags[i] != tag)) i++;
       if (i == nempty) { int m = nempty; ADD(empty_of, nempty, d); ADD(empty_tags, m, tag); }
-      return fmt("((%s *)CASE(%d))", struct_name(d), i);
+      return fmt("((%s *)CASE(C%d))", struct_name(d), i);
     }
     return temp(n->t, load_in(place(n), n->t));
   case N_INDEX: return temp(n->t, load_in(place(n), n->t));
@@ -744,11 +825,13 @@ static char *gen(Node *n) {
       line("%s = at%d;", var(n->slot), id);
       nth = fmt("(at%d - %s)", id, va);
     } else open_for(n->slot, n->b, n, 0, 0);
+    in_comp++;
     if (n->c) { line("if (%s) {", gen(n->c)); level++; }
     char *v = temp(of, gen_into(n->a, of, l)), *k = next_temp();
     line("%s %s = %s;", stype(of), k, stored(v, of, l, n->a->fits, n->a));
     if (known) line("((%s *)%s->p)[%s] = %s;", stype(of), l, nth, k);
     else line("RT_ADD(%s, %s, %s);", stype(of), l, k);
+    in_comp--;
     if (n->c) { level--; line("}"); }
     level--;
     line("}");
@@ -778,17 +861,17 @@ static void gen_body(Node *n, Rounds *r) { /* a loop body, in the block of its r
 }
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
-  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || n->k == N_BUILD || n->k == N_TRY || n->k == N_SPAWN || n->k == N_SLICE || new_one(n)) return true;
+  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || (n->k == N_BUILD && is_ref(n->t)) || n->k == N_TRY || n->k == N_SPAWN || n->k == N_SLICE || new_one(n)) return true;
   if (n->k == N_CALL && heavy(n->t)) return true;
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;
   return makes(n->a) || makes(n->b) || makes(n->c);
 }
 static bool drops(Node *n) { /* could it take an object or a text out of its place? */
   if (!n) return false;
-  if (n->k == N_DESTROY || (n->k == N_SET && n->a->k != N_NAME && heavy(n->a->t))) return true;
+  if (n->k == N_DESTROY || (n->k == N_SET && (n->filters || (n->a->k != N_NAME && heavy(n->a->t))))) return true;
   if (n->k == N_CALL) {
     if (n->inst ? n->inst->d->drops : !n->v ? anywhere_drops : 0) return true;
-    if (!n->inst && n->v && library[n->v - 1].changes && n->n) { Type *t = core(n->kids[0]->t); if ((t->of && heavy(t->of)) || (t->key && heavy(t->key))) return true; }
+    if (!n->inst && n->v && library[n->v - 1].changes && library[n->v - 1].b != B_PUSH && library[n->v - 1].b != B_INSERT && library[n->v - 1].b != B_REVERSE && n->n) { Type *t = core(n->kids[0]->t); if ((t->of && heavy(t->of)) || (t->key && heavy(t->key))) return true; }
   }
   for (int i = 0; i < n->n; i++) if (drops(n->kids[i])) return true;
   return drops(n->a) || drops(n->b) || drops(n->c);
@@ -834,12 +917,18 @@ static void gen_loop(Node *n) {
   int count = 0;
   if (n->a->k == N_RANGE && inner(n->b) && !sets(n->b, n->s)) find_indexes(n->b, n, &x, &count);
   Rounds *r = 0;
+  Room mine[4];
+  int nmine = nrooms;
+  memcpy(mine, rooms, sizeof mine);
   if (!count) {
     open_for(n->slot, n->a, n, n->b, &r);
+    memcpy(mine, rooms, sizeof mine);
+    nrooms = 0;
     gen_body(n->b, r);
     level--;
     line("}");
     leave(r);
+    close_rooms(mine, nmine);
     return;
   }
   char *va = temp(&t_int, gen(n->a->a)), *vb = temp(&t_int, gen(n->a->b));
@@ -852,6 +941,8 @@ static void gen_loop(Node *n) {
     char *hi = temp(&t_int, gen(x[i]->b));
     line("%s = %s && %s && %s >= 0 && %s >= %s && %s < (i64)%s->n;", ok, ok, l, lo, hi, lo, hi, l);
   }
+  open_rooms(mine, nmine, va, vb, n);
+  nrooms = 0;
   r = open_rounds(n, 0, n->b);
   for (int pass = 0; pass < 2; pass++) {
     line(pass ? "} else {" : "if (%s && %s < %s) {", ok, va, vb);
@@ -868,6 +959,7 @@ static void gen_loop(Node *n) {
   }
   line("}");
   leave(r);
+  close_rooms(mine, nmine);
 }
 static void gen_return(char *v, Type *t, bool fits, Node *at) { /* v leaves the function: what stays behind ends */
   t = real(t);
@@ -891,7 +983,7 @@ static char *gen_try(Node *n) {
   if (n->s) { /* Case(e) */
     Def *d = real(r->key)->def;
     int c = (int)(n->field - d->fields);
-    char *o = temp(r->key, fmt("rt_new(to, sizeof(%s), %d)", struct_name(d), walked(r->key)));
+    char *o = temp(r->key, fmt("rt_new(to, sizeof(%s), W%d)", struct_name(d), walked(r->key)));
     line("%s->tag = %d;", o, c);
     line("%s->u.c%d.f_%s = %s;", o, c, n->field->sub[0].name, stored(convert(e, t->key, n->field->sub[0].t, n), n->field->sub[0].t, o, false, n));
     e = o;
@@ -913,6 +1005,7 @@ static void gen_match(Node *n) {
   char *v = temp(t, gen(n->a)), *in = boxed(t) ? fmt("%s.v", v) : v;
   int open = 0;
   bool data = c->k == T_ENUM && c->def->data, nulls = false;
+  char *of_it = in_place(c) ? fmt("%s.", in) : fmt("%s->", v);
   for (int i = 0; i < n->n; i++) for (int j = 0; j < n->kids[i]->n; j++) nulls |= n->kids[i]->kids[j]->k == N_NULL;
   if (is_ref(t) && !nulls) line("rt_some(%s, %s);", v, where(n->a));
   char *there = !nulls ? "" : boxed(t) ? fmt("%s.some && ", v) : c->k == T_TEXT ? fmt("%s.p && ", v) : fmt("%s && ", v);
@@ -925,7 +1018,7 @@ static void gen_match(Node *n) {
       if (p->k == N_NULL) put(&b, is_null(v, t));
       else if (p->k == N_CASE && !p->value) {
         if (c->k == T_RESULT) put(&b, fmt("(%s%s->ok == %d)", there, v, p->i));
-        else put(&b, data ? fmt("(%s%s->tag == %d)", there, v, (int)(p->field - c->def->fields)) : fmt("(%s%s == %s)", there, in, gen(p->field->where)));
+        else put(&b, data ? fmt("(%s%stag == %d)", there, of_it, (int)(p->field - c->def->fields)) : fmt("(%s%s == %s)", there, in, gen(p->field->where)));
       } else {
         char *k = p->value ? as(p->value, c) : gen(p);
         put(&b, c->k == T_TEXT ? fmt("(%srt_eq(%s, %s))", there, v, k) : fmt("(%s%s == %s)", there, in, k));
@@ -938,7 +1031,7 @@ static void gen_match(Node *n) {
     if (p && p->v) for (int j = 0; j < p->n; j++) {
       if (eq(p->names[j], "_")) continue;
       Type *of = c->k == T_RESULT ? (p->i ? c->of : c->key) : p->field->sub[j].t;
-      char *from = c->k == T_RESULT ? fmt("%s->%s", v, p->i ? "v" : "e") : fmt("%s->u.c%d.f_%s", v, (int)(p->field - c->def->fields), p->field->sub[j].name);
+      char *from = c->k == T_RESULT ? fmt("%s->%s", v, p->i ? "v" : "e") : fmt("%su.c%d.f_%s", of_it, (int)(p->field - c->def->fields), p->field->sub[j].name);
       line("%s = %s;", var(p->kids[j]->slot), load_in(from, of));
     }
     gen_block(arm->b);
@@ -1044,25 +1137,47 @@ static void gen_statement(Node *n) {
   default: fail(F, n->at, "not a statement");
   }
 }
-static void gen_block(Node *n) { for (int i = 0; i < n->n; i++) gen_statement(n->kids[i]); }
+static void gen_block(Node *n) { for (int i = 0; i < n->n; i++) { find_rooms(n, i); gen_statement(n->kids[i]); } }
 
 /* ---------- whole functions ---------- */
 static void fields_in_c(Buf *b, Field *f, int n) { for (int i = 0; i < n; i++) put(b, fmt("  %s f_%s;\n", stype(f[i].t), f[i].name)); }
+static void cases_in_c(Buf *b, Def *d) {
+  put(b, "  i64 tag;\n  union {\n");
+  for (int j = 0; j < d->nfields; j++) if (d->fields[j].nsub) {
+    put(b, "  struct {\n");
+    fields_in_c(b, d->fields[j].sub, d->fields[j].nsub);
+    put(b, fmt("  } c%d;\n", j));
+  }
+  put(b, "  } u;\n");
+}
+static Buf flats; /* C: they stand in others, so they come first */
+static void flat_type(Def *d, bool *there);
+static void flat_fields(Field *f, int n, bool *there) { for (int i = 0; i < n; i++) if (in_place(core(f[i].t))) flat_type(core(f[i].t)->def, there); }
+static void flat_type(Def *d, bool *there) {
+  if (there[d->id]) return;
+  there[d->id] = true;
+  if (d->k == D_STRUCT) flat_fields(d->fields, d->nfields, there);
+  for (int i = 0; i < d->nfields; i++) flat_fields(d->fields[i].sub, d->fields[i].nsub, there);
+  put(&flats, fmt("%s {\n", struct_name(d)));
+  if (d->k == D_STRUCT) fields_in_c(&flats, d->fields, d->nfields);
+  else cases_in_c(&flats, d);
+  put(&flats, fmt("};\n%s { %s v; _Bool some; };\n", flat_or_null(d), struct_name(d)));
+}
 static void gen_types(void) { /* when everything else is known */
+  bool *there = need((size_t)ndefs + 1);
+  flats = (Buf){0};
+  for (int i = 0; i < ndefs; i++) if (defs[i]->flat) flat_type(defs[i], there);
   for (int i = 0; i < ndefs; i++) {
     Def *d = defs[i];
+    if (d->flat) continue;
     if (d->k == D_STRUCT) {
       put(&types, fmt("%s {\n  rt_obj h;\n", struct_name(d)));
       fields_in_c(&types, d->fields, d->nfields);
       put(&types, "};\n");
     } else if (d->k == D_ENUM && d->data) {
-      put(&types, fmt("%s {\n  rt_obj h;\n  i64 tag;\n  union {\n", struct_name(d)));
-      for (int j = 0; j < d->nfields; j++) if (d->fields[j].nsub) {
-        put(&types, "  struct {\n");
-        fields_in_c(&types, d->fields[j].sub, d->fields[j].nsub);
-        put(&types, fmt("  } c%d;\n", j));
-      }
-      put(&types, "  } u;\n};\n");
+      put(&types, fmt("%s {\n  rt_obj h;\n", struct_name(d)));
+      cases_in_c(&types, d);
+      put(&types, "};\n");
     }
   }
   for (int i = 0; i < nresults; i++) {
@@ -1078,14 +1193,14 @@ static void gen_types(void) { /* when everything else is known */
 static void begin(void) { /* one round of checking */
   vars = 0;
   slots = 0;
-  nvars = nslots = loops = broken_n = 0;
+  nvars = nslots = loops = broken_n = nfilled = 0;
   in_raw = false;
   broken = 0;
   unsure = false;
   doubt = 0;
 }
 static void begin_code(Buf *body, Node *code) {
-  temps = nscopes = scope_ids = depth_now = nbuilding = 0;
+  temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = 0;
   building = 0;
   owns = 0;
   holds = 0;
@@ -1184,6 +1299,7 @@ static void compile_function(Inst *in) {
   if (!done) { own_line(1, "rt_block_end(own1);"); if (keeps_text) line("rt_top = mark0;"); }
   put(&protos, head.p);
   put(&protos, ";\n");
+  in->head = head.p;
   finish(head.p, &body);
 }
 static void compile_choice(Inst *in) { /* the function of the copy that the object is */
@@ -1227,7 +1343,7 @@ static void compile_choice(Inst *in) { /* the function of the copy that the obje
   line("rt_some(p0, at);");
   if (count > 1) line("switch (((rt_obj *)p0)->type) {");
   for (int i = count - 1; i >= 0; i--) {
-    if (count > 1) line(i ? "case %d: {" : "default: {", walked(&all[i]->type));
+    if (count > 1) line(i ? "case W%d: {" : "default: {", walked(&all[i]->type));
     call[i]->into = "to";
     char *v = gen_inst(call[i]);
     line(real(in->rt)->k == T_NONE ? "return;" : "return %s;", real(in->rt)->k == T_NONE ? "" : convert(v, call[i]->t, in->rt, call[i]));
@@ -1341,7 +1457,7 @@ static void compile_test(Def *d, Node *t, int id) {
   own_line(1, "rt_block_end(own1);");
   line("rt_top = mark0;");
   line("return %s;", v);
-  char *head = fmt("static _Bool test%d(void)", id);
+  char *head = fmt("__attribute__((noinline)) static _Bool test%d(void)", id);
   put(&protos, fmt("%s;\n", head));
   finish(head, &body);
 }
@@ -1359,7 +1475,7 @@ static void compile_thunk(Thunk t) {
   Node *c = imagined_call(t.from, t.to, t.at);
   begin_code(&body, c);
   bool gives = !t.c && is_ref(t.to->of);
-  put(&head, fmt("static %s p%d(%s", t.c ? stype(t.to->of) : ctype(t.to->of), t.id, gives ? t.to->nin ? "rt_obj *to, " : "rt_obj *to" : ""));
+  put(&head, fmt("static %s fn%d(%s", t.c ? stype(t.to->of) : ctype(t.to->of), t.id, gives ? t.to->nin ? "rt_obj *to, " : "rt_obj *to" : ""));
   for (int i = 0; i < t.to->nin; i++) { c->kids[i]->s = fmt("a%d", i); put(&head, fmt("%s%s a%d", i ? ", " : "", t.c ? stype(t.to->in[i]) : ctype(t.to->in[i]), i)); }
   put(&head, t.to->nin || gives ? ")" : "void)");
   if (F->lib) line("const char *at = \"program\";");
@@ -1372,7 +1488,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code; bool entry, foreign, tasks, ends, drops; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
+typedef struct { char *code, *numbers; bool entry, foreign, tasks, ends, drops; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -1406,6 +1522,23 @@ static void inherited(Def *t, Def *from) { /* functions of an original that was 
     inherited(t, o);
   }
 }
+static char **test_keys;
+/* what runs just once, called by main and not in a loop, is not put into main by the C compiler: that gains nothing, and one huge function takes it very long */
+static void keep_apart(Inst *entry) {
+  if (entry) entry->often = false;
+  for (bool more = true; more;) {
+    more = false;
+    for (int i = 0; i < nedges; i++) if (edges[i].from && edges[i].from->often && !edges[i].to->often) edges[i].to->often = more = true;
+  }
+  /* those that call each other in a circle */
+  int *left = need(sizeof *left * (size_t)(ninsts + 1)), n = 0;
+  Inst **next = need(sizeof *next * (size_t)(ninsts + 1));
+  for (int i = 0; i < nedges; i++) if (edges[i].from->pt && !edges[i].to->often) left[edges[i].to->id]++; /* a test has no pt */
+  for (int i = 0; i < ninsts; i++) if (!left[i] && !insts[i]->often) next[n++] = insts[i];
+  for (int k = 0; k < n; k++) for (int i = 0; i < nedges; i++) if (edges[i].from == next[k] && !edges[i].to->often && !--left[edges[i].to->id]) next[n++] = edges[i].to;
+  for (int k = 0; k < n; k++) if (next[k]->head) put(&protos, fmt("__attribute__((noinline)) %s;\n", next[k]->head));
+}
+static char *def_key(Def *d) { return d ? fmt("%s:%s/%s", d->f ? d->f->path : "", d->outer ? def_key(d->outer) : "", d->name) : ""; }
 static Program write_program(bool test) {
   static volatile int passes, i, j, made_functions, made_thunks, made_spawned;
   static Program p;
@@ -1413,12 +1546,15 @@ static Program write_program(bool test) {
   static Buf start;
   Type *was = 0;
   (void)was;
+  if (!getenv("FRACTAL_OBJECTS")) find_flat(); /* FRACTAL_OBJECTS: for tests, every struct is an object */
   do {
     dirty = false;
     nerrors = 0;
     errors = types = protos = helpers = bodies = start = (Buf){0};
     nconstants = 0;
     nempty = 0;
+    nedges = in_comp = 0;
+    edges = 0;
     replaces = false;
     ninsts = nmade = nresults = nmaps = nthunks = nfamily = nspawned = 0;
     insts = spawned = 0; made = 0; results = maps = family = 0; thunks = 0;
@@ -1452,6 +1588,8 @@ static Program write_program(bool test) {
         if (setjmp(give_up)) { compile_met(); continue; }
         Def *d = defs[i];
         compile_test(d, d->tests[j], p.tests);
+        int m = p.tests;
+        ADD(test_keys, m, fmt("%s %d", def_key(d), j));
         put(&start, fmt("  bad += !test%d();\n", p.tests));
         p.tests++;
       }
@@ -1463,10 +1601,17 @@ static Program write_program(bool test) {
   if (nerrors) return p;
   if (dirty) { fputs("fractal: the types of this program never settle (this is a bug in fractal)\n", stderr); exit(2); }
   Buf all = {0};
+  keep_apart(entry);
   gen_types();
-  Buf *parts[] = {&types, &protos, &helpers, &bodies, &start};
-  for (int k = 0; k < 5; k++) if (parts[k]->p) put(&all, parts[k]->p);
+  Buf *parts[] = {&flats, &types, &protos, &helpers, &bodies, &start};
+  for (int k = 0; k < 6; k++) if (parts[k]->p) put(&all, parts[k]->p);
   p.code = all.p ? all.p : "";
+  Buf numbers = {0};
+  put(&numbers, "enum { W0");
+  for (int k = 0; k < nfamily; k++) put(&numbers, fmt(", W%d", k + 1));
+  for (int k = 0; k < nempty; k++) put(&numbers, fmt(", C%d = %d", k, k));
+  put(&numbers, " };\n");
+  p.numbers = numbers.p;
   p.entry = entry != 0;
   p.foreign = foreign_code;
   p.tasks = has_tasks;
