@@ -5,6 +5,8 @@ typedef unsigned long long u64;
 typedef unsigned int u32;
 typedef u64 __attribute__((may_alias)) any64; /* memory that changes its type */
 typedef u32 __attribute__((may_alias)) any32;
+typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
+typedef struct __attribute__((packed, may_alias)) { u32 v; } rt_4;
 typedef void *__attribute__((may_alias)) anyptr;
 typedef struct { const char *p; i64 n; } str;
 /* a number that can also be null */
@@ -1235,7 +1237,7 @@ static inline double rt_float_key(u64 k) { union { u64 u; double d; } v = {k >> 
 #define RT_BYTES 256 /* fewer are compared */
 typedef struct { u64 k; i64 i; } rt_ranked;
 typedef struct { u64 k; str s; } rt_begins; /* k: the first 8 bytes, the first one is the highest */
-static inline u64 rt_begin(str s) { u64 k = 0; if (s.n >= 8) return __builtin_bswap64(*(const any64 *)s.p); for (i64 i = 0; i < s.n; i++) k |= (u64)(unsigned char)s.p[i] << (56 - 8 * i); return k; }
+static inline u64 rt_begin(str s) { u64 k = 0; if (s.n >= 8) return __builtin_bswap64(((const rt_8 *)s.p)->v); for (i64 i = 0; i < s.n; i++) k |= (u64)(unsigned char)s.p[i] << (56 - 8 * i); return k; }
 static int rt_counted(const char *a, i64 n, int step, u32 (*c)[256]) { /* how often each byte stands at each of the 8 places. 0: they are in order already */
   int turned = 0;
   u64 was = 0;
@@ -1273,10 +1275,10 @@ static u64 rt_hash_text(str s) {
   u64 h = (u64)s.n * 0x9E3779B97F4A7C15ull;
   if (!s.p) return 7;
   if (s.n > 8) {
-    for (i64 i = 0; i + 8 < s.n; i += 8) h = rt_mix(h ^ *(const any64 *)(s.p + i));
-    return rt_mix(h ^ *(const any64 *)(s.p + s.n - 8)); /* some bytes twice: cheaper than one by one */
+    for (i64 i = 0; i + 8 < s.n; i += 8) h = rt_mix(h ^ ((const rt_8 *)(s.p + i))->v);
+    return rt_mix(h ^ ((const rt_8 *)(s.p + s.n - 8))->v); /* some bytes twice: cheaper than one by one */
   }
-  if (s.n >= 4) return rt_mix(h ^ (*(const any32 *)s.p | (u64)*(const any32 *)(s.p + s.n - 4) << 32));
+  if (s.n >= 4) return rt_mix(h ^ (((const rt_4 *)s.p)->v | (u64)((const rt_4 *)(s.p + s.n - 4))->v << 32));
   return s.n ? rt_mix(h ^ ((u64)(unsigned char)s.p[0] | (u64)(unsigned char)s.p[s.n >> 1] << 8 | (u64)(unsigned char)s.p[s.n - 1] << 16)) : rt_mix(h);
 }
 static u64 rt_hash_float(double x) { union { double d; u64 u; } v = {x == 0 ? 0 : x}; return x != x ? 11 : rt_mix(v.u); }
@@ -1624,7 +1626,7 @@ static i64 rt_shr(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a >> n
 /* ---------- text ---------- */
 static int rt_cmp(str a, str b) {
   i64 n = a.n < b.n ? a.n : b.n, i = 0;
-  while (i + 8 <= n && *(const any64 *)(a.p + i) == *(const any64 *)(b.p + i)) i += 8;
+  while (i + 8 <= n && ((const rt_8 *)(a.p + i))->v == ((const rt_8 *)(b.p + i))->v) i += 8;
   for (; i < n; i++)
     if (a.p[i] != b.p[i]) return (unsigned char)a.p[i] < (unsigned char)b.p[i] ? -1 : 1;
   return a.n < b.n ? -1 : a.n > b.n;
@@ -1632,10 +1634,10 @@ static int rt_cmp(str a, str b) {
 static int rt_eq(str a, str b) {
   if (a.n != b.n) return 0;
   if (a.n >= 8) {
-    for (i64 i = 0; i + 8 < a.n; i += 8) if (*(const any64 *)(a.p + i) != *(const any64 *)(b.p + i)) return 0;
-    return *(const any64 *)(a.p + a.n - 8) == *(const any64 *)(b.p + b.n - 8);
+    for (i64 i = 0; i + 8 < a.n; i += 8) if (((const rt_8 *)(a.p + i))->v != ((const rt_8 *)(b.p + i))->v) return 0;
+    return ((const rt_8 *)(a.p + a.n - 8))->v == ((const rt_8 *)(b.p + b.n - 8))->v;
   }
-  if (a.n >= 4) return *(const any32 *)a.p == *(const any32 *)b.p && *(const any32 *)(a.p + a.n - 4) == *(const any32 *)(b.p + b.n - 4);
+  if (a.n >= 4) return ((const rt_4 *)a.p)->v == ((const rt_4 *)b.p)->v && ((const rt_4 *)(a.p + a.n - 4))->v == ((const rt_4 *)(b.p + b.n - 4))->v;
   return !a.n || (a.p[0] == b.p[0] && a.p[a.n >> 1] == b.p[a.n >> 1] && a.p[a.n - 1] == b.p[a.n - 1]);
 }
 static int rt_same(str a, str b) { return !a.p || !b.p ? !a.p && !b.p : rt_eq(a, b); } /* either can be null */
@@ -2314,8 +2316,6 @@ static int rt_json_field(const str *names, int n, str key, int next) { /* they m
 }
 static int rt_json_end(rt_json *j) { return !rt_json_peek(j) && j->p >= j->end ? 1 : rt_json_fail(j, j->p, "the end"); }
 
-typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
-typedef struct __attribute__((packed, may_alias)) { u32 v; } rt_4;
 static inline i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_big, const char *w) {
   if (__builtin_expect(at < 0 || size > (i64)l->n - at, 0)) rt_stop(w, "index out of range");
   const char *p = l->p + at;
