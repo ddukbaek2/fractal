@@ -4021,7 +4021,7 @@ static void *rt_along(rt_copies *c, void *o, rt_cloner *f) {
   return r ? r : f(c->to, o, c, 0);
 }
 static void *rt_bring(void *to, void *o, rt_cloner *f) {
-  rt_copies c = {.to = to};
+  rt_copies c = {.top = o, .to = to}; /* what is in there without an owner belongs to the copy of o: it goes where that goes */
   rt_abroad = 1;
   void *r = rt_along(&c, o, f);
   rt_abroad = 0;

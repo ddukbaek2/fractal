@@ -1125,3 +1125,78 @@ true
 Vec(x:3,y:9) 4
 [Vec(x:3,y:4),null]
 Vec(x:6,y:8)
+=== received-parts
+--- Node.fractal
+struct Node{string name;Node a;Node b;Node[] kids;}
+--- copied.fractal
+Node copied(Node n){if(n==null){return null;}return Node(name:n.name,a:n.b,b:n.a,kids:[k for k in n.kids]);}
+--- main.fractal
+int main(){
+box=Channel();
+w=Node(name:"w",a:null,b:null,kids:[]);
+for(round in 0..28){
+box.send(w);
+n4=w;
+n10=Node(name:"i",a:n4,b:null,kids:some([Node(name:"x",a:Node(name:"y",a:null,b:null,kids:[]),b:copied(n4),kids:[])]));
+box.send(n10);
+w=box.receive();
+}
+io.print("done");
+return 0;
+}
+--- some.fractal
+Node[] some(Node[] l){return [x for x in l if x!=null];}
+--- ../expected
+done
+=== received-result
+--- Node.fractal
+struct Node{string name;Node a;Node b;Node[] kids;}
+--- main.fractal
+int main(){
+box=Channel();
+for(i in 0..5){box.send(make(i));}
+last=make(9);
+for(i in 0..5){
+last=box.receive();
+junk=[Node(name:"junk",a:null,b:null,kids:[]) for k in 0..5];
+}
+match(last){Ok(n){io.print($"{n.name} {n.a.name} {n.b.a.name} {n.kids[1].name}");}Err(e){io.print(e);}}
+return 0;
+}
+--- make.fractal
+Result<Node,string> make(int i){a=Node(name:$"a{i}",a:null,b:null,kids:[]);b=Node(name:"b",a:a,b:null,kids:[]);if(i==100){return Err("no");}return Ok(Node(name:"top",a:a,b:b,kids:[b,a]));}
+--- ../expected
+top a4 a4 a4
+=== cut-lists
+--- Game.fractal
+struct Game{
+Shot[] shots;
+void tick(int k){this.shots.push(Shot(hp:k,marks:[k]));if(this.shots.length()>3){this.shots=this.shots[1..];}}
+}
+--- Shot.fractal
+struct Shot{int hp;int[] marks;}
+--- main.fractal
+int main(){
+g=Game(shots:[]);
+row=[];
+for(k in 0..9){
+g.tick(k);
+row.push(Shot(hp:k,marks:[k,k]));
+first=row[0];
+old=row;
+if(row.length()>4){row=row[2..];}
+junk=[Shot(hp:88,marks:[88]) for i in 0..4];
+io.print($"{first.hp} {first.marks} {old.length()} {old[old.length()-1].marks} {row.length()} {row[0].marks} {g.shots[0].marks} {g.shots.length()}");
+}
+return 0;
+}
+--- ../expected
+0 [0,0] 1 [0,0] 1 [0,0] [0] 1
+0 [0,0] 2 [1,1] 2 [0,0] [0] 2
+0 [0,0] 3 [2,2] 3 [0,0] [0] 3
+0 [0,0] 4 [3,3] 4 [0,0] [1] 3
+0 [0,0] 5 [4,4] 3 [2,2] [2] 3
+2 [2,2] 4 [5,5] 4 [2,2] [3] 3
+2 [2,2] 5 [6,6] 3 [4,4] [4] 3
+4 [4,4] 4 [7,7] 4 [4,4] [5] 3
+4 [4,4] 5 [8,8] 3 [6,6] [6] 3
