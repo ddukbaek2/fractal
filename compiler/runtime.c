@@ -2029,10 +2029,15 @@ static int rt_json_field(const str *names, int n, str key, int next) { /* they m
 }
 static int rt_json_end(rt_json *j) { return !rt_json_peek(j) && j->p >= j->end ? 1 : rt_json_fail(j, j->p, "the end"); }
 
-static i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_big, const char *w) {
-  if (at < 0 || size > (i64)l->n - at) rt_stop(w, "index out of range");
+typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
+typedef struct __attribute__((packed, may_alias)) { u32 v; } rt_4;
+static inline i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_big, const char *w) {
+  if (__builtin_expect(at < 0 || size > (i64)l->n - at, 0)) rt_stop(w, "index out of range");
+  const char *p = l->p + at;
+  if (size == 8) { u64 v = ((const rt_8 *)p)->v; return (i64)(from_big ? __builtin_bswap64(v) : v); }
+  if (size == 4) { u32 v = ((const rt_4 *)p)->v; return from_big ? __builtin_bswap32(v) : v; }
   u64 v = 0;
-  for (i64 i = 0; i < size; i++) v = v << 8 | (unsigned char)l->p[at + (from_big ? i : size - 1 - i)];
+  for (i64 i = 0; i < size; i++) v = v << 8 | (unsigned char)p[from_big ? i : size - 1 - i];
   return (i64)v;
 }
 
