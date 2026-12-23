@@ -9,3 +9,4 @@
 {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"write","arguments":{"code":"-double;"}}}
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nothing"}}
 {"jsonrpc":"2.0","id":8,"method":"ping"}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"language","arguments":{"about":"char foo"}}}

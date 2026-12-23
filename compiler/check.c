@@ -1441,7 +1441,15 @@ static Type *check_(Node *n) {
       n->some = v->some && real(v->slot->type)->k == T_MAYBE;
       return n->some ? real(v->slot->type)->of : v->slot->type;
     }
-    if (isupper((unsigned char)n->s[0])) return constant(n, n->s);
+    if (isupper((unsigned char)n->s[0])) {
+      bool there = false;
+      for (int i = 0; i < ndefs; i++) there |= eq(defs[i]->name, n->s);
+      Def *owner = 0;
+      Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
+      if (one && one->nsub) fail(F, n->at, "%s holds values: write %s(...)", n->s, n->s);
+      if (one) fail(F, n->at, "write %s.%s", owner->outer ? fmt("%s.%s", owner->outer->name, owner->name) : owner->name, n->s);
+      return constant(n, n->s);
+    }
     if (eq(n->s, "base")) fail(F, n->at, "a field exists once: write this. in front of it. base.f(...) calls a function");
     if (eq(n->s, "this")) fail(F, n->at, "this is only used inside a struct or enum");
     Type *t = written && written->k == D_STRUCT && field_of(written, n->s) ? 0 : function_value(n, n->s);
@@ -1772,7 +1780,6 @@ static void check_pattern(Node *p, Type *t, bool alone) {
     p->field = field_of(t->def, name);
     if (!p->field) fail(F, p->at, "%s has no case %s%s", t->def->name, name, names_of(t->def, false));
     mention_field(F, p->at, p->field, false);
-    if (!left && !p->v) fail(F, p->at, "write %s.%s", t->def->name, name);
     sub = p->field->sub;
     nsub = p->field->nsub;
   } else {

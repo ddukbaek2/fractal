@@ -17,6 +17,8 @@
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
+#define getcwd _getcwd
+#define chdir _chdir
 #else
 #include <dirent.h>
 #include <poll.h>
@@ -1219,6 +1221,7 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 static int failed(void) { fputs(errors.p, stderr); return 1; }
 int main(int argc, char **argv) {
   const char *what = argc > 1 ? argv[1] : "", *root = 0, *target = HOST "-" CPU;
+  if (eq(what, "language")) return show_language(argc - 2, argv + 2);
   bool release = false, keep = false, asked = false, users = false; /* asked: by the server, see server.c. what it wants comes from the input */
   char **given = 0;
   for (int i = 2; i < argc && !given; i++) {
@@ -1236,7 +1239,8 @@ int main(int argc, char **argv) {
   if (eq(what, "serve")) return serve(root ? root : ".");
   if (eq(what, "write") && root) return write_code(root, given != 0, release, given, given ? (int)(argv + argc - given) : 0);
   if (!root || !(go || show || pack || eq(what, "build") || eq(what, "check") || (asked && (eq(what, "read") || eq(what, "rename"))))) {
-    fputs("fractal show <file or project folder>   prints the code for people to read\n"
+    fputs("fractal language [http json ...]   how to write Fractal, and all about one part of the library\n"
+          "fractal show <file or project folder>   prints the code for people to read\n"
           "fractal pack <file or project folder>   writes the files in the form they are stored in\n"
           "fractal check|build|run|test <project folder> [--release] [--target=windows-x64|windows-arm64|linux-x64|linux-arm64|mac-x64|mac-arm64] [--keep-c]\n"
           "fractal run <project folder> -- <what the program is given>\n"
@@ -1259,6 +1263,10 @@ int main(int argc, char **argv) {
     root = cut ? path : ".";
     add_file(root, cut ? cut + 1 : path);
   } else walk(root, "");
+  if (!single) {
+    take_apart(root);
+    if (problems.p) { fputs(problems.p, stderr); return 1; }
+  }
   char *text = 0;
   if (asked && !eq(what, "run") && !eq(what, "build")) {
 #if defined(_WIN32)

@@ -86,7 +86,7 @@ M2 destroy(x) ends x now. every variable, field and element that refers to it is
 S1 if(c){...}else if(d){...}else{...}   bool only
 S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
      Circle(radius)          names the values. Ok(order) and Err(e) too
-     State.Idle|State.Run    enum names, numbers, strings, null, joined by |
+     Idle|Run                cases without values, numbers, strings, null, joined by |
      _                       everything else. required when the value came from outside
 S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
 S4 while(c){...}       repeat. while(true){...}: until break or return

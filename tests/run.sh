@@ -43,6 +43,16 @@ dir=$(mktemp -d)
 "$fractal" serve "$dir" < tests/serve.txt | sed 's/"version":"[^"]*"//; s/\r//' | LC_ALL=C sort > "$dir/served"
 diff tests/served.txt "$dir/served" && echo "the server answers" || { bad=1; echo "FAILED the server"; }
 rm -rf "$dir"
+# what people write in other languages is put into the one form, and every definition into its own file
+dir=$(mktemp -d)
+mkdir "$dir/habits"
+cp tests/habits.txt "$dir/habits/main.fractal"
+for round in 1 2; do
+  out=$("$fractal" run "$dir/habits" 2> /dev/null | tr -d '\r')
+  [ "$out" = '3 0.5 1 true [1,6,4] 2 <axx>!<bx>! ["axx","bx"] ["x"] {"a":[1]} 4' ] || { bad=1; echo "FAILED habits: $out"; }
+done
+[ "$(cd "$dir/habits" && echo *.fractal)" = "Point.fractal main.fractal twice.fractal" ] && grep -q '^names=\[\];$' "$dir/habits/main.fractal" && echo "habits are put right" || { bad=1; echo "FAILED habits: the files"; }
+rm -rf "$dir"
 # tests/wrong.txt: "=== what is expected in the output" ("==? " when its tests are run), then the files of a small project, each after "--- name"
 dir=$(mktemp -d) && count=0
 check() {

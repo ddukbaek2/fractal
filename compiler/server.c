@@ -520,6 +520,7 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
   int end_ = closing(code, p->second, code->n);
   f->text = splice(f->text, w.w[at].from, w.w[at + n - 1].to, slice(code->s, code->w[p->second].to, end_ < code->n ? code->w[end_].from : code->w[code->n - 1].to));
 }
+static char *tidy(char *text);
 static void change(char *text) { /* what the AI wrote goes into the files */
   Words w = words_of(text);
   char *folder = 0, *path, *rest, *why;
@@ -585,7 +586,139 @@ static void change(char *text) { /* what the AI wrote goes into the files */
     first_test = true;
     TOUCHED(last);
   }
-  for (int i = 0; i < nchanged; i++) { changed[i]->text = packed_text(changed[i]->text); save_file(changed[i]); }
+  for (int i = 0; i < nchanged; i++) { char *better = tidy(changed[i]->text); changed[i]->text = packed_text(better ? better : changed[i]->text); save_file(changed[i]); }
+}
+/* what the hand of an AI writes out of habit, and what can only mean one thing: int x=5; var x=5; x++; x+=2; new Item(...). it is put into the one form before anything else reads it.
+   whatever is unclear stays, and the parser says what to write */
+static void put_n(Buf *b, const char *s, size_t n);
+typedef struct { int from, to; char *text; } Habit;
+static Habit *habits_;
+static int nhabits;
+static void cut_words(Words *w, int a, int b, char *text) { Habit k = {w->w[a].from, b < w->n ? w->w[b].from : w->w[b - 1].to, text}; ADD(habits_, nhabits, k); }
+static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, string[]. i: no type */
+  int a = i;
+  if (!sign(w, i, 'a')) return a;
+  i = path_end(w, i) + 1;
+  if (sign(w, i, '<')) {
+    int depth = 0;
+    for (; i < end; i++) {
+      if (sign(w, i, '<')) depth++;
+      else if (sign(w, i, '>')) { if (!--depth) break; }
+      else if (!strchr("a.,[]", w->w[i].k)) return a;
+    }
+    if (i++ >= end) return a;
+  }
+  while (sign(w, i, '[') && sign(w, i + 1, ']')) i += 2;
+  return i;
+}
+static bool is_upper(const char *s) { for (; *s; s++) if (islower((unsigned char)*s)) return false; return true; }
+static void tidy_code(Words *w, int from, int end) { /* the inside of a function */
+  for (int i = from; i < end; i++) {
+    if (same_word(w, i, "new")) {
+      int t = type_end(w, i + 1, end);
+      char *made = same_word(w, i + 1, "List") ? "[]" : same_word(w, i + 1, "Map") || same_word(w, i + 1, "Dictionary") || same_word(w, i + 1, "HashMap") ? "Map()" : same_word(w, i + 1, "Set") || same_word(w, i + 1, "HashSet") ? "Set()" : 0;
+      if (made && sign(w, t, '(') && sign(w, t + 1, ')')) cut_words(w, i, t + 2, made);
+      else if (!made && t == path_end(w, i + 1) + 1 && sign(w, t, '(') && isupper((unsigned char)w->s[w->w[t - 1].from])) cut_words(w, i, i + 1, "");
+    }
+    if (same_word(w, i, "for") && sign(w, i + 1, '(')) { /* for(int x in xs) */
+      int t = type_end(w, i + 2, end);
+      if (t > i + 2 && sign(w, t, 'a') && same_word(w, t + 1, "in")) cut_words(w, i + 2, t, "");
+    }
+    if (i != from && !strchr(";{}", w->w[i - 1].k)) continue;
+    int t = type_end(w, i, end);
+    if (t > i && sign(w, t, 'a') && sign(w, t + 1, '=') && !sign(w, t + 2, '=') && !is_upper(word_at(w, t))) {
+      /* only where the type changes nothing: float x=n; and u8 x=n; would, and int x=y*0.5; too */
+      bool real_ = false;
+      int stop = find_sign(w, t, end, ';');
+      for (int k = t + 2; k < stop; k++) if (sign(w, k, '0')) { char *n = word_at(w, k); real_ |= n[0] == '0' && (n[1] | 32) == 'x' ? false : strpbrk(n, ".eE") != 0; if (sign(w, k + 1, '.') && sign(w, k + 2, '0')) real_ = true; }
+      if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || (same_word(w, i, "int") && !real_) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");
+      else if (same_word(w, i, "float") || same_word(w, i, "double")) {
+        if (real_ && (stop == t + 3 || (stop == t + 5 && sign(w, t + 3, '.')))) cut_words(w, i, t, ""); /* 0.5 */
+        else if (!real_ && sign(w, t + 2, '0') && stop == t + 3) { cut_words(w, i, t, ""); cut_words(w, t + 2, t + 3, fmt("%s.0", word_at(w, t + 2))); } /* float sum=0; */
+      }
+      continue;
+    }
+    int up = sign(w, i, '+') && sign(w, i + 1, '+') ? 1 : sign(w, i, '-') && sign(w, i + 1, '-') ? -1 : 0, a = up ? i + 2 : i, b = a; /* a..b: what changes */
+    if (!sign(w, a, 'a')) continue;
+    bool plain_ = true;
+    for (b = path_end(w, a) + 1; b < end && (sign(w, b, '[') || sign(w, b, '.'));) {
+      if (sign(w, b, '.')) { b = path_end(w, b + 1) + 1; continue; }
+      int close_ = closing(w, b, end);
+      for (int k = b + 1; k < close_; k++) plain_ &= !strchr("(\"", w->w[k].k) || (sign(w, k, '(') && sign(w, k + 1, ')') && same_word(w, k - 1, "length"));
+      b = close_ + 1;
+    }
+    if (!plain_ || b >= end) continue;
+    char *what = slice(w->s, w->w[a].from, w->w[b - 1].to);
+    if (up && sign(w, b, ';')) cut_words(w, i, b, fmt("%s=%s%c1", what, what, up > 0 ? '+' : '-'));
+    else if (up) continue;
+    else if ((sign(w, b, '+') || sign(w, b, '-')) && w->w[b + 1].k == w->w[b].k && sign(w, b + 2, ';')) cut_words(w, b, b + 2, fmt("=%s%c1", what, w->w[b].k));
+    else if (strchr("+-*/%", w->w[b].k) && sign(w, b + 1, '=') && w->w[b + 1].from == w->w[b].to) {
+      int stop = find_sign(w, b, end, ';');
+      if (stop >= end || stop < b + 3) continue;
+      char *more = slice(w->s, w->w[b + 2].from, w->w[stop - 1].to), kind = w->w[b + 2].k;
+      if (sign(w, b, '+') && kind == '"' && stop == b + 3) {
+        if (!strchr(what, '"')) cut_words(w, b, stop, more[0] == '$' ? fmt("=$\"{%s}%s", what, more + 2) : strpbrk(more, "{}") ? fmt("+=%s", more) : fmt("=$\"{%s}%s", what, more + 1));
+        continue;
+      }
+      cut_words(w, b, stop, stop == b + 3 ? fmt("=%s%c%s", what, w->w[b].k, more) : fmt("=%s%c(%s)", what, w->w[b].k, more));
+    }
+  }
+}
+static void tidy_piece(Words *w, Piece *p) {
+  if (is_holder(p)) for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false); tidy_piece(w, &in); i = in.b > i ? in.b : i + 1; }
+  else if (p->k == 'f' && p->open >= 0) tidy_code(w, p->open + 1, p->b - 1);
+  else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_code(w, p->a + 2, p->b - 1);
+}
+static int by_place(const void *a, const void *b) { return ((const Habit *)a)->from - ((const Habit *)b)->from; }
+static char *tidy(char *text) { /* 0: there was nothing to do */
+  Words w = words_of(fmt("%s", text));
+  nhabits = 0;
+  for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
+  if (!nhabits) return 0;
+  qsort(habits_, (size_t)nhabits, sizeof *habits_, by_place);
+  Buf b = {0};
+  int at = 0;
+  for (int i = 0; i < nhabits; i++) if (habits_[i].from >= at) { put_n(&b, text + at, (size_t)(habits_[i].from - at)); put(&b, habits_[i].text); at = habits_[i].to; }
+  put(&b, text + at);
+  return b.p;
+}
+static bool same_file(const char *a, const char *b) { for (; *a && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {} return !*a && !*b; } /* for Windows and Mac */
+static void take_apart(const char *root) { /* a file with several definitions, as in other languages: each gets its own. whatever is unclear stays as it is, and the parser says so */
+  for (int i = 0; i < nfiles; i++) {
+    File *f = files[i];
+    char *better = tidy(f->text);
+    if (better) {
+      f->text = packed_text(better);
+      FILE *out = fopen(fmt("%s/%s", root, f->path), "wb");
+      if (out) { fputs(f->text, out); fclose(out); }
+    }
+    char *text = fmt("%s", f->text), **names = 0;
+    Words w = words_of(text);
+    int n = 0;
+    bool clear = true, stays = false;
+    Buf again_ = {0}; /* those that had a file: what was written last counts */
+    for (int j = 0; j < w.n && clear;) {
+      Piece p = piece_at(&w, j, w.n, true);
+      j = p.b > j ? p.b : j + 1;
+      if (p.k == 't' && n) continue;
+      if (!strchr("sefc", p.k) || p.name != p.path || p.name < 0) { clear = false; break; }
+      char *name = word_at(&w, p.name);
+      for (int k = 0; k < n; k++) clear &= !same_file(names[k], name);
+      for (int k = 0; k < nfiles; k++) if (k != i && eq(files[k]->dir, f->dir) && same_file(files[k]->base, name)) { clear &= eq(files[k]->base, name); put(&again_, fmt(" %s", name)); }
+      if (eq(name, f->base)) stays = true;
+      else clear &= !same_file(name, f->base);
+      ADD(names, n, name);
+    }
+    if (!clear || n < 2) continue;
+    char *back = getcwd(0, 0);
+    if (!back || chdir(root)) { free(back); continue; }
+    files[i--] = files[--nfiles];
+    change(fmt("%s%s%s", f->dir, *f->dir ? "/\n" : "", f->text));
+    if (!stays && !problems.p) remove(f->path);
+    if (chdir(back)) {}
+    free(back);
+    fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");
+  }
 }
 
 /* ---------- another name ---------- */
@@ -1032,8 +1165,48 @@ static const char keyword_table[] = {
 static const char library_table[] = {
 #embed "../spec/std.md"
     , 0};
+static const char start_page[] = {
+#embed "../spec/start.md"
+    , 0};
+static bool as_word(const char *a, const char *b, int n) { for (int i = 0; i < n; i++) if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false; return true; }
+static bool put_part(Buf *b, const char *table, const char *name) { /* the parts of a table that have this word in their heading */
+  int n = (int)strlen(name);
+  bool any = false;
+  for (const char *p = strstr(table, "\n## "); p; ) {
+    const char *head = p + 4, *end = head + strcspn(head, "\n"), *next = strstr(end, "\n## ");
+    bool here_ = false;
+    for (const char *w = head; n && w + n <= end; w++) if (as_word(w, name, n) && !isalnum((unsigned char)w[n]) && (w == head || !isalnum((unsigned char)w[-1]))) here_ = true;
+    if (here_) { any = true; put_n(b, p + 1, next ? (size_t)(next - p) : strlen(p + 1)); }
+    p = next;
+  }
+  return any;
+}
+static bool put_language(Buf *b, const char *name) { /* all about one thing */
+  static const char *also[][2] = {{"task", "Concurrency"}, {"channel", "Concurrency"}, {"spawn", "Concurrency"}, {"foreign", "System code"}, {"raw", "System code"}, {"destroy", "Lifetime"}, {"list", "T[]"}, {0}};
+  bool any = false;
+  if (eq(name, "all")) { put(b, keyword_table); put(b, "\n"); put(b, library_table); return true; }
+  for (int j = 0; also[j][0]; j++) if (strlen(name) == strlen(also[j][0]) && as_word(name, also[j][0], (int)strlen(name))) {
+    any |= put_part(b, keyword_table, also[j][1]);
+    any |= put_part(b, library_table, also[j][1]);
+  }
+  any |= put_part(b, keyword_table, name);
+  any |= put_part(b, library_table, name);
+  if (any) return true;
+  put(b, fmt("there is nothing about %s. there is: all", name));
+  for (const char *p = library_table; (p = strstr(p, "\n## ")); p += 4) if (strncmp(p + 4, "every", 5)) { put(b, " "); put_n(b, p + 4, strcspn(p + 4, " <,\n")); }
+  put(b, "\n");
+  return false;
+}
+static int show_language(int n, char **names) { /* fractal language: what one must know. fractal language http: all about that */
+  Buf b = {0};
+  bool good = true;
+  if (!n) put(&b, start_page);
+  for (int i = 0; i < n; i++) good &= put_language(&b, names[i]);
+  fwrite(b.p, 1, b.n, good ? stdout : stderr);
+  return !good;
+}
 #define TOOLS(LOADED) "{\"tools\":[" \
-  "{\"name\":\"language\",\"description\":\"All of Fractal, a new language that you do not know: two tables. Call it once, before the first Fractal code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}" LOADED "}," \
+  "{\"name\":\"language\",\"description\":\"How Fractal is written. Call it once, before the first Fractal code.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"about\":{\"type\":\"string\",\"description\":\"later, all about parts of the library: http json\"}}},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}" LOADED "}," \
   "{\"name\":\"read\",\"description\":\"Definitions by name, with who uses them and the signatures of what they use. Of a folder, or without names of the whole project: all signatures.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{" \
     "\"names\":{\"type\":\"string\",\"description\":\"total shop.Order Enemy.hit shop/\"}," \
     "\"users\":{\"type\":\"boolean\",\"description\":\"with the code that uses them\"}}},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}" LOADED "}," \
@@ -1161,11 +1334,8 @@ static bool answer(Asked *a, Buf *out) { /* false: it did not go well */
   bool good = true;
   put(out, "");
   if (a->tool == 'l') { /* the part about the command line is not needed here */
-    const char *cut = strstr(keyword_table, "## Commands"), *rest = strstr(cut, "\n## ") + 1;
-    put_n(out, keyword_table, (size_t)(cut - keyword_table));
-    put(out, rest);
-    put(out, "\n");
-    put(out, library_table);
+    if (!*a->text) put_n(out, start_page, (size_t)(strstr(start_page, "\n## Commands") - start_page));
+    for (char *s = a->text; *(s += strspn(s, " ,\n")); ) { size_t n = strcspn(s, " ,\n"); good &= put_language(out, slice(s, 0, (int)n)); s += n; }
   } else if (a->tool == 'r') good = step(out, (char *[]){"read", ".", "--asked", a->users ? "--users" : 0, 0}, a->text, strlen(a->text), false);
   else {
     bool ok = !renames(a->text) || step(out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
@@ -1218,7 +1388,7 @@ static void call(const char *id, bool newest, Value *params) {
   if (!a) exit(2);
   Buf text = {0};
   put(&text, "");
-  v = get(given, tool == 'r' ? "names" : "code");
+  v = get(given, tool == 'l' ? "about" : tool == 'r' ? "names" : "code");
   if (v && v->k == 's') put(&text, v->s);
   for (Value *x = v && v->k == '[' ? v->in : 0; x; x = x->next) if (x->k == 's') { put(&text, x->s); put(&text, "\n"); } /* a list says the same */
   *a = (Asked){.id = copied(id, strlen(id)), .tool = tool, .text = text.p, .newest = newest, .users = yes(get(given, "users")), .release = yes(get(given, "release"))};

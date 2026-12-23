@@ -237,12 +237,12 @@ struct Point{int x;int y;}
 === a variable is written without a type: x=...;
 int main(){
 m=Map(); m.put("a","x");
-int x=5;
+float x=m.length();
 return 0; }
 === a variable is written without a type: x=...;
 int main(){
 m=Map(); m.put("a","x");
-Map<string,int> x=Map();
+u8 x=5;
 return 0; }
 === write m=Map(); what goes in says the types
 int main(){
@@ -292,7 +292,7 @@ return 0; }
 === without new
 int main(){
 m=Map(); m.put("a","x");
-x=new Set();
+x=new set();
 return 0; }
 === no casts
 int main(){
@@ -908,3 +908,16 @@ int main(){ io.print($"{1,}"); return 0; }
 int main(){ io.print($"{1,"a"}"); return 0; }
 === write s.trim_end()
 int main(){ io.print("a ".rstrip()); return 0; }
+=== write Command.Help
+enum Command{Help,Add(string text)}
+int main(){ c=Help; return 0; }
+=== Add holds values: write Add(...)
+enum Command{Help,Add(string text)}
+int main(){ c=Add; return 0; }
+=== Command has no case Helpp: Help, Add
+enum Command{Help,Add(string text)}
+int main(){ c=Command.Help; match(c){Helpp{}_{}} return 0; }
+=== one file holds one definition
+int main(){ return 0; }
+int f(){ return 1; }
+int f(int x){ return 1; }
