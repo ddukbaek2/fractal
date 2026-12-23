@@ -1255,11 +1255,12 @@ typedef struct { rt_obj h; rt_list *e, *x; u64 live, last; } rt_map; /* last: th
 static u64 rt_hash_text(str s) {
   u64 h = (u64)s.n * 0x9E3779B97F4A7C15ull;
   if (!s.p) return 7;
-  i64 i = 0;
-  for (; i + 8 <= s.n; i += 8) h = rt_mix(h ^ *(const any64 *)(s.p + i));
-  u64 last = 0;
-  for (int k = 0; i < s.n; i++, k += 8) last |= (u64)(unsigned char)s.p[i] << k;
-  return rt_mix(h ^ last);
+  if (s.n > 8) {
+    for (i64 i = 0; i + 8 < s.n; i += 8) h = rt_mix(h ^ *(const any64 *)(s.p + i));
+    return rt_mix(h ^ *(const any64 *)(s.p + s.n - 8)); /* some bytes twice: cheaper than one by one */
+  }
+  if (s.n >= 4) return rt_mix(h ^ (*(const any32 *)s.p | (u64)*(const any32 *)(s.p + s.n - 4) << 32));
+  return s.n ? rt_mix(h ^ ((u64)(unsigned char)s.p[0] | (u64)(unsigned char)s.p[s.n >> 1] << 8 | (u64)(unsigned char)s.p[s.n - 1] << 16)) : rt_mix(h);
 }
 static u64 rt_hash_float(double x) { union { double d; u64 u; } v = {x == 0 ? 0 : x}; return x != x ? 11 : rt_mix(v.u); }
 static inline u32 rt_short(u64 h) { u32 s = (u32)h; return s ? s : 1; }
@@ -1605,17 +1606,20 @@ static i64 rt_shr(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a >> n
 
 /* ---------- text ---------- */
 static int rt_cmp(str a, str b) {
-  i64 n = a.n < b.n ? a.n : b.n;
-  for (i64 i = 0; i < n; i++)
+  i64 n = a.n < b.n ? a.n : b.n, i = 0;
+  while (i + 8 <= n && *(const any64 *)(a.p + i) == *(const any64 *)(b.p + i)) i += 8;
+  for (; i < n; i++)
     if (a.p[i] != b.p[i]) return (unsigned char)a.p[i] < (unsigned char)b.p[i] ? -1 : 1;
   return a.n < b.n ? -1 : a.n > b.n;
 }
 static int rt_eq(str a, str b) {
   if (a.n != b.n) return 0;
-  i64 i = 0;
-  for (; i + 8 <= a.n; i += 8) if (*(const any64 *)(a.p + i) != *(const any64 *)(b.p + i)) return 0;
-  for (; i < a.n; i++) if (a.p[i] != b.p[i]) return 0;
-  return 1;
+  if (a.n >= 8) {
+    for (i64 i = 0; i + 8 < a.n; i += 8) if (*(const any64 *)(a.p + i) != *(const any64 *)(b.p + i)) return 0;
+    return *(const any64 *)(a.p + a.n - 8) == *(const any64 *)(b.p + b.n - 8);
+  }
+  if (a.n >= 4) return *(const any32 *)a.p == *(const any32 *)b.p && *(const any32 *)(a.p + a.n - 4) == *(const any32 *)(b.p + b.n - 4);
+  return !a.n || (a.p[0] == b.p[0] && a.p[a.n >> 1] == b.p[a.n >> 1] && a.p[a.n - 1] == b.p[a.n - 1]);
 }
 static int rt_same(str a, str b) { return !a.p || !b.p ? !a.p && !b.p : rt_eq(a, b); } /* either can be null */
 static u32 rt_next(str s, i64 *at) { /* one character. what is not UTF-8 gives U+FFFD */
