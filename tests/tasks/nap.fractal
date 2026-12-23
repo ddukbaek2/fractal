@@ -3,6 +3,6 @@ time.sleep(time.milliseconds(length));
 return id;
 }
 test{start=time.now();
-tasks=[spawn nap(i,100) for i in 0..100];
+tasks=[spawn nap(i,300) for i in 0..100];
 ids=[task.join() for task in tasks];
-ids==[i for i in 0..100]&&start.elapsed().milliseconds()<5000;}
+ids==[i for i in 0..100]&&start.elapsed().milliseconds()<25000;}

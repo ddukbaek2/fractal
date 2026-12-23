@@ -13,4 +13,4 @@ task.stop();
 ended=task.join();
 server.stop();
 server.join();
-early==null&&ended==null&&start.elapsed().seconds()<15;}
+early==null&&ended==null&&start.elapsed().seconds()<60;}

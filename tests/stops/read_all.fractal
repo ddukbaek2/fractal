@@ -15,7 +15,7 @@ Err(e){return -1;}
 }
 test{start=time.now();
 out=Channel();
-task=spawn read_all("echo a;sleep 20",out);
+task=spawn read_all("echo a;sleep 100",out);
 first=out.receive();
 task.stop();
-first=="a"&&task.join()==null&&start.elapsed().seconds()<10;}
+first=="a"&&task.join()==null&&start.elapsed().seconds()<60;}

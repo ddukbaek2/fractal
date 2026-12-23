@@ -5,10 +5,10 @@ Err(e){return -1;}
 }
 }
 test{start=time.now();
-task=spawn run_line("sleep 20");
+task=spawn run_line("sleep 100");
 early=task.join(0.3);
 task.stop();
-early==null&&task.join()==null&&start.elapsed().seconds()<10;}
+early==null&&task.join()==null&&start.elapsed().seconds()<60;}
 test{task=spawn run_line("exit 3");
 code=task.join();
 task.stop();

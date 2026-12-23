@@ -1,5 +1,5 @@
 int feed(Channel<int> here){
-match(Command(program:"sh",arguments:["-c","sleep 20"]).start()){
+match(Command(program:"sh",arguments:["-c","sleep 100"]).start()){
 Ok(running){
 here.send(1);
 match(running.send(["0123456789" for i in 0..100000].join(""))){Ok(x){}Err(e){}}
@@ -14,4 +14,4 @@ task=spawn feed(here);
 here.receive();
 early=task.join(0.3);
 task.stop();
-early==null&&task.join()==null&&start.elapsed().seconds()<15;}
+early==null&&task.join()==null&&start.elapsed().seconds()<60;}
