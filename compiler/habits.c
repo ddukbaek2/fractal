@@ -40,7 +40,9 @@ static char *type_of_words(Words *w, int *at, int end);
 static bool type_stays(Words *w, int a, int t) { for (; a < t; a++) if (small_word(w, a)) return true; return false; } /* u8[] data=...; */
 static char *with_type(Words *w, int a, int t) { int at = a; char *new_ = type_of_words(w, &at, t); return new_ && at == t ? new_ : part(w, a, t); }
 static int value_end(Words *w, int i, int end);
+static char *free_name(Words *w, const char *want);
 static const char *const index_[] = {"IndexOf", "indexOf", "index_of", 0};
+static bool calls_in(Words *w, int a, int b);
 static char *simple_statement(Words *w, int a, int s) { /* a..s, ended by ; */
   if (same_word(w, a, "return")) {
     if (find_question(w, a + 1, s) < s) return if_else(w, a + 1, s, "return ");
@@ -59,6 +61,20 @@ static char *simple_statement(Words *w, int a, int s) { /* a..s, ended by ; */
   if (small_ && find_question(w, e + 1, s) < s) return strpbrk(type, "[<") ? 0 : fmt("%s %s=0;%s", type, word_at(w, name), if_else(w, e + 1, s, part(w, name, e + 1)));
   if (pair(w, e - 2, "??") && plain_path(w, name, e - 2)) return fmt("if(%s==null){%s=%s;}", part(w, name, e - 2), part(w, name, e - 2), part(w, e + 1, s));
   if (find_question(w, e + 1, s) < s) return if_else(w, e + 1, s, part(w, name, e + 1));
+  int two = find_sign(w, e + 1, s, '=');
+  if (two < s && sign(w, e + 1, 'a') && !strchr("=!<>+-*/%&|^", w->w[two - 1].k) && !sign(w, two + 1, '=') && !sign(w, two + 1, '>')) { /* a=b=0;: b=0;a=0; */
+    int from_[8], to_[8], n = 0, k = name, z = e;
+    for (; n < 8 && z < s; k = z + 1, z = find_sign(w, k, s, '=')) {
+      if (strchr("=!<>+-*/%&|^", w->w[z - 1].k) || sign(w, z + 1, '=') || sign(w, z + 1, '>') || calls_in(w, k, z) || z == k) return 0;
+      from_[n] = k, to_[n++] = z;
+    }
+    if (n == 8 || k >= s) return 0;
+    bool again = k + 1 == s && !sign(w, k, '"');
+    char *value = part(w, k, s);
+    Buf b = {0};
+    for (int m = n - 1; m >= 0; m--) put(&b, fmt("%s=%s;", part(w, from_[m], to_[m]), m == n - 1 || again ? value : part(w, from_[n - 1], to_[n - 1])));
+    return b.p;
+  }
   if (sign(w, s - 1, ')') && plain_path(w, name, e) && value_end(w, e + 1, s) == s) { /* i=s.IndexOf("x"); it is -1 when there is nothing */
     int o = s - 2;
     for (int deep = 0; o > e && !(sign(w, o, '(') && !deep); o--) deep += strchr(")]}", w->w[o].k) ? 1 : strchr("([{", w->w[o].k) ? -1 : 0;
@@ -260,6 +276,37 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
     *at = i;
     return b.p;
   }
+  if (c < end && same_word(w, a, "while") && !sign(w, c + 1, ';')) { /* while((line=f())!=null){...}: while(true){line=f();if(line==null){break;}...}. while(n-->0) */
+    static const char *const signs_[][2] = {{"==", "!="}, {"!=", "=="}, {"<=", ">"}, {">=", "<"}, {"<", ">="}, {">", "<="}};
+    int o = a + 2, z = sign(w, o, '(') ? closing(w, o, c) : c, k = 0, v = 0;
+    char *first_ = 0, *name = 0;
+    if (z < c && sign(w, o + 1, 'a') && sign(w, o + 2, '=') && !pair(w, o + 2, "==") && !pair(w, o + 2, "=>")) { name = word_at(w, o + 1); first_ = fmt("%s=%s;", name, part(w, o + 3, z)); k = z + 1; }
+    else {
+      bool front = pair(w, o, "++") || pair(w, o, "--"), behind = sign(w, o, 'a') && (pair(w, path_end(w, o) + 1, "++") || pair(w, path_end(w, o) + 1, "--"));
+      if (front || behind) {
+        int x = front ? o + 2 : o, e = path_end(w, x), s = front ? o : e + 1;
+        name = part(w, x, e + 1), k = front ? e + 1 : e + 3, v = behind ? sign(w, s, '+') ? -1 : 1 : 0;
+        first_ = fmt("%s=%s%c1;", name, name, *word_at(w, s));
+      }
+    }
+    if (first_) for (int m = 0; m < 6; m++) {
+      const char *s = signs_[m][0];
+      int n = (int)strlen(s);
+      if (!(n == 2 ? pair(w, k, s) : sign(w, k, *s) && !sign(w, k + 1, '='))) continue;
+      k += n;
+      if (k < c && sign(w, k, '=') && n == 2) k++; /* !== */
+      bool whole = sign(w, k, '0') && k + 1 == c;
+      if (k >= c || (v && !whole)) break;
+      for (int q = k; q < c; q++) if (pair(w, q, "&&") || pair(w, q, "||") || sign(w, q, '?') || same_word(w, q, name)) k = c;
+      if (k >= c) break;
+      char *stop = v ? fmt("%lld", strtoll(word_at(w, k), 0, 0) - v) : part(w, k, c);
+      i = c + 1;
+      char *body = block_of(w, &i, end, 0);
+      *at = i;
+      shaped = true;
+      return fmt("while(true){%sif(%s%s%s){break;}%s", first_, name, signs_[m][1], stop, body + 1);
+    }
+  }
   if (c < end && same_word(w, a, "while")) {
     i = c + 1;
     if (!sign(w, i, ';')) { char *body = block_of(w, &i, end, 0); *at = i; return fmt("while%s%s", part(w, a + 1, c + 1), body); }
@@ -286,14 +333,24 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
       return fmt("for(%s)%s", head, body);
     }
   }
+  if (same_word(w, a, "do") && !sign(w, a + 1, '{')) { /* do x++; while(x<5); */
+    int k = a + 1;
+    char *one = one_statement(w, &k, end, 0);
+    if (same_word(w, k, "while") && sign(w, k + 1, '(') && closing(w, k + 1, end) < end) {
+      int z = closing(w, k + 1, end);
+      shaped = true;
+      *at = sign(w, z + 1, ';') ? z + 2 : z + 1;
+      return fmt("while(true){%sif(!%s){break;}}", one, part(w, k + 1, z + 1));
+    }
+  }
+  if ((same_word(w, a, "unchecked") || same_word(w, a, "checked")) && sign(w, a + 1, '{')) { int z = closing(w, a + 1, end); shaped = true; *at = z < end ? z + 1 : end; return statements(w, a + 2, z, step); }
   if (same_word(w, a, "do") && sign(w, a + 1, '{')) {
     int e = closing(w, a + 1, end), close_ = e + 2 < end ? closing(w, e + 2, end) : end;
-    bool goes_on_ = false;
-    for (int k = a; k < e; k++) goes_on_ |= same_word(w, k, "continue");
-    if (!goes_on_ && close_ < end && same_word(w, e + 1, "while") && sign(w, e + 2, '(')) {
+    if (close_ < end && same_word(w, e + 1, "while") && sign(w, e + 2, '(')) {
       shaped = true;
       *at = sign(w, close_ + 1, ';') ? close_ + 2 : close_ + 1;
-      return fmt("while(true){%sif(!%s){break;}}", statements(w, a + 2, e, 0), part(w, e + 2, close_ + 1));
+      char *ends = fmt("if(!%s){break;}", part(w, e + 2, close_ + 1));
+      return fmt("while(true){%s%s}", statements(w, a + 2, e, ends), ends);
     }
   }
   if (c < end && same_word(w, a, "switch") && sign(w, c + 1, '{')) {
@@ -570,17 +627,27 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
   return false;
 }
 static int value_end(Words *w, int i, int end);
-static bool bit_signs(Words *w, int from, int end) { /* a&b: bits.and(a,b). x|=y;: x=bits.or(x,y); a>>b not: for a<0 shift_right gives something else */
-  static const char *const order[][2] = {{"~", "not"}, {"<<", "shift_left"}, {"&", "and"}, {"^", "xor"}, {"|", "or"}};
-  for (int k = 0; k < 5; k++) {
+static bool generic(Words *w, int i, int from) { /* the > of List<List<int>> */
+  int deep = 0;
+  for (int k = i; k > from && strchr("a,.[]<>", w->w[k].k); k--) {
+    if (sign(w, k, '>')) deep++;
+    if (sign(w, k, '<') && --deep <= 0) return sign(w, k - 1, 'a') && isupper((unsigned char)*word_at(w, k - 1)) && !is_upper(word_at(w, k - 1));
+  }
+  return false;
+}
+static bool bit_signs(Words *w, int from, int end) { /* a&b: bits.and(a,b). x|=y;: x=bits.or(x,y); */
+  static const char *const order[][2] = {{"~", "not"}, {"<<", "shift_left"}, {">>>", "shift_right"}, {">>", "shift_right_signed"}, {"&", "and"}, {"^", "xor"}, {"|", "or"}};
+  for (int k = 0; k < 7; k++) {
     const char *s = order[k][0];
-    bool two = s[1] != 0, done = false;
+    bool shift = k > 0 && k < 4, done = false;
+    int two = (int)strlen(s) - 1;
     for (int i = from; i < end; i++) {
-      if (!(two ? pair(w, i, s) : sign(w, i, *s)) || in_words(w, from, (const char *const[]){"cout", "std", 0})) continue;
+      if (shift && k > 1 && generic(w, i, from)) continue;
+      if (!(two ? pair(w, i, s) && (two == 1 || pair(w, i + 1, s + 1)) : sign(w, i, *s)) || in_words(w, from, (const char *const[]){"cout", "std", 0})) continue;
       if (!k) { int e = value_end(w, i + 1, end); if (e > i + 1) { cut_words(w, i, e, fmt("bits.not(%s)", bare_(w, i + 1, e))); done = true; i = e - 1; } continue; }
       if (i == from || !strchr("a0)]'", w->w[i - 1].k) || (!two && (pair(w, i, (char[]){*s, *s, 0}) || pair(w, i - 1, (char[]){*s, *s, 0})))) continue;
       if (same_word(w, i - 1, "return") || same_word(w, i - 1, "in")) continue;
-      if (k == 4) { /* 1|2|3{ is a pattern */
+      if (k == 6) { /* 1|2|3{ is a pattern */
         int p = i, q = i;
         while (p > from && strchr("a0.\"'|-", w->w[p - 1].k)) p--;
         while (q < end && strchr("a0.\"'|-", w->w[q].k)) q++;
@@ -594,6 +661,7 @@ static bool bit_signs(Words *w, int from, int end) { /* a&b: bits.and(a,b). x|=y
         if (!strchr("a0.\"'+-*/%", w->w[a - 1].k) || same_word(w, a - 1, "return") || same_word(w, a - 1, "in") || same_word(w, a - 1, "else")) break;
         a--;
       }
+      if (shift && a > from + 1 && strchr("<>", w->w[a - 1].k) && w->w[a - 2].k == w->w[a - 1].k) continue; /* a>>1<<2: the left one first */
       int right = b;
       if (sets) b = find_sign(w, b, end, ';');
       else for (; b < end && (strchr("a0.\"'([", w->w[b].k) || (strchr("+-*/%", w->w[b].k))) && !same_word(w, b, "for") && !same_word(w, b, "if"); b++) if (strchr("([", w->w[b].k)) b = closing(w, b, end);
@@ -629,6 +697,7 @@ static bool built_text(Words *w, int from, int end) { /* sb=new StringBuilder();
       while (clear && sign(w, e, '.')) {
         int o = e + 2, z = sign(w, o, '(') ? closing(w, o, end) : end;
         bool line = in_words(w, e + 1, lines_);
+        if (same_word(w, e + 1, "Insert") && z < end && sign(w, o + 1, '0') && same_word(w, o + 1, "0") && sign(w, o + 2, ',') && find_sign(w, o + 3, z, ',') >= z && value_end(w, o + 3, z) == z) { put(&b, fmt("%s=$\"{%s}{%s}\";", name, part(w, o + 3, z), name)); e = z + 1; continue; }
         if (z >= end || !(line || in_words(w, e + 1, adds) || (in_words(w, e + 1, ends_) && z == o + 1)) || find_sign(w, o + 1, z, ',') < z || (z == o + 1 && !line && !in_words(w, e + 1, ends_))) { clear = false; break; }
         if (in_words(w, e + 1, ends_)) put(&b, fmt("%s=\"\";", name));
         else if (z > o + 1) put(&b, z == o + 2 && sign(w, o + 1, '"') ? fmt("%s+=%s;", name, word_at(w, o + 1)) : fmt("%s=$\"{%s}{%s}\";", name, name, find_question(w, o + 1, z) < z && !sign(w, o + 1, '(') ? fmt("(%s)", part(w, o + 1, z)) : part(w, o + 1, z)));
@@ -714,7 +783,7 @@ static char *type_of_words(Words *w, int *at, int end) { /* List<double>: float[
     if (!sign(w, i++, '>')) return 0;
     put(&b, list ? "[]" : ">");
   }
-  for (; sign(w, i, '[') && sign(w, i + 1, ']') && i + 1 < end; i += 2) put(&b, "[]");
+  for (; i + 1 < end && sign(w, i, '['); i += 2) { if (sign(w, i + 1, ',') && sign(w, i + 2, ']')) { put(&b, "[][]"); i++; } else if (sign(w, i + 1, ']')) put(&b, "[]"); else break; }
   *at = i;
   return b.p;
 }
@@ -762,6 +831,14 @@ static bool with_null(Words *w, int from, int end) { /* a??b: (a!=null?a:b). a?.
 }
 static bool gives_out(Words *w, int from, int end) { /* if(m.TryGetValue(k,out int v)){...}: v=m.get(k);if(v!=null){...} */
   for (int i = from; i < end; i++) {
+    if (sign(w, i, 'a') && (i == from || strchr(";{}", w->w[i - 1].k)) && same_word(w, path_end(w, i), "TryGetValue") && sign(w, path_end(w, i) + 1, '(')) { /* m.TryGetValue(k,out int v); */
+      int e = path_end(w, i), c = closing(w, e + 1, end), k = c < end ? find_sign(w, e + 2, c, ',') : end, at = k + 2;
+      if (k < c && same_word(w, k + 1, "out") && sign(w, c - 1, 'a') && sign(w, c + 1, ';') && !same_word(w, k + 2, "var") && k + 2 < c - 1) {
+        char *type = type_of_words(w, &at, c), *name = word_at(w, c - 1);
+        const char *zero = !type ? 0 : eq(type, "int") ? "0" : eq(type, "float") ? "0.0" : eq(type, "bool") ? "false" : "";
+        if (type && at == c - 1) { cut_words(w, i, c + 2, fmt(*zero ? "%s=%s.get(%s);if(%s==null){%s=%s;}" : "%s=%s.get(%s);", name, part(w, i, e - 1), part(w, e + 2, k), name, name, zero)); return true; }
+      }
+    }
     if (!same_word(w, i, "if") || !sign(w, i + 1, '(') || (i > from && !strchr(";{}", w->w[i - 1].k))) continue;
     bool not_ = sign(w, i + 2, '!');
     int a = i + 2 + not_, e = sign(w, a, 'a') ? path_end(w, a) : a, c = sign(w, e + 1, '(') ? closing(w, e + 1, end) : end;
@@ -793,6 +870,19 @@ static bool filled_map(Words *w, int from, int end) { /* m=new Dictionary<string
     }
     int n = t > i && sign(w, t, 'a') ? t : (same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "const")) ? i + 1 : i;
     if (t > i && n == t && sign(w, n + 1, ';') && !same_word(w, i, "return") && !same_word(w, i, "destroy")) { cut_words(w, i, n + 2, ""); return true; } /* every way gives it a value before it is read, or the check says so */
+    if (sign(w, n, 'a') && sign(w, n + 1, '=') && sign(w, n + 2, '{') && (sign(w, n + 3, '}') || ((sign(w, n + 3, '"') || sign(w, n + 3, '0')) && sign(w, n + 4, ':'))) && closing(w, n + 2, end) < end) { /* m={"a":1,"b":2}; m={}; */
+      int c = closing(w, n + 2, end);
+      Buf b = {0};
+      put(&b, fmt("%s=Map();", word_at(w, n)));
+      bool clear = true;
+      for (int k = n + 3; k < c;) {
+        int e = find_sign(w, k, c, ','), m = find_sign(w, k, e, ':');
+        clear &= m < e - 1 || e == k;
+        if (m < e - 1) put(&b, fmt("%s.put(%s,%s);", word_at(w, n), part(w, k, m), part(w, m + 1, e)));
+        k = e + 1;
+      }
+      if (clear) { cut_words(w, i, c + 1 + sign(w, c + 1, ';'), b.p); return true; }
+    }
     if (!sign(w, n, 'a') || !sign(w, n + 1, '=') || pair(w, n + 1, "==") || !same_word(w, n + 2, "new")) continue;
     bool map = same_word(w, n + 3, "Dictionary") || same_word(w, n + 3, "Map") || same_word(w, n + 3, "SortedDictionary"), set = same_word(w, n + 3, "HashSet") || same_word(w, n + 3, "Set");
     int o = n + 4;
@@ -821,6 +911,23 @@ static bool filled_map(Words *w, int from, int end) { /* m=new Dictionary<string
   return false;
 }
 static bool is_variable(Words *w, int i) { for (int k = 0; k < w->n; k++) if (same_word(w, k, word_at(w, i)) && !sign(w, k + 1, '(')) return true; return false; } /* sum=0; */
+static bool own_field(Words *w, const char *name) { /* does a struct of this program have a field Value? then x.Value is that, and x is no pair */
+  static const char *const holds[] = {"class", "struct", "record", "interface", 0};
+  char *small_ = small_name(name);
+  for (int f = -1; f < nfiles; f++) {
+    if (f >= 0 && !strstr(files[f]->text, name) && !strstr(files[f]->text, small_)) continue;
+    Words x = f < 0 ? *w : words_of(fmt("%s", files[f]->text));
+    bool in[64] = {0};
+    int deep = 0;
+    for (int i = 0; i < x.n; i++) {
+      if (sign(&x, i, '{')) { bool is = false; for (int k = i - 1; k >= 0 && !strchr(";{}", x.w[k].k); k--) is |= in_words(&x, k, holds); if (deep < 63) in[++deep] = is; continue; }
+      if (sign(&x, i, '}')) { deep -= deep > 0; continue; }
+      if (in_words(&x, i, holds) && sign(&x, i + 2, '(')) { int c = closing(&x, i + 2, x.n); for (int k = i + 3; k < c; k++) if ((same_word(&x, k, name) || same_word(&x, k, small_)) && strchr(",)", k + 1 < x.n ? x.w[k + 1].k : ';')) return true; i = c; continue; }
+      if (deep && in[deep] && (same_word(&x, i, name) || same_word(&x, i, small_)) && strchr("a>]?", i ? x.w[i - 1].k : ';') && strchr(";={", i + 1 < x.n ? x.w[i + 1].k : ' ')) return true;
+    }
+  }
+  return false;
+}
 static bool pairs_of(Words *w, int from, int end) { /* for(k,v in ages){...}: for(k in ages){v=ages.get(k);...}. for(var e in ages){e.Key e.Value} */
   static const char *const all[] = {"items", "entries", "iter", "Entries", 0};
   for (int i = from; i < end; i++) {
@@ -840,7 +947,16 @@ static bool pairs_of(Words *w, int from, int end) { /* for(k,v in ages){...}: fo
     else if (sign(w, x, 'a') && same_word(w, x, "Object") && same_word(w, x + 2, "entries") && sign(w, x + 3, '(')) { x += 4; e--; }
     else if (e - 3 > x && sign(w, e - 1, ')') && sign(w, e - 2, '(') && in_words(w, e - 3, all) && sign(w, e - 4, '.')) e -= 4;
     char *from_ = part(w, x, e), *key = word_at(w, k), *first = "";
+    bool no_pair = !v && ((strstr(part(w, open, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, open, end), ".Key") && own_field(w, "Key")));
+    if (no_pair) continue;
     if (!plain_path(w, x, e)) {
+      if (!v && x < e && sign(w, x, 'a') && !calls_in(w, x, e) && closing(w, open, end) < end && (strstr(part(w, open, closing(w, open, end)), fmt("%s.Key", word_at(w, k))) || strstr(part(w, open, closing(w, open, end)), fmt("%s.Value", word_at(w, k))))) { /* for(kv in sales[region]) */
+        char *name = free_name(w, "map");
+        cut_words(w, x, e, name);
+        Habit before = {w->w[i].from, w->w[i].from, fmt("%s=%s;", name, from_)};
+        ADD(habits_, nhabits, before);
+        return true;
+      }
       if (!v || x >= e) continue;
       first = fmt("%s_%s=%s;", word_at(w, v), counted ? "list" : "map", from_);
       from_ = fmt("%s_%s", word_at(w, v), counted ? "list" : "map");
@@ -895,6 +1011,14 @@ static char *with_name(Words *w, int from, int to, char *old, char *new_) { /* a
 }
 static char *key_of_two(Words *w, char *a, char *b, int from, int to) { /* (a,b)=>a.price-b.price: a.price. b.price-a.price: -b.price. 0: something else */
   static const char *const asks[] = {"CompareTo", "compareTo", "localeCompare", "cmp", "compare", "compare_to", "locale_compare", 0};
+  if ((same_word(w, from, "string") || same_word(w, from, "String")) && (same_word(w, from + 2, "Compare") || same_word(w, from + 2, "CompareOrdinal")) && sign(w, from + 3, '(') && closing(w, from + 3, to) == to - 1) { /* string.Compare(a.name,b.name) */
+    int z = find_sign(w, from + 4, to - 1, ','), y = z < to - 1 ? find_sign(w, z + 1, to - 1, ',') : to - 1;
+    const char *lower = y < to - 1 && (strstr(part(w, y, to - 1), "IgnoreCase") || same_word(w, y + 1, "true")) ? ".lower()" : "";
+    if (z >= y) return 0;
+    if (!strcmp(with_name(w, from + 4, z, a, b), with_name(w, z + 1, y, "", ""))) return fmt("%s%s", part(w, from + 4, z), lower);
+    if (!strcmp(with_name(w, from + 4, z, b, a), with_name(w, z + 1, y, "", ""))) return fmt("~%s%s", part(w, z + 1, y), lower);
+    return 0;
+  }
   int m = from;
   for (; m < to; m++) { if (strchr("([{", w->w[m].k)) { m = closing(w, m, to); continue; } if (sign(w, m, '-') || (sign(w, m, '.') && in_words(w, m + 1, asks) && sign(w, m + 2, '('))) break; }
   if (m >= to || m == from) return 0;
@@ -910,6 +1034,20 @@ static char *key_of_two(Words *w, char *a, char *b, int from, int to) { /* (a,b)
 }
 static int keys_of_two(Words *w, char *a, char *b, int from, int to, char **keys, int n) { /* what decides first, then the next. how many, or -1 */
   if (n >= 6) return -1;
+  if (sign(w, from, '{') && closing(w, from, to) == to - 1) return keys_of_two(w, a, b, from + 1, to - 1, keys, n);
+  if (same_word(w, from, "return") && find_sign(w, from, to, ';') == to - 1) return keys_of_two(w, a, b, from + 1, to - 1, keys, n);
+  if (same_word(w, from, "if") && sign(w, from + 1, '(')) { /* if(a.x!=b.x)return a.x-b.x; ... */
+    int c = closing(w, from + 1, to), m = from + 2, was = n, s = c + 1;
+    bool block_ = sign(w, s, '{');
+    int e = block_ ? closing(w, s, to) + 1 : find_sign(w, s, to, ';') + 1;
+    while (m < c && !pair(w, m, "!=")) m++;
+    if (e >= to || m >= c || (strcmp(with_name(w, from + 2, m, a, b), with_name(w, m + 2, c, "", "")) && strcmp(with_name(w, from + 2, m, b, a), with_name(w, m + 2, c, "", "")))) return -1;
+    n = keys_of_two(w, a, b, s, e, keys, n);
+    if (n != was + 1) return -1;
+    char *key = keys[was][0] == '-' || keys[was][0] == '~' ? keys[was] + 1 : keys[was];
+    if (strcmp(key, part(w, from + 2, m)) && strcmp(key, part(w, m + 2, c))) return -1;
+    return keys_of_two(w, a, b, e, to, keys, n);
+  }
   for (int i = from; i < to; i++) { /* a.x-b.x||a.y-b.y */
     if (strchr("([{", w->w[i].k)) { i = closing(w, i, to); continue; }
     if (pair(w, i, "||")) { n = keys_of_two(w, a, b, from, i, keys, n); return n < 0 ? -1 : keys_of_two(w, a, b, i + 2, to, keys, n); }
@@ -933,7 +1071,7 @@ static int keys_of_two(Words *w, char *a, char *b, int from, int to, char **keys
   return n + 1;
 }
 static int lambdas(Words *w, int dot, int end) { /* cards.map(c=>c.price): [c.price for c in cards]. the end of it, or 0 */
-  static const char *const maps[] = {"map", "Select", "select", 0}, *const filters[] = {"filter", "Where", "where", 0}, *const sums[] = {"sum", "Sum", 0}, *const highest[] = {"max", "Max", "maximum", 0}, *const lowest[] = {"min", "Min", "minimum", 0}, *const any[] = {"any", "Any", "some", 0}, *const every[] = {"all", "All", "every", 0}, *const counts[] = {"count", "Count", 0}, *const sorts[] = {"sort", "Sort", "sort_by", "sort_by_key", 0}, *const each[] = {"forEach", "ForEach", "for_each", 0}, *const lists[] = {"ToList", "ToArray", "toList", "to_list", "toArray", "collect", "to_array", 0};
+  static const char *const maps[] = {"map", "Select", "select", 0}, *const filters[] = {"filter", "Where", "where", 0}, *const sums[] = {"sum", "Sum", 0}, *const highest[] = {"max", "Max", "maximum", 0}, *const lowest[] = {"min", "Min", "minimum", 0}, *const any[] = {"any", "Any", "some", 0}, *const every[] = {"all", "All", "every", 0}, *const counts[] = {"count", "Count", 0}, *const sorts[] = {"sort", "Sort", "sort_by", "sort_by_key", 0}, *const each[] = {"forEach", "ForEach", "for_each", 0}, *const firsts[] = {"First", "first", "Single", 0}, *const lasts[] = {"Last", "last", 0}, *const means[] = {"Average", "average", 0}, *const lists[] = {"ToList", "ToArray", "toList", "to_list", "toArray", "collect", "to_array", 0};
   int name = dot + 1, o = dot + 2, c = closing(w, o, end), a, b, body, start;
   if (c >= end) return 0;
   if (c == o + 1 && in_words(w, name, lists) && sign(w, dot - 1, ']') && (start = value_start(w, dot)) >= 0 && sign(w, start, '[')) {
@@ -946,7 +1084,7 @@ static int lambdas(Words *w, int dot, int end) { /* cards.map(c=>c.price): [c.pr
   if (sign(w, body, '{')) {
     if (closing(w, body, c) != c - 1) return 0;
     if (same_word(w, body + 1, "return") && find_sign(w, body, c - 1, ';') == c - 2) { body += 2; stop = c - 2; }
-    else if (!in_words(w, name, each)) return 0;
+    else if (!in_words(w, name, each) && !(b && in_words(w, name, sorts))) return 0;
   }
   char *x = word_at(w, a), *of = part(w, start, dot), *e = part(w, body, stop), *new_ = 0;
   if (in_words(w, name, sorts)) {
@@ -982,9 +1120,312 @@ static int lambdas(Words *w, int dot, int end) { /* cards.map(c=>c.price): [c.pr
   else if (in_words(w, name, counts)) new_ = fmt("%s.length()", those);
   else if (in_words(w, name, any)) new_ = fmt("%s.length()>0", those);
   else if (in_words(w, name, every)) new_ = fmt("[%s for %s in %s if !(%s)].length()==0", x, x, of, e);
+  else if (in_words(w, name, firsts)) new_ = fmt("%s[0]", those);
+  else if (in_words(w, name, lasts)) new_ = fmt("%s.pop()", those);
+  else if (in_words(w, name, means) && plain_path(w, start, dot)) { new_ = fmt("1.0*%s.sum()/%s.length()", these, of); if (!stands_alone(w, start, c + 1)) new_ = fmt("(%s)", new_); }
   if (!new_) return 0;
   cut_words(w, start, c + 1, (in_words(w, name, any) || in_words(w, name, every)) && !stands_alone(w, start, c + 1) ? fmt("(%s)", new_) : new_);
   return c;
+}
+static Words *around_w; /* w is what stands between { } of a text in there */
+static int around_from, around_at, before_at; /* before_at: where the statement begins, for what has to be worked out first */
+static char *free_name(Words *w, const char *want) { /* nobody uses it here */
+  if (around_w) w = around_w;
+  char *name = fmt("%s", want);
+  for (int n = 2;; n++) {
+    bool there = false;
+    for (int k = 0; k < w->n; k++) there |= same_word(w, k, name) || (sign(w, k, '"') && strstr(word_at(w, k), name));
+    if (!there) return name;
+    name = fmt("%s%d", want, n);
+  }
+}
+static int statement_before(Words *w, int from, int i) { /* where the statement begins that i is in, when what is at i may be worked out before it. or -1 */
+  static const char *const loops[] = {"while", "else", "do", "match", "switch", 0};
+  if (around_w) {
+    Words *o = around_w;
+    if (calls_in(w, from, i) || in_words(w, from, loops)) return -1;
+    for (int k = from; k < i; k++) if (pair(w, k, "&&") || pair(w, k, "||") || sign(w, k, '?') || same_word(w, k, "for")) return -1;
+    for (int k = o->w[around_at].from; k < w->w[from].from; k++) if (o->s[k] == '(') return -1;
+    around_w = 0;
+    int out = statement_before(o, around_from, around_at);
+    around_w = o;
+    return out < 0 ? -1 : w->n;
+  }
+  int start = i, deep = 0;
+  for (; start > from; start--) {
+    char k = w->w[start - 1].k;
+    if (strchr(")]", k)) deep++;
+    if (strchr("([", k)) deep--;
+    if (strchr("{};", k) && deep <= 0) break;
+  }
+  if (in_words(w, start, loops) || same_word(w, start - 1, "else")) return -1;
+  bool each = same_word(w, start, "for") || same_word(w, start, "foreach");
+  if (each) { int k = start; while (k < i && !same_word(w, k, "in") && !same_word(w, k, "of")) k++; before_at = w->w[start].from; return k == i - 1 ? start : -1; }
+  if (start && sign(w, start - 1, ')')) return -1; /* if(c)x=...; without { } */
+  if (calls_in(w, start, i)) return -1;
+  for (int k = start; k < i; k++) {
+    if (pair(w, k, "&&") || pair(w, k, "||") || sign(w, k, '?') || pair(w, k, "=>")) return -1;
+    if (sign(w, k, '[') && closing(w, k, w->n) > i) for (int m = k; m < closing(w, k, w->n); m++) if (same_word(w, m, "for")) return -1;
+  }
+  before_at = w->w[start].from;
+  return start;
+}
+static bool in_texts(Words *w, int i, int from, bool (*f)(Words *, int, int)) { /* the same between the { } of the text at i */
+  char *s = w->s;
+  bool done = false;
+  if (around_w || !sign(w, i, '"') || s[w->w[i].from] != '$') return false;
+  for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1 && !done; k++) {
+    if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
+    if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
+    if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
+    if (s[k] == '{' && !in++) lo = k + 1;
+    if (s[k] != '}' || !in || --in) continue;
+    char *only_ = fmt("%s", s);
+    memset(only_, ' ', (size_t)lo);
+    memset(only_ + k, ' ', strlen(only_ + k));
+    Words x = words_of(only_);
+    if (!x.n) continue;
+    around_w = w;
+    around_from = from;
+    around_at = i;
+    done = f(&x, 0, x.n);
+    around_w = 0;
+  }
+  return done;
+}
+static int its_name(Words *w, int i) { /* var x=...;  List<int> x=...; */
+  static const char *const any_[] = {"var", "let", "const", "auto", 0};
+  if (in_words(w, i, any_) && sign(w, i + 1, 'a')) return i + 1;
+  int t = i < w->n ? type_end(w, i, w->n) : i;
+  return t > i && sign(w, t, 'a') && sign(w, t + 1, '=') && !same_word(w, i, "return") ? t : i;
+}
+static char *key_by(Words *w, int o, int c, char *list) { /* (c=>c.price): [c.price for c in list] */
+  int a, b, body;
+  if (!one_value(w, o, c, &a, &b, &body) || b || sign(w, body, '{')) return 0;
+  return fmt("[%s for %s in %s]", part(w, body, c), word_at(w, a), list);
+}
+static bool orders(Words *w, int from, int end) { /* ys=xs.OrderBy(x=>x.a).ThenByDescending(x=>x.b).ToList();: ys=[x for x in xs];ys.reverse();ys.sort_by(b);ys.reverse();ys.sort_by(a); the last key comes first */
+  static const char *const first_[] = {"OrderBy", "OrderByDescending", "order_by", "order_by_descending", "toSorted", "sorted", 0}, *const then_[] = {"ThenBy", "ThenByDescending", "then_by", "then_by_descending", 0}, *const down_[] = {"OrderByDescending", "ThenByDescending", "order_by_descending", "then_by_descending", 0}, *const lists_[] = {"ToList", "ToArray", "to_list", "to_array", 0};
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, orders)) return true;
+    bool python = same_word(w, i, "sorted") && sign(w, i + 1, '(') && !sign(w, i - 1, '.') && !own_file("sorted");
+    if (!python && !(sign(w, i, '.') && in_words(w, i + 1, first_) && sign(w, i + 2, '('))) continue;
+    int o = python ? i + 1 : i + 2, c = closing(w, o, end), a = python ? i : value_start(w, i), e = c + 1, n = 0, stop = c;
+    char *of = 0, *name, *keys[6];
+    bool down[6] = {0};
+    if (c >= end || a < from) continue;
+    if (python) { /* sorted(xs,key=lambda x:x.a,reverse=True) */
+      int z = find_sign(w, o + 1, c, ',');
+      of = part(w, o + 1, z);
+      if (z > o + 1 && z + 1 < c) {
+        int r = find_sign(w, z + 1, c, ','), last = r < c ? r + 1 : z + 1;
+        if (same_word(w, last, "reverse") && sign(w, last + 1, '=')) { if (!same_word(w, last + 2, "True") && !same_word(w, last + 2, "true")) continue; down[0] = true; stop = last - 1; }
+        else if (r < c) continue;
+        if (stop > z) { int x, y, body; if (!same_word(w, z + 1, "key") || !one_value(w, z, stop, &x, &y, &body) || y) continue; o = z; n = 1; }
+      }
+    } else { of = part(w, a, i); n = c > o + 1; down[0] = in_words(w, i + 1, down_); }
+    int start = statement_before(w, from, a);
+    if (start < 0 || !*of) continue;
+    int dot = e;
+    while (!python && n && n < 6 && sign(w, dot, '.') && in_words(w, dot + 1, then_) && sign(w, dot + 2, '(') && closing(w, dot + 2, end) < end) { down[n++] = in_words(w, dot + 1, down_); e = dot = closing(w, dot + 2, end) + 1; }
+    while (sign(w, e, '.') && in_words(w, e + 1, lists_) && sign(w, e + 2, '(') && sign(w, e + 3, ')')) e += 4;
+    int y = its_name(w, start);
+    bool own = sign(w, y, 'a') && sign(w, y + 1, '=') && a == y + 2 && sign(w, e, ';'); /* ys=...; */
+    name = own ? word_at(w, y) : free_name(w, "ordered");
+    char *it = "it";
+    if (n) {
+      int x = o, z = python ? stop : c;
+      bool good = true;
+      for (int k = 0; k < n && good; k++) {
+        if (k) { x = z + 3; z = closing(w, x, end); }
+        int p, q, body, two;
+        good = one_value(w, x, z, &p, &q, &body);
+        if (good && q) { /* (a,b)=>a.x-b.x */
+          good = n == 1 && !sign(w, body, '{') && (two = keys_of_two(w, word_at(w, p), word_at(w, q), body, z, keys, 0)) > 0;
+          if (!good) break;
+          n = two;
+          for (int m = 0; m < n; m++) { down[m] = keys[m][0] == '~'; keys[m] = fmt("[%s for %s in %s]", keys[m] + down[m], word_at(w, p), name); }
+          it = word_at(w, p);
+          break;
+        }
+        keys[k] = good ? key_by(w, x, z, name) : 0;
+        good = keys[k] != 0;
+        if (!k && good) it = word_at(w, p);
+      }
+      if (!good) continue;
+    }
+    Buf b = {0};
+    put(&b, fmt("%s=[%s for %s in %s];", name, it, it, of));
+    if (!n) put(&b, down[0] ? fmt("%s.sort();%s.reverse();", name, name) : fmt("%s.sort();", name));
+    for (int k = n - 1; k >= 0; k--) put(&b, fmt(down[k] ? "%s.reverse();%s.sort_by(%s);%s.reverse();" : "%.0s%s.sort_by(%s);%.0s", name, name, keys[k], name));
+    if (own) { cut_words(w, start, e + 1, b.p); return true; }
+    Habit before = {before_at, before_at, b.p};
+    ADD(habits_, nhabits, before);
+    cut_words(w, a, e, name);
+    return true;
+  }
+  return false;
+}
+static bool counted(Words *w, int from, int end) { /* items[n++]=x;: items[n]=x;n=n+1;  x=items[--n];: n=n-1;x=items[n];  return this.next++;: result=this.next;this.next=this.next+1;return result; */
+  static const char *const bad[] = {"while", "for", "foreach", "if", "else", "do", "match", "switch", 0};
+  for (int i = from; i < end; i++) {
+    bool up = pair(w, i, "++"), down = pair(w, i, "--");
+    if (!up && !down) continue;
+    bool behind = sign(w, i - 1, 'a') && w->w[i - 1].to == w->w[i].from && !same_word(w, i - 1, "return"), front = !behind && sign(w, i + 2, 'a') && w->w[i + 2].from == w->w[i + 1].to;
+    if (!behind && !front) continue;
+    int a = behind ? i - 1 : i + 2, b = behind ? i : path_end(w, a) + 1;
+    while (behind && a - 2 >= from && sign(w, a - 1, '.') && sign(w, a - 2, 'a')) a -= 2;
+    int from_ = behind ? a : i, to_ = behind ? i + 2 : b, start = from_, deep = 0;
+    if (sign(w, a - 1, '.') || sign(w, b, '(') || sign(w, b, '[')) continue;
+    for (; start > from; start--) { char k = w->w[start - 1].k; if (strchr(")]", k)) deep++; if (strchr("([", k)) deep--; if (strchr("{};", k) && deep <= 0) break; }
+    int s = find_sign(w, start, end, ';');
+    if (s >= end || s < to_ || in_words(w, start, bad) || (start > from && (sign(w, start - 1, ')') || same_word(w, start - 1, "else"))) || (from_ == start && to_ == s)) continue;
+    char *x = part(w, a, b), *change = fmt("%s=%s%c1;", x, x, up ? '+' : '-');
+    int times = 0;
+    bool no = false, field = strchr(x, '.') != 0;
+    for (int k = start; k < s && !no; k++) {
+      if (pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "=>") || sign(w, k, '?') || same_word(w, k, "for") || sign(w, k, '{')) no = true;
+      if (field && sign(w, k, 'a') && sign(w, k + 1, '(') && !isupper((unsigned char)*word_at(w, k)) && !(in_words(w, k, pure_) && sign(w, k - 1, '.')) && !in_words(w, k, (const char *const[]){"push", "add", "Add", 0})) no = true;
+      if (same_word(w, k, word_at(w, b - 1)) && !(sign(w, k - 1, '.') && !field)) times++;
+      else if (sign(w, k, '"') && strstr(word_at(w, k), word_at(w, b - 1))) times++;
+    }
+    if (no || times != 1) continue;
+    char *before = part(w, start, from_), *behind_ = part(w, to_, s);
+    bool back = same_word(w, start, "return");
+    if (front) cut_words(w, start, s + 1, fmt("%s%s%s%s;", change, before, x, behind_));
+    else if (back) { char *name = free_name(w, "result"); cut_words(w, start, s + 1, fmt("%s=%s%s%s;%sreturn %s;", name, start + 1 < from_ ? part(w, start + 1, from_) : "", x, behind_, change, name)); }
+    else cut_words(w, start, s + 1, fmt("%s%s%s;%s", before, x, behind_, change));
+    return true;
+  }
+  return false;
+}
+static bool declared(Words *w, int a, int b, const char *name) { /* int n=..., var n=..., f(int n) between a and b */
+  static const char *const no_type[] = {"return", "in", "else", "new", "await", 0};
+  for (int i = a + 1; i < b; i++) if (same_word(w, i, name) && ((sign(w, i - 1, 'a') && !in_words(w, i - 1, no_type)) || (strchr(">]", w->w[i - 1].k) && strchr("=;,)", i + 1 < b ? w->w[i + 1].k : ';')))) return true;
+  return false;
+}
+static bool given_value(Words *w, int a, int b, const char *name) { /* n=...; or for(n in ...) between a and b */
+  for (int i = a; i < b; i++) if (same_word(w, i, name) && !sign(w, i - 1, '.') && ((sign(w, i + 1, '=') && !pair(w, i + 1, "==") && !pair(w, i + 1, "=>")) || same_word(w, i + 1, "in"))) return true;
+  return false;
+}
+static bool inner_functions(Words *w, Piece *p) { /* int main(){int twice(int x){return x*2;}...}: a definition of its own, when it uses nothing of the function around it */
+  static const char *const no_type[] = {"return", "else", "new", "await", "throw", "case", "yield", "in", "spawn", "try", 0};
+  for (int i = p->open + 1; i < p->b - 1; i++) {
+    if (!strchr("{};", w->w[i - 1].k)) continue;
+    int a = i + same_word(w, i, "static"), t = type_end(w, a, p->b - 1), c = 0, e = 0;
+    if (t <= a || in_words(w, a, no_type) || !sign(w, t, 'a')) continue;
+    if (sign(w, t + 1, '(')) {
+      c = closing(w, t + 1, p->b - 1);
+      if (c + 1 >= p->b - 1 || !(sign(w, c + 1, '{') || pair(w, c + 1, "=>"))) continue;
+      if (c > t + 2 && !(sign(w, t + 2, 'a') && type_end(w, t + 2, c) > t + 2 && sign(w, type_end(w, t + 2, c), 'a'))) continue; /* its parameters have types */
+      e = sign(w, c + 1, '{') ? closing(w, c + 1, p->b - 1) + 1 : find_sign(w, c, p->b - 1, ';') + 1;
+    } else continue;
+    if (e >= p->b) continue;
+    char *name = word_at(w, t);
+    bool uses = own_file(name) || own_file(small_name(name));
+    for (int k = c + 1; k < e && !uses; k++) {
+      if (same_word(w, k, "this") || same_word(w, k, "base")) uses = true;
+      if (!sign(w, k, 'a') || sign(w, k - 1, '.') || sign(w, k + 1, '(') || sign(w, k + 1, ':')) continue;
+      char *x = word_at(w, k);
+      if (declared(w, t + 1, e, x)) continue;
+      if (held_in && is_field(w, held_in, x)) uses = true;
+      if (declared(w, p->name, i, x) || declared(w, e, p->b - 1, x) || given_value(w, p->open, i, x) || given_value(w, e, p->b - 1, x)) uses = true;
+    }
+    for (int k = c + 1; k < e && !uses; k++) if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int m = p->name; m < p->b - 1; m++) if (sign(w, m, 'a') && (m < i || m >= e) && !declared(w, t + 1, e, word_at(w, m)) && (declared(w, p->name, i, word_at(w, m)) || given_value(w, p->open, p->b - 1, word_at(w, m))) && word_in(w, k, k + 1, word_at(w, m))) uses = true;
+    if (uses) continue;
+    Habit made = {w->w[top_piece->b - 1].to, w->w[top_piece->b - 1].to, fmt("\n%s\n", part(w, a, e))};
+    ADD(habits_, nhabits, made);
+    cut_words(w, i, e, "");
+    return true;
+  }
+  return false;
+}
+static bool own_fields(Words *w, Piece *p) { /* balance-=amount; in a function of a struct that has balance: this.balance-=amount; */
+  if (!held_in || held_in->k != 's') return false;
+  bool done = false;
+  for (int i = p->open + 1; i < p->b - 1; i++) { /* the first thing that is done with it reads it, or its name is one of a field: it is the field everywhere */
+    if (!sign(w, i, 'a') || !strchr("{};", w->w[i - 1].k) || !sign(w, i + 1, '=') || pair(w, i + 1, "==")) continue;
+    char *x = word_at(w, i);
+    int s = find_sign(w, i, p->b - 1, ';');
+    bool again = false;
+    for (int k = i + 2; k < s; k++) again |= same_word(w, k, x) && !sign(w, k - 1, '.');
+    if ((!again && !can_be_small(x)) || !is_field(w, held_in, x) || declared(w, p->name, p->b - 1, x) || given_value(w, p->open, i, x)) continue;
+    char *body = part(w, p->open, p->b), *new_ = named_anew(body, x, fmt("this.%s", can_be_small(x) ? small_name(x) : x));
+    cut_words(w, p->open, p->b, new_);
+    return true;
+  }
+  for (int i = p->open + 1; i < p->b - 1; i++) {
+    if (!sign(w, i, 'a') || sign(w, i - 1, '.') || (sign(w, i - 1, 'a') && !same_word(w, i - 1, "return")) || !(((strchr("+-*/%", w->w[i + 1].k) && sign(w, i + 2, '=') && strchr("{};", w->w[i - 1].k)) || pair(w, i + 1, "++") || pair(w, i + 1, "--")) || (!sign(w, i + 1, '(') && (pair(w, i - 2, "++") || pair(w, i - 2, "--"))))) continue;
+    char *x = word_at(w, i);
+    if (!is_field(w, held_in, x) || declared(w, p->name, p->b - 1, x) || given_value(w, p->open, p->b - 1, x)) continue;
+    cut_words(w, i, i + 1, fmt("this.%s", can_be_small(x) ? small_name(x) : x));
+    done = true;
+  }
+  return done;
+}
+static bool searches(Words *w, int from, int end) { /* y=xs.find(x=>x.id==3);: y=null;for(x in xs){if(x.id==3){y=x;break;}} */
+  static const char *const finds_[] = {"find", "Find", "FirstOrDefault", "first_or_default", "SingleOrDefault", "find_first", "firstWhere", 0}, *const places_[] = {"findIndex", "FindIndex", "find_index", "position", 0}, *const sums_[] = {"reduce", "Aggregate", "aggregate", "fold", 0}, *const last_[] = {"LastIndexOf", "lastIndexOf", "last_index_of", "rfind", 0};
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, searches)) return true;
+    static const char *const parts_[] = {"Take", "take", "Skip", "skip", "drop", "Last", "last", "average", "mean", 0};
+    static const char *const pads_[] = {"PadLeft", "PadRight", "padStart", "padEnd", "ljust", "rjust", 0};
+    if (sign(w, i, '.') && (in_words(w, i + 1, parts_) || (in_words(w, i + 1, pads_) && find_sign(w, i + 3, end, ',') < closing(w, i + 2, end))) && sign(w, i + 2, '(') && closing(w, i + 2, end) < end && !one_value(w, i + 2, closing(w, i + 2, end), &(int){0}, &(int){0}, &(int){0})) { /* what comes in front is used twice: it gets a name */
+      int a = value_start(w, i), start;
+      if (a > from && same_word(w, a - 1, "new")) a--;
+      if (a >= from && !plain_path(w, a, i) && strchr("])", w->w[i - 1].k) && !own_file(small_name(word_at(w, i + 1))) && (start = statement_before(w, from, a)) >= 0 && !same_word(w, start, "for") && !same_word(w, start, "foreach")) {
+        char *name = free_name(w, in_words(w, i + 1, pads_) ? "text" : "list");
+        Habit before = {before_at, before_at, fmt("%s=%s;", name, part(w, a, i))};
+        ADD(habits_, nhabits, before);
+        cut_words(w, a, i, name);
+        return true;
+      }
+    }
+    if (sign(w, i, '.') && (in_words(w, i + 1, index_) || in_words(w, i + 1, last_)) && sign(w, i + 2, '(')) { /* n=s.IndexOf("x")+1;: place=s.find("x");if(place==null){place=-1;}n=place+1; */
+      int c = closing(w, i + 2, end), a = value_start(w, i), k = c + 1, x, y, z;
+      while (k < end && strchr("=!<>-", w->w[k].k)) k++;
+      if (c >= end || a < from || same_word(w, i - 1, "Array") || (!in_words(w, i + 1, last_) && k > c + 1 && (same_word(w, k, "0") || same_word(w, k, "1"))) || one_value(w, i + 2, c, &x, &y, &z)) continue;
+      int start = statement_before(w, from, a);
+      if (start < 0 || same_word(w, start, "for") || same_word(w, start, "foreach")) continue;
+      char *name = free_name(w, "place");
+      Habit before = {before_at, before_at, fmt("%s=%s.%s%s;if(%s==null){%s=-1;}", name, part(w, a, i), in_words(w, i + 1, last_) ? "find_last" : "find", part(w, i + 2, c + 1), name, name)};
+      ADD(habits_, nhabits, before);
+      cut_words(w, a, c + 1, name);
+      return true;
+    }
+    bool found_ = in_words(w, i + 1, finds_), place_ = in_words(w, i + 1, places_), sum_ = in_words(w, i + 1, sums_);
+    if (!sign(w, i, '.') || !(found_ || place_ || sum_) || !sign(w, i + 2, '(')) continue;
+    int o = i + 2, c = closing(w, o, end), a = value_start(w, i), p, q, body, stop = c, lo = o;
+    char *begin = 0;
+    if (c >= end || a < from) continue;
+    if (sum_) { /* reduce((sum,x)=>sum+x,0)  Aggregate(0,(sum,x)=>sum+x) */
+      int z = c;
+      for (int k = o + 1; k < c; k++) { if (strchr("([{", w->w[k].k)) k = closing(w, k, c); else if (sign(w, k, ',')) z = k; }
+      if (z >= c) continue;
+      if (sign(w, z + 1, '(') || find_sign(w, z + 1, c, '=') < c) begin = part(w, o + 1, z), lo = z;
+      else begin = part(w, z + 1, c), stop = z;
+    }
+    if (!one_value(w, lo, stop, &p, &q, &body) || (sum_ ? !q : q)) continue;
+    if (sign(w, body, '{')) {
+      if (closing(w, body, stop) != stop - 1 || !same_word(w, body + 1, "return") || find_sign(w, body, stop - 1, ';') != stop - 2) continue;
+      body += 2;
+      stop -= 2;
+    }
+    int start = statement_before(w, from, a);
+    if (start < 0 || same_word(w, start, "for") || same_word(w, start, "foreach") || (place_ && !plain_path(w, a, i))) continue;
+    char *x = word_at(w, sum_ ? q : p), *of = part(w, a, i), *when = part(w, body, stop);
+    int y = its_name(w, start);
+    bool own = sign(w, y, 'a') && sign(w, y + 1, '=') && a == y + 2 && sign(w, c + 1, ';') && !word_in(w, a, i, word_at(w, y)) && !word_in(w, o, c, word_at(w, y));
+    char *name = own ? word_at(w, y) : free_name(w, place_ ? "place" : sum_ ? "result" : "found"), *made;
+    if (sum_) made = fmt("%s=%s;for(%s in %s){%s=%s;}", name, begin, x, of, name, named_anew(when, word_at(w, p), name));
+    else if (place_) { char *at = free_name(w, "i"); made = fmt("%s=-1;for(%s in 0..%s.length()){%s=%s[%s];if(%s){%s=%s;break;}}", name, at, of, x, of, at, when, name, at); }
+    else made = fmt("%s=null;for(%s in %s){if(%s){%s=%s;break;}}", name, x, of, when, name, x);
+    if (own) { cut_words(w, start, c + 2, made); return true; }
+    Habit before = {before_at, before_at, made};
+    ADD(habits_, nhabits, before);
+    cut_words(w, a, c + 1, name);
+    return true;
+  }
+  return false;
 }
 static char *own_format(const char *f, int n) { /* .2f: F2. 05d: D5. >8: ,8. <8.1f: ,-8:F1. 0: it is one of ours, or unknown */
   int i = 0, wide_ = 0, exact = -1, start;
@@ -1038,6 +1479,15 @@ static void inside_text(Words *w, int i) { /* the same between the { } of a $"..
       int colon = find_sign(&part_, 0, part_.n, ':');
       char *whole = part_.n == 1 && sign(&part_, 0, '"') && s[part_.w[0].from] == '$' ? inner_value(s + part_.w[0].from, part_.w[0].to - part_.w[0].from) : 0;
       if (whole) { Habit h = {lo, k, whole}; ADD(habits_, nhabits, h); continue; }
+      if (part_.n == 1 && sign(&part_, 0, '"') && part_.w[0].to > part_.w[0].from + 2) { /* {$"{a}-"} and {"-"} in a text: only what is in them */
+        int from_ = part_.w[0].from, to_ = part_.w[0].to;
+        Buf b = {0};
+        put(&b, "");
+        if (s[from_] == '$') put_n(&b, s + from_ + 2, (size_t)(to_ - from_ - 3));
+        else for (int m = from_ + 1; m < to_ - 1; m++) { if (strchr("{}", s[m])) put_n(&b, s + m, 1); put_n(&b, s + m, 1); }
+        Habit h = {lo - 1, k + 1, b.p};
+        if (s[from_] == '$' || !strstr(slice(s, from_, to_), "\\u")) { ADD(habits_, nhabits, h); continue; }
+      }
       char *format = colon < part_.n && find_sign(&part_, 0, colon, '?') >= colon ? own_format(s + part_.w[colon].to, k - part_.w[colon].to) : 0;
       if (format) { Habit h = {part_.w[colon].from, k, format}; ADD(habits_, nhabits, h); part_.n = colon; }
       if (part_.n && !bit_signs(&part_, 0, part_.n) && !with_null(&part_, 0, part_.n)) small_habits(&part_, 0, part_.n);
@@ -1074,7 +1524,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (new_) { cut_words(w, i, c + 1, new_); i = c; continue; }
     }
     if (sign(w, i, 'a') && sign(w, i + 1, '.') && !sign(w, i - 1, '.')) { /* Console.WriteLine(x) */
-      static const char *const known[][2] = {{"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}, {"Directory.GetCurrentDirectory", "file.current"}, {"os.getcwd", "file.current"}, {"process.cwd", "file.current"}};
+      static const char *const known[][2] = {{"Double.Parse", "float.parse"}, {"double.Parse", "float.parse"}, {"float.Parse", "float.parse"}, {"long.Parse", "int.parse"}, {"int.Parse", "int.parse"}, {"Integer.parseInt", "int.parse"}, {"Number.parseFloat", "float.parse"}, {"Number.parseInt", "int.parse"}, {"Convert.ToInt32", "int.parse"}, {"Convert.ToDouble", "float.parse"}, {"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}, {"Directory.GetCurrentDirectory", "file.current"}, {"os.getcwd", "file.current"}, {"process.cwd", "file.current"}};
       int e = path_end(w, i);
       char *path = part(w, i, e + 1), *new_ = 0;
       for (size_t k = 0; k < sizeof known / sizeof *known; k++) if (eq(path, known[k][0])) new_ = fmt("%s", known[k][1]);
@@ -1086,18 +1536,150 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         i = v - 1;
         continue;
       }
+      if (same_word(w, i, "Enumerable") && e == i + 2 && sign(w, e + 1, '(') && closing(w, e + 1, end) < end) { /* Enumerable.Range(1,5) */
+        int c = closing(w, e + 1, end), z = find_sign(w, e + 2, c, ',');
+        char *lo = part(w, e + 2, z), *n = z < c ? part(w, z + 1, c) : "";
+        if (z < c && same_word(w, e, "Range")) { cut_words(w, i, c + 1, eq(lo, "0") ? fmt("[it for it in 0..%s]", n) : fmt("[it for it in %s..%s+%s]", lo, lo, n)); i = c; continue; }
+        if (z < c && same_word(w, e, "Repeat")) { cut_words(w, i, c + 1, fmt("[%s for it in 0..%s]", lo, n)); i = c; continue; }
+      }
+      if (same_word(w, i, "Array") && e == i + 2 && sign(w, e + 1, '(') && closing(w, e + 1, end) < end && !own_file("Array")) { /* Array.IndexOf(xs,x): xs.IndexOf(x) */
+        static const char *const all[] = {"IndexOf", "LastIndexOf", "Find", "FindAll", "FindIndex", "Exists", "ForEach", "Sort", "Reverse", "TrueForAll", 0};
+        int c = closing(w, e + 1, end), z = find_sign(w, e + 2, c, ',');
+        if (in_words(w, e, all) && value_end(w, e + 2, c) == z) { cut_words(w, i, c + 1, fmt("%s.%s(%s)", part(w, e + 2, z), same_word(w, e, "FindAll") ? "Where" : same_word(w, e, "Exists") ? "Any" : same_word(w, e, "TrueForAll") ? "All" : word_at(w, e), z < c ? part(w, z + 1, c) : "")); i = c; continue; }
+      }
+      if ((same_word(w, i, "string") || same_word(w, i, "String")) && e == i + 2 && sign(w, e + 1, '(') && closing(w, e + 1, end) < end && (same_word(w, e, "Equals") || same_word(w, e, "Compare") || same_word(w, e, "CompareOrdinal"))) { /* string.Compare(a,b,StringComparison.OrdinalIgnoreCase)<0 */
+        int c = closing(w, e + 1, end), z = find_sign(w, e + 2, c, ','), y = z < c ? find_sign(w, z + 1, c, ',') : c, k = c + 1;
+        bool equal = same_word(w, e, "Equals"), any_ = y < c && (strstr(part(w, y, c), "IgnoreCase") || same_word(w, y + 1, "true"));
+        while (k < end && strchr("=!<>", w->w[k].k)) k++;
+        bool asks = !equal && k > c + 1 && same_word(w, k, "0"), not_ = equal && sign(w, i - 1, '!');
+        if (z < c && (equal || asks)) {
+          const char *lower = any_ ? ".lower()" : "";
+          int stop = asks ? k + 1 : c + 1;
+          char *new_ = fmt("%s%s%s%s%s", part(w, e + 2, z), lower, asks ? part(w, c + 1, k) : not_ ? "!=" : "==", part(w, z + 1, y), lower);
+          cut_words(w, i - not_, stop, stands_alone(w, i - not_, stop) ? new_ : fmt("(%s)", new_));
+          i = stop - 1;
+          continue;
+        }
+      }
+      if ((same_word(w, i, "string") || same_word(w, i, "String")) && e == i + 2 && sign(w, e + 1, '(') && closing(w, e + 1, end) < end && (same_word(w, e, "IsNullOrEmpty") || same_word(w, e, "IsNullOrWhiteSpace"))) {
+        int c = closing(w, e + 1, end);
+        char *x = part(w, e + 2, c);
+        if (plain_path(w, e + 2, c)) { bool not_ = sign(w, i - 1, '!'); cut_words(w, i - not_, c + 1, fmt(not_ ? "(%s!=null&&%s%s!=\"\")" : "(%s==null||%s%s==\"\")", x, x, same_word(w, e, "IsNullOrEmpty") ? "" : ".trim()")); i = c; continue; }
+      }
+      if (same_word(w, i, "Math") && e == i + 2 && (same_word(w, e, "Round") || same_word(w, e, "round")) && sign(w, e + 1, '(') && closing(w, e + 1, end) < end) { /* in C# 2.5 becomes 2, in JavaScript 3 and -2.5 becomes -2 */
+        int c = closing(w, e + 1, end), z = find_sign(w, e + 2, c, ','), y = z < c ? find_sign(w, z + 1, c, ',') : c;
+        bool away = z < c && same_word(w, y < c ? y + 1 : z + 1, "MidpointRounding"), places = z < c && !same_word(w, z + 1, "MidpointRounding"), script = same_word(w, e, "round");
+        bool cast_ = sign(w, i - 1, ')') && same_word(w, i - 2, "int") && sign(w, i - 3, '(');
+        char *x = part(w, e + 2, z), *f = away ? "math.round" : "math.round_even", *ten = "";
+        if (away && !same_word(w, y < c ? y + 3 : z + 3, "AwayFromZero")) f = 0;
+        bool bare = value_end(w, e + 2, z) == z;
+        if (places) for (int n = z + 2 == (y < c ? y : c) && sign(w, z + 1, '0') ? atoi(word_at(w, z + 1)) : 99; f && n; n--) { if (n > 15) f = 0; else ten = fmt("%s0", ten); }
+        if (f && z > e + 2) {
+          char *r = script ? fmt(bare ? "math.floor(%s+0.5)" : "math.floor((%s)+0.5)", x) : !*ten ? fmt(cast_ ? "%s(%s)" : "1.0*%s(%s)", f, x) : fmt(bare ? "%s(%s*1%s.0)/1%s.0" : "%s((%s)*1%s.0)/1%s.0", f, x, ten, ten);
+          bool alone_ = stands_alone(w, i, c + 1) || script || cast_ || (!*ten && !strchr("/%", c + 1 < end ? w->w[c + 1].k : ';'));
+          if (cast_ && !*ten) cut_words(w, i - 3, c + 1, r); else cut_words(w, i, c + 1, alone_ ? r : fmt("(%s)", r));
+          i = c;
+          continue;
+        }
+      }
+      if (same_word(w, i, "Enum") && e == i + 2 && (same_word(w, e, "GetValues") || same_word(w, e, "GetNames"))) { /* Enum.GetValues(typeof(Level)) Enum.GetValues<Level>() */
+        int o = e + 1, c = 0;
+        char *type = 0;
+        if (sign(w, o, '(') && same_word(w, o + 1, "typeof") && sign(w, o + 2, '(')) { c = closing(w, o, end); type = part(w, o + 3, closing(w, o + 2, end)); }
+        else if (sign(w, o, '<')) { c = find_sign(w, o, end, '('); type = c + 1 < end && sign(w, c - 1, '>') ? part(w, o + 1, c - 1) : 0; c++; }
+        if (type && c < end) {
+          int a = i;
+          if (sign(w, a - 1, ')')) { int k = a - 1; while (k > from && !sign(w, k, '(')) k--; if (sign(w, k, '(') && (sign(w, k + 1, 'a') || sign(w, k + 1, '['))) a = k; } /* (Level[]) */
+          cut_words(w, a, c + 1, same_word(w, e, "GetNames") ? fmt("[$\"{it}\" for it in %s.values()]", type) : fmt("%s.values()", type));
+          i = c;
+          continue;
+        }
+      }
       if (same_word(w, i, "Math") && e == i + 2 && !same_word(w, e, "Round") && !same_word(w, e, "round")) new_ = fmt("math.%s", small_name(word_at(w, e)));
-      if (new_ && sign(w, e + 1, '(') && !own_file(word_at(w, i))) { cut_words(w, i, e + 1, new_); i = e; continue; }
+      if (new_ && sign(w, e + 1, '(') && !own_file(word_at(w, i))) { if (sign(w, e + 2, ')') && !strncmp(new_, "io.print", 8)) cut_words(w, i, e + 3, fmt("%s(\"\")", new_)); else cut_words(w, i, e + 1, new_); i = e; continue; }
+      if ((eq(path, "io.print") || eq(path, "io.print_error")) && sign(w, e + 1, '(') && sign(w, e + 2, ')')) { cut_words(w, e + 1, e + 3, "(\"\")"); i = e + 2; continue; }
     }
     if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && closing(w, i + 2, end) < end) { /* s.PadLeft(5)  x.ToString("F2") */
       static const char *const left_[] = {"PadLeft", "pad_left", "padStart", "rjust", 0}, *const right_[] = {"PadRight", "pad_right", "padEnd", "ljust", 0};
       int c = closing(w, i + 2, end), a = value_start(w, i);
-      bool l = in_words(w, i + 1, left_), r = in_words(w, i + 1, right_), number_ = c == i + 4 && sign(w, i + 3, '0');
+      bool l = in_words(w, i + 1, left_), r = in_words(w, i + 1, right_), number_ = c > i + 3 && find_sign(w, i + 3, c, ',') >= c && !strpbrk(part(w, i + 3, c), "\"'?");
       char *f = c == i + 4 && sign(w, i + 3, '"') ? word_at(w, i + 3) : "";
-      bool format = (same_word(w, i + 1, "ToString") || same_word(w, i + 1, "to_string")) && strlen(f) > 3 && strchr("FD", f[1]) && strspn(f + 2, "0123456789") == strlen(f) - 3;
-      if (a >= from && ((l || r) ? number_ : format)) { cut_words(w, a, c + 1, format ? fmt("$\"{%s:%s}\"", part(w, a, i), slice(f, 1, (int)strlen(f) - 1)) : fmt("$\"{%s,%s%s}\"", part(w, a, i), r ? "-" : "", word_at(w, i + 3))); i = c; continue; }
+      bool format = (same_word(w, i + 1, "ToString") || same_word(w, i + 1, "to_string")) && strlen(f) > 2 && strchr("FDXxN", f[1]) && strspn(f + 2, "0123456789") == strlen(f) - 3;
+      if (a >= from && ((l || r) ? number_ : format)) { cut_words(w, a, c + 1, format ? fmt("$\"{%s:%s}\"", part(w, a, i), slice(f, 1, (int)strlen(f) - 1)) : fmt(c == i + 4 ? "$\"{%s,%s%s}\"" : "$\"{%s,%s(%s)}\"", part(w, a, i), r ? "-" : "", part(w, i + 3, c))); i = c; continue; }
+    }
+    if (sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"AddRange", "add_range", "extend", "addAll", "add_all", "extend_from_slice", 0}) && sign(w, i + 2, '(') && closing(w, i + 2, end) + 1 < end && sign(w, closing(w, i + 2, end) + 1, ';') && value_start(w, i) >= from) { /* xs.AddRange(ys); */
+      int a = value_start(w, i), c = closing(w, i + 2, end);
+      if ((a == from || strchr(";{}", w->w[a - 1].k)) && plain_path(w, a, i) && strcmp(part(w, a, i), part(w, i + 3, c)) && value_end(w, i + 3, c) == c) { char *it = free_name(w, "item"); cut_words(w, a, c + 2, fmt("for(%s in %s){%s.push(%s);}", it, part(w, i + 3, c), part(w, a, i), it)); i = c + 1; continue; }
+    }
+    if (sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"UnionWith", "IntersectWith", "ExceptWith", "intersection_update", "difference_update", 0}) && sign(w, i + 2, '(') && closing(w, i + 2, end) + 1 < end && sign(w, closing(w, i + 2, end) + 1, ';') && value_start(w, i) >= from) { /* seen.UnionWith(other); */
+      int a = value_start(w, i), c = closing(w, i + 2, end);
+      if ((a == from || strchr(";{}", w->w[a - 1].k)) && plain_path(w, a, i) && plain_path(w, i + 3, c) && strcmp(part(w, a, i), part(w, i + 3, c))) {
+        char *it = free_name(w, "item"), *mine = part(w, a, i), *other = part(w, i + 3, c);
+        cut_words(w, a, c + 2, same_word(w, i + 1, "UnionWith") ? fmt("for(%s in %s){%s.add(%s);}", it, other, mine, it) : same_word(w, i + 1, "ExceptWith") || same_word(w, i + 1, "difference_update") ? fmt("for(%s in %s){%s.remove(%s);}", it, other, mine, it) : fmt("for(%s in %s.clone()){if(!%s.contains(%s)){%s.remove(%s);}}", it, mine, other, it, mine, it));
+        i = c + 1;
+        continue;
+      }
+    }
+    if (sign(w, i, '.') && (same_word(w, i + 1, "Equals") || same_word(w, i + 1, "equals")) && sign(w, i + 2, '(') && closing(w, i + 2, end) < end && value_start(w, i) >= from && !same_word(w, i - 1, "string") && !same_word(w, i - 1, "String")) { /* a.Equals(b,StringComparison.OrdinalIgnoreCase) */
+      int a = value_start(w, i), c = closing(w, i + 2, end), z = find_sign(w, i + 3, c, ',');
+      bool any_ = z < c && same_word(w, z + 1, "StringComparison"), not_ = a > from && sign(w, a - 1, '!');
+      if ((z >= c || any_) && !(z >= c && same_word(w, a, "this"))) {
+        const char *lower = any_ && strstr(part(w, z, c), "IgnoreCase") ? ".lower()" : "";
+        char *new_ = fmt("%s%s%s%s%s", part(w, a, i), lower, not_ ? "!=" : "==", part(w, i + 3, z), lower);
+        cut_words(w, a - not_, c + 1, stands_alone(w, a - not_, c + 1) ? new_ : fmt("(%s)", new_));
+        i = c;
+        continue;
+      }
+    }
+    if (sign(w, i, '.') && (same_word(w, i + 1, "Any") || same_word(w, i + 1, "any")) && sign(w, i + 2, '(') && sign(w, i + 3, ')') && i > from && value_start(w, i) >= from) { /* xs.Any() */
+      int a = value_start(w, i);
+      bool not_ = a > from && sign(w, a - 1, '!');
+      cut_words(w, a - not_, i + 4, fmt(stands_alone(w, a - not_, i + 4) ? "%s.length()%s0" : "(%s.length()%s0)", part(w, a, i), not_ ? "==" : ">"));
+      i += 3;
+      continue;
+    }
+    if (sign(w, i, '.') && same_word(w, i + 1, "HasValue") && !sign(w, i + 2, '(') && i > from && value_start(w, i) >= from) {
+      int a = value_start(w, i);
+      bool not_ = a > from && sign(w, a - 1, '!');
+      char *new_ = fmt("%s%s=null", part(w, a, i), not_ ? "=" : "!");
+      cut_words(w, a - not_, i + 2, stands_alone(w, a - not_, i + 2) ? new_ : fmt("(%s)", new_));
+      i++;
+      continue;
     }
     if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from) { int e = lambdas(w, i, end); if (e) { i = e; continue; } }
+    if (sign(w, i, '0') && !strchr("+-", i + 1 < end ? w->w[i + 1].k : ';') + 1) { /* 5L 1.5f 0xFFL 10UL */
+      char *x = word_at(w, i);
+      int n = (int)strlen(x), k = n;
+      bool hex = n > 2 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), part_ = false;
+      while (k > 1 && strchr(hex ? "lLuU" : "lLuUfFdD", x[k - 1])) part_ |= strchr("fFdD", x[--k]) != 0;
+      if (k < n && isxdigit((unsigned char)x[k - 1])) { char *y = slice(x, 0, k); cut_words(w, i, i + 1, part_ && !strpbrk(y, ".eE") && !(sign(w, i - 1, '.') && sign(w, i - 2, '0')) ? fmt("%s.0", y) : y); continue; }
+    }
+    if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && closing(w, i + 2, end) < end) {
+      static const char *const from_n[] = {"Substring", "substr", 0}, *const from_to[] = {"substring", "slice", 0};
+      int c = closing(w, i + 2, end), a = value_start(w, i), z = find_sign(w, i + 3, c, ',');
+      bool n_ = in_words(w, i + 1, from_n), to_ = in_words(w, i + 1, from_to);
+      if (a >= from && (n_ || to_) && c > i + 3 && !sign(w, i + 3, '-') && (z >= c || (z + 1 < c && find_sign(w, z + 1, c, ',') >= c))) { /* s.Substring(2,3): s[2..2+3]. s.slice(1,-1): s[1..s.length()-1] */
+        char *lo = part(w, i + 3, z < c ? z : c), *hi = z < c ? part(w, z + 1, c) : "", *tail = fmt("-%s", lo), *new_ = 0;
+        size_t nh = strlen(hi), nt = strlen(tail);
+        if (z >= c) new_ = fmt("[%s..]", lo);
+        else if (to_ && sign(w, z + 1, '-')) new_ = plain_path(w, a, i) ? fmt("[%s..%s.length()%s]", lo, part(w, a, i), hi) : 0;
+        else if (to_ || eq(lo, "0")) new_ = fmt("[%s..%s]", lo, hi);
+        else if (plain_path(w, i + 3, z) && nh > nt && !strcmp(hi + nh - nt, tail) && !strpbrk(slice(hi, 0, (int)(nh - nt)), "?&|<>=")) new_ = fmt("[%s..%s]", lo, slice(hi, 0, (int)(nh - nt)));
+        else if (!calls_in(w, i + 3, z)) new_ = fmt(strpbrk(hi, "?&|<>=") ? "[%s..%s+(%s)]" : "[%s..%s+%s]", lo, lo, hi);
+        if (new_) { cut_words(w, i, c + 1, new_); i = c; continue; }
+      }
+      if (a >= from && to_ && sign(w, i + 3, '-') && z >= c && plain_path(w, a, i)) { cut_words(w, i, c + 1, fmt("[%s.length()%s..]", part(w, a, i), part(w, i + 3, c))); i = c; continue; } /* s.slice(-3) */
+      if (a >= from && (same_word(w, i + 1, "Split") || same_word(w, i + 1, "split")) && z < c && same_word(w, z + 1, "StringSplitOptions") && same_word(w, z + 3, "RemoveEmptyEntries") && z + 4 == c) { cut_words(w, a, c + 1, fmt("[it for it in %s.split(%s) if it!=\"\"]", part(w, a, i), part(w, i + 3, z))); i = c; continue; }
+      if (a >= from && c == i + 3 && (same_word(w, i + 1, "GetLength") || same_word(w, i + 1, "GetUpperBound"))) {}
+      if (a >= from && c == i + 4 && same_word(w, i + 1, "GetLength")) { cut_words(w, i, c + 1, same_word(w, i + 3, "0") ? ".length()" : "[0].length()"); i = c; continue; }
+      if (a >= from && z + 2 == c && sign(w, z + 1, '\'') + sign(w, z + 1, '"') && find_sign(w, i + 3, z, '(') >= z) { /* s.PadLeft(5,'0') */
+        static const char *const left_[] = {"PadLeft", "pad_left", "padStart", "rjust", 0}, *const right_[] = {"PadRight", "pad_right", "padEnd", "ljust", 0};
+        bool l = in_words(w, i + 1, left_), r = in_words(w, i + 1, right_);
+        char *fill = word_at(w, z + 1), *x = part(w, a, i), *n = part(w, i + 3, z);
+        if (l && sign(w, i + 3, '0') && z == i + 4 && strlen(fill) == 3 && fill[1] == '0' && a == i - 1 && x[0] == '$') { char *in = inner_value(x, (int)strlen(x)); if (in && !strpbrk(in, ":,\"")) { cut_words(w, a, c + 1, fmt("$\"{%s:D%s}\"", in, n)); i = c; continue; } } /* $"{n}".padStart(2,"0") */
+        if ((l || r) && (plain_path(w, a, i) || (a == i - 1 && x[0] == '"') || (sign(w, a, 'a') && !strpbrk(x, "(?")))) { char *more = fmt("{[%s for it in %s.length()..%s].join(\"\")}", sign(w, z + 1, '"') ? fill : strlen(fill) == 3 && fill[1] == '"' ? "\"\\\"\"" : fmt("\"%s\"", slice(fill, 1, (int)strlen(fill) - 1)), x, n); cut_words(w, a, c + 1, l ? fmt("$\"%s{%s}\"", more, x) : fmt("$\"{%s}%s\"", x, more)); i = c; continue; }
+      }
+    }
     if (sign(w, i, '.') && in_words(w, i + 1, index_) && sign(w, i + 2, '(') && i > from && closing(w, i + 2, end) + 2 < end) { /* s.IndexOf("x")>=0: s.find("x")!=null */
       int c = closing(w, i + 2, end), k = c + 1;
       bool minus = false;
@@ -1223,6 +1805,29 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         continue;
       }
     }
+    if (same_word(w, i, "new") && sign(w, i + 1, '[') && sign(w, i + 2, ']') && sign(w, i + 3, '{') && closing(w, i + 3, end) < end) { int c = closing(w, i + 3, end); cut_words(w, i, c + 1, fmt("[%s]", part(w, i + 4, c))); i = c; continue; } /* new[]{1,2} */
+    if (sign(w, i, '[') && i > from && strchr("a])", w->w[i - 1].k) && !same_word(w, i - 1, "return") && !same_word(w, i - 1, "in")) { /* grid[y,x]: grid[y][x] */
+      int c = closing(w, i, end), z = find_sign(w, i + 1, c, ','), n = i - 1;
+      bool made = false;
+      while (n > from && strchr("a.", w->w[n].k) && !same_word(w, n, "new")) n--;
+      if (!same_word(w, n, "new")) for (; z < c && c < end && z > i + 1; z = find_sign(w, z + 1, c, ',')) { cut_words(w, z, z + 1, "]["); made = true; }
+      if (made) continue;
+    }
+    if (((begins && same_word(w, i, "new") && sign(w, i + 1, 'a') && sign(w, i + 2, '[') && sign(w, i + 3, ',') && sign(w, i + 4, ']') && sign(w, i + 5, '{')) || (sign(w, i, '=') && sign(w, i + 1, '{') && sign(w, i + 2, '{')))) { /* new int[,]{{1,2},{3,4}} */
+      int o = sign(w, i, '=') ? i + 1 : i + 5, c = closing(w, o, end);
+      if (c < end) {
+        Buf b = {0};
+        for (int k = o; k <= c; k++) { if (sign(w, k, '{')) put(&b, "["); else if (sign(w, k, '}')) put(&b, "]"); else put(&b, word_at(w, k)); }
+        cut_words(w, o == i + 1 ? o : i, c + 1, b.p);
+        i = c;
+        continue;
+      }
+    }
+    if (begins && same_word(w, i, "new") && sign(w, i + 1, 'a') && sign(w, i + 2, '[') && !sign(w, i + 3, ']') && closing(w, i + 2, end) + 2 < end && sign(w, closing(w, i + 2, end) + 1, '[') && sign(w, closing(w, i + 2, end) + 2, ']')) { int c = closing(w, i + 2, end); cut_words(w, i, c + 3, fmt("[[]for %s in 0..%s]", free_name(w, "row"), part(w, i + 3, c))); i = c + 2; continue; } /* new char[n][] */
+    if (begins && same_word(w, i, "new") && sign(w, i + 1, 'a') && sign(w, i + 2, '[') && closing(w, i + 2, end) < end && find_sign(w, i + 3, closing(w, i + 2, end), ',') < closing(w, i + 2, end) - 1 && find_sign(w, i + 3, closing(w, i + 2, end), ',') > i + 3) { /* new int[3,4] */
+      int c = closing(w, i + 2, end), z = find_sign(w, i + 3, c, ',');
+      if (find_sign(w, z + 1, c, ',') >= c) { cut_words(w, i, c + 1, fmt("[new %s[%s] for %s in 0..%s]", word_at(w, i + 1), part(w, z + 1, c), free_name(w, "row"), part(w, i + 3, z))); i = c; continue; }
+    }
     if (begins && same_word(w, i, "new") && sign(w, i + 1, 'a')) { /* new int[n]  new int[]{1,2}  new List<int>{1,2} */
       static const char *const numbers[] = {"int", "long", "byte", "short", "uint", "ulong", "i32", "u8", "u32", "i64", "u64", 0}, *const parts_[] = {"float", "double", "decimal", "f64", "f32", 0};
       int o = i + 2, c = sign(w, o, '[') ? closing(w, o, end) : end;
@@ -1257,9 +1862,9 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         } else cut_words(w, i, c + 1, all[k][1] ? fmt("[%s].%s()", part(w, i + 2, c), all[k][1]) : fmt("[%s]", part(w, i + 2, c)));
         break;
       }
-      if (!made && c < end && c > i + 2 && f >= c && find_sign(w, i + 2, c, ',') >= c && (same_word(w, i, "len") || same_word(w, i, "str"))) { /* len(x) str(x) */
-        made = same_word(w, i, "str") || value_start(w, c) == i + 2;
-        if (made) cut_words(w, i, c + 1, fmt(same_word(w, i, "str") ? "$\"{%s}\"" : "%s.length()", part(w, i + 2, c)));
+      if (!made && c < end && c > i + 2 && f >= c && find_sign(w, i + 2, c, ',') >= c && (same_word(w, i, "len") || same_word(w, i, "str") || same_word(w, i, "String"))) { /* len(x) str(x) */
+        made = !same_word(w, i, "len") || value_start(w, c) == i + 2;
+        if (made) cut_words(w, i, c + 1, fmt(!same_word(w, i, "len") ? "$\"{%s}\"" : "%s.length()", part(w, i + 2, c)));
       }
       if (made) { i = c; continue; }
     }
@@ -1280,11 +1885,26 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
     }
   }
 }
+static bool in_holder; /* what stands in a struct */
 static bool in_interface; /* there functions have no body, and their names are not those of C */
+static void tidy_value(Words *w, Piece *p) { /* int[] DAYS=new int[]{1,2};  List<string> names=new();  in a struct too: mend_left_out */
+  int v = p->name + 2;
+  if (same_word(w, v, "new") && sign(w, v + 1, '(') && sign(w, v + 2, ')')) {
+    int a = p->a;
+    while (a < p->name && !(type_end(w, a, p->name) == p->name)) a++;
+    char *type = a < p->name ? with_type(w, a, p->name) : "";
+    size_t n = strlen(type);
+    cut_words(w, v, v + 3, n > 2 && !strcmp(type + n - 2, "[]") ? "[]" : !strncmp(type, "Map<", 4) ? "Map()" : !strncmp(type, "Set<", 4) ? "Set()" : fmt("%s()", type));
+    return;
+  }
+  small_habits(w, v, p->b - 1);
+}
 static void tidy_head(Words *w, Piece *p) { /* what stands in front of the { */
   static const char *const extra[] = {"public", "static", "private", "internal", "protected", "sealed", "virtual", "override", "abstract", "readonly", "final", "export", "partial", "const", 0};
   int stop = p->open >= 0 ? p->open : p->b, a = p->a;
-  for (; in_words(w, a, extra) && sign(w, a + 1, 'a'); a++) cut_words(w, a, a + 1, "");
+  bool fixed_ = false, shared = false;
+  for (int i = a; in_words(w, i, extra) && sign(w, i + 1, 'a'); i++) { fixed_ |= same_word(w, i, "const") || same_word(w, i, "readonly") || same_word(w, i, "final"); shared |= same_word(w, i, "static"); }
+  for (; in_words(w, a, extra) && sign(w, a + 1, 'a'); a++) if (!(in_holder && shared && !fixed_ && (p->k == 'c' || p->k == 'v') && same_word(w, a, "static"))) cut_words(w, a, a + 1, "");
   if (p->k == 's' && (same_word(w, a, "class") || same_word(w, a, "interface"))) cut_words(w, a, a + 1, "struct ");
   if (p->k == 's' && (sign(w, p->name + 1, ':') || same_word(w, p->name + 1, "extends") || same_word(w, p->name + 1, "implements"))) { /* class Circle:Shape,Named{ */
     cut_words(w, p->name + 1, p->name + 2, " from ");
@@ -1306,8 +1926,13 @@ static void tidy_head(Words *w, Piece *p) { /* what stands in front of the { */
     else if (s < w->n && !sign(w, p->name + 3, '{')) cut_words(w, p->name + 1, s + 1, fmt("(){return %s;}", part(w, p->name + 3, s)));
     return;
   }
-  if (p->k == 'v' && sign(w, p->name, 'a') && p->name > p->a && can_be_small(word_at(w, p->name)) && !(is_upper(word_at(w, p->name)) && sign(w, p->name + 1, '='))) cut_words(w, p->name, p->name + 1, small_name(word_at(w, p->name)));
+  if ((p->k == 'v' || (p->k == 'c' && in_holder && !fixed_ && !shared)) && sign(w, p->name, 'a') && p->name > p->a && can_be_small(word_at(w, p->name)) && !(is_upper(word_at(w, p->name)) && sign(w, p->name + 1, '='))) cut_words(w, p->name, p->name + 1, small_name(word_at(w, p->name)));
   if (p->k == 'f' && (p->open >= 0 || in_interface || same_word(w, p->a, "abstract") || same_word(w, p->a + 1, "abstract")) && sign(w, p->name, 'a') && isupper((unsigned char)w->s[w->w[p->name].from]) && !same_word(w, p->name, "Main")) cut_words(w, p->name, p->name + 1, small_name(word_at(w, p->name)));
+  if (p->k == 'v' && in_holder && held_in && same_word(w, held_in->path - 1, "class") && p->name == a + 1 && sign(w, p->name + 1, ';')) { /* there a number begins as 0 */
+    static const char *const whole[] = {"int", "long", "short", "byte", "uint", "ulong", 0}, *const real_[] = {"double", "float", 0}, *const yes_no[] = {"bool", "boolean", 0};
+    char *zero = in_words(w, a, whole) ? "=0" : in_words(w, a, real_) ? "=0.0" : in_words(w, a, yes_no) ? "=false" : 0;
+    if (zero) { Habit k = {w->w[p->name].to, w->w[p->name].to, zero}; ADD(habits_, nhabits, k); }
+  }
   for (int i = a; i < stop && !sign(w, i, '='); i++) if (sign(w, i, '?')) cut_words(w, i, i + 1, " "); /* every variable can be null */
   if (p->k == 'f' || p->k == 'v' || p->k == 'c') for (int i = a; i < stop && !sign(w, i, '='); i++) { /* List<double> in front of a name */
     if (i == p->name || !sign(w, i, 'a') || (i > a && !strchr("(,", w->w[i - 1].k))) continue;
@@ -1433,7 +2058,7 @@ static void mend_call(Node *n, bool value, const char *hint) { /* the function h
 static void mend_name(int at, const char *old, const char *new_) { /* print(x): io.print(x) */
   Words w = words_at(F, at);
   int i = word_index(&w, at);
-  if (sign(&w, i, '.')) i++;
+  if (sign(&w, i, '.')) { if (same_word(&w, i - 1, old) && !sign(&w, i - 2, '.') && !strchr(old, '.')) i--; else i++; }
   if (same_word(&w, i, old)) put_right(F, w.w[i].from, w.w[i].to, fmt("%s", new_));
 }
 static void mend_made(Node *n, Def *d) { /* Item("a",5): make_item("a",5), or Item(name:"a",price:5) */
@@ -1451,6 +2076,61 @@ static void mend_made(Node *n, Def *d) { /* Item("a",5): make_item("a",5), or It
     k = z + 1;
   }
   if (k > c) put_right(F, w.w[e + 2].from, w.w[c].from, b.p);
+}
+static void mend_left_out(int at, const char *values) { /* struct Item{int stock=2;}: Item(name:"a") becomes Item(name:"a",stock:2), and stock=2 in the struct goes at the end */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at), e = path_end(&w, i), c = sign(&w, e + 1, '(') ? closing(&w, e + 1, w.n) : w.n;
+  if (c < w.n) put_right(F, w.w[c].from, w.w[c].from, fmt("%s%s", c == e + 2 ? "" : ",", values));
+}
+static bool presets_go(void) { /* everybody who makes such an object gives the value now */
+  bool some = false;
+  for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_STRUCT && !defs[i]->f->lib) {
+    Def *d = defs[i];
+    Buf b = {0};
+    for (int k = 0; k < d->nfields; k++) if (d->fields[k].preset && d->fields[k].by == d) {
+      put_right(d->f, d->fields[k].preset_from, d->fields[k].preset_to, "");
+      put(&b, fmt("%s%s:%s", b.n ? "," : "", d->fields[k].name, d->fields[k].preset));
+      some = true;
+    }
+    if (b.n) fprintf(stderr, "%s: a field has no value in its struct, so every %s(...) gives it now: %s(%s)\n", d->f->path, d->name, d->name, b.p);
+  }
+  return some;
+}
+static void mend_pieces(Node *n, bool puts) { /* s.Remove(2,3): $"{s[0..2]}{s[2+3..]}". s.Insert(2,"x"): $"{s[0..2]}x{s[2..]}" */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1), c = sign(&w, name + 1, '(') ? closing(&w, name + 1, w.n) : w.n;
+  if (c >= w.n || a < 0 || !plain_path(&w, a, name - 1)) return;
+  int z = find_sign(&w, name + 2, c, ',');
+  char *s = part(&w, a, name - 1), *lo = part(&w, name + 2, z), *more = z < c ? part(&w, z + 1, c) : "";
+  if (z >= c) { put_right(F, w.w[a].from, w.w[c].to, fmt("%s[0..%s]", s, lo)); return; }
+  bool first_ = eq(lo, "0");
+  char *head = first_ ? "" : fmt("{%s[0..%s]}", s, lo);
+  put_right(F, w.w[a].from, w.w[c].to, puts ? fmt("$\"%s{%s}{%s}\"", head, more, first_ ? s : fmt("%s[%s..]", s, lo)) : first_ ? fmt("%s[%s..]", s, more) : fmt("$\"%s{%s[%s+%s..]}\"", head, s, lo, more));
+}
+static void mend_compare(Node *n) { /* a.CompareTo(b)>0: a>b */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1), c = sign(&w, name + 1, '(') ? closing(&w, name + 1, w.n) : w.n, k = c + 1;
+  if (c >= w.n || a < 0) return;
+  while (k < w.n && strchr("=!<>", w.w[k].k)) k++;
+  if (k > c + 1 && k < c + 4 && same_word(&w, k, "0")) put_right(F, w.w[a].from, w.w[k].to, fmt("%s%s%s", part(&w, a, name - 1), part(&w, c + 1, k), part(&w, name + 2, c)));
+}
+static void mend_its_name(Node *n) { /* a=1;ys=[a*2 for a in xs]: its variable gets another name */
+  Words w = words_at(F, n->at);
+  int o = word_index(&w, first_at(n->a, n->at)), deep = 0;
+  for (; o >= 0; o--) { if (strchr(")]}", w.w[o].k)) deep++; if (strchr("([{", w.w[o].k) && deep-- == 0) break; }
+  if (o < 0 || !sign(&w, o, '[')) return;
+  int c = closing(&w, o, w.n), f = o + 1, s = c;
+  for (; f < c && !same_word(&w, f, "for"); f++) if (strchr("([{", w.w[f].k)) f = closing(&w, f, c);
+  if (c >= w.n || !same_word(&w, f + 1, n->s) || !same_word(&w, f + 2, "in")) return;
+  for (int k = f + 3; k < c; k++) { if (strchr("([{", w.w[k].k)) { k = closing(&w, k, c); continue; } if (same_word(&w, k, "if")) { s = k; break; } }
+  char *new_ = free_name(&w, n->s);
+  put_right(F, w.w[o + 1].from, w.w[f + 1].to, fmt("%s for %s", named_anew(part(&w, o + 1, f), n->s, new_), new_));
+  if (s < c) put_right(F, w.w[s].from, w.w[c].from, named_anew(part(&w, s, c), n->s, new_));
+}
+static void mend_no_value(int at, const char *name) { /* maybe.Value: maybe */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at) + 1;
+  if (sign(&w, i - 1, '.') && same_word(&w, i, name) && !sign(&w, i + 1, '(')) put_right(F, w.w[i - 1].from, w.w[i].to, "");
 }
 static void mend_field(int at, const char *name, const char *new_) { /* names.length: names.length(). date.year(): date.year */
   Words w = words_at(F, at);
@@ -1525,6 +2205,48 @@ static void mend_char(int at) { /* s.split(','): s.split(",") */
   char *x = slice(w.s, w.w[i].from + 1, w.w[i].to - 1);
   put_right(F, w.w[i].from, w.w[i].to, eq(x, "\"") ? "\"\\\"\"" : eq(x, "\\'") ? "\"'\"" : fmt("\"%s\"", x));
 }
+static void mend_other_name(int at, const char *old) { /* bits=0;...bits.and(bits,1): the variable gets another name, because bits.and is in the library */
+  Words w = words_at(F, at);
+  Def *in = 0;
+  for (int i = 0; i < ndefs; i++) if (defs[i]->f == F && !defs[i]->outer) in = defs[i];
+  if (!in || in->k != D_FUNCTION) return;
+  for (int i = 0; i < in->nfields; i++) if (eq(in->fields[i].name, old)) return; /* others may say this name */
+  char *new_ = free_name(&w, old);
+  Buf b = {0};
+  put(&b, "");
+  for (char *p = w.s; *p;) { /* what belongs to the library is another word for a moment */
+    size_t len = strlen(old), m = len + 1;
+    if (!strncmp(p, old, len) && p[len] == '.' && !(p > w.s && (name_sign(p[-1]) || p[-1] == '.'))) {
+      while (name_sign(p[m])) m++;
+      Def *lib = p[m] == '(' ? find_def(&library_file, at, slice(p, 0, (int)m), D_FUNCTION, D_FUNCTION) : 0;
+      if (p[m] == '(' && (built(F, slice(p, 0, (int)m)) >= 0 || (lib && lib->f->lib))) { put(&b, "\1"); p += len; continue; }
+    }
+    put_n(&b, p++, 1);
+  }
+  char *all = named_anew(b.p, old, new_);
+  Buf out = {0};
+  put(&out, "");
+  for (char *p = all; *p; p++) if (*p == 1) put(&out, old); else put_n(&out, p, 1);
+  put_right(F, 0, (int)strlen(w.s), out.p);
+}
+static void mend_letter_code(Node *n) { /* bits.xor(h,c): bits.xor(h,c.code()) */
+  Words w = words_at(F, first_at(n, n->at));
+  int i = word_index(&w, first_at(n, n->at)), e = value_end(&w, i, w.n);
+  if (e > i && i > 0 && strchr("(,", w.w[i - 1].k) && strchr("),", w.w[e].k)) put_right(F, w.w[e - 1].to, w.w[e - 1].to, ".code()");
+}
+static void mend_own_text(Node *n) { /* $"{pet}" where Pet has string to_string(): $"{pet.to_string()}" */
+  Words w = words_at(F, first_at(n, n->at));
+  (void)w;
+  char *s = F->text;
+  int i = first_at(n, n->at), deep = 0;
+  for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i]) && deep-- == 0) break; if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
+  if (s[i]) put_right(F, i, i, ".to_string()");
+}
+static void mend_letter(Node *n) { /* vowels.contains(c) with a char: vowels.contains($"{c}") */
+  Words w = words_at(F, first_at(n, n->at));
+  int i = word_index(&w, first_at(n, n->at)), e = value_end(&w, i, w.n);
+  if (e > i && i > 0 && strchr("(,", w.w[i - 1].k) && strchr("),", w.w[e].k)) put_right(F, w.w[i].from, w.w[e - 1].to, fmt("$\"{%s}\"", part(&w, i, e)));
+}
 static void mend_float(Node *n, bool whole) { /* float half=n/2;: half=1.0*(n/2); */
   Words w = words_at(F, (int)n->v);
   int i = word_index(&w, (int)n->v), e = find_sign(&w, i, w.n, ';');
@@ -1548,7 +2270,7 @@ static void mend_cast(Node *n, Type *t) { /* (int)x */
   if (!sign(&w, i, '(') || e == i + 3 + minus) return;
   char *x = part(&w, i + 3, e), *bare = bare_(&w, i + 3, e);
   bool real_ = eq(n->s, "float") || eq(n->s, "double"), whole = eq(n->s, "int") || eq(n->s, "long"), letter = eq(n->s, "char");
-  char *new_ = whole && t->k == T_FLOAT ? fmt("math.truncate(%s)", bare) : whole && t->k == T_INT ? x : whole && t->k == T_CHAR ? fmt("%s.code()", minus ? fmt("(%s)", x) : x) : letter && t->k == T_INT ? fmt("char.from_code(%s)", bare) : letter && t->k == T_CHAR ? x : real_ && (t->k == T_INT || t->k == T_FLOAT) ? fmt("(1.0*%s)", x) : 0;
+  char *new_ = whole && t->k == T_ENUM && !t->def->data ? fmt("%s.code()", x) : whole && t->k == T_FLOAT ? fmt("math.truncate(%s)", bare) : whole && t->k == T_INT ? x : whole && t->k == T_CHAR ? fmt("%s.code()", minus ? fmt("(%s)", x) : x) : letter && t->k == T_INT ? fmt("char.from_code(%s)", bare) : letter && t->k == T_CHAR ? x : real_ && (t->k == T_INT || t->k == T_FLOAT) ? fmt("(1.0*%s)", x) : 0;
   const char *mask = 0, *small_ = small_word(&w, i + 1);
   if (small_ && *small_ == 'u') mask = eq((char *)small_, "u8") ? "0xff" : eq((char *)small_, "u16") ? "0xffff" : eq((char *)small_, "u32") ? "0xffffffff" : 0;
   if (mask) new_ = t->k == T_INT ? fmt("bits.and(%s,%s)", bare, mask) : t->k == T_FLOAT ? fmt("bits.and(math.truncate(%s),%s)", bare, mask) : t->k == T_CHAR ? eq((char *)small_, "u32") ? fmt("%s.code()", x) : fmt("bits.and(%s.code(),%s)", x, mask) : 0;

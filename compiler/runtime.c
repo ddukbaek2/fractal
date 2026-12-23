@@ -581,7 +581,7 @@ typedef struct {
   union { u32 next, loop; };
   u32 prev;
   union { u32 depth, birth; };
-  u32 cls : 8, kind : 3, type : 21;
+  u32 cls : 8, kind : 3, known : 1, type : 20;
 #if defined(ENDS) || defined(BORN)
   u32 gen, born;
 #endif
@@ -589,7 +589,7 @@ typedef struct {
 /* parent, child, next, prev: numbers of objects, in units of 8 bytes. 0: none
    prev of a block: the innermost block that holds the rounds of a loop. loop of such a block: how many loops had begun, else 0
    birth of a text, born of an object: how many loops had begun
-   type: which struct it is, where that can be one of several */
+   known: an object may refer to it that nobody asked, so it belongs to no other one. type: which struct it is, where that can be one of several */
 enum { LIST = 1, BLOCK = 2, ENDED = 3, TEXT = 4 }; /* kind */
 #ifndef CASES /* State.Idle of an enum with cases that hold values: the program has one of each. they stand before the first block, and belong to nobody */
 #define CASES 0
@@ -899,7 +899,7 @@ static inline ref rt_store(const void *h, void *v, rt_lifter *f) {
 
 /* ending */
 #ifdef TASKS
-#define HANDLE 0x1FFFFF /* the type of a Task and a Channel */
+#define HANDLE 0xFFFFF /* the type of a Task and a Channel */
 static void rt_handle_ends(rt_obj *o);
 #define HANDLE_ENDS(o) if (RARE(o->type == HANDLE)) rt_handle_ends(o);
 #else
@@ -1181,7 +1181,7 @@ __attribute__((noinline)) static void rt_lift(rt_obj *to, void *v, rt_lifter *f)
 static inline ref rt_take(void *h, void *v, rt_lifter *f) { /* nothing but h refers to v, and variables: it ends with h */
   rt_obj *o = v;
   ref r = rt_store(h, v, f);
-  if (o && AT(o->parent)->kind == BLOCK) rt_put(h, o);
+  if (o && AT(o->parent)->kind == BLOCK && !o->known) rt_put(h, o);
   return r;
 }
 static inline ref rt_take_near(void *h, void *v, rt_lifter *f) { /* the same for something that h could be in: then it stays where it is */
@@ -1533,6 +1533,14 @@ static i64 rt_round(double x) { /* halves go away from zero */
   if (a - (double)i >= 0.5) i++;
   return x < 0 ? -i : i;
 }
+static i64 rt_round_even(double x) { /* halves go to the even number */
+  double a = x < 0 ? -x : x;
+  if (!(a < 4503599627370496.0)) return rt_f2i(x);
+  i64 i = (i64)a;
+  double more = a - (double)i;
+  if (more > 0.5 || (more == 0.5 && (i & 1))) i++;
+  return x < 0 ? -i : i;
+}
 static double rt_scale(double x, i64 n) { /* x * 2^n */
   union { u64 u; double d; } k;
   for (; n > 1023; n -= 1023) { x *= 0x1p1023; if (x - x != 0) return x; }
@@ -1719,6 +1727,7 @@ static double rt_power(double x, double y) {
   return minus ? -r : r;
 }
 static i64 rt_shl(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a << n); }
+static i64 rt_sar(i64 a, i64 n) { return n < 0 ? 0 : a >> (n > 63 ? 63 : n); }
 static i64 rt_shr(i64 a, i64 n) { return n < 0 || n > 63 ? 0 : (i64)((u64)a >> n); }
 
 /* ---------- text ---------- */
@@ -1757,6 +1766,13 @@ static str rt_part(str s, i64 a, i64 b, const char *w) {
   if ((a < s.n && ((unsigned char)s.p[a] & 0xC0) == 0x80) || (b < s.n && ((unsigned char)s.p[b] & 0xC0) == 0x80)) rt_stop(w, "this part cuts a character in two");
   return (str){s.p + a, b - a};
 }
+
+static u32 rt_char_far(str s, i64 i, const char *w) {
+  if (i < 0 || i >= s.n) rt_stop(w, "this place is behind the end of the text");
+  if (((unsigned char)s.p[i] & 0xC0) == 0x80) rt_stop(w, "this place is inside of a character that has several bytes: for(c in s) goes from one to the next");
+  return rt_next(s, &i);
+}
+static inline u32 rt_char_at(str s, i64 i, const char *w) { return (u64)i < (u64)s.n && !(s.p[i] & 0x80) ? (u32)s.p[i] : rt_char_far(s, i, w); }
 
 static void sb_put(const char *p, i64 n) { rt_need(n); rt_copy(rt_top, p, n); rt_top += n; }
 static void sb_c(char c) { sb_put(&c, 1); }
@@ -2013,10 +2029,13 @@ static void sb_fixed(double x, i64 dec, int group) {
     big_shl(&half, -e - 1);
     big_add(&a, &half);
     int w = -e / 32, b = -e % 32;
+    int middle = w < a.n && !(a.w[w] & ((1u << b) - 1)); /* exactly between two: the even one, as in C#, C and Python */
+    for (int i = 0; i < w && middle; i++) middle = !a.w[i];
     if (w >= a.n) a.n = 0;
     else {
       for (int i = 0; i < a.n - w; i++) a.w[i] = b ? (u32)((a.w[i + w] >> b) | (i + w + 1 < a.n ? (u64)a.w[i + w + 1] << (32 - b) : 0)) : a.w[i + w];
       a.n -= w;
+      if (middle && (a.w[0] & 1)) a.w[0]--;
       while (a.n && !a.w[a.n - 1]) a.n--;
     }
   }
@@ -2027,7 +2046,7 @@ static void sb_fixed(double x, i64 dec, int group) {
   if (dec) { sb_c('.'); sb_put(d + 720 - dec, dec); }
 }
 
-/* d.ddd E+000, halves away from zero */
+/* d.ddd E+000, halves to the even one */
 static void sb_exponent(double x, i64 dec) {
   if (rt_special(x)) return;
   int e, point = 1;
@@ -2044,7 +2063,8 @@ static void sb_exponent(double x, i64 dec) {
     if (big_cmp(&r, &s) < 0) { big_mul(&r, 10); point--; } /* 9.99...: the shortest form had gone up */
     for (; n <= dec; n++) { int k = 0; while (big_cmp(&r, &s) >= 0) { big_sub(&r, &s); k++; } d[n] = (char)('0' + k); big_mul(&r, 10); }
     big_mul(&s, 5);
-    if (big_cmp(&r, &s) >= 0) {
+    int more = big_cmp(&r, &s);
+    if (more > 0 || (!more && (d[n - 1] & 1))) {
       i64 i = n - 1;
       for (; i >= 0 && d[i] == '9'; i--) d[i] = '0';
       if (i >= 0) d[i]++; else { d[0] = '1'; point++; }

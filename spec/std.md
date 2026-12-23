@@ -1,4 +1,4 @@
-# Fractal std 0.0.42
+# Fractal std 0.0.43
 
 Functions of a value are called on it: names.push("a"). All others with the heading they stand under, in small letters: Date now() under "date" is date.now(). There is no other form.
 T, K, V = any type. "or null" = gives null when there is none. A heading with a type lists what that type can do.
@@ -10,7 +10,7 @@ Comparison compare(Card other){return this.price.compare(other.price);}
 
 ## T[]
 int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
-bool contains(v)   int find(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)
+bool contains(v)   int find(v) find_last(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)   T[] distinct() (each value once)
 sort() (in place, stable)   sort_by(K[] keys): cards.sort_by([card.price for card in cards])     string[]: string join(between)
 char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
    string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
@@ -18,8 +18,8 @@ char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ 
    zip archives are a Map of path and content: u8[] files.zip()   Result<Map<string,u8[]>,string> from_zip()
 
 ## string
-int length() (bytes)   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
-trim() trim_start() trim_end()   upper()   lower()   replace(old,new)   int find(part) find(part,start) or null   bool contains(part) starts(part) ends(part)
+int length() (bytes)   char s[i] the one that begins at byte i   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
+trim() trim_start() trim_end()   upper()   lower()   replace(old,new)   int find(part) find(part,start) find_last(part) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
@@ -32,18 +32,18 @@ bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   
 
 ## Map<K,V>, Set<T>  (keep insertion order)
 Map: int length()   V get(k) or null   put(k,v)   V remove(k) or null   bool contains(k)   K[] keys()   V[] values()
-Set: int length()   add(v)   remove(v)   bool contains(v)
+Set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool contains(v)   a new one: a.union(b) a.intersection(b) a.difference(b)
 
 ## Task<R>, Channel<T>  (see K1-K3)
 Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
-absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) truncate(x)   bool is_nan(x) is_finite(x)   PI E
+absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2, as Math.Round in C#) truncate(x)   bool is_nan(x) is_finite(x)   PI E
 minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
 ## bits  (int)
-and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right(a,n) (0 comes in from the left, also when a<0)
+and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (a>>n in C#: the sign stays) shift_right(a,n) (0 comes in from the left, also when a<0)
 
 ## io
 print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n)   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null

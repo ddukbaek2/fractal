@@ -545,6 +545,12 @@ static char *gen_inst(Node *n) {
     v[i] = as(!i && n->i && in->d->f->lib && !eq(in->d->name, "sort_by") ? readable(n->kids[i]) : n->kids[i], in->pt[i]);
     if (n->n > 1 && !simple(n->kids[i])) v[i] = temp(in->pt[i], v[i]);
   }
+  for (int i = 0; i < n->n; i++) if (n->kids[i]->lent) {
+    Node *k = without_some(n->kids[i]);
+    v[i] = temp(in->pt[i], v[i]);
+    line("if (%s) %s->h.known = !%s;", v[i], v[i], k->k == N_NAME ? left_of(k->slot) : k->left);
+    if (k->k == N_NAME) line("%s = 0;", left_of(k->slot));
+  }
   for (int i = 0; i < n->n; i++) held(v[i], in->pt[i], more[i]);
   put(&b, fmt("f%d_%s(", in->id, in->d->name));
   if (is_ref(in->rt)) put(&b, fmt("%s%s", made_in(n), n->n || told(in) ? ", " : ""));
@@ -828,7 +834,9 @@ static char *gen(Node *n) {
       return fmt("((%s *)CASE(C%d))", struct_name(d), i);
     }
     return temp(n->t, load_in(place(n), n->t));
-  case N_INDEX: return temp(n->t, load_in(place(n), n->t));
+  case N_INDEX:
+    if (core(n->a->t)->k == T_TEXT) { char *s = temp(core(n->a->t), gen(n->a)); return temp(n->t, fmt("rt_char_at(%s, %s, %s)", s, gen(n->b), where(n))); }
+    return temp(n->t, load_in(place(n), n->t));
   case N_SLICE: {
     Type *t = real(n->t);
     char *a = temp(&t_int, gen(n->b)), *b = n->c ? temp(&t_int, gen(n->c)) : 0;
@@ -968,7 +976,7 @@ static bool moves(Node *n, Node *body, const char *name) { /* name, or name plus
 }
 static void find_indexes(Node *n, Node *loop, Node ***out, int *count) {
   if (!n) return;
-  if (n->k == N_INDEX && n->a->k == N_NAME && !n->a->value && !sets(loop->b, n->a->s) && !eq(n->a->s, loop->s) && moves(n->b, loop->b, loop->s)) ADD(*out, *count, n);
+  if (n->k == N_INDEX && n->a->k == N_NAME && core(n->a->t)->k != T_TEXT && !n->a->value && !sets(loop->b, n->a->s) && !eq(n->a->s, loop->s) && moves(n->b, loop->b, loop->s)) ADD(*out, *count, n);
   for (int i = 0; i < n->n; i++) find_indexes(n->kids[i], loop, out, count);
   find_indexes(n->a, loop, out, count);
   find_indexes(n->b, loop, out, count);

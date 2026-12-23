@@ -62,7 +62,7 @@ int main(){ return f(Shape(name:"x")); }
 struct Shape{ string name; int area(); }
 --- f.fractal
 int f(Shape shape){ return shape.area(); }
-=== a field has no value here: give it when the object is made: Enemy(hp:value)
+=== Enemy.fractal: a field has no value in its struct, so every Enemy(...) gives it now: Enemy(hp:5)
 int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp=5; }
@@ -104,8 +104,6 @@ int main(){ return down(1); }
 int down(int x){ return down(x+1)+1; }
 === i is already a variable here: give this one another name
 int main(){ i=5; for(i in 0..3){ io.print($"{i}"); } return i; }
-=== x is already a variable here: give this one another name
-int main(){ x=5; xs=[x*2 for x in [1,2]]; return xs[0]+x; }
 === used an object that has ended
 int main(){ a=Enemy(hp:1); b=a; destroy(a); return b.hp; }
 --- Enemy.fractal
@@ -226,11 +224,6 @@ struct Point{int x;int y;}
 int main(){ p=shop.Point(5,6); return 0; }
 --- shop/Point.fractal
 struct Point{int x;int y;}
-=== a variable is written without a type: twice=...;
-int main(){
-m=Map(); m.put("a","x");
-int twice(int n){return n*2;}
-return 0; }
 === write if(...){...}
 int main(){
 m=Map(); m.put("a","x");
@@ -542,11 +535,6 @@ x=1;
 }
 return x;
 }
-=== slice is not a function here: write xs[1..3] or xs[1..]
-int main(){
-io.print("abc".slice(0,1));
-return 0;
-}
 === an int goes where a float is needed
 int main(){
 return 3.to_float();
@@ -717,7 +705,9 @@ int x(){ return 1; }
 --- main.fractal
 int main(){ return pattern.x(); }
 === pattern is a variable here: with another name for it, pattern.parse(...) is the function of the library
-int main(){ pattern="a"; x=pattern.parse(pattern); return 0; }
+int main(){ return f("a"); }
+--- f.fractal
+int f(string pattern){ x=pattern.parse(pattern); return 0; }
 === write Pattern(text:"[0-9]+")
 int main(){ r=Regex("a+"); return 0; }
 === write Pattern(text:"[0-9]+").find_all(s)

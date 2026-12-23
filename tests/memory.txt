@@ -210,3 +210,59 @@ struct Item{int key;string name;}
 int main(){xs=[Item(key:i,name:$"n{i}") for i in 0..8];sum=0;
 for(i in 0..500000){for(a in 0..7){if(xs[a].key<xs[a+1].key){t=xs[a];xs[a]=xs[a+1];xs[a+1]=t;}}xs[i%8]=Item(key:(i*7919)%1000,name:$"m{i}");t=xs[1];xs[1]=xs[xs.length()-1];xs[xs.length()-1]=t;sum=(sum+xs[0].key+xs[7].name.length())%1000003;}
 io.print($"{sum} {xs[3].key}");return 0;}
+=== list in a list
+string[] make(int i){return [$"{i} some text that is not tiny, about 80 bytes, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","b"];}
+int main(){l=[];for(i in 0..500000){x=make(i);l.push(x);l.pop();}io.print("done");return 0;}
+=== out of a queue, into a function that may keep it
+void keep(string[] a,string[][] saved,bool store){if(store){saved.push(a);return;}}
+int main(){saved=[];queue=[];for(i in 0..500000){queue.push(["PING","some text that is not tiny, about 80 bytes, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]);a=queue.remove(0);keep(a,saved,false);}io.print("done");return 0;}
+=== put into a map and returned
+struct Item{int id;string text;}
+Item make(Map<string,Item> m,int i){e=Item(id:i,text:"abc");m.put("k",e);return e;}
+int main(){m=Map();for(i in 0..500000){make(m,i);m.remove("k");}io.print("done");return 0;}
+=== found or made, returned
+struct Item{int id;string text;}
+Item entry(Map<string,Item> m,string k){e=m.get(k);if(e==null){e=Item(id:1,text:k);m.put(k,e);}return e;}
+int main(){m=Map();n=0;for(i in 0..500000){e=entry(m,$"k{i}");n=n+e.id;m.remove($"k{i}");}io.print($"{n}");return 0;}
+=== the same in a struct
+struct Item{int id;string text;}
+struct Store{Map<string,Item> items;Item entry(string k){e=this.items.get(k);if(e==null){e=Item(id:1,text:k);this.items.put(k,e);}return e;}}
+int main(){s=Store(items:Map());n=0;for(i in 0..500000){e=s.entry($"k{i}");n=n+e.id;s.items.remove($"k{i}");}io.print($"{n}");return 0;}
+=== added and returned
+struct Node{int id;string text;}
+struct Tree{Node[] nodes;Node add(int i){n=Node(id:i,text:$"node {i}");this.nodes.push(n);return n;}}
+int main(){t=Tree(nodes:[]);n=0;for(i in 0..500000){a=t.add(i);n=n+a.id;t.nodes.remove(0);}io.print($"{n}");return 0;}
+=== added by a function, removed by a function
+struct Node{int id;string text;}
+struct Tree{Node[] nodes;void add(int i){n=Node(id:i,text:$"node {i}");this.nodes.push(n);}Node take(){return this.nodes.remove(0);}}
+int main(){t=Tree(nodes:[]);n=0;for(i in 0..500000){t.add(i);a=t.take();n=n+a.id;}io.print($"{n}");return 0;}
+=== out of one list into a function that puts it into another
+struct Job{int id;string text;}
+void finish(Job j,Job[] done){j.id=j.id+1;done.push(j);}
+int main(){todo=[];done=[];n=0;for(i in 0..500000){todo.push(Job(id:i,text:$"job {i}"));j=todo.remove(0);finish(j,done);last=done.pop();n=n+last.id;}io.print($"{n}");return 0;}
+=== bytes in pieces through a function
+void feed(u8[][] pieces,u8[] piece){pieces.push(piece);}
+int main(){pieces=[];n=0;for(i in 0..500000){feed(pieces,"some bytes that are not tiny, really".bytes());all=pieces[0];n=n+all.length();pieces.remove(0);}io.print($"{n}");return 0;}
+=== pieces that a struct collects and clears
+struct Reader{u8[][] pieces;int size;void feed(u8[] piece){this.pieces.push(piece);this.size=this.size+piece.length();}void clear(){this.pieces=[];this.size=0;}}
+int main(){r=Reader(pieces:[],size:0);n=0;for(i in 0..500000){r.feed("some bytes that are not tiny, really".bytes());n=n+r.size;r.clear();}io.print($"{n}");return 0;}
+=== a Channel gives lists, a function may keep them
+void send_all(Channel<string[]> c){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);}c.close();}
+void keep(string[] a,string[][] saved){if(a.length()>5){saved.push(a);}}
+int main(){c=Channel();spawn send_all(c);saved=[];n=0;for(a in c){keep(a,saved);n=n+a.length();}io.print($"{n}");return 0;}
+=== a Channel gives lists that a map keeps for a while
+void send_all(Channel<string[]> c){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);}c.close();}
+int main(){c=Channel();spawn send_all(c);m=Map();n=0;for(a in c){m.put("k",a);n=n+m.get("k").length();}io.print($"{n}");return 0;}
+=== an entry that is replaced, made in a function that gives it
+struct Entry{string key;string value;int at;}
+struct Store{Map<string,Entry> all;Entry set(string k,string v){e=Entry(key:k,value:v,at:1);this.all.put(k,e);return e;}}
+int main(){s=Store(all:Map());n=0;for(i in 0..500000){s.set("a",$"value {i} that is long enough to be seen").at=i;n=n+s.all.length();}io.print($"{n}");return 0;}
+=== found, changed, moved to another place
+struct Task{int id;string text;}
+struct Board{Task[] open;Task[] closed;Task find(int id){for(t in this.open){if(t.id==id){return t;}}return null;}void close(int id){for(i in 0..this.open.length()){if(this.open[i].id==id){this.closed.push(this.open.remove(i));return;}}}}
+int main(){b=Board(open:[],closed:[]);n=0;for(i in 0..500000){b.open.push(Task(id:i,text:$"task {i}"));t=b.find(i);n=n+t.id;b.close(i);b.closed.remove(0);}io.print($"{n}");return 0;}
+=== made in a function, kept by the caller, returned as well
+struct Item{int id;string text;}
+Item make(int i){return Item(id:i,text:$"item {i}");}
+Item keep(Item[] all,Item x){all.push(x);return x;}
+int main(){all=[];n=0;for(i in 0..500000){x=keep(all,make(i));n=n+x.id;all.remove(0);}io.print($"{n}");return 0;}

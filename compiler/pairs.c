@@ -1,0 +1,285 @@
+/* what other languages do with the pairs of a map: counts.OrderByDescending(kv=>kv.Value).Take(3), sorted(m.items(),key=lambda kv:kv[1]), xs.GroupBy(x=>x.kind).
+   A Map gives its keys here, so kv.Key is the key itself and kv.Value is m.get(key). Whatever is not completely clear stays as it is, and the check says what to write */
+static const char *const chain_[] = {"Where", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Take", "Skip", "ToList", "ToArray", "Reverse", "filter", "toSorted", "sort", 0}; /* these give pairs again */
+static const char *const one_of_[] = {"First", "FirstOrDefault", "Last", "MaxBy", "MinBy", "Single", 0}; /* these give one pair */
+static const char *const ends_chain_[] = {"Select", "Sum", "Count", "Any", "All", "Max", "Min", "Average", "map", "some", "every", "SelectMany", "forEach", "ForEach", 0};
+static const char *const changes_map_[] = {"Add", "Remove", "Clear", "TryAdd", "put", "remove", "delete", "clear", "set", "pop", 0};
+static char *as_key(const char *code, const char *x, const char *of) { /* kv.Key: kv. kv.Value: of.get(kv). 0: kv is used for something else too */
+  char *new_ = named_anew(named_anew(code, fmt("%s.Key", x), "\1"), fmt("%s.Value", x), "\2");
+  if (strcmp(named_anew(new_, x, "\3"), new_)) return 0;
+  Buf b = {0};
+  put(&b, "");
+  for (char *p = new_; *p; p++) { if (*p == 1) put(&b, x); else if (*p == 2) put(&b, fmt("%s.get(%s)", of, x)); else put_n(&b, p, 1); }
+  return b.p;
+}
+static char *as_group(const char *code, const char *x) { /* g.Count(): g.Value.Count(). g.Key stays */
+  char *new_ = named_anew(named_anew(code, fmt("%s.Key", x), "\1"), x, fmt("%s.Value", x));
+  Buf b = {0};
+  put(&b, "");
+  for (char *p = new_; *p; p++) if (*p == 1) put(&b, fmt("%s.Key", x)); else put_n(&b, p, 1);
+  return b.p;
+}
+static char *with_places(const char *code, const char *x) { return named_anew(named_anew(code, fmt("%s[0]", x), fmt("%s.Key", x)), fmt("%s[1]", x), fmt("%s.Value", x)); } /* kv[1] */
+static bool map_changes(const char *code, const char *of) { /* is something put into the map or taken out of it? */
+  Words w = words_of(fmt("%s", code));
+  Words o = words_of(fmt("%s", of));
+  for (int i = 0; i + o.n < w.n; i++) {
+    bool here = !sign(&w, i - 1, '.');
+    for (int k = 0; k < o.n && here; k++) here = same_word(&w, i + k, word_at(&o, k));
+    if (!here) continue;
+    int e = i + o.n;
+    if (sign(&w, e, '=') && !pair(&w, e, "==")) return true;
+    if (sign(&w, e, '.') && in_words(&w, e + 1, changes_map_)) return true;
+    if (sign(&w, e, '[')) { int c = closing(&w, e, w.n) + 1; if (c < w.n && ((sign(&w, c, '=') && !pair(&w, c, "==")) || pair(&w, c, "++") || pair(&w, c, "--") || (strchr("+-*/", w.w[c].k) && sign(&w, c + 1, '=')))) return true; }
+  }
+  return false;
+}
+/* the rest of the function, where name holds pairs of the map now. group: as_group. 0: it does something else with them */
+static char *uses_of_pairs(const char *code, const char *name, const char *of, bool one, bool group) {
+  if (one) return group ? as_group(code, name) : map_changes(code, of) ? 0 : as_key(code, name, of);
+  Words w = words_of(fmt("%s", code));
+  Buf b = {0};
+  put(&b, "");
+  int done = 0;
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && w.s[w.w[i].from] == '$' && word_in(&w, i, i + 1, name)) { if (strstr(word_at(&w, i), "Key") || strstr(word_at(&w, i), "Value")) return 0; continue; }
+    if (!same_word(&w, i, name) || sign(&w, i - 1, '.')) continue;
+    int o = i, v, c, stop;
+    while (o > 0 && !sign(&w, o, '(')) o--;
+    if (same_word(&w, i - 1, "in") && sign(&w, i - 2, 'a') && sign(&w, i + 1, ')') && (same_word(&w, o - 1, "for") || same_word(&w, o - 1, "foreach"))) { /* for(kv in name){...} */
+      v = i - 2, c = i + 2;
+      stop = sign(&w, c, '{') ? closing(&w, c, w.n) + 1 : find_sign(&w, c, w.n, ';') + 1;
+      if (stop > w.n) return 0;
+      char *body = part(&w, c, stop), *x = word_at(&w, v), *new_ = group ? as_group(body, x) : map_changes(body, of) ? 0 : as_key(body, x, of);
+      if (!new_) return 0;
+      put(&b, slice(w.s, done, w.w[c].from));
+      put(&b, new_);
+      done = w.w[stop - 1].to;
+      i = stop - 1;
+      continue;
+    }
+    if (sign(&w, i + 1, '.') && in_words(&w, i + 2, (const char *const[]){"Count", "Length", "length", "Any", 0})) continue;
+    if (sign(&w, i + 1, '.') && in_words(&w, i + 2, one_of_) && sign(&w, i + 3, '(') && sign(&w, i + 4, ')') && sign(&w, i + 5, '.') && (same_word(&w, i + 6, "Key") || same_word(&w, i + 6, "Value"))) { /* name.First().Key */
+      if (group) { if (same_word(&w, i + 6, "Key")) { i += 6; continue; } return 0; }
+      put(&b, slice(w.s, done, w.w[i].from));
+      put(&b, same_word(&w, i + 6, "Key") ? part(&w, i, i + 5) : fmt("%s.get(%s)", of, part(&w, i, i + 5)));
+      done = w.w[i + 6].to;
+      i += 6;
+      continue;
+    }
+    if (sign(&w, i + 1, '[')) { /* name[0].Key */
+      int e = closing(&w, i + 1, w.n);
+      if (e + 2 >= w.n || !sign(&w, e + 1, '.')) return 0;
+      if (group) { if (same_word(&w, e + 2, "Key")) continue; put(&b, slice(w.s, done, w.w[e].to)); put(&b, ".Value"); done = w.w[e].to; continue; }
+      if (!same_word(&w, e + 2, "Key") && !same_word(&w, e + 2, "Value")) return 0;
+      put(&b, slice(w.s, done, w.w[i].from));
+      put(&b, same_word(&w, e + 2, "Key") ? part(&w, i, e + 1) : fmt("%s.get(%s)", of, part(&w, i, e + 1)));
+      done = w.w[e + 2].to;
+      i = e + 2;
+      continue;
+    }
+    return 0;
+  }
+  put(&b, w.s + done);
+  return b.p;
+}
+static bool map_pairs(Words *w, int from, int end) {
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, map_pairs)) return true;
+    int a, dot, seen = 0;
+    char *of = 0;
+    bool python = false, places = false, group = false;
+    if (same_word(w, i, "Object") && sign(w, i + 1, '.') && same_word(w, i + 2, "entries") && sign(w, i + 3, '(')) { int c = closing(w, i + 3, end); if (c >= end || !plain_path(w, i + 4, c)) continue; a = i; dot = c + 1; of = part(w, i + 4, c); places = true; }
+    else if (sign(w, i, '[') && sign(w, i + 1, '.') && pair(w, i + 2, "..") && closing(w, i, end) < end && sign(w, i + 4, 'a')) { int c = closing(w, i, end), e = path_end(w, i + 4); if (same_word(w, e, "entries") && sign(w, e + 1, '(') && e + 3 == c) e -= 2; else if (e + 1 != c) continue; a = i; dot = c + 1; of = part(w, i + 4, e + 1); places = true; }
+    else if (same_word(w, i, "sorted") && sign(w, i + 1, '(') && !sign(w, i - 1, '.') && sign(w, i + 2, 'a') && same_word(w, path_end(w, i + 2), "items") && !own_file("sorted")) { int e = path_end(w, i + 2); if (!sign(w, e + 1, '(') || !sign(w, e + 2, ')')) continue; a = i; dot = e + 3; of = part(w, i + 2, e - 1); python = places = true; }
+    else if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && (in_words(w, i + 1, chain_) || in_words(w, i + 1, one_of_) || in_words(w, i + 1, ends_chain_)) && isupper((unsigned char)*word_at(w, i + 1)) && value_start(w, i) >= from) { a = value_start(w, i); dot = i; if (!plain_path(w, a, i)) continue; of = part(w, a, i); }
+    else continue;
+    if (!places && ((strstr(part(w, i, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, i, end), ".Key") && own_field(w, "Key")))) continue;
+    Buf b = {0};
+    put(&b, of);
+    int p = dot, kind = 0; /* 0: pairs. 1: one pair. 2: something else */
+    bool good = true;
+    if (python) {
+      int c = closing(w, i + 1, end), x, y, body, r;
+      if (c >= end) continue;
+      b.n = 0;
+      put(&b, fmt("sorted(%s", of));
+      if (sign(w, dot, ',')) {
+        r = find_sign(w, dot + 1, c, ',');
+        if (same_word(w, dot + 1, "key") && one_value(w, dot, r, &x, &y, &body) && !y) {
+          char *v = word_at(w, x), *new_ = as_key(with_places(part(w, body, r), v), v, of);
+          if (!new_) continue;
+          if (sign(w, body, '(') || strchr(part(w, body, r), ',')) continue;
+          put(&b, fmt(",key=lambda %s:%s", v, new_));
+          put(&b, part(w, r, c));
+        } else if (same_word(w, dot + 1, "reverse")) put(&b, part(w, dot, c));
+        else continue;
+      } else if (dot != c) continue;
+      put(&b, ")");
+      p = c + 1;
+      seen = 1;
+    } else while (good && !kind && sign(w, p, '.') && sign(w, p + 1, 'a') && sign(w, p + 2, '(')) {
+      int o = p + 2, c = closing(w, o, end), x, y, body;
+      bool more = in_words(w, p + 1, chain_), one = in_words(w, p + 1, one_of_), last = in_words(w, p + 1, ends_chain_);
+      if (c >= end || !(more || one || last)) { good = !seen; break; }
+      if (c > o + 1 && one_value(w, o, c, &x, &y, &body)) {
+        char *v = word_at(w, x), *code = places ? with_places(part(w, body, c), v) : part(w, body, c), *new_;
+        if (y) { /* (a,b)=>b[1]-a[1] */
+          char *z = word_at(w, y);
+          if (places) code = with_places(code, z);
+          new_ = as_key(code, v, of);
+          new_ = new_ ? as_key(new_, z, of) : 0;
+          if (new_ && strcmp(new_, code)) seen++;
+          if (!new_) { good = false; break; }
+          put(&b, fmt(".%s((%s,%s)=>%s)", places && same_word(w, p + 1, "sort") ? "toSorted" : word_at(w, p + 1), v, z, new_));
+        } else {
+          new_ = as_key(code, v, of);
+          if (!new_) { good = false; break; }
+          if (strcmp(new_, code)) seen++;
+          put(&b, fmt(".%s(%s=>%s)", word_at(w, p + 1), v, new_));
+        }
+      } else if (c > o + 1 && find_sign(w, o, c, '>') < c) { good = false; break; }
+      else put(&b, part(w, p, c + 1));
+      kind = one ? 1 : last ? 2 : 0;
+      p = c + 1;
+    }
+    if (!good || (!seen && !places)) continue;
+    char *chain = b.p;
+    (void)group;
+    if (kind == 2) { cut_words(w, a, p, chain); return true; }
+    if (sign(w, p, '.') && (same_word(w, p + 1, "Key") || same_word(w, p + 1, "Value")) && kind == 1) { cut_words(w, a, p + 2, same_word(w, p + 1, "Key") ? chain : fmt("%s.get(%s)", of, chain)); return true; }
+    if (!kind && sign(w, p, ')') && (same_word(w, a - 1, "in") || same_word(w, a - 1, "of"))) { /* for(kv in counts.OrderBy(...)){...}  for(k,v in sorted(m.items())){...} */
+      int o = a;
+      while (o > from && !(sign(w, o, '(') && closing(w, o, end) == p)) o--;
+      if (!(same_word(w, o - 1, "for") || same_word(w, o - 1, "foreach"))) continue;
+      int stop = sign(w, p + 1, '{') ? closing(w, p + 1, end) + 1 : find_sign(w, p + 1, end, ';') + 1, v = a - 2;
+      if (stop > end) continue;
+      char *body = part(w, p + 1, stop);
+      if (map_changes(body, of)) continue;
+      int first = o + 1 + in_words(w, o + 1, (const char *const[]){"var", "let", "const", 0});
+      if (sign(w, first, '(') || sign(w, first, '[')) first++;
+      if (sign(w, first, 'a') && sign(w, first + 1, ',') && sign(w, first + 2, 'a') && a - 1 <= first + 4) { /* k,v */
+        if (!sign(w, p + 1, '{')) continue;
+        cut_words(w, o, p + 2, fmt("(%s in %s){%s=%s.get(%s);", word_at(w, first), chain, word_at(w, first + 2), of, word_at(w, first)));
+        return true;
+      }
+      if (!sign(w, v, 'a')) continue;
+      char *x = word_at(w, v);
+      if (places) body = with_places(body, x);
+      char *new_ = as_key(body, x, of);
+      if (!new_) continue;
+      cut_words(w, o, stop, fmt("(%s in %s)%s", x, chain, new_));
+      return true;
+    }
+    int start = a, n;
+    while (start > from && !strchr(";{}", w->w[start - 1].k)) start--;
+    n = its_name(w, start);
+    if (sign(w, n, 'a') && sign(w, n + 1, '=') && a == n + 2 && sign(w, p, ';')) { /* var top=counts.OrderBy(...).ToList(); */
+      char *rest = part(w, p + 1, end), *new_ = p + 1 < end ? uses_of_pairs(rest, word_at(w, n), of, kind == 1, false) : 0;
+      if (!new_ || map_changes(rest, of)) continue;
+      cut_words(w, a, p, chain);
+      cut_words(w, p + 1, end, new_);
+      return true;
+    }
+  }
+  return false;
+}
+static bool groups(Words *w, int from, int end) { /* words.GroupBy(x=>x.Length)...: a Map with a list for each key */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, groups)) return true;
+    bool map = same_word(w, i + 1, "ToDictionary");
+    if (!sign(w, i, '.') || !(map || same_word(w, i + 1, "GroupBy") || same_word(w, i + 1, "group_by")) || !sign(w, i + 2, '(')) continue;
+    int c = closing(w, i + 2, end), a = value_start(w, i), x, y, body, z = c < end ? find_sign(w, i + 3, c, ',') : end;
+    if (c >= end || a < from || !one_value(w, i + 2, z, &x, &y, &body) || y || sign(w, body, '{')) continue;
+    char *v = word_at(w, x), *key = part(w, body, z), *value = v, *of = part(w, a, i);
+    if (z < c) { if (!map || !one_value(w, z, c, &x, &y, &body) || y || sign(w, body, '{')) continue; value = named_anew(part(w, body, c), word_at(w, x), v); }
+    int start = statement_before(w, from, a);
+    if (start < 0) continue;
+    int n = its_name(w, start);
+    bool own = map && sign(w, n, 'a') && sign(w, n + 1, '=') && a == n + 2 && sign(w, c + 1, ';');
+    char *name = own ? word_at(w, n) : free_name(w, map ? "map" : "groups");
+    if (map) {
+      char *made = fmt("%s=Map();for(%s in %s){%s.put(%s,%s);}", name, v, of, name, key, value);
+      if (own) { cut_words(w, start, c + 2, made); return true; }
+      Habit before = {before_at, before_at, made};
+      ADD(habits_, nhabits, before);
+      cut_words(w, a, c + 1, name);
+      return true;
+    }
+    /* what is done with the groups: g.Key stays, any other g is g.Value */
+    Buf b = {0};
+    put(&b, name);
+    int p = c + 1, kind = 0;
+    bool good = true;
+    while (good && !kind && sign(w, p, '.') && sign(w, p + 1, 'a') && sign(w, p + 2, '(')) {
+      int o = p + 2, e = closing(w, o, end);
+      bool more = in_words(w, p + 1, chain_), one = in_words(w, p + 1, one_of_), last = in_words(w, p + 1, ends_chain_);
+      if (e >= end || !(more || one || last || same_word(w, p + 1, "ToDictionary"))) { good = false; break; }
+      put(&b, fmt(".%s(", word_at(w, p + 1)));
+      for (int k = o + 1; k < e;) {
+        int s = find_sign(w, k, e, ',');
+        if (one_value(w, k - 1, s, &x, &y, &body) && !y) put(&b, fmt("%s=>%s", word_at(w, x), as_group(part(w, body, s), word_at(w, x)))); else put(&b, part(w, k, s));
+        if (s < e) put(&b, ",");
+        k = s + 1;
+      }
+      put(&b, ")");
+      kind = one ? 1 : more ? 0 : 2;
+      p = e + 1;
+    }
+    if (!good) continue;
+    char *made = fmt("%s=Map();for(%s in %s){group=%s.get(%s);if(group==null){group=[];%s.put(%s,group);}group.push(%s);}", name, v, of, name, key, name, key, v);
+    made = named_anew(made, "group", free_name(w, "group"));
+    Habit before = {before_at, before_at, made};
+    if (!kind && sign(w, p, ')') && same_word(w, a - 1, "in")) { /* for(g in words.GroupBy(...)){...} */
+      int stop = sign(w, p + 1, '{') ? closing(w, p + 1, end) + 1 : find_sign(w, p + 1, end, ';') + 1;
+      if (stop > end || !sign(w, a - 2, 'a')) continue;
+      ADD(habits_, nhabits, before);
+      cut_words(w, a, p, b.p);
+      cut_words(w, p + 1, stop, as_group(part(w, p + 1, stop), word_at(w, a - 2)));
+      return true;
+    }
+    own = !kind && sign(w, n, 'a') && sign(w, n + 1, '=') && a == n + 2 && sign(w, p, ';');
+    if (own && p == c + 1) { /* var groups=words.GroupBy(...); */
+      char *mine = word_at(w, n), *new_ = p + 1 < end ? uses_of_pairs(part(w, p + 1, end), mine, mine, false, true) : 0;
+      if (!new_) continue;
+      cut_words(w, start, p + 1, named_anew(made, name, mine));
+      cut_words(w, p + 1, end, new_);
+      return true;
+    }
+    if (own || kind == 1) { /* var top=words.GroupBy(...).OrderBy(...).ToList(); */
+      if (sign(w, p, '.')) { if (kind != 1 || !same_word(w, p + 1, "Key")) continue; }
+      else {
+        char *new_ = sign(w, n, 'a') && sign(w, n + 1, '=') && a == n + 2 && sign(w, p, ';') && p + 1 < end ? uses_of_pairs(part(w, p + 1, end), word_at(w, n), name, kind == 1, true) : 0;
+        if (!new_) continue;
+        cut_words(w, p + 1, end, new_);
+      }
+    } else if (kind != 2) continue;
+    ADD(habits_, nhabits, before);
+    cut_words(w, a, p, b.p);
+    return true;
+  }
+  return false;
+}
+static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in xs]: a loop that pushes the one or the other */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, chosen_lists)) return true;
+    if (!sign(w, i, '[') || closing(w, i, end) >= end) continue;
+    int c = closing(w, i, end), f = i + 1, s = c;
+    for (; f < c && !same_word(w, f, "for"); f++) if (strchr("([{", w->w[f].k)) f = closing(w, f, c);
+    if (f >= c || find_question(w, i + 1, f) >= f || !sign(w, f + 1, 'a') || !same_word(w, f + 2, "in")) continue;
+    for (int k = f + 3; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } if (same_word(w, k, "if")) { s = k; break; } if (same_word(w, k, "for")) s = -1; }
+    if (s < 0) continue;
+    int start = statement_before(w, from, i);
+    if (start < 0) continue;
+    int n = its_name(w, start);
+    bool own = sign(w, n, 'a') && sign(w, n + 1, '=') && i == n + 2 && sign(w, c + 1, ';') && !word_in(w, i, c, word_at(w, n));
+    char *name = own ? word_at(w, n) : free_name(w, "list"), *item = free_name(w, "chosen");
+    char *made = fmt("%s=[];for(%s in %s){%s%s=%s;%s.push(%s);%s}", name, word_at(w, f + 1), part(w, f + 3, s), s < c ? fmt("if(%s){", bare_(w, s + 1, c)) : "", item, bare_(w, i + 1, f), name, item, s < c ? "}" : "");
+    if (own) { cut_words(w, start, c + 2, made); return true; }
+    Habit before = {before_at, before_at, made};
+    ADD(habits_, nhabits, before);
+    cut_words(w, i, c + 1, name);
+    return true;
+  }
+  return false;
+}

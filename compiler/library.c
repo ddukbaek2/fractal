@@ -59,6 +59,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"char.lower", B_SIGN, 1, "c:c", "uc_lower($1)"},
   {"char.code", B_SIGN, 1, "i:c", "(i64)$1"},
   {"char.from_code", B_SIGN, 1, "c:i", "rt_scalar($1, @)"},
+  {"enum.code", B_SIGN, 1, "i:e", "(i64)$1"}, /* e: an enum whose cases hold nothing */
   {"map.length", B_LENGTH, 1},
   {"map.get", B_GET, 2},
   {"map.put", B_PUT, 3, .changes = true},
@@ -83,6 +84,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"math.truncate", B_SIGN, 1, "i:f", "rt_f2i($1)"},
   {"math.ceiling", B_SIGN, 1, "i:f", "rt_ceiling($1)"},
   {"math.round", B_SIGN, 1, "i:f", "rt_round($1)"},
+  {"math.round_even", B_SIGN, 1, "i:f", "rt_round_even($1)"},
   {"math.is_nan", B_SIGN, 1, "b:f", "($1 != $1)"},
   {"math.is_finite", B_SIGN, 1, "b:f", "($1 - $1 == 0)"},
   {"math.sine", B_SIGN, 1, "f:f", "rt_sine($1)"},
@@ -96,7 +98,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"bits.or", B_BITS2, 2, "", "$1 | $2"},
   {"bits.xor", B_BITS2, 2, "", "$1 ^ $2"},
   {"bits.shift_left", B_BITS2, 2, "", "rt_shl($1, $2)"},
-  {"bits.shift_right", B_BITS2, 2, "", "rt_shr($1, $2)"},
+  {"bits.shift_right", B_BITS2, 2, "", "rt_shr($1, $2)"}, {"bits.shift_right_signed", B_BITS2, 2, "", "rt_sar($1, $2)"},
   {"bits.not", B_BITSNOT, 1, "", "~$1"},
   {"inner.bytes_to_int", B_SIGN, 4, "i:Biib", "rt_bytes_to_int($1, $2, $3, $4, @)"},
   {"inner.file_read", B_SIGN, 1, "B?:s", "rt_file_read($1)"},
@@ -250,6 +252,7 @@ static Type *check_built(Node *n, int at) {
       if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
       if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) mend_text(n), fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
       if (!i && eq(name, "list.join") && !same(n->kids[0]->t, w)) mend_join(n), fail(F, n->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
+      if (in[i] == 'e') continue;
       if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
     }
     return sign_type(*s, s[1] == '?');
@@ -317,7 +320,7 @@ static Type *check_built(Node *n, int at) {
     if (b == B_PUT) {
       keep_in(k2, t, "this Map");
     }
-    return b == B_HAS ? &t_bool : b == B_ADD || b == B_PUT || t->k == T_SET ? &t_none : maybe(wide(t->of));
+    return b == B_HAS || t->k == T_SET ? &t_bool : b == B_PUT ? &t_none : maybe(wide(t->of));
   }
   case B_JOIN:
     if (k1) number(k1);
@@ -363,7 +366,10 @@ static Type *check_built(Node *n, int at) {
     for (int i = 0; i < 3; i++) { number(n->kids[i]); real_ |= core(n->kids[i]->t)->k == T_FLOAT; }
     return real_ ? &t_float : t;
   }
-  default: for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int); return t;
+  default:
+    for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int);
+    if (eq(library[n->v - 1].name, "bits.shift_right_signed") && core(n->kids[0]->t)->w == -64) mend_call(n, false, "bits.shift_right(a,n)"), fail(F, n->at, "a u64 has no sign: bits.shift_right(a,n)");
+    return t;
   }
 }
 
@@ -1158,7 +1164,7 @@ static char *gen_built_(Node *n) {
     const char *in = b == B_SIGN ? strchr(library[n->v - 1].sign, ':') + 1 : 0;
     Type *w[MOST];
     for (int i = 0; i < n->n; i++) {
-      w[i] = in ? (is_ref(n->kids[i]->t) ? n->kids[i]->t : sign_type(in[i], false)) : i && b == B_POWER && core(n->kids[1]->t)->k != T_FLOAT ? &t_int : n->t;
+      w[i] = in ? (is_ref(n->kids[i]->t) || in[i] == 'e' ? n->kids[i]->t : sign_type(in[i], false)) : i && b == B_POWER && core(n->kids[1]->t)->k != T_FLOAT ? &t_int : n->t;
       v[i] = in && is_ref(w[i]) ? object(n->kids[i]) : temp(w[i], as(n->kids[i], w[i]));
     }
     for (int i = 0; i < n->n; i++) held(v[i], w[i], later[i]);
@@ -1329,14 +1335,15 @@ static char *gen_built_(Node *n) {
   held(k, key, later[1]);
   if (!l) l = object(n->kids[0]);
   if (adds) {
-    char *e = next_temp();
+    char *e = next_temp(), *had = b == B_ADD ? temp(&t_int, fmt("%s->live", l)) : 0;
     line("struct M%d *%s = %s(%s, %s, %s);", m, e, helper(H_PUT, t, 0), l, k, at);
     if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], alone(n->kids[0]) ? n->kids[0] : 0);
+    if (had) { line("(void)%s;", e); return temp(&t_bool, fmt("%s->live != %s", l, had)); } /* true: it was not there yet */
     return "";
   }
   char *j = temp(&t_int, fmt("%s->live ? %s(%s, %s, rt_short(%s), %s) : -1", l, helper(H_FIND, t, 0), l, k, hashed(key, k, at), at));
   if (b == B_HAS) return temp(&t_bool, fmt("%s >= 0", j));
-  char *e = fmt("((struct M%d *)%s->e->p)[%s]", m, l, j), *r = t->k == T_MAP ? temp(n->t, empty(n->t)) : "";
+  char *e = fmt("((struct M%d *)%s->e->p)[%s]", m, l, j), *r = t->k == T_MAP ? temp(n->t, empty(n->t)) : temp(&t_bool, fmt("%s >= 0", j));
   line("if (%s >= 0) {", j);
   if (b == B_GET) line("%s = %s;", r, convert(temp(wide(t->of), load_in(fmt("%s.v", e), t->of)), wide(t->of), n->t, n));
   else {

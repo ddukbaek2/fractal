@@ -1,0 +1,12 @@
+int find_last(string text,string part){
+last=null;
+at=text.find(part);
+while(at!=null){
+last=at;
+if(at>=text.length()){
+return last;
+}
+at=text.find(part,at+1);
+}
+return last;
+}

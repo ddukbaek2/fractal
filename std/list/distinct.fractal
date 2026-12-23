@@ -1,0 +1,11 @@
+T[] distinct(T[] list){
+seen=Set();
+made=[];
+for(x in list){
+if(!seen.contains(x)){
+seen.add(x);
+made.push(x);
+}
+}
+return made;
+}

@@ -76,11 +76,11 @@ static void find_names(Program *p) {
   }
   for (int i = 0; i < p->tests; i++) renamed(fmt("test%d", i), fmt("test_%s", stable(fmt("test %s", test_keys[i]))));
   for (int i = 0; i < p->ncases; i++) renamed(fmt("C%d", i), fmt("C_%s", stable(fmt("case %s %d", def_key(empty_of[i]), empty_tags[i]))));
-  bool *taken = need(1 << 21);
-  taken[0x1FFFFF] = true; /* HANDLE in the runtime */
+  bool *taken = need(1 << 20);
+  taken[0xFFFFF] = true; /* HANDLE in the runtime */
   for (int i = 0; i < nfamily; i++) {
-    unsigned n = (unsigned)hash_text(type_key(family[i])) & 0x1FFFFF;
-    while (n < 2 || taken[n]) n = (n + 1) & 0x1FFFFF;
+    unsigned n = (unsigned)hash_text(type_key(family[i])) & 0xFFFFF;
+    while (n < 2 || taken[n]) n = (n + 1) & 0xFFFFF;
     taken[n] = true;
     renamed(fmt("W%d", i + 1), fmt("%u", n));
   }

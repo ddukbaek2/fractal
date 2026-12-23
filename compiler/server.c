@@ -117,6 +117,7 @@ static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside o
     p.k = 'f';
     for (int depth = 0; e > a; e--) { if (strchr(")]", w->w[e].k)) depth++; if (strchr("([", w->w[e].k) && !--depth) break; }
     e--;
+    if (sign(w, e, '>')) { int k = e; while (k > a && !sign(w, k, '<')) k--; if (k > a && sign(w, k - 1, 'a')) e = k - 1; } /* T largest<T>(...) */
     while (i < end && !sign(w, i, '{') && !sign(w, i, ';')) i++;
     if (sign(w, i, '{')) { p.open = i; i = closing(w, i, end); }
   } else if (sign(w, i, '=')) { p.k = 'c'; i = find_sign(w, i, end, ';'); }
@@ -625,7 +626,7 @@ static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, 
     }
     if (i++ >= end) return a;
   }
-  while (sign(w, i, '[') && sign(w, i + 1, ']')) i += 2;
+  for (;;) { if (sign(w, i, '[') && sign(w, i + 1, ']')) i += 2; else if (sign(w, i, '[') && sign(w, i + 1, ',') && sign(w, i + 2, ']')) i += 3; else break; } /* int[,] too */
   return i;
 }
 static char *small_word(Words *w, int i) { /* 0: not one of the numbers that keep their type in a variable */
@@ -706,25 +707,31 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
     }
   }
 }
+static Piece *top_piece, *held_in;
 #include "habits.c"
+#include "pairs.c"
 static void tidy_inside(Words *w, int from, int end) {
   int was = nhabits;
   if (from >= end) return;
-  if (pairs_of(w, from, end) || filled_map(w, from, end) || gives_out(w, from, end)) return;
+  if (groups(w, from, end) || map_pairs(w, from, end) || pairs_of(w, from, end) || filled_map(w, from, end) || gives_out(w, from, end)) return;
   shape(w, from, end);
-  if (nhabits == was && (built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
+  if (nhabits == was && (counted(w, from, end) || orders(w, from, end) || searches(w, from, end) || built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
   if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
-  if (nhabits == was) choices(w, from, end);
+  if (nhabits == was && !chosen_lists(w, from, end)) choices(w, from, end);
 }
+static Piece *top_piece, *held_in; /* the outermost definition, and the struct around the function */
 static void tidy_piece(Words *w, Piece *p) {
   if (constructor(w, p)) return;
   tidy_head(w, p);
-  bool outer = in_interface;
+  bool outer = in_interface, held_ = in_holder;
   in_interface = is_holder(p) && (same_word(w, p->path - 1, "interface"));
-  if (is_holder(p)) for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false); tidy_piece(w, &in); i = in.b > i ? in.b : i + 1; }
-  else if (p->k == 'f' && p->open >= 0) tidy_inside(w, p->open + 1, p->b - 1);
+  in_holder = is_holder(p);
+  if (is_holder(p)) for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false), *was = held_in; held_in = p; tidy_piece(w, &in); held_in = was; i = in.b > i ? in.b : i + 1; }
+  else if (p->k == 'f' && p->open >= 0) { if (!inner_functions(w, p) && !own_fields(w, p)) tidy_inside(w, p->open + 1, p->b - 1); }
   else if (p->k == 't' && sign(w, p->a + 1, '{')) tidy_inside(w, p->a + 2, p->b - 1);
+  else if (p->k == 'c' && p->name >= 0 && sign(w, p->name + 1, '=')) tidy_value(w, p);
   in_interface = outer;
+  in_holder = held_;
 }
 static int by_place(const void *a, const void *b) { return ((const Habit *)a)->from - ((const Habit *)b)->from; }
 static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces a text is written as everywhere, "a". 0: there was nothing to do */
@@ -797,6 +804,15 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     for (int k = i + 1; k < c; k++) plain_ &= sign(&w, k, ';') || same_word(&w, k, "get") || same_word(&w, k, "set") || same_word(&w, k, "init") || same_word(&w, k, "private");
     if (plain_) { cut_words(&w, i, c + 1, sign(&w, c + 1, '=') ? "" : ";"); i = c; }
   }
+  for (int i = 1; i + 5 < w.n; i++) if (sign(&w, i, '{') && sign(&w, i - 1, 'a') && same_word(&w, i + 1, "get") && (sign(&w, i + 2, '{') || pair(&w, i + 2, "=>"))) { /* int Count{get{return this.items.length();}}: int Count=>this.items.length(); */
+    int c = closing(&w, i, w.n), a = sign(&w, i + 2, '{') ? i + 4 : i + 4, s = find_sign(&w, a, c, ';'), e = sign(&w, i + 2, '{') ? s + 2 : s + 1;
+    if (c >= w.n || s >= c || (sign(&w, i + 2, '{') && (!same_word(&w, i + 3, "return") || !sign(&w, s + 1, '}')))) continue;
+    if (same_word(&w, e, "private")) e++;
+    if (same_word(&w, e, "set") && sign(&w, e + 1, ';')) e += 2;
+    if (e != c) continue;
+    cut_words(&w, i, c + 1, fmt("=>%s;", part(&w, a, s)));
+    i = c;
+  }
   if (nhabits) return with_habits(text);
   for (int i = 0; i < w.n;) {
     int k = i;
@@ -806,6 +822,11 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
       if (sign(&w, k, ';')) { cut_words(&w, i, k + 1, ""); i = k + 1; continue; }
       if (sign(&w, k, '{') && closing(&w, k, w.n) < w.n) { int e = closing(&w, k, w.n); cut_words(&w, i, k + 1, ""); cut_words(&w, e, e + 1, ""); return with_habits(text); }
       k = i;
+    }
+    if (sign(&w, i, '[') && sign(&w, i + 1, 'a')) { /* [Flags]enum ... */
+      static const char *const plain[] = {"Flags", "Serializable", "Obsolete", "MethodImpl", "DebuggerDisplay", 0};
+      int c = closing(&w, i, w.n);
+      if (c + 1 < w.n && in_words(&w, i + 1, plain)) { cut_words(&w, i, c + 1, ""); i = c + 1; continue; }
     }
     while (in_words(&w, k, extra)) k++;
     if (same_word(&w, k, "class") && sign(&w, k + 1, 'a') && sign(&w, k + 2, '{') && n < 16) {
@@ -834,7 +855,7 @@ static char *tidy_once(char *text) {
   if ((quotes = joined_text(text)) || (quotes = other_escapes(text))) return quotes;
   Words w = words_of(fmt("%s", text));
   nhabits = 0;
-  for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
+  for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); top_piece = &p; tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
   return with_habits(text);
 }
 static bool same_file(const char *a, const char *b) { for (; *a && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {} return !*a && !*b; } /* for Windows and Mac */

@@ -705,6 +705,8 @@ static void only(Node *n, Type *t) {
   if (real(n->t)->k == T_INT && real(t)->k == T_INT) return;
   if (n->k == N_CHAR && real(t)->k == T_TEXT) mend_char(n->at);
   if (n->k == N_TEXT && real(t)->k == T_CHAR) mend_text_char(n->at);
+  if (n->k != N_CHAR && core(n->t)->k == T_CHAR && real(t)->k == T_TEXT) mend_letter(n);
+  if (n->k != N_CHAR && core(n->t)->k == T_CHAR && real(t)->k == T_INT) mend_letter_code(n);
   if (!same(n->t, t)) fail(F, n->at, real(n->t)->k == T_FLOAT && real(t)->k == T_INT ? "expected %s but this is %s: math.floor(x) or math.round(x)" : "expected %s but this is %s", tname(t), tname(n->t));
 }
 static bool fits_function(Node *n, Type *w);
@@ -718,6 +720,7 @@ static bool error_fits(Type *place, Type *t) { /* the error of a try goes on as 
 static void fits(Node *n, Type *want, const char *where) {
   Type *t = real(n->t), *w = real(want), *t0 = n->t;
   if (n->k == N_CHAR && core(w)->k == T_TEXT) mend_char(n->at);
+  else if (core(n->t)->k == T_CHAR && core(w)->k == T_TEXT) mend_letter(n);
   if (n->k == N_TEXT && core(w)->k == T_CHAR) mend_text_char(n->at);
   if (t->k == T_NONE) fail(F, n->at, "this gives no value");
   if (t->k == T_NULL && (is_ref(w) || w->k == T_PTR || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
@@ -971,11 +974,16 @@ static void give(Node *n, Field *all, int count, const char *what, Type *from) {
     if (listening && i < given) mention_field(F, first_at(n->kids[i], n->kids[i]->at), f, true);
     if (keep_field(n->kids[i], f)) dirty = true;
   }
+  Buf left = {0};
   for (int i = 0; i < count; i++) {
     bool there = !plain(all[i].t);
     for (int j = 0; j < n->n; j++) there |= eq(n->names[j], all[i].name);
+    bool named_ = false;
+    for (int j = 0; j < n->n; j++) named_ |= eq(n->names[j], all[i].name);
+    if (!named_ && all[i].preset) put(&left, fmt("%s%s:%s", left.n ? "," : "", all[i].name, all[i].preset));
     if (!there && !from_foreign(all[i].by, "CStruct")) { all[i].t = maybe(all[i].t); dirty = true; } /* in C: 0 */
   }
+  if (left.n) { mend_left_out(n->at, left.p); fail(F, n->at, "a field has no value in the struct: give it here, %s(%s)", what, left.p); }
 }
 static Type *check_foreign(Node *n, Def *d) { /* a call of a C function */
   if (!in_raw) fail(F, n->at, "%s.%s is a C function: call it in raw{...}", d->outer->name, d->name);
@@ -1139,6 +1147,9 @@ static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a 
 }
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
+  if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
+  if (space && eq(space, "string") && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
+  if (space && eq(space, "string") && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
   static const char *known_[][3] = {
     {"list", " append add push_back Add Push enqueue ", "xs.push(x)"},
     {"list", " size count len Count ", "xs.length()"},
@@ -1150,10 +1161,18 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " sorted toSorted ", "ys=xs.clone();ys.sort();"},
     {"list", " reversed toReversed ", "ys=xs.clone();ys.reverse();"},
     {"list", " index_of indexOf index position IndexOf ", "xs.find(x): its place, or null"},
+    {"list", " last_index_of LastIndexOf lastIndexOf rfind ", "xs.find_last(x): its place, or null"},
     {"list", " has includes include Contains ", "xs.contains(x)"},
     {"list", " extend add_all addAll AddRange extend_from_slice concat ", "zs=xs.concatenate(ys); or for(y in ys){xs.push(y);}"},
     {"list", " any some all every find_index findIndex ", "a loop: for(x in xs){if(...){...break;}}"},
-    {"list", " max min max_by min_by ", "xs.maximum() xs.minimum(): null when it is empty"},
+    {"list", " max Max ", "xs.maximum()"},
+    {"list", " min Min ", "xs.minimum()"},
+    {"list", " max_by min_by MaxBy MinBy ", "best=null;for(x in xs){if(best==null||x.price>best.price){best=x;}}"},
+    {"list", " average Average mean ", "1.0*xs.sum()/xs.length()"},
+    {"list", " skip Skip drop ", "xs[math.minimum(n,xs.length())..]"},
+    {"list", " take Take ", "xs[0..math.minimum(n,xs.length())]"},
+    {"list", " remove_all RemoveAll removeIf remove_if retain ", "xs=[x for x in xs if !(x.dead)];"},
+    {"list", " unique Distinct dedup uniq ", "xs.distinct()"},
     {"list", " shift pop_front dequeue popleft ", "xs.remove(0)"},
     {"list", " unshift push_front prepend ", "xs.insert(0,x)"},
     {"list", " delete remove_at RemoveAt erase splice ", "xs.remove(i)"},
@@ -1162,12 +1181,13 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " enumerate ", "for(i in 0..xs.length()){...}"},
     {"list", " copy to_list toList to_array toArray to_vec collect ", "xs.clone()"},
     {"list", " hexdigest digest ", "text.bytes().sha256().hex()"},
-    {"string", " remove_value Insert ", "$\"{s[0..i]}{s[i+1..]}\""},
+    {"string", " insert Insert ", "$\"{s[0..i]}{part}{s[i..]}\""},
     {"string", " to_char_array ToCharArray ", "s.chars()"},
     {"string", " repeat ", "[s for it in 0..n].join(\"\")"},
     {"string", " starts_with startsWith startswith StartsWith has_prefix HasPrefix ", "s.starts(part)"},
     {"string", " ends_with endsWith endswith EndsWith has_suffix HasSuffix ", "s.ends(part)"},
     {"string", " index_of indexOf index IndexOf position ", "s.find(part): its place, or null"},
+    {"string", " last_index_of LastIndexOf lastIndexOf rfind ", "s.find_last(part): its place, or null"},
     {"string", " includes include has Contains ", "s.contains(part)"},
     {"string", " strip trimmed Trim ", "s.trim()"},
     {"string", " lstrip trimStart TrimStart trimLeft ltrim ", "s.trim_start()"},
@@ -1177,7 +1197,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " to_int toInt parseInt to_integer ", "s.parse_int(): null when it is no number"},
     {"string", " to_float toFloat parseFloat to_double to_number ", "s.parse_float(): null when it is no number"},
     {"string", " isdigit is_digit is_numeric isnumeric is_number ", "s.parse_int()!=null. that is so for -5 too"},
-    {"string", " char_at charAt at charCodeAt nth ", "cs=s.chars(); and cs[i]. s[2..5] cuts by bytes"},
+    {"string", " char_at charAt at CharAt elementAt ElementAt ", "s[i]"}, {"string", " charCodeAt codePointAt char_code_at ", "s[i].code()"}, {"string", " nth ", "cs=s.chars(); and cs[i]. s[i] and s[2..5] count bytes"},
     {"string", " pad_left padStart PadLeft rjust pad_start zfill ", "$\"{s,10}\". a number with zeros: $\"{n:D5}\""},
     {"string", " pad_right padEnd PadRight ljust pad_end pad ", "$\"{s,-10}\""},
     {"string", " format Format ", "$\"{x} {y:F2}\""},
@@ -1202,6 +1222,9 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"map", " clear Clear ", "m=Map();"},
     {"set", " insert push append put Add ", "s.add(x)"},
     {"set", " has includes exists Contains ", "s.contains(x)"},
+    {"set", " union_with UnionWith ", "a.union(b)"},
+    {"set", " intersect intersect_with IntersectWith Intersect ", "a.intersection(b)"},
+    {"set", " except except_with ExceptWith Except minus subtract ", "a.difference(b)"},
     {"set", " delete discard erase pop Remove remove_value ", "s.remove(x)"},
     {"set", " size count len Count ", "s.length()"},
     {"set", " is_empty isEmpty empty ", "s.length()==0"},
@@ -1291,6 +1314,8 @@ static void other_name(Node *n, char *space) { /* functions that other languages
   if (eq(last, "process") && eq(n->s, "start")) fail(F, n->at, "write Command(program:\"git\",arguments:[\"log\"]).start()");
   if (eq(n->s, "delete") && eq(last, "http")) fail(F, n->at, "write Request(method:\"DELETE\",url:url).send()");
   if (eq(n->s, "parse") && space) {
+    if (eq(last, "double") || eq(last, "Double") || eq(last, "Single")) last = "float";
+    if (eq(last, "long") || eq(last, "Int32") || eq(last, "Int64")) last = "int";
     if (eq(last, "int") || eq(last, "float")) mend_call(n, false, fmt("text.parse_%s()", last)), fail(F, n->at, "write text.parse_%s()", last);
     if (!eq(last, "Date") && !eq(last, "date") && !eq(last, "datetime")) fail(F, n->at, "write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known");
   }
@@ -1361,6 +1386,24 @@ static Type *check_call(Node *n) {
       return check_build(n);
     }
   }
+  if (from && !n->i && !n->n && (eq(n->s, "values") || eq(n->s, "cases")) && isupper((unsigned char)last_part(from)[0])) { /* Level.values(): [Level.Low,Level.High] */
+    Def *d = find_def(F, n->at, from, D_ENUM, D_ENUM);
+    if (d && !member_of(d, n->s)) {
+      if (d->data) fail(F, n->at, "%s has cases that hold values, so there is no list of them all", d->name);
+      if (!eq(n->s, "values")) mend_name(n->at, n->s, "values");
+      Node *path = n->a;
+      n->k = N_LIST;
+      n->a = 0;
+      n->n = 0;
+      for (int i = 0; i < d->nfields; i++) {
+        Node *one = node(0, N_FIELD, n->at);
+        one->a = path;
+        one->s = d->fields[i].name;
+        ADD(n->kids, n->n, one);
+      }
+      return check(n);
+    }
+  }
   if (from && (eq(from, "base") || !strncmp(from, "base.", 5)) && !find_var("base")) {
     if (!n->i) {
       Node *me = node(0, N_NAME, n->at);
@@ -1396,6 +1439,7 @@ static Type *check_call(Node *n) {
       Field *f = t->k == T_STRUCT ? field_of(t->def, n->s) : 0;
       if (m && m->k == D_FUNCTION) return call_def(n, m);
       if (!f && built(F, n->s) >= 0) return check_built(n, built(F, n->s));
+      if (t->k == T_ENUM && !t->def->data && eq(n->s, "code") && n->n == 1) return check_built(n, built(F, "enum.code"));
       if (!f || core(f->t)->k != T_FN) {
         if (find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION)) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
         if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date") && (eq(n->s, "format") || eq(n->s, "ToString"))) fail(F, n->at, "write x.text(), or the parts: $\"{x.year}-{x.month:D2}-{x.day:D2}\"");
@@ -1426,7 +1470,7 @@ static Type *check_call(Node *n) {
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
       char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
-      if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
+      if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space) other_form(n, space);
       if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
@@ -1454,6 +1498,10 @@ static Type *check_call(Node *n) {
   if (!d) other_name(n, out);
   if (!d && !out && isupper((unsigned char)*n->s) && find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION)) mend_name(n->at, n->s, small_name(n->s));
   if (!d && !out && library_name(F, n->s) && !on_objects(library_name(F, n->s))) mend_name(n->at, n->s, library_name(F, n->s));
+  if (!d && strchr(name, '.') && isupper((unsigned char)*name) && written && written->k == D_STRUCT) { /* Cells.length() in a function of the struct that has cells */
+    char *first_ = slice(name, 0, (int)(strchr(name, '.') - name));
+    if (field_of(written, small_name(first_))) mend_name(n->at, first_, fmt("this.%s", small_name(first_)));
+  }
   if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
   if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);
@@ -1553,6 +1601,7 @@ static Type *check_(Node *n) {
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
+      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && p->a->k == N_NAME && !eq(p->a->s, "this")) mend_own_text(p->a);
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;
@@ -1620,6 +1669,7 @@ static Type *check_(Node *n) {
     Filled was = filled_now();
     nfilled = 0;
     n->slot = slot_for(n->s, element(n->b), n);
+    if (find_var(n->s)) mend_its_name(n);
     new_var(n->s, n->slot, n->at);
     if (n->c) { value(&n->c); only(n->c, &t_bool); known(n->c, true); }
     if (real(check(n->a))->k == T_NONE) fail(F, n->a->at, "this gives no value");
@@ -1637,14 +1687,14 @@ static Type *check_(Node *n) {
   case N_INDEX: case N_SLICE: {
     Type *t = real(value(&n->a));
     if (t->k == T_MAP) mend_key(n->at), fail(F, n->at, "write m.get(key), or m.put(key,value);");
-    if (n->k == N_INDEX && t->k == T_LIST && n->b->k == N_INT && n->b->v < 0) mend_last(n->b->at), fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld]", (long long)-n->b->v);
+    if (n->k == N_INDEX && (t->k == T_LIST || t->k == T_TEXT) && n->b->k == N_INT && n->b->v < 0) mend_last(n->b->at), fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld]", (long long)-n->b->v);
     value(&n->b);
     only(n->b, &t_int);
     if (n->c) { value(&n->c); only(n->c, &t_int); }
     if (n->k == N_INDEX && t->k == T_LIST) fill(n->a);
     if (n->k == N_SLICE) { if (t->k != T_LIST && t->k != T_TEXT) fail(F, n->at, "cannot take a part of %s", tname(t)); return t; }
 
-    if (t->k == T_TEXT) fail(F, n->at, "a string has no [i]: for(c in s){ or s.chars()[i]");
+    if (t->k == T_TEXT) return &t_char; /* the character that begins at byte i */
     if (t->k != T_LIST) fail(F, n->at, "cannot index %s", tname(t));
     return wide(t->of);
   }
@@ -1667,6 +1717,7 @@ static Type *check_(Node *n) {
     if (path && isupper((unsigned char)n->s[0])) return constant(n, path);
     if (path) { Type *t = function_value(n, path); if (t) return t; }
     Type *t = checked(&n->a);
+    if ((eq(n->s, "value") || eq(n->s, "Value")) && one_of(" string char math ", space_of(t) ? space_of(t) : "-")) mend_no_value(n->at, n->s); /* maybe.Value */
     char *space = (char *)space_of(t), *whole = space ? fmt("%s.%s", space, n->s) : 0;
     if (t->k != T_STRUCT && whole && !eq(space, "math") && (built(F, whole) >= 0 || find_def(&library_file, n->at, whole, D_FUNCTION, D_FUNCTION))) mend_field(n->at, n->s, fmt("%s()", n->s));
     if (one_of(" list string map set ", space ? space : "-") && one_of(" Length Count size Size len count ", n->s)) mend_field(n->at, n->s, "length()");
@@ -1823,6 +1874,7 @@ static void check_set(Node *n) {
   if (n->a->k == N_INDEX) {
     check(n->a);
     not_constant(n->a);
+    if (core(n->a->a->t)->k == T_TEXT) fail(F, n->a->at, "a string does not change: cs=s.chars();cs[i]=c;s=cs.text();");
     keep_in(n->b, n->a->a->t, "this list");
     n->a->t = wide(real(n->a->a->t)->of);
     return;

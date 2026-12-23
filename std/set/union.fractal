@@ -1,0 +1,7 @@
+Set<T> union(Set<T> set,Set<T> other){
+made=set.clone();
+for(x in other){
+made.add(x);
+}
+return made;
+}

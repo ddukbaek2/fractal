@@ -1,0 +1,9 @@
+Set<T> difference(Set<T> set,Set<T> other){
+made=Set();
+for(x in set){
+if(!other.contains(x)){
+made.add(x);
+}
+}
+return made;
+}

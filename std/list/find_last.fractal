@@ -1,0 +1,9 @@
+int find_last(T[] list,T value){
+for(i in 0..list.length()){
+at=list.length()-1-i;
+if(list[at]==value){
+return at;
+}
+}
+return null;
+}

@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.42
+# Fractal keyword table 0.0.43
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
@@ -51,6 +51,7 @@ D4 struct Boss from Enemy{...}    a copy: fields, functions, inner types, everyt
    [boss,slime] is a list of what both are copies of: Enemy[]. a function takes a Boss[] as Enemy[], a field does not: give it [x for x in bosses]
 D5 R name(T p);                   without a body in a struct: every copy has to write it. the struct itself cannot be built then
 D6 enum Name{Idle,Run=2,Circle(float radius)}   with functions: enum Name{Idle,Run;string label(){...}}
+   Name.values()   all its cases in order, where none holds a value.  x.code()   the number of a case: 2
    enum Name from A{New,-Old}   enum Name:u32{...}  fixed number type, for foreign code
 D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMIT
 D8 T NAME=value;                  constant, a list too: string[] DAYS=["mon","tue"];  it never changes: x=DAYS; is one of your own. fields have no value here
@@ -115,7 +116,7 @@ V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) Io
    Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
-V3 xs[i], xs[a..b], xs[a..]  element, slice
+V3 xs[i], xs[a..b], xs[a..]  element, slice. s[i] of a string: the char that begins at byte i
 V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
 V5 == !=  compare contents, for every type, circles too. every type can be a Map key, null cannot. floats: IEEE
 

@@ -1,4 +1,4 @@
-# Fractal 0.0.42
+# Fractal 0.0.43
 
 Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
 
@@ -123,7 +123,7 @@ string      int length()  (bytes)  string[] split(between)  string[] lines()  ch
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)
 Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in
-Set<T>      int length()  add(v)  remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
+Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
 io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
 file        Result<string,IoError> read(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)  Result<string[],IoError> list(folder)  bool exists(path)
             enum IoError{NotFound,Denied,End,Other(string message)}

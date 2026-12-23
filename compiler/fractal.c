@@ -196,7 +196,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
         while (i < b && n < 78 && isdigit((unsigned char)s[i])) d[n++] = s[i++];
       }
       d[n] = 0;
-      if (!n || isalpha((unsigned char)s[i])) fail(f, at, "not a number: they are written without letters behind them, 5 or 2.5");
+      if (!n || isalpha((unsigned char)s[i])) fail(f, at, s[i] == 'm' || s[i] == 'M' ? "there is no decimal: count money in cents with int, or use a float, 2.5" : "not a number: they are written without letters behind them, 5 or 2.5");
       errno = 0;
       if (!real && (strtoull(d, 0, base) > (base == 10 ? 1ull << 63 : ~0ull) || errno)) fail(f, at, "this number does not fit in 64 bits");
       PUSH(real ? K_FLOAT : K_INT, at, i);
@@ -405,6 +405,7 @@ struct Node {
   Node *block;  /* a statement: the block it stands in */
   Node *goes;   /* it is put into this at once, and made where that lives */
   bool sole;    /* nothing else will refer to it: it ends with that */
+  bool lent;    /* job of finish(job,done): when nothing but variables refers to it, done can have it */
   bool take;    /* what is put into an object here belongs to it from now on */
   Node *copy;   /* best=v; in a loop: stands for the value of an enum that the variable gets for itself */
   Node *over;   /* redo.push(undo.pop()); this pop. nothing but undo refered to it, so it can belong to redo now */
@@ -424,7 +425,7 @@ struct Node {
   char *into;   /* C: the block or the object that it is made in */
   char *put;    /* C: a push in a loop that made room for all of them: where the next one goes */
 };
-struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
+struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; char *preset; int preset_from, preset_to; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef struct { Field *f; int how; } Lent;
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
 struct Def {
@@ -438,6 +439,7 @@ struct Def {
   char **from; int nfrom;
   Def **origin;
   Def *limit; Type *base;   /* struct Health from int where it>=0{}: the function that checks a value, and what it is */
+  int preset_from, preset_to; /* int stock=2; in a struct: where =2 stands. each Item(...) that leaves it out gets it, and it goes (mend_left_out) */
   Def *outer;               /* the struct or enum it was written in */
   Def *next;                /* see bucket_of */
   Def **members; int nmembers; /* functions, types and constants written in it */
@@ -499,7 +501,7 @@ static void habit(File *f, int at, const char *w) {
     {"lambda", "no lambdas: write [x.price for x in cards if x.price>5], cards.sort_by([x.price for x in cards]), or a function and give its name"},
     {"is", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"instanceof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"typeof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"},
     {"as", "no casts: mixed numbers compute together. from float to int: math.floor(x) math.round(x)"}, {"int", "no casts: math.floor(x) math.round(x) text.parse_int()"}, {"float", "no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()"}, {"string", "write $\"{x}\""}, {"str", "write $\"{x}\""}, {"bool", "no casts: write x!=0"},
-    {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object has its own file"},
+    {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object stands on its own, and what everybody changes is in an object that you hand on"},
     {"private", "everything in a project can be seen: leave it out"}, {"protected", "everything in a project can be seen: leave it out"}, {"override", "a function with the same name takes the place of the original's: leave it out"}, {"virtual", "a function with the same name takes the place of the original's: leave it out"}, {"abstract", "a function without a body has to be written by every copy: int area();"},
     {"async", "leave it out: task=spawn f(x); runs f at the same time"}, {"await", "write task.join()"}, {"go", "write task=spawn f(x);"}, {"thread", "write task=spawn f(x);"}, {"Thread", "write task=spawn f(x);"}, {"Promise", "write task=spawn f(x);"}, {"Future", "write task=spawn f(x);"},
     {"Mutex", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"synchronized", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"atomic", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Chan", "write Channel"}, {"assert", "write test f(x)==y; behind the function, or a where"},
@@ -517,8 +519,8 @@ static void habits(Lex *L) { /* something else was expected here: is it a habit 
   for (Tok *k = t > L->t + 1 ? t - 2 : L->t; k <= t; k++) if (k->k == K_ID && (eq(k->s, "out") || eq(k->s, "ref")) && k[1].k == K_ID) fail(L->f, k->at, "there is no %s: a function gives its result back. several values: a struct. what can fail: a Result, or null", k->s);
   if (symbol(p, "(") && pp->k == K_ID && L->p > 2 && t->k == K_ID && t[1].k == K_ID && strchr("{};", t[-3].k == K_SYM ? *t[-3].s : '(')) fail(L->f, pp->at, "a function says the type of its result first, or void. what a constructor does is a function of its own: Item make_item(string name){...return Item(name:name);}");
   if (symbol(t, "=") && symbol(t + 1, ">")) fail(L->f, t->at, "no lambdas: [x.price for x in cards if x.price>5]. sorted: ys=xs.clone();ys.sort_by([y.price for y in ys]);, or by two keys with a function of the struct: Comparison compare(Card other){...} and ys.sort()");
-  if (symbol(t, ">") && symbol(p, ">")) fail(L->f, p->at, "write bits.shift_right(a,n): 0 comes in from the left, also when a<0");
-  if (symbol(t, ">=") && symbol(p, ">")) fail(L->f, p->at, "write a=bits.shift_right(a,n);: 0 comes in from the left, also when a<0");
+  if (symbol(t, ">") && symbol(p, ">")) fail(L->f, p->at, "write bits.shift_right_signed(a,n). bits.shift_right(a,n): 0 comes in from the left, also when a<0");
+  if (symbol(t, ">=") && symbol(p, ">")) fail(L->f, p->at, "write a=bits.shift_right_signed(a,n);. bits.shift_right(a,n): 0 comes in from the left, also when a<0");
   if (symbol(t, "{") && p->k == K_ID && eq(p->s, "try")) fail(L->f, p->at, "there are no exceptions: what can fail gives a Result: match(r){Ok(x){...}Err(e){...}}");
   for (Tok *k = t > L->t ? t - 1 : t; k <= t; k++) if (symbol(k, "[") && symbol(k + 1, ",")) fail(L->f, k->at, "rows of rows instead: int[][] rows, made with rows=[[0 for x in 0..width] for y in 0..height], read with rows[y][x]");
   if (t->k == K_ID && eq(t->s, "in")) fail(L->f, t->at, "write xs.contains(x)");
@@ -555,6 +557,7 @@ static char *ident(Lex *L, const char *what) {
   Tok *t = cur(L);
   if (t->k != K_ID) habits(L);
   if (t->k != K_ID) fail(L->f, t->at, "expected %s but found %s", what, seen(L));
+  if (L->p > 0 && t[1].k == K_ID && symbol(t + 2, "(") && !symbol(t - 1, ".") && eq(t->s, "void")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
   if (word(t->s)) fail(L->f, t->at, eq(t->s, "spawn") && L->p && symbol(t - 1, ".") ? "write Command(program:\"git\",arguments:[\"log\"]).start()" : "'%s' is a keyword", t->s);
   if (copying && eq(t->s, "base")) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
   L->p++;
@@ -944,6 +947,7 @@ static Node *statement(Lex *L) {
     if (t->k == K_ID && (eq(t->s, "print") || eq(t->s, "echo") || eq(t->s, "println")) && (L->t[L->p + 1].k == K_ID || L->t[L->p + 1].k == K_STR)) fail(L->f, t->at, "write io.print($\"{x}\");");
     bool real_ = t->k == K_ID && (eq(t->s, "float") || eq(t->s, "double")) && t[1].k == K_ID && symbol(t + 2, "="); /* float half=n/2;: what is put right depends on the type of n */
     if (real_) L->p++;
+    if (!real_ && t->k == K_ID && !word(t->s) && t[1].k == K_ID && symbol(t + 2, "(")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
     if (!real_ && t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
     Tok *o = cur(L);
@@ -983,6 +987,7 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   File *f = L->f;
   d->k = D_FUNCTION;
   if (d->outer) { Field me = {.name = "this", .at = d->at}; ADD(d->fields, d->nfields, me); }
+  if (is(L, "<")) fail(f, cur(L)->at, "there are no type parameters: write the function for the type that it is for, int largest(int[] items). what every type can do is in the library");
   want(L, "(");
   while (!is(L, ")")) {
     Field p = {0};
@@ -1004,6 +1009,7 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
 static Def *parse_type(Lex *L, Def *outer);
 static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a constant */
   File *f = L->f;
+  if (is(L, "static")) habit(f, cur(L)->at, "static");
   if (is(L, "struct") || is(L, "enum")) return parse_type(L, outer);
   if (is(L, "function")) fail(f, cur(L)->at, "write the type of the result first: int name(int x){...}. no result: void");
   Def *d = need(sizeof *d);
@@ -1014,9 +1020,13 @@ static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a co
   d->name = ident(L, "a name");
   if (d->ret && got(L, "=")) {
     d->k = D_CONST;
-    if (outer && islower((unsigned char)d->name[0])) fail(f, d->at, "a field has no value here: give it when the object is made: %s(%s:value)", outer->name, d->name);
+    bool field = outer && islower((unsigned char)d->name[0]);
+    d->preset_from = L->t[L->p - 1].at;
     d->body = expr(L);
+    d->preset_to = cur(L)->at;
     want(L, ";");
+    if (field && (f->lib || outer->k != D_STRUCT)) fail(f, d->at, "a field has no value here: give it when the object is made: %s(%s:value)", outer->name, d->name);
+    if (field) d->k = D_STRUCT;
   } else if (d->ret && outer && got(L, ";")) d->k = D_STRUCT; /* a field: the caller takes it apart */
   else parse_function(L, d);
   if (d->k != D_STRUCT) { check_name(f, d); d->id = ndefs; ADD(defs, ndefs, d); }
@@ -1101,6 +1111,7 @@ static Def *parse_type(Lex *L, Def *outer) {
       if (d->k == D_ENUM) fail(f, p.at, "an enum has no fields: its cases hold values: %s(int x)", d->name);
       if (isupper((unsigned char)p.name[0])) fail(f, p.at, "fields start with a small letter");
       p.te = m->ret;
+      if (m->preset_to) p.preset_from = m->preset_from, p.preset_to = m->preset_to, p.preset = slice(f->text, m->preset_from + 1, m->preset_to);
     }
     for (int i = 0; i < d->nfields; i++) if (eq(d->fields[i].name, p.name)) fail(f, p.at, "%s is already in %s", p.name, d->name);
     ADD(d->fields, d->nfields, p);
@@ -1152,12 +1163,22 @@ static void mend_name(int at, const char *old, const char *new_);
 static void mend_field(int at, const char *name, const char *new_);
 static void mend_key(int at);
 static void mend_found(int at, bool there);
+static void mend_left_out(int at, const char *values);
+static bool presets_go(void);
 static void mend_case(Node *n, Field *sub, int count);
 static void mend_plus(int at);
 static void mend_text(Node *n);
 static void mend_sorted(Node *n);
 static void mend_last(int at);
 static void mend_char(int at);
+static void mend_letter(Node *n);
+static void mend_letter_code(Node *n);
+static void mend_own_text(Node *n);
+static void mend_no_value(int at, const char *name);
+static void mend_its_name(Node *n);
+static void mend_other_name(int at, const char *old);
+static void mend_compare(Node *n);
+static void mend_pieces(Node *n, bool puts);
 static void mend_text_char(int at);
 static void mend_made(Node *n, Def *d);
 static void mend_cast(Node *n, Type *t);
@@ -1432,7 +1453,7 @@ int main(int argc, char **argv) {
   bool may_mend = !again_ || atoi(again_) < 30;
   if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);
-  if (nerrors) return may_mend && mended(root) ? once_more(argv) : failed();
+  if (nerrors || presets_go()) return may_mend && mended(root) ? once_more(argv) : failed();
   if (again_) {
 #if defined(_WIN32)
     _putenv("FRACTAL_AGAIN=");

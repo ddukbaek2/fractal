@@ -317,7 +317,15 @@ static bool one_place(Node *v, Life h, Node *mark) { /* p=Pos(x:1); this.pos=p; 
   Slot *s = v->k == N_NAME ? v->slot : 0;
   if (!s || (s->mixed && (given(s) || !just_made(s, mark))) || (given(s) && (s->first || h.lo == NEVER || h.hi >= 0)) || s->home != v->level || s->site != NEVER || (s->sink && s->sink != mark)) return false;
   s->sink = mark;
-  return !s->leaks;
+  bool stays = h.lo == OUTER && h.hi == OUTER && (mark->k == N_SET || mark->k == N_CALL); /* this.nodes.push(n);return n; what is returned is a part of `this` then, see gives_back() */
+  return !(s->leaks & (stays ? ~12 : ~0));
+}
+static void gives_back(Node *v, Life hl, Node *h, Field *f) { /* v belongs to h now, and it is returned too: who calls this function says whether something else gets it */
+  v = without_some(v);
+  if (v->k != N_NAME || !(v->slot->leaks & 12)) return;
+  if (f) known_in(f, v->slot->leaks & 12);
+  leaks(h, f ? behind(v->slot->leaks) : inside_of(v->slot->leaks));
+  join(&v->slot->life, part_of(hl));
 }
 static Node several; /* more than one place */
 static int which_given(Slot *s) { for (int i = 0; i < I->d->nfields && i < 16; i++) if (eq(s->name, I->d->fields[i].name)) return i; return -1; }
@@ -326,7 +334,7 @@ static bool alone(Node *h) { /* only this list or Map refers to what belongs to 
   h = without_some(h);
   if (h->k == N_FIELD) { Field *f = kept_in(h); return f && !(f->leaks & 7); }
   if (h->k == N_INDEX || (h->k == N_CALL && of_library(h) && gives_part(h))) return alone(h->k == N_INDEX ? h->a : h->kids[0]); /* t.rows[i][k]=v; and that list belongs to t.rows itself, see deep() */
-  if (h->k != N_NAME || !h->slot || h->value || h->slot->leaks & 15) return false;
+  if (h->k != N_NAME || !h->slot || h->value || h->slot->leaks & (given(h->slot) ? 7 : 15)) return false; /* a part of a parameter is returned: the callers know that */
   if (given(h->slot)) { /* void put(Value[] row,int i,Value v){row[i]=v;}: when it is so in every call */
     int i = which_given(h->slot);
     if (i < 0 || h->slot->first || I->d->valued) return false;
@@ -420,6 +428,7 @@ static int put_times(Node *n, Slot *s, int had) { /* was the value that s has pu
   case N_CALL:
     for (int i = 0; i < n->n; i++) had = put_times(n->kids[i], s, had);
     if (!n->inst) had = put_times(n->a, s, had);
+    if (n->inst) for (int i = 0; i < n->n; i++) if (n->inst->d->takes & bit_of(i) && is_slot(n->kids[i], s)) had = put_once_more(had);
     if (of_library(n) && (which(n) == B_PUSH || which(n) == B_INSERT || which(n) == B_PUT || which(n) == B_ADD)) for (int i = 1; i < n->n; i++) if (is_slot(n->kids[i], s)) had = put_once_more(had);
     return had;
   case N_BUILD: case N_LIST:
@@ -632,6 +641,7 @@ static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes in
     return;
   }
   if (v->k == N_NAME && v->slot) put_once(v->slot, h, mark);
+  if (!over && one_place(v, hl, mark)) gives_back(v, hl, h, f);
   Node *m = maker(v);
   bool own = !late && (m ? !m->goes && only_new(m) && its_own(m) : one_place(v, hl, mark)) && (mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h));
   if (!belongs(v, vl, stem(h))) {
@@ -731,7 +741,15 @@ static Life visit_call(Node *n) {
     Life into = {OUTER, OUTER}; /* does it stay when this function ends? */
     for (int j = 0; j < count; j++) if (k && k[PLACE(i)] & bit_of(j) && a[j].hi >= 0) into.hi = a[j].hi;
     if (g && every(*g) & bit_of(i) && n->level >= 0) into.hi = n->level;
-    if (!(m ? only_new(m) && its_own(m) : one_place(n->kids[i], into, n->kids[i]))) { n->inst->d->shared |= bit_of(i); dirty = true; }
+    if (m ? only_new(m) && its_own(m) : one_place(n->kids[i], into, n->kids[i])) continue;
+    if (gives_up(n->kids[i], into, n->kids[i])) { /* job=todo.remove(0);finish(job,done); whether it did belong to todo is found out when the program runs */
+      given_up(n->kids[i], 0, 0, n->kids[i]);
+      if (telling) n->kids[i]->lent = true;
+      if (telling && without_some(n->kids[i])->k == N_NAME) without_some(n->kids[i])->slot->asks = true; else if (telling) without_some(n->kids[i])->lets = 1;
+      continue;
+    }
+    n->inst->d->shared |= bit_of(i);
+    dirty = true;
   }
   if (n->inst && n->inst->d->asked) for (int i = 0; i < n->n && i < 16; i++) if (n->inst->d->asked & ~n->inst->d->common & bit_of(i) && is_ref(n->kids[i]->t) && !(fresh(n->kids[i]) && maker(n->kids[i]))) {
     int to = alone(n->kids[i]) ? abs(deep(n->kids[i])) : 99;
@@ -960,9 +978,8 @@ static void follow(Node *n) {
     l = visit(n->a);
     if (pulling) demand(n->a, n->level, NEVER, 0); /* it is looked at in every round */
     if (n->slot && is_ref(n->slot->type)) {
-      if (real(n->a->t)->k == T_CHANNEL) l = made_at(least(n->level + 1, n->slot->need), n->slot->up);
-      else { demand_as(n->a, n->slot, true); l = part_of(l); }
-      takes(n->slot, l, n->a, true);
+      if (real(n->a->t)->k == T_CHANNEL) { join(&n->slot->life, made_at(least(n->level + 1, n->slot->need), n->slot->up)); n->slot->made = true; } /* a new one in each round */
+      else { demand_as(n->a, n->slot, true); takes(n->slot, part_of(l), n->a, true); }
     }
     follow(n->b);
     return;
@@ -1047,7 +1064,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   if (!n) return;
   n->level = late ? 0 : around;
   n->inner = NEVER;
-  n->fits = n->sound = n->inside = n->sole = n->take = n->filters = n->copies = n->swaps = false;
+  n->fits = n->sound = n->inside = n->sole = n->take = n->lent = n->filters = n->copies = n->swaps = false;
   n->over = 0;
   n->asks = 0;
   n->lets = 0;

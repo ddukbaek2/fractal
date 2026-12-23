@@ -1916,3 +1916,256 @@ a
 none
 c
 mine
+=== values of fields, shifts, do with continue, widths
+--- main.fractal
+class Item{public int Stock{get;set;}=2;public string name="none";public List<string> Tags=new List<string>();public Dictionary<string,int> Counts=new();public double Price=1.5;
+public int Total(){return Stock*2;}}
+class Box{int[] items=new int[4];int size;}
+struct Big from Box{string name="big";}
+int main(){
+var a=new Item();var b=new Item{name="b",Stock=5};c=Item(price:2.5);a.Tags.Add("x");
+Console.WriteLine($"{a} {b} {c} {a.Total()}");Console.WriteLine();
+Box x=new Box{size=3};x.items[1]=7;Console.WriteLine($"{x} {Big(size:1)}");
+int n=-9;int k=0;long y=1L<<40;Console.WriteLine($"{n>>1} {n>>>60} {y>>38<<1} {(n>>1)+1}");y>>=39;Console.WriteLine(y);
+u64 h=0xffffffffffffffff;h=h>>4;Console.WriteLine($"{h}");
+do{k++;if(k==2){continue;}Console.WriteLine(k);}while(k<4);
+string s="abc";int w=6;Console.WriteLine($"[{s.PadLeft(w+1)}] [{s.PadRight(w)}]"+s.PadLeft(w));
+List<List<int>> rows=new List<List<int>>();rows.Add(new List<int>{1});Console.WriteLine(rows.Count);
+char ch=s.charAt(1);Console.WriteLine($"{ch} {s.charCodeAt(0)} {s[2]}");
+return 0;}
+--- ../expected
+Item(stock:2,name:"none",tags:["x"],counts:{},price:1.5) Item(stock:5,name:"b",tags:[],counts:{},price:1.5) Item(stock:2,name:"none",tags:[],counts:{},price:2.5) 4
+
+Box(items:[0,7,0,0],size:3) Big(items:[0,0,0,0],size:1,name:"big")
+-5 15 8 -4
+2
+1152921504606846975
+1
+3
+4
+[    abc] [abc   ]   abc
+1
+b 97 c
+=== the characters of a text by their place
+--- main.fractal
+int main(){s="a=bé!";i=0;all=[];while(i<s.length()){c=s[i];if(c=='é'){i=i+2;}else{i=i+1;}all.push(c);}
+io.print($"{all} {s[0]=='a'} {s[s.length()-1]} {words()[0][1]} {s[-1]}");h=Holder(text:"xyz",names:["ab","cd"]);
+io.print($"{h.text[1]} {h.names[1][0]} {h.text[1].code()}");word="hello";rev="";for(int k=word.length()-1;k>=0;k--){rev=$"{rev}{word[k]}";}
+io.print(rev);io.print($"{s[4]}");return 0;}
+string[] words(){return ["one","two"];}
+struct Holder{string text;string[] names;}
+--- ../expected
+['a','=','b','é','!'] true ! n !
+y c 121
+olleh
+main.fractal:25: stopped: this place is inside of a character that has several bytes: for(c in s) goes from one to the next
+=== lists in order, searches and sums with lambdas
+--- main.fractal
+struct Card{string name;int cost;float weight;}
+int main(){
+var cards=new List<Card>{new Card{name="b",cost=2,weight=1.5},new Card{name="a",cost=2,weight=0.5},new Card{name="c",cost=1,weight=1.0}};
+var sorted=cards.OrderBy(c=>c.cost).ThenByDescending(c=>c.name).ToList();
+Console.WriteLine(string.Join(",",sorted.Select(c=>c.name)));
+foreach(var c in cards.OrderByDescending(x=>x.weight)){Console.Write($"{c.name} ");}Console.WriteLine();
+var cheap=cards.Where(c=>c.cost<2).OrderBy(c=>c.name).Select(c=>c.name).ToList();Console.WriteLine($"{cheap}");
+var one=cards.FirstOrDefault(c=>c.name=="a");if(one!=null){Console.WriteLine(one.cost);}
+var none=cards.Find(c=>c.name=="zz");Console.WriteLine($"{none==null} {cards.First(c=>c.cost==2).name}");
+var at=cards.FindIndex(c=>c.name=="c");Console.WriteLine($"{at} {cards.FindIndex(c=>c.name=="zz")}");
+var sum=cards.Aggregate(0,(total,c)=>total+c.cost);Console.WriteLine(sum);
+const longest=cards.map(c=>c.name).reduce((a,b)=>$"{a}{b}","");Console.WriteLine(longest);
+Console.WriteLine($"{cards.Average(c=>c.weight):F2}");
+nums=[3,1,2,3];up=nums.toSorted((a,b)=>b-a);Console.WriteLine($"{up} {nums} {nums.Distinct().ToList()}");
+byname=sorted(cards,key=lambda c:c.name,reverse=True);Console.WriteLine(byname[0].name);
+user=cards.find(user=>user.cost==1);Console.WriteLine(user.name);Console.WriteLine(cheapest(cards).name);
+return 0;}
+Card cheapest(Card[] cards){return cards.OrderBy(c=>c.cost).First();}
+--- ../expected
+c,b,a
+b c a 
+["c"]
+2
+true b
+2 -1
+5
+bac
+1.00
+[3,3,2,1] [3,1,2,3] [3,1,2]
+c
+c
+c
+=== grids, counters, functions in functions, fields without this
+--- main.fractal
+class Account{private double balance=0;public int Moves=0;private int nextId=1;
+public void Add(double amount){balance+=amount;Moves++;}
+public int Id(){return nextId++;}
+public double Balance{get{return balance;}}}
+class Grid{public int[,] Cells=new int[2,3];public int Sum(){int s=0;for(int y=0;y<Cells.GetLength(0);y++){for(int x=0;x<Cells.GetLength(1);x++){s+=Cells[y,x];}}return s;}}
+class Program{
+static int Largest(List<int> items){int best=items[0];foreach(var x in items){if(x.CompareTo(best)>0)best=x;}return best;}
+static void Main(string[] args){
+int Fact(int n){return n<=1?1:n*Fact(n-1);}
+int Twice(int n)=>n*2;
+Console.WriteLine(Fact(5)+Twice(4));
+var a=new Account();a.Add(2.5);a.Add(1);Console.WriteLine($"{a.Id()} {a.Id()} {a.Moves}");
+var g=new Grid();g.Cells[1,2]=5;g.Cells[0,0]=2;Console.WriteLine($"{g.Sum()}");
+int[,] m={{1,2},{3,4}};Console.WriteLine($"{m[1,0]} {m.GetLength(0)}");
+int[] items=new int[4];int count=0;items[count++]=7;items[count++]=8;int last=items[--count];Console.WriteLine($"{count} {last} {items}");
+int k=0;do k++;while(k<5);Console.WriteLine(k);
+unchecked{Console.WriteLine(1L+0xFFL+2.5f);}
+Console.WriteLine($"{Largest(new List<int>{3,9,2})}");
+var sb=new StringBuilder("x");sb.Insert(0,"[").Append("]");Console.WriteLine(sb.ToString()+sb.Length);
+}}
+--- ../expected
+128
+1 2 2
+7
+3 2
+1 8 [7,8,0,0]
+5
+258.5
+9
+[x]3
+=== texts as in C#, JavaScript and Python
+--- main.fractal
+int main(){string s="hello world";
+Console.WriteLine(s.Substring(6)+s.Substring(0,5)+s.Substring(2,3)+s.slice(1,3)+s.slice(-3)+s.slice(1,-8));
+int eq=s.IndexOf(' ');Console.WriteLine($"{s.Substring(eq+1,2)} {s.IndexOf("zz")} {s.IndexOf('w')+1} {s.LastIndexOf("o")}");
+Console.WriteLine($"{"7".PadLeft(3,'0')} {s.PadRight(13,'.')} {s.Remove(5)} {s.Remove(0,6)} {s.Insert(5,"!")}");
+int n=7;Console.WriteLine($"{String(n).padStart(3,"0")}");
+char c='e';Console.WriteLine($"{"aeiou".Contains(c)} {s.Split(' ').Length} {"a,,b".Split(',',StringSplitOptions.RemoveEmptyEntries).Length}");
+int? maybe=null;int? known=4;Console.WriteLine($"{maybe.HasValue} {known.HasValue} {string.IsNullOrEmpty(s)}");
+if(!maybe.HasValue&&!string.IsNullOrEmpty(s)){Console.WriteLine("both");}
+double d=double.Parse("2.50");Console.WriteLine(d);
+int[] xs={4,1,3};Array.Sort(xs);Console.WriteLine($"{xs} {Array.IndexOf(xs,3)} {xs.Max()} {Enumerable.Range(2,3).ToList()}");
+List<int> two=xs.Skip(1).Take(5).ToList();Console.WriteLine($"{two}");
+var ages=new Dictionary<string,int>{["a"]=1};ages.TryGetValue("b",out int b);ages["b"]=b+1;Console.WriteLine($"{ages}");
+var seen=new HashSet<int>();foreach(var x in new[]{1,2,1}){if(!seen.Add(x)){Console.WriteLine($"twice {x}");}}
+return 0;}
+--- ../expected
+worldhellolloelrldel
+wo -1 7 7
+007 hello world.. hello world hello! world
+007
+true 2 2
+false true false
+both
+2.5
+[1,3,4] 1 4 [2,3,4]
+[3,4]
+{"a":1,"b":1}
+twice 1
+=== the pairs of a map in order, groups, conditions that set something
+--- main.fractal
+class Item{public string Name;public string Kind;public int Price;public Item(string name,string kind,int price){Name=name;Kind=kind;Price=price;}}
+class Program{static void Main(){
+var counts=new Dictionary<string,int>{["b"]=2,["a"]=2,["c"]=5,["d"]=1};
+foreach(var kv in counts.OrderByDescending(kv=>kv.Value).ThenBy(kv=>kv.Key).Take(3)){Console.WriteLine($"{kv.Key}: {kv.Value}");}
+var top=counts.OrderByDescending(x=>x.Value).First();
+Console.WriteLine($"{top.Key} {top.Value} {counts.Where(kv=>kv.Value>1).Count()} {counts.Sum(kv=>kv.Value)}");
+var sorted=counts.OrderBy(p=>p.Value).ToList();
+Console.WriteLine($"{sorted.Count}");
+foreach(var p in sorted)Console.WriteLine(p.Key+"="+p.Value);
+Console.WriteLine(counts.OrderBy(k=>k.Value).First().Key);
+var items=new List<Item>{new Item("pen","office",3),new Item("ink","office",7),new Item("cup","kitchen",4)};
+foreach(var g in items.GroupBy(i=>i.Kind).OrderBy(g=>g.Key)){Console.WriteLine($"{g.Key}: {g.Count()} {g.Sum(i=>i.Price)}");foreach(var i in g)Console.WriteLine(" "+i.Name);}
+var groups=items.GroupBy(i=>i.Kind);
+foreach(var g in groups){Console.WriteLine(g.Key+" "+g.Max(i=>i.Price));}
+var byName=items.ToDictionary(i=>i.Name,i=>i.Price);Console.WriteLine($"{byName["ink"]}");
+int n=3;while(n-->0){Console.WriteLine(n);}
+Console.WriteLine(n);
+int a,b;a=b=4;Console.WriteLine($"{a} {b}");
+string s="a,b,c";int pos;int found=0;int from=0;while((pos=s.IndexOf(',',from))>=0){found++;from=pos+1;}
+Console.WriteLine(found);
+}}
+--- ../expected
+c: 5
+a: 2
+b: 2
+c 5 3 10
+4
+d=1
+b=2
+a=2
+c=5
+d
+kitchen: 1 4
+ cup
+office: 2 10
+ pen
+ ink
+office 7
+kitchen 4
+7
+2
+1
+0
+-1
+4 4
+2
+=== the same in Python and JavaScript
+--- main.fractal
+int main(){
+counts={"b":2,"a":2,"c":5};none={};
+for((k,v) in sorted(counts.items(),key=lambda kv:kv[1],reverse=True)){io.print($"{k} {v}");}
+for(const [k,v] of Object.entries(counts).sort((a,b)=>b[1]-a[1])){console.log(`${k}=${v}`);}
+for(kv in sorted(counts.items())){io.print($"{kv[0]}:{kv[1]}");}
+return 0;}
+--- ../expected
+c 5
+b 2
+a 2
+c=5
+b=2
+a=2
+a:2
+b:2
+c:5
+=== values of an enum, rounding, chosen in a list, fields without this
+--- main.fractal
+[Flags]enum Level{Low,Middle,High}
+class Pet{public int Hunger=5;public int fed=0;public void Eat(int n){Hunger=Math.Max(0,Hunger-n);fed=fed+1;}}
+class Program{static void Main(){
+foreach(Level level in Enum.GetValues(typeof(Level)))Console.WriteLine(level);
+Console.WriteLine($"{Level.values().length()} {string.Join(",",Enum.GetNames(typeof(Level)))}");
+Console.WriteLine($"{Math.Round(2.5)} {Math.Round(3.5)} {(int)Math.Round(2.6)} {Math.Round(1.255,1)} {Math.Round(2.5,MidpointRounding.AwayFromZero)} {Math.round(-2.5)} {Math.Round(5.0)/2}");
+var flags=new List<bool>{true,false};
+Console.WriteLine(string.Join(" ",flags.Select(f=>f?"Y":"N"))+" "+flags.Any());
+var words=flags.Select(f=>f?"yes":"no").ToList();Console.WriteLine($"{words}");
+var pet=new Pet();pet.Eat(3);pet.Eat(4);Console.WriteLine($"{pet.Hunger} {pet.fed}");
+int bits=0;for(int i=0;i<3;i++){bits=bits*2+(6>>i&1);}Console.WriteLine($"bits {bits}");
+char[][] map=new char[2][];map[0]="ab".ToCharArray();Console.WriteLine($"{map[0].Length} {255.ToString("X4")}");
+string[] lines={"a","bb"};int k=1;Console.WriteLine(lines[k].PadRight(4,'_')+"|");Console.WriteLine(new string('#',2).PadLeft(3,'.'));
+char c='e';if("aeiou".IndexOf(c)>=0)Console.WriteLine("vowel");
+}}
+--- ../expected
+Low
+Middle
+High
+3 Low,Middle,High
+2 4 3 1.3 3 -2 2.5
+Y N true
+["yes","no"]
+0 2
+bits 3
+2 00FF
+bb__|
+.##
+vowel
+=== sets, the numbers of an enum, comparers with { }
+--- main.fractal
+enum Level{Low,Mid=5,High}
+int main(){a=Set();b=Set();for(x in [1,2,3]){a.add(x);}for(x in [2,3,4]){b.add(x);}
+io.print($"{a.union(b)} {a.intersection(b)} {a.difference(b)}");a.IntersectWith(b);io.print($"{a}");a.UnionWith(b);io.print($"{a}");a.ExceptWith(b);io.print($"{a}");
+io.print($"{(int)Level.Mid*10} {Level.High.code()}");for(l in Level.values()){io.print($"{l}={l.code()}");}
+words=["pear","fig","apple","kiwi"];words.Sort((a, b) =>{if (a.Length != b.Length) return a.Length - b.Length;return string.CompareOrdinal(a, b);});io.print($"{words}");
+return 0;}
+--- ../expected
+{1,2,3,4} {2,3} {1}
+{2,3}
+{2,3,4}
+{}
+50 6
+Low=0
+Mid=5
+High=6
+["fig","kiwi","pear","apple"]
