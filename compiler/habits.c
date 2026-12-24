@@ -762,6 +762,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     if (a < 0) continue;
     bool once = false; /* for(x in c?a:b): what a loop goes through is asked for once, before it */
     if ((same_word(w, start, "for") || same_word(w, start, "foreach")) && sign(w, start + 1, '(') && x.w == w->w) for (int k = start + 2; k < a; k++) once |= same_word(w, k, "in") && sign(w, k - 1, 'a') && i < closing(w, start + 1, end);
+    if ((same_word(w, start, "match") || same_word(w, start, "switch")) && sign(w, start + 1, '(') && i < closing(w, start + 1, end)) once = true; /* match(f(a??b)){...} */
     if (same_word(w, start, "while") && sign(w, start + 1, '(') && i < closing(w, start + 1, end) && sign(w, closing(w, start + 1, end) + 1, '{')) { /* asked for in each round */
       int c = closing(w, start + 1, end);
       cut_words(w, start, c + 2, fmt("while(true){if(!(%s)){break;}", part(w, start + 2, c)));
@@ -778,12 +779,13 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     }
     if ((in_words(w, start, loops) && !once) || (start > from && same_word(w, start - 1, "else"))) continue;
     bool inside = x.w != w->w, before = false, reads = false, makes = calls_in(&x, a, e), looks = reads_in(&x, a, e), either = false, list = false;
-    int upto = inside ? i : a;
-    before = calls_in(w, start, upto);
-    for (int k = start; k < upto; k++) before |= sign(w, k, '"') && w->s[w->w[k].from] == '$' && strchr(word_at(w, k), '('); /* f($"{g()}",x??1) */
-    reads = reads_in(w, start, upto) && makes;
-    for (int k = start; k < upto; k++) { either |= pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "??"); if (sign(w, k, '[') && closing(w, k, end) > i) for (int m = k; m < closing(w, k, end); m++) list |= same_word(w, m, "for"); if (pair(w, k, "=>")) list = true; }
-    if (reads) { reads = false; for (int k = start; k < upto; k++) reads |= (sign(w, k, '[') && k > start && strchr("a)]", w->w[k - 1].k) && !same_word(w, k - 1, "return")) || (sign(w, k, '.') && !pair(w, k, "..") && !sign(w, k + 2, '=') && (!sign(w, k + 2, '(') || closing(w, k + 2, end) < upto)); /* xs.length()*(xs.pop()??0): the length comes first */ }
+    int upto = inside ? i : a, lead = start; /* xs[xs.length()-1]=f(x)??0; the value is worked out before its place, so only what stands behind the = comes first */
+    for (int k = start; k < upto; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, upto); continue; } if (sign(w, k, '=') && k > start && !strchr("=<>!+-*/%?", w->w[k - 1].k) && !sign(w, k + 1, '=') && !sign(w, k + 1, '>')) { lead = k + 1; break; } }
+    before = calls_in(w, lead, upto);
+    for (int k = lead; k < upto; k++) before |= sign(w, k, '"') && w->s[w->w[k].from] == '$' && strchr(word_at(w, k), '('); /* f($"{g()}",x??1) */
+    reads = reads_in(w, lead, upto) && makes;
+    for (int k = lead; k < upto; k++) { either |= pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "??"); if (sign(w, k, '[') && closing(w, k, end) > i) for (int m = k; m < closing(w, k, end); m++) list |= same_word(w, m, "for"); if (pair(w, k, "=>")) list = true; }
+    if (reads) { reads = false; for (int k = lead; k < upto; k++) reads |= (sign(w, k, '[') && k > lead && strchr("a)]", w->w[k - 1].k) && !same_word(w, k - 1, "return")) || (sign(w, k, '.') && !pair(w, k, "..") && !sign(w, k + 2, '=') && (!sign(w, k + 2, '(') || closing(w, k + 2, end) < upto)); /* xs.length()*(xs.pop()??0): the length comes first */ }
     bool ahead = false; /* what stands in the same text, in front of it */
     if (inside) {
       char *front = fmt("%s", w->s);

@@ -267,7 +267,10 @@ static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in
     int c = closing(w, i, end), f = i + 1, s = c;
     for (; f < c && !same_word(w, f, "for"); f++) if (strchr("([{", w->w[f].k)) f = closing(w, f, c);
     bool asks = false; /* at any depth: [-(m.get(x)??0) for x in xs] */
-    for (int k = i + 1; k < f; k++) asks |= sign(w, k, '?');
+    for (int k = i + 1; k < f; k++) {
+      asks |= sign(w, k, '?');
+      if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int m = w->w[k].from + 2, in = 0; m < w->w[k].to; m++) { in += w->s[m] == '{' ? 1 : w->s[m] == '}' ? -1 : 0; asks |= in > 0 && w->s[m] == '?'; } /* [$"{x}: {m.get(x)??0}" for x in xs] */
+    }
     if (f >= c || !asks || !sign(w, f + 1, 'a') || !same_word(w, f + 2, "in")) continue;
     for (int k = f + 3; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } if (same_word(w, k, "if")) { s = k; break; } if (same_word(w, k, "for")) s = -1; }
     if (s < 0) continue;

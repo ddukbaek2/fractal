@@ -46,8 +46,11 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.find_from", B_SIGN, 3, "i?:ssi", "rt_find($1, $2, $3)"},
   {"string.replace", B_SIGN, 3, "s:sss", "rt_replace($1, $2, $3, @)"},
   {"string.trim", B_SIGN, 1, "s:s", "rt_trim($1, 3)"},
+  {"string.trim", B_SIGN, 2, "s:ss", "rt_trim_of($1, $2, 3)"}, /* these characters only */
   {"string.trim_start", B_SIGN, 1, "s:s", "rt_trim($1, 1)"},
+  {"string.trim_start", B_SIGN, 2, "s:ss", "rt_trim_of($1, $2, 1)"},
   {"string.trim_end", B_SIGN, 1, "s:s", "rt_trim($1, 2)"},
+  {"string.trim_end", B_SIGN, 2, "s:ss", "rt_trim_of($1, $2, 2)"},
   {"string.upper", B_SIGN, 1, "s:s", "rt_case($1, 1)"},
   {"string.lower", B_SIGN, 1, "s:s", "rt_case($1, 0)"},
   {"string.parse_int", B_SIGN, 1, "i?:s", "rt_parse_int($1)"},
@@ -239,7 +242,7 @@ static bool can_be_stopped(Type *of) {
   return false;
 }
 static Type *check_built(Node *n, int at) {
-  if (n->n == 3 && library[at].args == 2 && eq(library[at].name, "string.find")) at++;
+  if (at + 1 < LIBRARY && n->n == library[at].args + 1 && n->n == library[at + 1].args && eq(library[at].name, library[at + 1].name)) at++; /* s.find(part,start), s.trim(" ") */
   Built b = library[at].b;
   const char *name = library[at].name;
   if (n->n == 3 && eq(name, "map.get")) mend_or(n);

@@ -19,7 +19,7 @@ char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ 
 
 ## string
 int length() (bytes)   char s[i] the one at byte i   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
-trim() trim_start() trim_end()   upper()   lower()   replace(old,new)   int find(part) find(part,start) find_last(part) or null   bool contains(part) starts(part) ends(part)
+trim() trim_start() trim_end()   trim(" \t") trim_start("0") trim_end("0") these characters only   upper()   lower()   replace(old,new)   int find(part) find(part,start) find_last(part) or null   bool contains(part) starts(part) ends(part)
 int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)

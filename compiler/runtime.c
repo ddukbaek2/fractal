@@ -2172,6 +2172,19 @@ static str rt_trim(str s, int sides) { /* 1: the start, 2: the end */
   }
   return (str){s.p + a, b - a};
 }
+static int rt_one_of(u32 c, str set) { for (i64 i = 0; i < set.n;) if (rt_next(set, &i) == c) return 1; return 0; }
+static str rt_trim_of(str s, str set, int sides) {
+  i64 a = 0, b = s.n;
+  if (sides & 1) for (i64 i = 0; i < s.n && rt_one_of(rt_next(s, &i), set);) a = i;
+  while (sides & 2 && b > a) {
+    i64 i = b - 1;
+    while (i > a && ((unsigned char)s.p[i] & 0xC0) == 0x80) i--;
+    i64 k = i;
+    if (!rt_one_of(rt_next(s, &k), set)) break;
+    b = i;
+  }
+  return (str){s.p + a, b - a};
+}
 @UNICODE@
 #define UC_COUNT(t) (int)(sizeof t / sizeof *t)
 static int uc_letter(u32 c) {

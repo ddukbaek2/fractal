@@ -92,7 +92,7 @@ T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] 
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
 int         64 bits with a sign, + - * go around at the end.  `i32 y=x;` and `i32[] cells` hold 32 bits, what is larger goes around.  -7/2 is -3, -7%2 is -1.  bits.and(a,b)
 string      int length()  (bytes. in characters it is s.chars().length(), and `$"{s,-w}"` fills up by characters)  string[] split(between)
-            string[] lines()  (ends at \n or \r\n, nothing behind the last end)  char[] chars()  u8[] bytes()  trim() trim_start() trim_end()  upper()  lower()
+            string[] lines()  (ends at \n or \r\n, nothing behind the last end)  char[] chars()  u8[] bytes()  trim() trim(" ") trim_start() trim_end()  upper()  lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 u8[]        string text() or null  (null: it is not UTF-8)  `u8[] data=[]; data.push(65);`
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)

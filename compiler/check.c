@@ -1173,6 +1173,10 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
   if (space && eq(space, "string") && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
   if (space && eq(space, "string") && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
+  if (space && eq(space, "string") && n->n == 2) { /* s.strip(" "), and of Rust trim_matches(' ') */
+    static const char *cut_[][3] = {{" strip Trim ", " trim_matches ", "s.trim(part)"}, {" lstrip trimStart TrimStart trimLeft ltrim ", " trim_start_matches trim_left_matches ", "s.trim_start(part)"}, {" rstrip trimEnd TrimEnd trimRight rtrim ", " trim_end_matches trim_right_matches ", "s.trim_end(part)"}};
+    for (int i = 0; i < 3; i++) if (one_of(cut_[i][0], n->s) || (one_of(cut_[i][1], n->s) && core(n->kids[1]->t)->k == T_CHAR)) mend_call(n, n->i, cut_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, cut_[i][2]);
+  }
   static const char *known_[][3] = {
     {"list", " append add push_back Add Push enqueue ", "xs.push(x)"},
     {"list", " size count len Count ", "xs.length()"},

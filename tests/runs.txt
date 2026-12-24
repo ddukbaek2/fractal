@@ -3036,3 +3036,73 @@ return 0;
 }
 --- ../expected
 main 12 true 3 3
+=== a value that can be null, and a choice, in what is matched
+--- main.fractal
+Result<int,string> f(string s,int n){if(n>3){return Err(s);}return Ok(n);}
+string? g(int n){if(n==2){return null;}return $"g{n}";}
+int main(){
+for(i in 2..5){match(f(g(i) ?? "none",i)){Ok(v){io.print($"ok {v}");}Err(e){io.print(e);}}}
+match(f(io.arguments().length()>0 ? "some" : "no arguments",9)){Ok(v){io.print($"ok {v}");}Err(e){io.print(e);}}
+return 0;
+}
+--- ../expected
+ok 2
+ok 3
+g4
+no arguments
+=== a value that can be null, and a choice, in a text in a list
+--- main.fractal
+int main(){
+names=["a","b","c"];
+m=Map();
+m.put("a",1);
+m.put("c",3);
+io.print([$"{x}={m.get(x) ?? 0}:{m.get(x) ?? -1}" for x in names].join("\n"));
+lines=[$"{x} {m.contains(x) ? "yes" : "no"}" for x in names if x!="c"];
+io.print(lines.join(","));
+io.print([$"{{?}} {x}" for x in names].join(" "));
+for(l in [$"{x}{m.get(x) ?? 9}" for x in names]){io.print(l);}
+return 0;
+}
+--- ../expected
+a=1:1
+b=0:-1
+c=3:3
+a yes,b no
+{?} a {?} b {?} c
+a1
+b9
+c3
+=== a value that can be null goes to a place that is worked out after it
+--- main.fractal
+int? half(int[] all,int n){all.push(n);if(n%2!=0){return null;}return n/2;}
+struct Box{int[] xs;int n;}
+int main(){
+xs=[1,2];
+xs[xs.length()-1]=half(xs,8) ?? 0;
+xs[xs.length()-1]=half(xs,7) ?? -1;
+b=Box(xs:xs,n:0);
+b.xs[b.xs.length()-2]=half(b.xs,3) ?? 50;
+b.n=half(b.xs,4) ?? 9;
+b.xs[0]=b.xs.length()>5 ? half(b.xs,6) ?? 1 : 2;
+io.print($"{xs.json()} {b.n}");
+return 0;
+}
+--- ../expected
+[3,2,4,50,3,4,6] 2
+=== trim takes away the given characters only
+--- main.fractal
+int main(){
+s="  \ta b \t ";
+io.print($"[{s.trim(" ")}] [{s.trim_end(' ')}] [{s.trim_start(" \t")}] [{s.trim()}]");
+io.print($"[{"1.500".trim_end("0").trim_end(".")}] [{"aaa".trim("a")}] [{"".trim("a")}] [{"ab".trim("")}]");
+io.print($"[{"éaé".trim("é")}] [{"“x”".trim("“”")}] [{"éèé".trim("é")}]");
+c='b';
+io.print($"[{"bob".trim(c)}] [{"xs".strip("s")}] [{"  q".trimStart(" ")}] [{"q  ".TrimEnd(' ')}] [{" z ".trim_matches(' ')}] [{" z0".trim_end_matches('0')}]");
+return 0;
+}
+--- ../expected
+[	a b 	] [  	a b 	] [a b 	 ] [a b]
+[1.5] [] [] [ab]
+[a] [x] [è]
+[o] [x] [q] [q] [z] [ z]
