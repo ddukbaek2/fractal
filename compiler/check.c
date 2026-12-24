@@ -631,6 +631,7 @@ static void known(Node *c, bool yes) { known_(c, yes, !can_spill(c)); }
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
   if (find_var(name) || (written && written->k == D_STRUCT && field_of(written, name))) unsure = false; /* whatever it holds */
   if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
+  if (written && written->k == D_STRUCT && field_of(written, name)) mend_own_copy(at, name);
   if (written && written->k == D_STRUCT && field_of(written, name)) fail(F, at, "%s is a field: write this.%s, or give the variable another name", name, name);
   add_var(name, s);
 }
@@ -1157,6 +1158,7 @@ static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a 
 }
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
+  if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
   if (space && eq(space, "string") && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
   if (space && eq(space, "string") && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }

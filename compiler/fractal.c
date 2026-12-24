@@ -1195,6 +1195,8 @@ static void mend_own_text(Node *n);
 static void mend_no_value(int at, const char *name);
 static void mend_its_name(Node *n);
 static void mend_other_name(int at, const char *old);
+static void mend_own_copy(int at, const char *name);
+static void mend_clear(Node *n, const char *space);
 static void mend_compare(Node *n);
 static void mend_or(Node *n);
 static void mend_pieces(Node *n, bool puts);

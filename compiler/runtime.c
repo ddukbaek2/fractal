@@ -2462,6 +2462,14 @@ static inline i64 rt_bytes_to_int(const rt_list *l, i64 at, i64 size, int from_b
 
 /* ---------- std.io ---------- */
 static void rt_write(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(1, s.p, s.n); OUTPUT_END; } /* a question to whoever sits there */
+static void rt_write_bytes(const rt_list *l) { /* as they are, whether they are a text or not. many small ones go out together */
+  OUTPUT_BEGIN;
+  i64 n = (i64)l->n;
+  if (rt_outn + n + 1 > (i64)sizeof rt_out) rt_flush_();
+  if (n + 1 > (i64)sizeof rt_out) os_write(1, l->p, n);
+  else { rt_copy(rt_out + rt_outn, l->p, n); rt_outn += n; }
+  OUTPUT_END;
+}
 static void rt_print(str s) {
   OUTPUT_BEGIN;
   if (rt_outn + s.n + 1 > (i64)sizeof rt_out) rt_flush_();

@@ -2582,3 +2582,46 @@ circle 5
 other
 [1,2,3] [4,0] [44,122,32] 7 [5,4,5,6]
 Heap(xs:[])
+=== bytes to the standard output, lists with a type and a length but no new
+--- main.fractal
+struct Column{string name;}
+Column[] none(){return Column[0];}
+int main(){
+io.print("a");io.write_bytes([72,105,10]);u8[] some="한\n".bytes();some.push(66);io.write_bytes(some);io.write_bytes([]);io.print("!");
+columns=Column[0];columns.push(Column(name:"x"));words=string[2];n=2;parts=float[1];
+io.print($"{columns} {none()} {words} {[int[n],int[1]]} {parts}");
+large=[65 for i in 0..70000];large.push(10);io.write_bytes([large[k] for k in 69995..70001]);
+return 0;
+}
+--- ../expected
+a
+Hi
+한
+B!
+[Column(name:"x")] [] ["",""] [[0,0],[0]] [0]
+AAAAA
+=== a text joined with + in a list that is made from another, clear(), and a variable that is a copy of a field
+--- main.fractal
+struct Card{string name;string[] tags;int first;
+string text(){return this.name;}
+string shown(){tags=[$"<{x}>" for x in this.tags];return $"{this.name} {tags.join(",")} {tags.length()+this.tags.length()}";}
+int later(){first=this.first;while(first<9){first=first+4;}return first+this.first;}
+void forget(){if(this.tags.length()>1){this.tags.clear();}}
+}
+int main(){
+cards=[Card(name:"a",tags:["x","y"],first:2),Card(name:"b",tags:[],first:9)];
+io.print($"{["  "+c.text() for c in cards]} {["{"+c.name+"}" for c in cards if c.name!="a"]} {[c.name+": " for c in cards]}");
+io.print(["-"+c.name for c in cards].join(";")+"!");
+io.print($"{cards[0].shown()} {cards[0].later()} {cards[1].later()}");
+tags=cards[0].tags;cards[0].forget();
+numbers=[1,2];same=numbers;numbers.clear();same.push(3);
+map=Map();map["a"]=1;map["b"]=2;other=map;map.Clear();
+set=Set();set.add(4);set.clear();
+io.print($"{tags} {cards[0]} {numbers} {same} {map} {other.length()} {set.length()}");
+return 0;
+}
+--- ../expected
+["  a","  b"] ["{b}"] ["a: ","b: "]
+-a;-b!
+a <x>,<y> 4 12 18
+[] Card(name:"a",tags:[],first:2) [3] [3] {} 0 0

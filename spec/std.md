@@ -46,7 +46,7 @@ sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (a>>n in C#: the sign stays) shift_right(a,n) (0 comes in from the left, also when a<0)
 
 ## io
-print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n)   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null
+print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n) write_bytes(u8[])   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null
 
 ## file   paths use / on every OS
 Result<string,IoError> read(path) (UTF-8. bytes that are no text become \u{FFFD})   Result<u8[],IoError> read_bytes(path)

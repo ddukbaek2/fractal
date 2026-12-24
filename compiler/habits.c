@@ -413,7 +413,7 @@ static int added_up(Words *w, int i, int end) {
       char k = w->w[p].k;
       if (k == '{') return i;
       if (strchr("([", k)) { p = closing(w, p, end); if (p >= end) return i; continue; }
-      if (strchr(";,)]}?:=<>!|&+", k)) break;
+      if (strchr(";,)]}?:=<>!|&+", k) || (p > from[n] && (same_word(w, p, "for") || same_word(w, p, "if")))) break; /* ["-"+x for x in xs if ...] */
       if (k == '-' && p > from[n]) return i;
     }
     if (p == from[n]) return i;
@@ -557,6 +557,10 @@ static char *small_name(const char *s) { /* ToUpper: to_upper */
   return b.p;
 }
 static bool own_file(const char *base) { for (int i = 0; i < nfiles; i++) if (eq(files[i]->base, base)) return true; return false; }
+static bool is_type_file(const char *base) { /* a struct or enum of the project */
+  for (int i = 0; i < nfiles; i++) if (eq(files[i]->base, base)) { char *t = files[i]->text; return !strncmp(t, "struct ", 7) || !strncmp(t, "enum ", 5); }
+  return false;
+}
 static int choice_in(Words *x, int a, int b, int *from, int *other, int *to) { /* the first c?a:b between a and b, at any depth. gives its ?, or b */
   for (int q = a + 1; q < b; q++) {
     if (!sign(x, q, '?') || pair(x, q, "??") || pair(x, q, "?.") || pair(x, q - 1, "??")) continue;
@@ -1958,6 +1962,12 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       while (sign(w, t, '[') && sign(w, t + 1, ']')) t += 2;
       if (sign(w, t - 1, ']') && ((sign(w, t, '(') && sign(w, t + 1, ')')) || (sign(w, t, '{') && sign(w, t + 1, '}')))) { cut_words(w, i, t + 2, "[]"); i = t + 1; continue; }
     }
+    if (begins && i > from && sign(w, i, 'a') && sign(w, i + 1, '[') && !sign(w, i + 2, ']') && (strchr("=(:,[", w->w[i - 1].k) || same_word(w, i - 1, "return"))) { /* xs=string[0]; as after new */
+      static const char *const plain_[] = {"int", "long", "byte", "short", "uint", "u8", "u32", "float", "double", "bool", "string", 0};
+      int c = closing(w, i + 1, end);
+      if (in_words(w, i, plain_) && c < end) { cut_words(w, i, i + 1, fmt("new %s", word_at(w, i))); i = c; continue; }
+      if (c == i + 3 && same_word(w, i + 2, "0") && isupper((unsigned char)w->s[w->w[i].from]) && is_type_file(word_at(w, i))) { cut_words(w, i, c + 1, "[]"); i = c; continue; }
+    }
     if (same_word(w, i, "new") && sign(w, i + 1, 'a') && isupper((unsigned char)w->s[w->w[i + 1].from])) { /* new Node{Name="a",Rank=2} */
       int o = path_end(w, i + 1) + 1;
       if (sign(w, o, '(') && sign(w, o + 1, ')')) o += 2;
@@ -2343,7 +2353,7 @@ static void mend_plus(int at) { /* a+b with a text: $"{a}{b}" */
   Words w = words_at(F, at);
   int i = word_index(&w, at), a = strchr("+*", i < w.n ? w.w[i].k : '-') ? value_start(&w, i) : -1, b = i + 1;
   if (a < 0 || (a > 0 && strchr("+-*/%", w.w[a - 1].k))) return;
-  for (; b < w.n && !strchr(";,)]}?:=<>!|&+", w.w[b].k); b++) if (strchr("([{", w.w[b].k)) b = closing(&w, b, w.n);
+  for (; b < w.n && !strchr(";,)]}?:=<>!|&+", w.w[b].k) && !same_word(&w, b, "for") && !same_word(&w, b, "if"); b++) if (strchr("([{", w.w[b].k)) b = closing(&w, b, w.n); /* ["-"+x for x in xs if ...] */
   if (b <= i + 1 || b > w.n) return;
   if (sign(&w, i, '*')) { put_right(F, w.w[a].from, w.w[b - 1].to, fmt("[%s for it in 0..%s].join(\"\")", bare_(&w, a, i), bare_(&w, i + 1, b))); return; }
   put_right(F, w.w[a].from, w.w[b - 1].to, fmt("$\"{%s}{%s}\"", bare_(&w, a, i), bare_(&w, i + 1, b)));
@@ -2427,6 +2437,28 @@ static void mend_other_name(int at, const char *old) { /* bits=0;...bits.and(bit
   put(&out, "");
   for (char *p = all; *p; p++) if (*p == 1) put(&out, old); else put_n(&out, p, 1);
   put_right(F, 0, (int)strlen(w.s), out.p);
+}
+static void mend_own_copy(int at, const char *name) { /* tags=[quote(x) for x in this.tags];...tags.join(","): who writes this.tags for the field means a variable by tags. it gets another name in this function */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at), e = find_sign(&w, i, w.n, ';'), from = -1, to = 0, times = 0;
+  if (!same_word(&w, i, name) || !sign(&w, i + 1, '=') || pair(&w, i + 1, "==") || e >= w.n) return;
+  Piece top = piece_at(&w, 0, w.n, true);
+  if (!is_holder(&top)) return;
+  for (int k = first_inside(&w, &top); k < top.b - 1;) { Piece in = piece_at(&w, k, top.b - 1, false); if (in.k == 'f' && in.open >= 0 && in.open < i && i < in.b) { from = in.open; to = in.b; } k = in.b > k ? in.b : k + 1; }
+  if (from < 0) return;
+  bool same = sign(&w, i + 3, '.') && same_word(&w, i + 2, "this") && same_word(&w, i + 4, name) && e == i + 5, made = sign(&w, i + 2, '[') && closing(&w, i + 2, w.n) == e - 1, field = same;
+  for (int k = i + 2; k + 2 < e; k++) field |= same_word(&w, k, "this") && sign(&w, k + 1, '.') && same_word(&w, k + 2, name);
+  for (int k = from; k < to; k++) times += same_word(&w, k, name) && !sign(&w, k - 1, '.') && sign(&w, k + 1, '=') && !pair(&w, k + 1, "==");
+  if (!field || !(same || (made && times == 1)) || !word_in(&w, e, to, name)) return;
+  put_right(F, w.w[from].from, w.w[to - 1].to, named_anew(part(&w, from, to), name, free_name(&w, fmt("own_%s", name))));
+}
+static void mend_clear(Node *n, const char *space) { /* xs.clear();: everybody who has the list sees it, so xs=[]; would not be the same */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1);
+  if (a < 0 || !sign(&w, name + 1, '(') || !sign(&w, name + 2, ')') || !sign(&w, name + 3, ';') || !plain_path(&w, a, name - 1) || (a && !strchr("{};", w.w[a - 1].k))) return;
+  char *x = part(&w, a, name - 1), *it = free_name(&w, "it");
+  char *made = eq(space, "list") ? fmt("while(%s.length()>0){%s.pop();}", x, x) : eq(space, "map") ? fmt("for(%s in %s.keys()){%s.remove(%s);}", it, x, x, it) : eq(space, "set") ? fmt("for(%s in %s.clone()){%s.remove(%s);}", it, x, x, it) : 0;
+  if (made) put_right(F, w.w[a].from, w.w[name + 3].to, made);
 }
 static void mend_letter_code(Node *n) { /* bits.xor(h,c): bits.xor(h,c.code()) */
   Words w = words_at(F, first_at(n, n->at));

@@ -18,6 +18,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"io.arguments", B_SIGN, 0, "S:", "rt_arguments()"},
   {"io.environment", B_SIGN, 1, "s?:s", "rt_environment($1)"},
   {"io.write", B_SIGN, 1, "n:s", "rt_write($1)"},
+  {"io.write_bytes", B_SIGN, 1, "n:B", "rt_write_bytes($1)"},
   {"inner.read_line", B_SIGN, 0, "s?:", "rt_read_line(0)"},
   {"inner.read_all", B_SIGN, 0, "s?:", "rt_read_line(1)"},
   {"inner.error", B_SIGN, 0, "i:", "rt_error"},
