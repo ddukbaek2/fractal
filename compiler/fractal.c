@@ -801,6 +801,15 @@ static Node *unary(Lex *L) {
     static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", 0};
     for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
   }
+  if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float"))) { /* int(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
+    Node *n = node(L, N_CAST, at);
+    n->s = cur(L)->s;
+    n->v = 1;
+    L->p += 2;
+    n->a = expr(L);
+    want(L, ")");
+    return n;
+  }
   if (got(L, "!")) { Node *n = node(L, N_NOT, at); n->a = unary(L); return n; }
   if (got(L, "try")) {
     Node *n = node(L, N_TRY, at);
@@ -1192,6 +1201,9 @@ static void mend_pieces(Node *n, bool puts);
 static void mend_text_char(int at);
 static void mend_made(Node *n, Def *d);
 static void mend_cast(Node *n, Type *t);
+static void mend_call_cast(Node *n);
+static void mend_zero(Node *n);
+static void mend_order(Node *n);
 static void mend_code(int at, bool left, bool right);
 static void mend_float(Node *n, bool whole);
 static char *small_name(const char *s);

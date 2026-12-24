@@ -594,6 +594,14 @@ static bool or_else_at(Words *x, int q, int from, int end, int *a, int *e) { /* 
   return true;
 }
 static bool values_first(Words *w, int start, int i) { /* f(g(x),y??1): what stands in front of y is worked out first, one after the other: shown=g(x); */
+  int name = path_end(w, start);
+  if (sign(w, start, 'a') && !isupper((unsigned char)*word_at(w, start)) && name >= start + 4 && sign(w, name + 1, '(') && closing(w, name + 1, w->n) >= i && name + 1 < i) { /* this.out.push(xs.pop()??1): shown=this.out; */
+    char *shown = free_name(w, "shown");
+    Habit first = {w->w[start].from, w->w[start].from, fmt("%s=%s;", shown, part(w, start, name - 1))};
+    ADD(habits_, nhabits, first);
+    cut_words(w, start, name - 1, shown);
+    return true;
+  }
   for (int o = start; o < i; o++) {
     if (!strchr("([", w->w[o].k)) continue;
     if (closing(w, o, w->n) < i) { o = closing(w, o, w->n); continue; }
@@ -2275,6 +2283,28 @@ static void mend_compare(Node *n) { /* a.CompareTo(b)>0: a>b */
   while (k < w.n && strchr("=!<>", w.w[k].k)) k++;
   if (k > c + 1 && k < c + 4 && same_word(&w, k, "0")) put_right(F, w.w[a].from, w.w[k].to, fmt("%s%s%s", part(&w, a, name - 1), part(&w, c + 1, k), part(&w, name + 2, c)));
 }
+static char *comparison_of(const char *op, int than) { /* <0 is ==Comparison.Less, >=0 is !=Comparison.Less */
+  bool with = eq(op, "==") || eq(op, "!="), other = eq(op, "!=") || eq(op, "<=") || eq(op, ">=");
+  if (!with && than) return 0;
+  return fmt("%sComparison.%s", other ? "!=" : "==", with ? (than < 0 ? "Less" : than ? "Greater" : "Equal") : (*op == '<') != other ? "Less" : "Greater");
+}
+static void mend_zero(Node *n) { /* a.compare(b)<0 */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), k = i;
+  while (k < w.n && k < i + 2 && strchr("=!<>", w.w[k].k)) k++;
+  int minus = sign(&w, k, '-');
+  if (k == i || !(same_word(&w, k + minus, "0") || same_word(&w, k + minus, "1"))) return;
+  char *new_ = comparison_of(n->s, same_word(&w, k + minus, "0") ? 0 : minus ? -1 : 1);
+  if (new_) put_right(F, w.w[i].from, w.w[k + minus].to, new_);
+}
+static void mend_order(Node *n) { /* a<b of two dates: a.compare(b)==Comparison.Less */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), k = i, a = value_start(&w, i);
+  while (k < w.n && k < i + 2 && strchr("=!<>", w.w[k].k)) k++;
+  int e = value_end(&w, k, w.n);
+  if (k == i || a < 0 || e == k) return;
+  put_right(F, w.w[a].from, w.w[e - 1].to, fmt("%s.compare(%s)%s", part(&w, a, i), part(&w, k, e), comparison_of(n->s, 0)));
+}
 static void mend_or(Node *n) { /* counts.get(word,0), counts.GetValueOrDefault(word,0): (counts.get(word)??0) */
   Words w = words_at(F, n->at);
   int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1), c = sign(&w, name + 1, '(') ? closing(&w, name + 1, w.n) : w.n;
@@ -2431,6 +2461,13 @@ static void mend_case(Node *n, Field *sub, int count) { /* Wrong.Bad(text:s,at:0
     int k = word_index(&w, at);
     if (sign(&w, k - 1, ':') && same_word(&w, k - 2, n->names[i])) put_right(F, w.w[k - 2].from, w.w[k].from, "");
   }
+}
+static void mend_call_cast(Node *n) { /* int(x): (int)(x), which is put right after that */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), c = closing(&w, i + 1, w.n);
+  if (!sign(&w, i, 'a') || !sign(&w, i + 1, '(') || c >= w.n) return;
+  if (plain_path(&w, i + 2, c)) put_right(F, w.w[i].from, w.w[c].to, fmt("(%s)%s", word_at(&w, i), part(&w, i + 2, c)));
+  else put_right(F, w.w[i].from, w.w[i].to, fmt("(%s)", word_at(&w, i)));
 }
 static void mend_cast(Node *n, Type *t) { /* (int)x */
   Words w = words_at(F, n->at);

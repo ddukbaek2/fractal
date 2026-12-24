@@ -5,7 +5,7 @@ return Err(inner.io_error());
 }
 text=bytes.text();
 if(text==null){
-return Err(IoError.Other("this file is not UTF-8 text"));
+text=inner.repaired(bytes);
 }
 if(text.starts("\u{FEFF}")){
 return Ok(text[3..]);

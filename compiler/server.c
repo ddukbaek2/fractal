@@ -178,7 +178,13 @@ static char *begins_in(char *path, File *f, char *name) { /* like begins_with, b
 static File *locate(char *path, const char *folder, char **rest, char **why) {
   File *hit = 0;
   size_t longest = 0;
-  if (its_folder) { for (int i = 0; i < nfiles; i++) if (!files[i]->lib && eq(files[i]->dir, its_folder) && eq(files[i]->base, path)) return files[i]; return 0; }
+  if (its_folder) {
+    for (int i = 0; i < nfiles; i++) {
+      char *left = !files[i]->lib && eq(files[i]->dir, its_folder) ? begins_in(path, files[i], files[i]->base) : 0;
+      if (left) { *rest = left; return files[i]; }
+    }
+    return 0;
+  }
   for (int i = 0; i < nfiles; i++) {
     if (files[i]->lib) continue;
     char *full = dotted(files[i]), *left = begins_in(path, files[i], full);
@@ -958,12 +964,18 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     char *text = fmt("%s", f->text), **names = 0;
     Words w = words_of(text);
     int n = 0;
-    bool clear = true, stays = false, near_ = false; /* near_: calc.fractal holds a Calc. on Windows and Mac that is the same file */
+    bool clear = true, stays = false, parts = false, near_ = false; /* parts: int Point.sum(){...} behind struct Point{...}. near_: calc.fractal holds a Calc. on Windows and Mac that is the same file */
     Buf again_ = {0}; /* those that had a file: what was written last counts */
     for (int j = 0; j < w.n && clear;) {
       Piece p = piece_at(&w, j, w.n, true);
       j = p.b > j ? p.b : j + 1;
       if (p.k == 't' && n) continue;
+      if (p.k == 'f' && p.path >= 0 && p.name == p.path + 2) {
+        bool there = false;
+        for (int k = 0; k < n; k++) there |= eq(names[k], word_at(&w, p.path));
+        clear = parts = there;
+        continue;
+      }
       if (!strchr("sefc", p.k) || p.name != p.path || p.name < 0) { clear = false; break; }
       char *name = word_at(&w, p.name);
       for (int k = 0; k < n; k++) if (clear && same_file(names[k], name)) { report(f, w.w[p.name].from, fmt(eq(names[k], name) ? "%s is defined twice: there is no overloading, give the second one another name" : "%s and %s would be the same file on Windows and Mac: give one of them another name", names[k], name)); clear = false; }
@@ -972,7 +984,7 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       else near_ |= same_file(name, f->base);
       ADD(names, n, name);
     }
-    if (!clear || !n || (n == 1 && (stays || again_.n))) continue; /* one that is named like something else: the file gets the name of what it holds */
+    if (!clear || !n || (n == 1 && !parts && (stays || again_.n))) continue; /* one that is named like something else: the file gets the name of what it holds */
     char *back = getcwd(0, 0);
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
@@ -980,11 +992,12 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     its_folder = f->dir;
     change(fmt("%s", f->text));
     its_folder = 0;
-    if (near_ && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
+    if ((near_ || parts) && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
     else if (!stays && !near_ && !problems.p) remove(f->path);
     if (chdir(back)) {}
     free(back);
-    if (n == 1) fprintf(stderr, "%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]);
+    if (n == 1 && stays) fprintf(stderr, "%s: a function stands inside of its struct, so it is there now\n", f->path);
+    else if (n == 1) fprintf(stderr, "%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]);
     else fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");
   }
 }

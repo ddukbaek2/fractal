@@ -1454,6 +1454,7 @@ static Type *check_call(Node *n) {
         if (find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION)) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
         if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date") && (eq(n->s, "format") || eq(n->s, "ToString"))) fail(F, n->at, "write x.text(), or the parts: $\"{x.year}-{x.month:D2}-{x.day:D2}\"");
         if (f && n->n == 1) mend_field(n->at, n->s, n->s);
+        if (t->k == T_STRUCT && n->n == 2 && one_of(" compare_to CompareTo compareTo ", n->s)) mend_name(n->at, n->s, "compare");
         other_name(n, 0);
         fail(F, n->at, "%s has no function %s%s", tname(t), n->s, names_of(t->def, true));
       }
@@ -1496,7 +1497,7 @@ static Type *check_call(Node *n) {
     n->slot = v->slot;
     return call_value(n, v->slot->type);
   }
-  if (hidden(F, name)) fail(F, n->at, "%s is not defined", name);
+  if (hidden(F, name)) ended(n->at, "inner"), fail(F, n->at, "%s is not defined", name);
   int b = built(F, name);
   Def *d = b >= 0 && !(on_objects(name) && !strchr(name, '.')) ? 0 : find_def(F, n->at, name, D_FUNCTION, D_FUNCTION);
   if (b >= 0 && d && !d->f->lib && !d->outer) b = -1; /* int hash(string s){...}: x.hash() is something else */
@@ -1562,6 +1563,10 @@ static Type *check_(Node *n) {
   case N_CHAR: return &t_char;
   case N_CAST: {
     Type *t = core(check(n->a));
+    if (n->v) { /* int(x). of a text or a character it is unclear: the number that is written there, or its code? */
+      if (t->k == T_INT || t->k == T_FLOAT) mend_call_cast(n);
+      fail(F, n->at, eq(n->s, "int") ? "int is not a word of Fractal: no casts: math.floor(x) math.round(x) text.parse_int() c.code()" : "float is not a word of Fractal: no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()");
+    }
     mend_cast(n, t);
     if (!eq(n->s, "int") && !eq(n->s, "long") && !eq(n->s, "char") && !eq(n->s, "double") && !eq(n->s, "float")) fail(F, n->at, "no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte");
     fail(F, n->at, "no casts: math.truncate(x) c.code() char.from_code(n) text.parse_int(). mixed numbers compute together, x*1.0 is a float");
@@ -1616,8 +1621,8 @@ static Type *check_(Node *n) {
     if (t) return t;
     if (written && written->k == D_STRUCT && field_of(written, n->s)) mend_name(n->at, n->s, fmt("this.%s", n->s)), fail(F, n->at, "%s is a field: write this.%s", n->s, n->s);
     habit(F, n->at, n->s);
-    if (*names_in(n->s)) fail(F, n->at, "%s has%s", n->s, names_in(n->s));
     ended(n->at, n->s);
+    if (*names_in(n->s) && !hidden(F, fmt("%s.", n->s))) fail(F, n->at, "%s has%s", n->s, names_in(n->s));
     fail(F, n->at, "%s has no value yet", n->s);
   }
   case N_INTERP:
@@ -1676,8 +1681,10 @@ static Type *check_(Node *n) {
       if (c) { mix(c, a->def); mix(c, b->def); return &t_bool; }
     }
     for (int i = 0; i < 2; i++) { Node *x = i ? n->b : n->a, *y = i ? n->a : n->b; if (x->k == N_CHAR && core(y->t)->k == T_TEXT) mend_char(x->at); if (x->k == N_TEXT && core(y->t)->k == T_CHAR) mend_text_char(x->at); }
+    if (core(a)->k == T_ENUM && eq(core(a)->def->name, "Comparison") && core(b)->k == T_INT) mend_zero(n);
     if (!same(a, b)) fail(F, n->at, "cannot compare %s with %s", tname(n->a->t), tname(n->b->t));
-    if (!equal && (a = core(a))->k != T_TEXT && a->k != T_CHAR && !numeric(a)) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
+    if (!equal && (a = core(a))->k == T_STRUCT) mend_order(n);
+    if (!equal && a->k != T_TEXT && a->k != T_CHAR && !numeric(a)) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
     return &t_bool;
   }
   case N_LIST: {

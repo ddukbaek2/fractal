@@ -1,0 +1,50 @@
+string repaired(u8[] bytes){
+u8[] good=[];
+i=0;
+while(i<bytes.length()){
+first=bytes[i];
+size=1;
+least=0x80;
+most=0xBF;
+if(first>=0xC2&&first<0xE0){
+size=2;
+}else if(first>=0xE0&&first<0xF0){
+size=3;
+if(first==0xE0){
+least=0xA0;
+}
+if(first==0xED){
+most=0x9F;
+}
+}else if(first>=0xF0&&first<0xF5){
+size=4;
+if(first==0xF0){
+least=0x90;
+}
+if(first==0xF4){
+most=0x8F;
+}
+}
+taken=1;
+while(taken<size&&i+taken<bytes.length()&&bytes[i+taken]>=least&&bytes[i+taken]<=most){
+least=0x80;
+most=0xBF;
+taken=taken+1;
+}
+if(taken==size&&(size>1||first<0x80)){
+for(k in i..i+taken){
+good.push(bytes[k]);
+}
+}else{
+good.push(0xEF);
+good.push(0xBF);
+good.push(0xBD);
+}
+i=i+taken;
+}
+text=good.text();
+if(text==null){
+return "";
+}
+return text;
+}

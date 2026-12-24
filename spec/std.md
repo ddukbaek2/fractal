@@ -49,7 +49,7 @@ and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (a>>n i
 print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n)   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null
 
 ## file   paths use / on every OS
-Result<string,IoError> read(path) (UTF-8)   Result<u8[],IoError> read_bytes(path)
+Result<string,IoError> read(path) (UTF-8. bytes that are no text become \u{FFFD})   Result<u8[],IoError> read_bytes(path)
 Result<bool,IoError> write(path,s) write_bytes(path,b) append(path,s) (they make the folders they need)
 Result<string[],IoError> list(folder) (full paths, sorted)   the same type: list_all(folder) (every file in it and in the folders below)
 string current() (the folder that the program was started in)   bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null

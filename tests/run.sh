@@ -90,7 +90,7 @@ compare() {
   count=$((count + 1))
   for FRACTAL_DIRTY in "" 1; do
     if [ -n "$FRACTAL_DIRTY" ]; then export FRACTAL_DIRTY; else unset FRACTAL_DIRTY; fi
-    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r' | grep -v ': one file holds one definition\| would be one file on Windows and Mac\|: a file is named like its definition\|: a field has no value in its struct')
+    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r' | grep -v ': one file holds one definition\| would be one file on Windows and Mac\|: a file is named like its definition\|: a field has no value in its struct\|: a function stands inside of its struct')
     [ "$out" = "$(cat "$dir/expected")" ] || { bad=1; printf 'FAILED %s\nEXPECTED %s\nFOUND    %s\n' "$name" "$(cat "$dir/expected")" "$out"; }
   done
   unset FRACTAL_DIRTY

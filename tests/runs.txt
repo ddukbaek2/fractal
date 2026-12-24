@@ -2455,3 +2455,59 @@ return 0;
 [1,2] ["a"] 1 0 ["x"] {"k":2}
 [3]
 4 [5]
+=== int(x) and float(x) of a number, functions behind their struct in the same file, names of the library as names of variables that an if and its else set
+--- main.fractal
+struct Parser{int at;string text;}
+int Parser.next(){this.at=this.at+1;return this.at;}
+Parser Parser.moved(int by){p=Parser(at:this.at+by,text:this.text);return p;}
+struct Reader{int count;int one(){return 1;}}
+int Reader.one(){return 2;}
+int main(){
+u8[] data=[200,100];
+first=int(data[0]);first=first*4+int(data[1])-128;
+f=5.7;n=5;
+io.print($"{first} {int(f)} {int(-f)} {int(f+1.5)*2} {float(n)/2} {n-int(n-2)}");
+p=Parser(at:3,text:"x");
+io.print($"{p.next()} {p.moved(5).at} {Reader(count:0).one()}");
+inner=n>3?p.moved(1):p.moved(2);
+if(inner.at==5){io.print($"{inner.at}");}
+if(n>3){image=1;}else{image=2;}
+image=image+1;
+io.print($"{image} {Point(x:2).twice()}");
+return 0;
+}
+--- Point.fractal
+struct Point{int x;}
+int Point.twice(){return this.x*2;}
+--- ../expected
+772 5 -5 14 2.5 2
+4 9 2
+5
+2 4
+=== dates and results of compare are compared as in C#. a value of a call inside of what a list of an object gets. a file with bytes that are no text
+--- main.fractal
+struct Page{string[] out;int[] numbers;
+void close(string[] kinds){while(kinds.length()>0){this.out.push($"</{kinds.pop() ?? ""}>");}}
+int next(){this.numbers=[9];return 7;}
+}
+struct Version{int number;Comparison compare(Version other){return this.number.compare(other.number);}}
+int main(){
+a=date.at(2026,1,2);b=date.at(2026,1,3);
+io.print($"{a<b} {a>=b} {a.compare(b)<0} {a.CompareTo(b)>0} {b.compare(a)==1} {a.compare(a)!=0}");
+if(Version(number:2)>Version(number:1)&&"a".compare("b")<0){io.print("newer");}
+page=Page(out:[],numbers:[]);
+page.close(["ul","ol"]);
+old=page.numbers;
+page.numbers.push(old.length()==0?page.next():1);
+io.print($"{page.out.join("")} {page.numbers} {old}");
+path=file.temporary();
+match(file.write_bytes(path,[0xEF,0xBB,0xBF,0x61,0xFF,0xE2,0x82,0x62,0xE2,0x82,0xAC])){Ok(done){}Err(error){return 1;}}
+match(file.read(path)){Ok(text){io.print($"{text} {text=="a\u{FFFD}\u{FFFD}b€"}");}Err(error){io.print("no text");}}
+match(file.delete(path)){Ok(done){}Err(error){return 1;}}
+return 0;
+}
+--- ../expected
+true false true false true false
+newer
+</ol></ul> [9] [7]
+a��b€ true

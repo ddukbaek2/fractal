@@ -90,6 +90,8 @@ struct Enemy{ int hp; }
 int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; } struct Other{ int x; }
+=== int is not a word of Fractal: no casts
+int main(){ x=int("12"); return x; }
 === this is only used inside a struct or enum
 int main(){ return this.x; }
 === main.fractal:1: stopped: a where of half is false
