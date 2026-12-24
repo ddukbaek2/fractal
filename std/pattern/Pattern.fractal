@@ -33,7 +33,7 @@ groups=engine.groups(text);
 for(piece in template){
 if(piece.group<0){
 parts.push(piece.text);
-}else if(groups[piece.group]!=null){
+}else{
 parts.push(groups[piece.group]);
 }
 }

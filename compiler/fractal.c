@@ -158,6 +158,7 @@ static char *unescape(File *f, int a, int b, bool braces, int *len) {
       else { r[n++] = (char)(0xF0 | c >> 18); r[n++] = (char)(0x80 | (c >> 12 & 63)); r[n++] = (char)(0x80 | (c >> 6 & 63)); r[n++] = (char)(0x80 | (c & 63)); }
       break;
     }
+    case '{': case '}': if (braces) { r[n++] = s[i]; break; } /* $"\{": {{ */ /* fall through */
     default: fail(f, i - 1, "there is no \\%c in a text: write \\\\%c", s[i], s[i]);
     }
   }

@@ -95,7 +95,8 @@ char        bool is_letter() is_digit() is_space()  upper() lower()  int code() 
 Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in
 Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
 io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
-file        Result<string,IoError> read(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)  Result<string[],IoError> list(folder)  bool exists(path)
+file        Result<string,IoError> read(path)  Result<u8[],IoError> read_bytes(path)  Result<bool,IoError> write(path,s) append(path,s) (they make the folders they need) delete(path)
+            Result<string[],IoError> list(folder) (full paths, sorted)  bool exists(path) is_file(path)
             enum IoError{NotFound,Denied,End,Other(string message)}
 math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)
 pattern     line=Pattern(text:"^(\\w+): (\\d+)$");  bool line.is_in(s)  Match line.find(s) or null: m.groups[1] is the first ( )  Match[] find_all(s)  split(s)  replace(s,"$1")
@@ -104,21 +105,16 @@ date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: y
 `fractal language` prints this page once more. With names it prints more about them, `fractal language http json`: Task Channel (code that runs at the same time) process http net window image sound time date random json math bits file foreign (C functions).
 
 ## Commands
+`fractal build FOLDER --release` checks everything, runs the tests that stand in the code and builds the finished program FOLDER/build/NAME_OF_FOLDER (.exe on Windows). Names of files end in .fractal. Everything may stand in one main.fractal, in any order: afterwards each definition has a file of its own, without indentation.
+To change something, send only that:
 ```
-fractal write FOLDER --release -- add milk <<'END'
-int main(){...}
-struct Task{...}
-END
-```
-does everything at once: puts the definitions into the project, checks them, runs the tests behind them, builds the finished program FOLDER/build/NAME_OF_FOLDER (.exe on Windows) and runs it with `add milk`. It says `built ...` when all is right: nothing has to be built or looked for after that. Any number of definitions, in any order. Each gets its own file. A definition that is there already is replaced; `-parse_id;` deletes it.
-To change a program, send only what changes, not the whole struct:
-```
+fractal write FOLDER --release <<'END'
 string Parser.next(){...}
 int Parser.line;
 -Parser.done;
+END
 ```
-puts one function of the struct Parser in the place of the old one or adds it, adds a field, and takes a function or field away.
-The name of a file ends in .fractal: main.fractal. For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own. The compiler takes the indentation out of the files: no line in them begins with a space or a tab.
+puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds.
 
 ## Now
-There is nothing else to read. Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
+There is nothing else to read. Do all of it in one command: write the whole program down, straight into main.fractal, build it, and run it with your tests. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

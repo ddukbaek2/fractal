@@ -25,7 +25,7 @@ int parse_int() or null   float parse_float() or null   u8[] from_hex() or null 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
 date=Pattern(text:"(?<year>\\d{4})-(\\d\\d)");   wrong ones are build errors. any other text: Result<Pattern,string> pattern.parse(text)
 Pattern: bool is_in(text)   Match find(text) or null   Match[] find_all(text)   string[] split(text)   string replace(text,"$2 ${year} $$")
-Match: int start end (bytes)   string[] groups (0: all of it. null: took no part)   string named("year")
+Match: int start end (bytes)   string[] groups (0: all of it. "": also what took no part)   string named("year")
 
 ## char
 bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)

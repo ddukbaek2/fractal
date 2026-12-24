@@ -45,7 +45,7 @@ if(count>1){
 places=this.places(text);
 for(i in 1..count){
 if(places[i*2+1]<0){
-all.push(null);
+all.push("");
 }else{
 all.push(text[places[i*2]..places[i*2+1]]);
 }

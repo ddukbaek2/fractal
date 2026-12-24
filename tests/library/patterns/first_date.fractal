@@ -1,6 +1,6 @@
 Match first_date(string text){
 return Pattern(text:"(?<year>\\d{4})-(\\d\\d)(?:-(?<day>\\d\\d))?").find(text);
 }
-test{found=first_date("since 2026-12, or 2027-01-31");found.start==6&&found.end==13&&found.groups==["2026-12","2026","12",null]&&found.named("year")=="2026"&&found.named("day")==null;}
+test{found=first_date("since 2026-12, or 2027-01-31");found.start==6&&found.end==13&&found.groups==["2026-12","2026","12",""]&&found.named("year")=="2026"&&found.named("day")==null;}
 test first_date("never")==null;
 test{found=Pattern(text:"(?:(a)|(b))*").find("ab");found.groups==["ab","a","b"];}
