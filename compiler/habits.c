@@ -1822,7 +1822,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (new_) { cut_words(w, i, c + 1, new_); i = c; continue; }
     }
     if (sign(w, i, 'a') && sign(w, i + 1, '.') && !sign(w, i - 1, '.')) { /* Console.WriteLine(x) */
-      static const char *const known[][2] = {{"Double.Parse", "float.parse"}, {"double.Parse", "float.parse"}, {"float.Parse", "float.parse"}, {"long.Parse", "int.parse"}, {"int.Parse", "int.parse"}, {"Integer.parseInt", "int.parse"}, {"Number.parseFloat", "float.parse"}, {"Number.parseInt", "int.parse"}, {"Convert.ToInt32", "int.parse"}, {"Convert.ToDouble", "float.parse"}, {"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}, {"Directory.GetCurrentDirectory", "file.current"}, {"os.getcwd", "file.current"}, {"process.cwd", "file.current"}};
+      static const char *const known[][2] = {{"Double.Parse", "float.parse"}, {"double.Parse", "float.parse"}, {"float.Parse", "float.parse"}, {"long.Parse", "int.parse"}, {"int.Parse", "int.parse"}, {"Integer.parseInt", "int.parse"}, {"Number.parseFloat", "float.parse"}, {"Number.parseInt", "int.parse"}, {"Convert.ToInt32", "int.parse"}, {"Convert.ToDouble", "float.parse"}, {"Console.WriteLine", "io.print"}, {"Console.Error.WriteLine", "io.print_error"}, {"console.log", "io.print"}, {"console.error", "io.print_error"}, {"System.out.println", "io.print"}, {"System.err.println", "io.print_error"}, {"Console.ReadLine", "io.read_line"}, {"Console.Write", "io.write"}, {"System.out.print", "io.write"}, {"process.stdout.write", "io.write"}, {"sys.stdout.write", "io.write"}, {"Console.In.ReadToEnd", "io.read_all"}, {"sys.stdin.read", "io.read_all"}, {"Directory.GetCurrentDirectory", "file.current"}, {"os.getcwd", "file.current"}, {"process.cwd", "file.current"}, {"Environment.Exit", "process.exit"}, {"System.exit", "process.exit"}, {"sys.exit", "process.exit"}, {"os.Exit", "process.exit"}, {"os._exit", "process.exit"}};
       int e = path_end(w, i);
       char *path = part(w, i, e + 1), *new_ = 0;
       for (size_t k = 0; k < sizeof known / sizeof *known; k++) if (eq(path, known[k][0])) new_ = fmt("%s", known[k][1]);
@@ -2156,7 +2156,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (sign(w, b, '{') && closing(w, b, end) < end) { int c = closing(w, b, end); cut_words(w, i, c + 1, fmt("[%s]", part(w, b + 1, c))); i = c; continue; }
     }
     if (begins && same_word(w, i, "new") && sign(w, i + 1, 'a')) { /* new int[n]  new int[]{1,2}  new List<int>{1,2} */
-      static const char *const numbers[] = {"int", "long", "byte", "short", "uint", "ulong", "i32", "u8", "u32", "i64", "u64", 0}, *const parts_[] = {"float", "double", "decimal", "f64", "f32", 0};
+      static const char *const numbers[] = {"int", "long", "byte", "short", "uint", "ulong", "i32", "u8", "u32", "i64", "u64", "i128", "Int128", 0}, *const parts_[] = {"float", "double", "decimal", "f64", "f32", 0};
       int o = i + 2, c = sign(w, o, '[') ? closing(w, o, end) : end;
       if ((same_word(w, i + 1, "string") || same_word(w, i + 1, "String")) && sign(w, o, '(') && closing(w, o, end) < end) { /* new string('*',n)  new string(chars) */
         int z = closing(w, o, end), k = find_sign(w, o + 1, z, ',');
@@ -2720,6 +2720,7 @@ static void mend_cast(Node *n, Type *t) { /* (int)x */
   const char *mask = 0, *small_ = small_word(&w, i + 1);
   if (small_ && *small_ == 'u') mask = eq((char *)small_, "u8") ? "0xff" : eq((char *)small_, "u16") ? "0xffff" : eq((char *)small_, "u32") ? "0xffffffff" : 0;
   if (mask) new_ = t->k == T_INT ? fmt("bits.and(%s,%s)", bare, mask) : t->k == T_FLOAT ? fmt("bits.and(math.truncate(%s),%s)", bare, mask) : t->k == T_CHAR ? eq((char *)small_, "u32") ? fmt("%s.code()", x) : fmt("bits.and(%s.code(),%s)", x, mask) : 0;
+  if (small_ && eq((char *)small_, "i128") && t->k == T_INT) new_ = fmt("math.wide(%s)", bare);
   if (new_) put_right(F, w.w[i].from, w.w[e - 1].to, new_);
 }
 static void mend_code(int at, bool left, bool right) { /* c-'a': c.code()-'a'.code() */

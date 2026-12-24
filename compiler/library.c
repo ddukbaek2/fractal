@@ -10,7 +10,7 @@ typedef enum {
   B_KEPT,
   B_POINTER, B_SIZE, B_LOAD, B_STORE, B_OFFSET, B_COPY, B_STRING
 } Built;
-/* sign: result:values. n nothing, i int, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
+/* sign: result:values. n nothing, i int, w i128, f float, b bool, c char, s string, S string[], C char[], B u8[], W u16[], ? after it: or null.
    c: $1 $2 are the values, @ is the place for a message */
 static const struct { const char *name; Built b; int args; const char *sign, *c; bool changes; } library[] = {
   {"io.print", B_SIGN, 1, "n:s", "rt_print($1)"},
@@ -54,6 +54,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"string.upper", B_SIGN, 1, "s:s", "rt_case($1, 1)"},
   {"string.lower", B_SIGN, 1, "s:s", "rt_case($1, 0)"},
   {"string.parse_int", B_SIGN, 1, "i?:s", "rt_parse_int($1)"},
+  {"string.parse_i128", B_SIGN, 1, "w?:s", "rt_parse_big($1)"},
   {"string.parse_float", B_SIGN, 1, "f?:s", "rt_parse_float($1)"},
   {"char.is_letter", B_SIGN, 1, "b:c", "uc_letter($1)"},
   {"char.is_digit", B_SIGN, 1, "b:c", "uc_digit($1)"},
@@ -83,6 +84,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"math.maximum", B_MAX, 2},
   {"math.clamp", B_CLAMP, 3},
   {"math.power", B_POWER, 2},
+  {"math.wide", B_SIGN, 1, "w:w", "$1"}, /* math.wide(x)*y%m: the same number as an i128 */
   {"math.square_root", B_SIGN, 1, "f:f", "__builtin_sqrt($1)"},
   {"math.floor", B_SIGN, 1, "i:f", "rt_floor($1)"},
   {"math.truncate", B_SIGN, 1, "i:f", "rt_f2i($1)"},
@@ -159,6 +161,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.byte", B_SIGN, 2, "i:si", "(i64)(unsigned char)($1).p[$2]"},
   {"inner.ranges", B_SIGN, 1, "I:b", "rt_ranges($1)"},
   {"inner.stop", B_SIGN, 1, "n:s", "rt_stop_(@, ($1).p, ($1).n)"},
+  {"process.exit", B_SIGN, 1, "n:i", "rt_exit((int)$1)"},
   {"inner.engines", B_KEPT, 0},
   {"foreign.pointer", B_POINTER, 1},
   {"foreign.size", B_SIZE, 1},
@@ -208,7 +211,7 @@ static char *names_of(Def *d, bool functions) { /* what a struct or enum has ins
 static Type t_u8 = {T_INT, .w = -8}, t_u16 = {T_INT, .w = -16};
 static Type *sign_type(char c, bool null) { /* H: a socket. it is a Channel for the compiler: a copy is the same one, and it is closed when the last one ends */
   if (c == 'H' || c == 'L') { Type *h = new_type(T_CHANNEL); h->of = &t_u8; if (c == 'L') h = list_of(h); return null ? maybe(h) : h; }
-  Type *t = c == 'n' ? &t_none : c == 'i' ? &t_int : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'c' ? &t_char : c == 's' ? &t_text :
+  Type *t = c == 'n' ? &t_none : c == 'i' ? &t_int : c == 'w' ? &t_i128 : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'c' ? &t_char : c == 's' ? &t_text :
             list_of(c == 'S' ? &t_text : c == 'C' ? &t_char : c == 'W' ? &t_u16 : c == 'I' ? &t_int : &t_u8);
   return null ? maybe(t) : t;
 }
@@ -366,15 +369,16 @@ static Type *check_built(Node *n, int at) {
     return order_type(n);
   case B_ABS: number(n->kids[0]); return t;
   case B_POWER: number(n->kids[0]); number(k1); return core(k1->t)->k == T_FLOAT ? &t_float : t;
-  case B_MIN: case B_MAX: number(n->kids[0]); number(k1); return t->k == T_FLOAT || core(k1->t)->k == T_FLOAT ? &t_float : t;
+  case B_MIN: case B_MAX: number(n->kids[0]); number(k1); return t->k == T_FLOAT || core(k1->t)->k == T_FLOAT ? &t_float : huge(core(k1->t)) ? &t_i128 : t;
   case B_CLAMP: {
-    bool real_ = false;
-    for (int i = 0; i < 3; i++) { number(n->kids[i]); real_ |= core(n->kids[i]->t)->k == T_FLOAT; }
-    return real_ ? &t_float : t;
+    bool real_ = false, huge_ = false;
+    for (int i = 0; i < 3; i++) { number(n->kids[i]); real_ |= core(n->kids[i]->t)->k == T_FLOAT; huge_ |= huge(core(n->kids[i]->t)); }
+    return real_ ? &t_float : huge_ ? &t_i128 : t;
   }
   default:
     for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int);
     if (eq(library[n->v - 1].name, "bits.shift_right_signed") && core(n->kids[0]->t)->w == -64) mend_call(n, false, "bits.shift_right(a,n)"), fail(F, n->at, "a u64 has no sign: bits.shift_right(a,n)");
+    if (n->n == 2 && huge(core(k1->t)) && !strstr(library[n->v - 1].name, "shift")) return &t_i128;
     return t;
   }
 }
@@ -454,7 +458,7 @@ static char *hashed(Type *t, char *v, char *at) {
   if (t->k == T_TEXT) return fmt("rt_hash_text(%s)", v);
   if (t->k == T_FLOAT) return fmt("rt_hash_float(%s)", v);
   if (is_ref(t) || in_place(t)) return fmt("%s(%s, %s)", helper(H_HASH, t, 0), v, at);
-  return fmt("rt_mix((u64)%s)", v);
+  return fmt(huge(t) ? "rt_hash_big(%s)" : "rt_mix((u64)%s)", v);
 }
 static char *ordered(Type *t, char *a, char *b, Inst *order, char *at) { /* a C expression: 0 less, 1 equal, 2 greater */
   t = core(t);
@@ -568,7 +572,7 @@ static char *show(Type *t, char *v) { /* C: writes a value as it would stand in 
   if (number_) return fmt("(%s.some ? %s : %s)", v, show(core(t), fmt("%s.v", v)), put_word("null"));
   t = core(bare(core(t)));
   switch (t->k) {
-  case T_INT: return fmt("sb_%s(%s, 0, 0)", t->w == -64 ? "uint" : "int", v);
+  case T_INT: return fmt("sb_%s(%s, 0, 0)", huge(t) ? "big" : t->w == -64 ? "uint" : "int", v);
   case T_FLOAT: return fmt("sb_float(%s)", v);
   case T_BOOL: return fmt("sb_bool(%s)", v);
   case T_CHAR: return fmt("sb_quoted_char(%s)", v);
@@ -595,7 +599,7 @@ static char *jsoned(Type *t, char *v) { /* C: writes a value as JSON */
   if (boxed(t)) return fmt("(%s.some ? %s : %s)", v, jsoned(core(t), fmt("%s.v", v)), put_word("null"));
   t = core(bare(core(t)));
   switch (t->k) {
-  case T_INT: return fmt("sb_%s(%s, 0, 0)", t->w == -64 ? "uint" : "int", v);
+  case T_INT: return fmt("sb_%s(%s, 0, 0)", huge(t) ? "big" : t->w == -64 ? "uint" : "int", v);
   case T_FLOAT: return fmt("sb_json_float(%s)", v);
   case T_BOOL: return fmt("sb_bool(%s)", v);
   case T_CHAR: return fmt("sb_json_char(%s)", v);
@@ -676,6 +680,7 @@ static void read_value(Buf *b, Type *t, char *to, char *owner, bool nulls) { /* 
   else if (c->k == T_FLOAT) put(b, "    if (!rt_json_float(j, &x)) return 0;\n");
   else if (c->k == T_ENUM) put(b, fmt("    if (!%s(j, &x)) return 0;\n", helper(H_CASE, c, 0)));
   else if (c->w == -64) put(b, "    if (!rt_json_uint(j, &x)) return 0;\n");
+  else if (huge(c)) put(b, "    if (!rt_json_big(j, &x)) return 0;\n");
   else {
     int bits = c->w ? abs(c->w) : 64;
     long long most = c->w < 0 ? (1ll << bits) - 1 : (long long)((1ull << (bits - 1)) - 1), least = c->w < 0 ? 0 : -most - 1;
@@ -737,9 +742,9 @@ static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the functio
         if (k->k == T_CHAR) put(b, "  i64 at = 0;\n  k = key.n ? rt_next(key, &at) : 0;\n  if (!key.n || at != key.n) { rt_json_fail(j, was, \"a text of one character\"); return 0; }\n");
         else if (k->k == T_ENUM) put(b, fmt("  rt_json name = *j;\n  name.p = was;\n  if (!%s(&name, &k)) { j->bad = name.bad; return 0; }\n", helper(H_CASE, k, 0)));
         else {
-          int bits = k->w ? abs(k->w) : 64;
+          int bits = k->w && !huge(k) ? abs(k->w) : 64;
           long long most = k->w < 0 && k->w != -64 ? (1ll << bits) - 1 : (long long)((1ull << (bits - 1)) - 1), least = k->w < 0 ? 0 : -most - 1;
-          char *call = k->k == T_BOOL ? "rt_json_bool(&part, &k)" : k->w == -64 ? "rt_json_uint(&part, &k)" : fmt("rt_json_int(&part, &k, %s, %lldll)", least == INT64_MIN ? "-0x7FFFFFFFFFFFFFFFll - 1" : fmt("%lldll", least), most);
+          char *call = k->k == T_BOOL ? "rt_json_bool(&part, &k)" : k->w == -64 ? "rt_json_uint(&part, &k)" : huge(k) ? "rt_json_big(&part, &k)" : fmt("rt_json_int(&part, &k, %s, %lldll)", least == INT64_MIN ? "-0x7FFFFFFFFFFFFFFFll - 1" : fmt("%lldll", least), most);
           put(b, fmt("  if (!%s || part.p != part.end) { rt_json_fail(j, was, \"%s\"); return 0; }\n", call, k->k == T_BOOL ? "\\\"true\\\" or \\\"false\\\"" : "a number in \\\" \\\""));
         }
       }
@@ -1000,7 +1005,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     }
     head = rank ? fmt("static rt_list *%s(rt_obj *to, rt_list *l, const char *at)", name) : fmt("static void %s(rt_list *l, const char *at)", name);
     put(&b, "  i64 n = (i64)l->n;\n");
-    if (!order && (of == T_INT || of == T_FLOAT || of == T_CHAR)) { /* many numbers */
+    if (!order && (of == T_INT || of == T_FLOAT || of == T_CHAR) && !huge(t->of)) { /* many numbers */
       bool sign = of == T_INT && real(t->of)->w >= 0;
       char *key = of == T_FLOAT ? fmt("rt_key_float((double)((%s *)l->p)[i]%s)", E, rank ? " + 0.0" : "") : fmt("(u64)((%s *)l->p)[i]%s", E, sign ? " ^ 1ull << 63" : "");
       if (rank) put(&b, fmt("  if (n > RT_BYTES) {\n    rt_ranked *a = rt_raw((u64)n * 2 * sizeof *a);\n    for (i64 i = 0; i < n; i++) a[i] = (rt_ranked){%s, i};\n    rt_ranked *s = rt_sorted_ranks(a, a + n, n);\n    rt_list *r = rt_list_new(to);\n    rt_grow(r, 8, (u64)n);\n    for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n    r->n = (char *)n;\n    rt_raw_end(a);\n    return r;\n  }\n", key));
@@ -1158,6 +1163,8 @@ static char *gen_pointer(Node *n, Built b, Type *t) { /* foreign.pointer(x), and
 }
 static char **lefts; /* C: variables of the function that say whether something belonged to the list that it left */
 static int nlefts, temps;
+static bool in_test; /* the program that runs the tests */
+static bool ends_program(Node *n) { return n->k == N_EXPR && n->a->k == N_CALL && n->a->v && !n->a->inst && !n->a->foreign && eq(library[n->a->v - 1].name, "process.exit"); }
 static char *gen_built_(Node *n) {
   Built b = library[n->v - 1].b;
   if (n->lets) { n->left = fmt("left%d", temps++); ADD(lefts, nlefts, n->left); line("%s = 0;", n->left); }
@@ -1174,13 +1181,15 @@ static char *gen_built_(Node *n) {
       v[i] = in && is_ref(w[i]) ? object(n->kids[i]) : temp(w[i], as(n->kids[i], w[i]));
     }
     for (int i = 0; i < n->n; i++) held(v[i], w[i], later[i]);
-    if (b == B_ABS) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("__builtin_fabs(%s)", v[0]) : fmt("%s < 0 ? (i64)(0 - (u64)%s) : %s", v[0], v[0], v[0]));
+    if (b == B_ABS) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("__builtin_fabs(%s)", v[0]) : fmt(huge(n->t) ? "%s < 0 ? (i128)(0 - (u128)%s) : %s" : "%s < 0 ? (i64)(0 - (u64)%s) : %s", v[0], v[0], v[0]));
     if (b == B_MIN) return temp(n->t, fmt("%s < %s ? %s : %s", v[1], v[0], v[1], v[0]));
     if (b == B_MAX) return temp(n->t, fmt("%s > %s ? %s : %s", v[1], v[0], v[1], v[0]));
     if (b == B_CLAMP) return temp(n->t, fmt("%s < %s ? %s : %s > %s ? %s : %s", v[0], v[1], v[1], v[0], v[2], v[2], v[0]));
     if (b == B_POWER && w[1]->k == T_FLOAT) return temp(n->t, fmt("rt_power(%s, %s)", v[0], v[1]));
-    if (b == B_POWER) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("rt_fpow(%s, %s)", v[0], v[1]) : fmt("rt_ipow(%s, %s, %s)", v[0], v[1], where(n)));
+    if (b == B_POWER) return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("rt_fpow(%s, %s)", v[0], v[1]) : fmt("rt_%s(%s, %s, %s)", huge(n->t) ? "big_power" : "ipow", v[0], v[1], where(n)));
     Buf c = {0};
+    if (b == B_BITS2 && huge(n->t) && !strncmp(text, "rt_", 3)) text = fmt("rt_big_%s", text + 3);
+    if (in_test && eq(library[n->v - 1].name, "process.exit")) text = "rt_stop(@, \"process.exit ends the program: a test cannot go on after it\")";
     for (const char *s = text; *s; s++) {
       if (*s == '$') put(&c, v[*++s - '1']);
       else if (*s == '@') put(&c, where(n));
@@ -1321,7 +1330,7 @@ static char *gen_built_(Node *n) {
       bool whole = real(n->t)->k == T_INT, null = real(of)->k == T_MAYBE;
       line("for (i64 i = 0; i < (i64)%s->n; i++) {", l);
       if (null) line("  if (!((%s *)%s->p)[i].some) rt_stop(%s, \"used null\");", E, l, at);
-      line("  %s = %s(%s%s + %s((%s *)%s->p)[i]%s);", r, whole ? fmt("(%s)", ctype(n->t)) : "", whole ? "(u64)" : "", r, whole ? "(u64)" : "", E, l, null ? ".v" : "");
+      line("  %s = %s(%s%s + %s((%s *)%s->p)[i]%s);", r, whole ? fmt("(%s)", ctype(n->t)) : "", !whole ? "" : huge(n->t) ? "(u128)" : "(u64)", r, !whole ? "" : huge(n->t) ? "(u128)" : "(u64)", E, l, null ? ".v" : "");
       line("}");
       return r;
     }

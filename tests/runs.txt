@@ -3167,3 +3167,266 @@ return function=="twice"?x*2:x;
 --- ../expected
 twice 8
 twice
+=== numbers of 128 bits
+--- main.fractal
+int main(){
+io.print($"{power(3,1000000006,1000000007)} {product(9000000000000000000,9000000000000000001,9223372036854775783)}");
+io.print($"{factorial(33)} {factorial(33):N0}");
+io.print($"{MOST} {-MOST-1} {MOST.json()}");
+a=Account(name:"A",balance:factorial(25),history:[]);
+a.balance=a.balance+5;
+a.history.push(a.balance);
+a.history.push(7);
+a.history.push(-factorial(26));
+a.history.sort();
+io.print($"{a}");
+text=a.json();
+io.print(text);
+match(Account.from_json(text)){
+Ok(b){
+io.print($"{b==a} {b.balance-a.balance} {b.limit==null}");
+}
+Err(error){
+io.print(error);
+}
+}
+match(Account.from_json("{\"name\":\"x\",\"balance\":170141183460469231731687303715884105728,\"limit\":1,\"history\":[]}")){
+Ok(b){
+io.print("wrong");
+}
+Err(error){
+io.print(error);
+}
+}
+Map<i128,int>counts=Map();
+for(i in 0..40){
+key=factorial(20)*(i%7);
+chosen=counts.get(key);
+if(chosen==null){
+chosen=0;
+}
+counts.put(key,(chosen)+1);
+}
+io.print($"{counts.length()} {counts.get(factorial(20)*3)} {counts.get(0)} {counts.contains(5)}");
+io.print(counts.json());
+i128[]many=[factorial(20)*((i*7919)%100-50)for i in 0..100];
+many.sort();
+io.print($"{many[0]} {many[99]} {many.sum()}");
+for(i in 1..100){
+if(many[i-1]>many[i]){
+io.print("not sorted");
+}
+}
+io.print($"{find(many,1000003)} {find([1,2,3],7)==null}");
+match(make_value(30)){
+Big(n){
+io.print($"{n}");
+}
+None{
+io.print("none");
+}
+}
+pairs=[Pair(x:factorial(i+20),y:i)for i in 0..5];
+io.print($"{pairs}");
+io.print($"{math.maximum(3,factorial(22))} {math.minimum(factorial(22),3)} {math.clamp(5,factorial(21),factorial(22))} {math.absolute(-factorial(23))}");
+tasks=[spawn later(factorial(i+15))for i in 0..4];
+for(task in tasks){
+io.print($"{task.join()}");
+}
+task=spawn perhaps(2);
+x=task.join();
+io.print($"{x} {(spawn perhaps(5)).join()}");
+Channel<i128>channel=Channel();
+channel.send(factorial(28));
+io.print($"{channel.receive()}");
+u64 h=14695981039346656037;
+h=bits.xor(h,97)*1099511628211;
+io.print($"{h:x} {h}");
+i128 all=0xFFFFFFFFFFFFFFFF;
+io.print($"{all} {bits.and(factorial(33),0xFFFFFFFFFFFFFFFF)} {all*1.0} {factorial(30)/2.0}");
+match(factorial(3)){
+6{
+io.print("six");
+}
+_{
+io.print("other");
+}
+}
+io.print($"{all==h} {all>h} {all.hash()==math.wide(0xFFFFFFFFFFFFFFFF).hash()}");
+return 0;
+}
+--- Account.fractal
+struct Account{
+string name;
+i128 balance;
+i128 limit;
+i128[]history;
+}
+--- MOST.fractal
+i128 MOST=170141183460469231731687303715884105727;
+--- Pair.fractal
+struct Pair{
+i128 x;
+int y;
+}
+--- Value.fractal
+enum Value{
+Big(i128 n),None
+}
+--- factorial.fractal
+i128 factorial(int n){
+if(n<2){
+return 1;
+}
+return n*factorial(n-1);
+}
+--- find.fractal
+i128 find(i128[]xs,int n){
+for(x in xs){
+if(x%n==0){
+return x;
+}
+}
+return null;
+}
+--- later.fractal
+i128 later(i128 n){
+time.sleep(time.milliseconds(1));
+return n*n;
+}
+--- make_value.fractal
+Value make_value(int n){
+if(n==0){
+return Value.None;
+}
+return Value.Big(factorial(n));
+}
+--- perhaps.fractal
+i128 perhaps(int n){
+if(n>3){
+return null;
+}
+return factorial(30)*n;
+}
+--- power.fractal
+int power(int base,int exponent,int m){
+i128 r=1;
+i128 b=base%m;
+e=exponent;
+while(e>0){
+if(e%2==1){
+r=r*b%m;
+}
+b=b*b%m;
+e=e/2;
+}
+return r;
+}
+--- product.fractal
+int product(int a,int b,int m){
+return math.wide(a)*b%m;
+}
+--- ../expected
+1 2212781458321708980
+8683317618811886495518194401280000000 8,683,317,618,811,886,495,518,194,401,280,000,000
+170141183460469231731687303715884105727 -170141183460469231731687303715884105728 170141183460469231731687303715884105727
+Account(name:"A",balance:15511210043330985984000005,limit:null,history:[-403291461126605635584000000,7,15511210043330985984000005])
+{"name":"A","balance":15511210043330985984000005,"limit":null,"history":[-403291461126605635584000000,7,15511210043330985984000005]}
+true 0 true
+line 1: balance: expected a number that fits but found 170141183460469231731687303715884105728
+7 6 6 false
+{"0":6,"2432902008176640000":6,"4865804016353280000":6,"7298706024529920000":6,"9731608032706560000":6,"12164510040883200000":5,"14597412049059840000":5}
+-121645100408832000000 119212198400655360000 -121645100408832000000
+0 true
+265252859812191058636308480000000
+[Pair(x:2432902008176640000,y:0),Pair(x:51090942171709440000,y:1),Pair(x:1124000727777607680000,y:2),Pair(x:25852016738884976640000,y:3),Pair(x:620448401733239439360000,y:4)]
+1124000727777607680000 3 51090942171709440000 25852016738884976640000
+1710012252724199424000000
+437763136697395052544000000
+126513546505547170185216000000
+40990389067797283140009984000000
+530505719624382117272616960000000 null
+304888344611713860501504000000
+af63dc4c8601ec8c 12638187200555641996
+18446744073709551615 3400198294675128320 1.8446744073709552E+19 1.3262642990609553E+32
+six
+false true true
+=== numbers of 128 bits as other languages write them
+--- main.fractal
+using System;
+class Program{
+static long MulMod(long a,long b,long m){
+return (long)((Int128)a*b%m);
+}
+static long Second(long a,long b,long m){
+Int128 p=(Int128)a*(Int128)b;
+return (long)(p%m);
+}
+static long Third(long a,long b,long m){
+i128 p=i128(a)*b;
+return int(p%m);
+}
+static void Main(){
+Console.WriteLine($"{MulMod(9000000000000000000,9000000000000000001,9223372036854775783)}");
+Console.WriteLine($"{Second(9000000000000000000,9000000000000000001,9223372036854775783)}");
+Console.WriteLine($"{Third(9000000000000000000,9000000000000000001,9223372036854775783)}");
+}
+}
+--- ../expected
+2212781458321708980
+2212781458321708980
+2212781458321708980
+=== process.exit in a function, and what comes behind it needs no value
+--- main.fractal
+int main(){
+io.print("one");
+n=read("12");
+if(n>100){
+kind="big";
+}else if(n==12){
+kind="twelve";
+}else{
+process.exit(9);
+}
+io.print(kind);
+read("x");
+io.print("never");
+return 0;
+}
+--- read.fractal
+int read(string text){
+n=text.parse_int();
+if(n==null){
+io.print($"bad {text}");
+process.exit(3);
+}
+return n;
+}
+--- ../expected
+one
+twelve
+bad x
+=== process.exit in a task, in a match and as other languages write it
+--- main.fractal
+int main(){
+task=spawn work(5);
+io.print($"{task.join()}");
+return 0;
+}
+--- work.fractal
+int work(int n){
+io.print("in a task");
+match(half(n)){
+Ok(h){return h;}
+Err(e){io.print(e);sys.exit(4);}
+}
+}
+--- half.fractal
+Result<int,string> half(int n){
+if(n<0){Environment.Exit(1);}
+if(n%2==1){return Err("odd");}
+return Ok(n/2);
+}
+--- ../expected
+in a task
+odd

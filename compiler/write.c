@@ -39,7 +39,7 @@ static int place_of(Type ***all, int *n, Type *t) {
   return *n - 1;
 }
 static char *struct_name(Def *d) { return fmt("struct S%d_%s", d->id, d->name); }
-static bool small(Type *t) { t = real(t); return (t->k == T_INT && t->w && t->w != -64) || (t->k == T_FLOAT && t->w); }
+static bool small(Type *t) { t = real(t); return (t->k == T_INT && t->w && t->w != -64 && t->w != 128) || (t->k == T_FLOAT && t->w); }
 static char *flat_or_null(Def *d) { return fmt("struct N%d_%s", d->id, d->name); } /* one that stands in its place, or null */
 static char *ctype(Type *t) { /* in a variable */
   t = real(t);
@@ -58,9 +58,9 @@ static char *ctype(Type *t) { /* in a variable */
   case T_FN: case T_NULL: case T_PTR: return "void *";
   case T_MAYBE: {
     Type *c = core(t);
-    return in_place(c) ? flat_or_null(c->def) : c->k == T_TEXT ? "str" : c->k == T_FN ? "void *" : c->k == T_FLOAT ? "mf" : c->k == T_BOOL ? "mb" : c->k == T_CHAR ? "mc" : c->k == T_INT && c->w == -64 ? "mu" : "mi";
+    return in_place(c) ? flat_or_null(c->def) : c->k == T_TEXT ? "str" : c->k == T_FN ? "void *" : c->k == T_FLOAT ? "mf" : c->k == T_BOOL ? "mb" : c->k == T_CHAR ? "mc" : huge(c) ? "mx" : c->k == T_INT && c->w == -64 ? "mu" : "mi";
   }
-  default: return t->w == -64 ? "u64" : "i64";
+  default: return t->w == -64 ? "u64" : huge(t) ? "i128" : "i64";
   }
 }
 static char *stype(Type *t) { /* in a field or element */
@@ -123,6 +123,7 @@ static char *empty(Type *t) { /* null */
 static bool boxed(Type *t) { t = real(t); return t->k == T_MAYBE && core(t)->k != T_TEXT && core(t)->k != T_FN; }
 static char *is_null(char *v, Type *t) { t = real(t); return boxed(t) ? fmt("!%s.some", v) : core(t)->k == T_TEXT ? fmt("!%s.p", v) : is_ref(t) || t->k == T_NULL || t->k == T_PTR || core(t)->k == T_FN ? fmt("!%s", v) : "0"; }
 static Inst *registered(Inst *in);
+static bool fits_in(Node *n, Type *to) { return !n->s || (to->w == -64 && !strncmp(n->s, "(i128)((u128)0x0ull", 19)); } /* a number that needs more than an int */
 static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type of the place it goes to */
   from = real(from);
   to = real(to);
@@ -158,8 +159,11 @@ static char *convert(char *v, Type *from, Type *to, Node *n) { /* v, in the type
   }
   if (from->k == T_FN && to->k == T_FN && (from->def || from->lib)) return to->def || to->lib ? "0" : pointer(from, to, n, false);
   if (from->k == T_STRUCT && to->k == T_STRUCT && from->def != to->def) return fmt("((%s)%s)", ctype(to), v);
-  if (from->k == T_FLOAT && to->k == T_INT) v = fmt("rt_f2i(%s)", v);
-  if (from->k == T_INT && to->k == T_FLOAT) v = fmt("(double)%s", v);
+  if (n && n->k == N_INT && to->k == T_INT && !huge(to) && !fits_in(n, to)) fail(F, n->at, "this number does not fit in %s", tname(to));
+  if (n && n->k == N_INT && n->f != 0 && huge(to)) return fmt("(i128)0x%llxull", (unsigned long long)n->v);
+  if (from->k == T_FLOAT && to->k == T_INT) v = fmt(huge(to) ? "rt_float_big(%s)" : "rt_f2i(%s)", v);
+  if (from->k == T_INT && to->k == T_FLOAT) v = fmt(huge(from) ? "rt_big_float(%s)" : "(double)%s", v);
+  if (from->k == T_INT && to->k == T_INT && huge(from) != huge(to) && !small(to)) return fmt("(%s)%s", ctype(to), v);
   if (small(to)) return fmt("(%s)%s", stype(to), v);
   return v;
 }
@@ -246,7 +250,7 @@ static Node *readable(Node *n) { /* n is only read here: a constant list of numb
   for (int i = 0; i < n->value->n; i++) {
     Node *v = n->value->kids[i], *in = v->k == N_NEG ? v->a : v;
     if (in->k != N_INT && in->k != N_FLOAT && in->k != N_CHAR && in->k != N_BOOL && in->k != N_TEXT) return n;
-    char *c = gen(in);
+    char *c = huge(of) && v == in ? as(in, of) : gen(in);
     put(&b, fmt("%s%s%s", i ? ", " : "", v->k == N_NEG ? "-" : "", of->k == T_TEXT ? strchr(c, '{') : c));
   }
   put(&b, "}");
@@ -652,12 +656,12 @@ static void put_text(char *v, Type *t, const char *fmt_) { /* the text of a valu
   t = real(t);
   char c = fmt_ ? fmt_[0] : 0;
   int d = fmt_ && fmt_[1] ? atoi(fmt_ + 1) : c == 'F' || c == 'N' ? 2 : c == 'E' ? 6 : 0;
-  bool u = t->k == T_INT && t->w == -64;
-  if (t->k == T_INT && (c == 'F' || c == 'N')) { line("sb_%s(%s, 0, %d);", u ? "uint" : "int", v, c == 'N'); if (d) line("sb_c('.'); sb_fill('0', %d);", d); }
+  bool u = t->k == T_INT && t->w == -64, big = huge(t);
+  if (t->k == T_INT && (c == 'F' || c == 'N')) { line("sb_%s(%s, 0, %d);", big ? "big" : u ? "uint" : "int", v, c == 'N'); if (d) line("sb_c('.'); sb_fill('0', %d);", d); }
   else if (c == 'F' || c == 'N') line("sb_fixed(%s, %d, %d);", v, d, c == 'N');
-  else if (c == 'E') line("sb_exponent(%s%s, %d);", t->k == T_INT ? "(double)" : "", v, d);
-  else if (c == 'X' || c == 'x') line("sb_hex((i64)%s, %d, %d);", v, d, c == 'X');
-  else if (t->k == T_INT) line("sb_%s(%s, %d, 0);", u ? "uint" : "int", v, d);
+  else if (c == 'E') line("sb_exponent(%s(%s), %d);", big ? "rt_big_float" : t->k == T_INT ? "(double)" : "", v, d);
+  else if (c == 'X' || c == 'x') line(big ? "sb_big_hex(%s, %d, %d);" : "sb_hex((i64)%s, %d, %d);", v, d, c == 'X');
+  else if (t->k == T_INT) line("sb_%s(%s, %d, 0);", big ? "big" : u ? "uint" : "int", v, d);
   else if (t->k == T_FLOAT) line("sb_float(%s);", v);
   else if (t->k == T_BOOL) line("sb_bool(%s);", v);
   else if (t->k == T_CHAR) line("sb_char(%s);", v);
@@ -737,8 +741,8 @@ static char *gen_binary(Node *n) {
     char *x = temp(&t_text, gen(n->a)), *y = temp(&t_text, gen(n->b));
     return temp(&t_bool, fmt("rt_cmp(%s, %s) %s 0", x, y, op));
   }
-  bool real_ = a->k == T_FLOAT || b->k == T_FLOAT, u = a->w == -64 || b->w == -64;
-  Type *w = real_ ? &t_float : a->k == T_CHAR ? &t_char : u ? &t_u64 : &t_int;
+  bool real_ = a->k == T_FLOAT || b->k == T_FLOAT, big = huge(a) || huge(b), u = !big && (a->w == -64 || b->w == -64);
+  Type *w = real_ ? &t_float : a->k == T_CHAR ? &t_char : big ? &t_i128 : u ? &t_u64 : &t_int;
   char *x = as(n->a, w);
   if (calls(n->a) || calls(n->b)) x = temp(w, x);
   char *y = as(n->b, w);
@@ -746,8 +750,9 @@ static char *gen_binary(Node *n) {
   if (real_) return temp(n->t, op[0] == '%' ? fmt("rt_fmod(%s, %s)", x, y) : fmt("%s %s %s", x, op, y));
   if (op[0] == '/' || op[0] == '%') {
     if (n->b->k == N_INT && n->b->v == 0) fail(F, n->at, "divided by zero");
-    return temp(n->t, fmt("rt_%s%s(%s, %s, %s)", u ? "u" : "", op[0] == '/' ? "div" : "mod", x, y, where(n)));
+    return temp(n->t, fmt("rt_%s%s(%s, %s, %s)", big ? "big_" : u ? "u" : "", op[0] == '/' ? "div" : "mod", x, y, where(n)));
   }
+  if (big) return temp(n->t, fmt("(i128)((u128)%s %s (u128)%s)", x, op, y));
   return temp(n->t, fmt("(%s)((u64)%s %s (u64)%s)", u ? "u64" : "i64", x, op, y));
 }
 static bool begins(Node *n, char *o) { /* its values come next. if one of them is an error, it has to go: see gen_try */
@@ -803,7 +808,7 @@ static char *gen_build(Node *n) {
 static char *gen(Node *n) {
   if (n->value) { if (is_ref(n->t)) n->value->into = made_in(n); return real(n->t)->k == T_ENUM && n->k == N_FIELD && n->v ? gen(n->value) : as(n->value, n->t); }
   switch (n->k) {
-  case N_INT: return n->v == INT64_MIN ? "(-0x7FFFFFFFFFFFFFFFll - 1)" : fmt("%lldll", (long long)n->v);
+  case N_INT: return n->s ? n->s : n->v == INT64_MIN ? "(-0x7FFFFFFFFFFFFFFFll - 1)" : fmt("%lldll", (long long)n->v);
   case N_FLOAT: return fmt("%.17g%s", n->f, strpbrk(fmt("%.17g", n->f), ".en") ? "" : ".0");
   case N_BOOL: return n->v ? "1" : "0";
   case N_CHAR: return fmt("%lldu", (long long)n->v);
@@ -821,7 +826,7 @@ static char *gen(Node *n) {
     return n->some && boxed(n->slot->type) ? fmt("%s.v", var(n->slot)) : var(n->slot);
   case N_CALL: return gen_call(n);
   case N_SPAWN: return gen_spawn(n, false);
-  case N_NEG: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("-%s", gen(n->a)) : fmt("(%s)(0 - (u64)%s)", ctype(n->t), gen(n->a)));
+  case N_NEG: return temp(n->t, real(n->t)->k == T_FLOAT ? fmt("-%s", gen(n->a)) : fmt(huge(n->t) ? "(%s)(0 - (u128)%s)" : "(%s)(0 - (u64)%s)", ctype(n->t), gen(n->a)));
   case N_NOT: return temp(n->t, fmt("!%s", gen(n->a)));
   case N_FIELD:
     if (real(n->t)->k == T_FN && !n->field) return "0";
@@ -1644,6 +1649,7 @@ static void keep_apart(Inst *entry) {
 }
 static char *def_key(Def *d) { return d ? fmt("%s:%s/%s", d->f ? d->f->path : "", d->outer ? def_key(d->outer) : "", d->name) : ""; }
 static Program write_program(bool test) {
+  in_test = test;
   static volatile int passes, i, j, made_functions, made_thunks, made_spawned;
   static Program p;
   static Inst *entry;

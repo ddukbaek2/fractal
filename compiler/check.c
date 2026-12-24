@@ -21,6 +21,7 @@ static Type *real(Type *t) {
 static Type *core(Type *t) { t = real(t); return t->k == T_MAYBE ? real(t->of) : t; } /* without "or null" */
 static bool is_ref(Type *t) { return object_type(real(t)); } /* an object: held by a ref, can be null by itself */
 static bool heavy(Type *t) { t = core(t); return is_ref(t) || t->k == T_TEXT || t->k == T_NULL; }
+static bool huge(Type *t) { return real(t)->k == T_INT && real(t)->w == 128; } /* i128 */
 static bool numeric(Type *t) { TKind k = real(t)->k; return k == T_INT || k == T_FLOAT; }
 static Type *maybe(Type *t) {
   Type *r = real(t);
@@ -89,15 +90,15 @@ static bool holds_null(Type *t) { /* the values in this list, Map or Result can 
 }
 static const struct { const char *name; Type type; } numbers[] = {
   {"int", {T_INT}}, {"i64", {T_INT}}, {"isize", {T_INT}}, {"u64", {T_INT, .w = -64}}, {"usize", {T_INT, .w = -64}}, {"i32", {T_INT, .w = 32}}, {"u32", {T_INT, .w = -32}},
-  {"i16", {T_INT, .w = 16}}, {"u16", {T_INT, .w = -16}}, {"i8", {T_INT, .w = 8}}, {"u8", {T_INT, .w = -8}}, {"float", {T_FLOAT}}, {"f32", {T_FLOAT, .w = 32}}};
+  {"i16", {T_INT, .w = 16}}, {"u16", {T_INT, .w = -16}}, {"i8", {T_INT, .w = 8}}, {"u8", {T_INT, .w = -8}}, {"i128", {T_INT, .w = 128}}, {"float", {T_FLOAT}}, {"f32", {T_FLOAT, .w = 32}}};
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static bool limited(Type *t) { t = real(t); return t->def && t->def->limit; } /* a struct with a condition: Health. T_INT and the like with a def */
 static Type *bare(Type *t) { while (limited(t)) t = real(t)->def->base; return t; } /* what it is without the conditions */
-static Type *wide(Type *t) { /* read into a variable, every number has 64 bits, and it may get any value */
+static Type *wide(Type *t) { /* read into a variable, every number has 64 bits, but an i128, and it may get any value */
   t = bare(t);
   Type *r = real(t);
   if (r->k == T_MAYBE) return real(r->of)->w || limited(r->of) ? maybe(wide(r->of)) : t;
-  return r->k == T_INT && r->w && r->w != -64 ? &t_int : r->k == T_FLOAT && r->w ? &t_float : t;
+  return r->k == T_INT && r->w && r->w != -64 && r->w != 128 ? &t_int : r->k == T_FLOAT && r->w ? &t_float : t;
 }
 static char *tname(Type *t) {
   t = real(t);
@@ -222,7 +223,7 @@ static bool from_foreign(Def *d, const char *name) { /* a copy of foreign.Librar
   return false;
 }
 static bool c_struct(Type *t) { t = real(t); return t->k == T_STRUCT && from_foreign(t->def, "CStruct"); }
-static bool c_type(Type *t) { t = real(t); return t->k == T_INT || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_PTR; }
+static bool c_type(Type *t) { t = real(t); return (t->k == T_INT && !huge(t)) || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_PTR; }
 static Def *only_one(File *from, int at, const char *name, Def **hit, int n) {
   if (n < 2) return n ? hit[0] : 0;
   Buf b = {0};
@@ -399,7 +400,7 @@ static Type *type_of(File *f, Node *n) {
     if (!*e) *e = new_type(T_OPEN);
     return *e;
   }
-  for (int i = 0; i < NUMBERS; i++) if (eq(n->s, numbers[i].name)) return numbers[i].type.w == -64 ? &t_u64 : numbers[i].type.w ? (Type *)&numbers[i].type : numbers[i].type.k == T_INT ? &t_int : &t_float;
+  for (int i = 0; i < NUMBERS; i++) if (eq(n->s, numbers[i].name)) return numbers[i].type.w == -64 ? &t_u64 : numbers[i].type.w == 128 ? &t_i128 : numbers[i].type.w ? (Type *)&numbers[i].type : numbers[i].type.k == T_INT ? &t_int : &t_float;
   if (eq(n->s, "void")) return &t_none;
   if (eq(n->s, "bool")) return &t_bool;
   if (eq(n->s, "char")) return &t_char;
@@ -656,6 +657,7 @@ static int flat_def(Def *d);
 static int flat_size(Type *t) { /* the bytes in a place that holds t. 0: it holds an object or a text */
   int more = real(t)->k == T_MAYBE ? 8 : 0;
   t = core(t);
+  if (huge(t)) return 16 + more;
   if (t->k == T_INT || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_CHAR || (t->k == T_ENUM && !t->def->data)) return 8 + more;
   return in_place(t) ? flat_def(t->def) + more : 0;
 }
@@ -1306,6 +1308,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"-", " enumerate ", "for(i in 0..xs.length()){...}"},
     {"-", " ord ", "c.code()"},
     {"-", " chr ", "char.from_code(n)"},
+    {"- sys os Environment System", " exit Exit quit _exit ", "process.exit(n)"},
     {"-", " assert panic ", "if(...){...}: what can go wrong is given back as Err(...)"},
     {"hashlib crypto", " sha256 md5 new createHash digest ", "text.bytes().sha256().hex()"},
     {"hmac", " new digest compute ", "text.bytes().hmac_sha256(key.bytes()).hex()"},
@@ -1330,7 +1333,7 @@ static void other_name(Node *n, char *space) { /* functions that other languages
     {"args", "write io.arguments()"}, {"argv", "write io.arguments()"}, {"rename", "write file.move(path,to)"}, {"is_dir", "write file.exists(path)&&!file.is_file(path)"}, {"isdir", "write file.exists(path)&&!file.is_file(path)"}, {"is_directory", "write file.exists(path)&&!file.is_file(path)"}, {"is_folder", "write file.exists(path)&&!file.is_file(path)"},
     {"rmtree", "write file.delete_all(path)"}, {"unlink", "write file.delete(path)"}, {"getsize", "write file.size(path)"}, {"getmtime", "write file.changed(path)"}, {"stat", "write file.size(path) file.changed(path)"}, {"walk", "write file.list_all(folder)"}, {"glob", "write file.list_all(folder), and in the loop if(path.ends(\".txt\")){...}"}, {"append_text", "write file.append(path,text)"}, {"appendFile", "write file.append(path,text)"}, {"appendFileSync", "write file.append(path,text)"},
     {"mkdtemp", "write file.temporary(): a path that is free"}, {"mkstemp", "write file.temporary(): a path that is free"}, {"tempdir", "write file.temporary(): a path that is free"}, {"gettempdir", "write file.temporary(): a path that is free"}, {"pow", "write math.power(x,n)"}, {"sqrt", "write math.square_root(x)"},
-    {"mkdir", "file.write makes the folders it needs"}, {"makedirs", "file.write makes the folders it needs"}, {"exit", "return the number from main"},
+    {"mkdir", "file.write makes the folders it needs"}, {"makedirs", "file.write makes the folders it needs"},
     {"post", "write Request(method:\"POST\",url:url,type:\"application/json\",body:x.json()).send()"}, {"put", "write Request(method:\"PUT\",url:url,body:text).send()"}, {"patch", "write Request(method:\"PATCH\",url:url,body:text).send()"}, {"request", "write Request(method:\"POST\",url:url,body:text).send()"}, {"fetch", "write http.get(url), or Request(method:\"POST\",url:url,body:text).send()"}, {"urlopen", "write http.get(url)"}, {"createServer", "write server=try http.listen(8080); and then request=server.next();"}, {"ListenAndServe", "write server=try http.listen(8080); and then request=server.next();"}, {"serve", "write server=try http.listen(8080); and then request=server.next();"},
     {"urlencode", "write http.encode(text)"}, {"quote", "write http.encode(text)"}, {"encodeURIComponent", "write http.encode(text)"}, {"decodeURIComponent", "write http.decode(text)"}, {"unquote", "write http.decode(text)"}, {"socket", "write net.connect(host,port) or net.listen(port)"}, {"create_connection", "write net.connect(host,port)"},
     {"slice", "write xs[1..3] or xs[1..]"}, {"substring", "write s[1..3] or s[1..]"}, {"substr", "write s[1..3] or s[1..]"}, {"Substring", "write s[1..3] or s[1..]"}, {"subarray", "write xs[1..3]"}, {"to_float", "an int goes where a float is needed: write x*1.0 if it must be one"}, {"toFloat", "an int goes where a float is needed: write x*1.0 if it must be one"},
@@ -1496,7 +1499,7 @@ static Type *check_call(Node *n) {
       if (t->k == T_NULL) fail(F, n->at, "null is used here");
       not_known(t, n->at);
       int b = built(F, name);
-      if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
+      if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) mend_call(n, true, fmt(n->n > 2 ? "%s(x,a,b)" : n->n > 1 ? "%s(x,a)" : "%s(x)", name)), fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
@@ -1582,7 +1585,7 @@ static void not_minus_one(Node *n) {
 }
 static Type *check_(Node *n) {
   switch (n->k) {
-  case N_INT: return &t_int;
+  case N_INT: return n->s ? &t_i128 : &t_int;
   case N_FLOAT: return &t_float;
   case N_BOOL: return &t_bool;
   case N_CHAR: return &t_char;
@@ -1590,10 +1593,12 @@ static Type *check_(Node *n) {
     Type *t = core(check(n->a));
     if (n->v) { /* int(x). of a text or a character it is unclear: the number that is written there, or its code? */
       if (t->k == T_INT || t->k == T_FLOAT || (t->k == T_CHAR && *n->s == 'u')) mend_call_cast(n);
+      if (eq(n->s, "i128")) fail(F, n->at, "no casts: math.wide(x) is the number x as an i128: math.wide(x)*y%%m");
       if (*n->s == 'u') fail(F, n->at, "no casts: a %s variable or list keeps only what fits. bits.and(x,0xff) is the last byte", n->s);
       fail(F, n->at, eq(n->s, "int") ? "int is not a word of Fractal: no casts: math.floor(x) math.round(x) text.parse_int() c.code()" : "float is not a word of Fractal: no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()");
     }
     mend_cast(n, t);
+    if (strstr(n->s, "128")) fail(F, n->at, "no casts: math.wide(x) is the number x as an i128: math.wide(x)*y%%m");
     if (!eq(n->s, "int") && !eq(n->s, "long") && !eq(n->s, "char") && !eq(n->s, "double") && !eq(n->s, "float")) fail(F, n->at, "no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte");
     fail(F, n->at, "no casts: math.truncate(x) c.code() char.from_code(n) text.parse_int(). mixed numbers compute together, x*1.0 is a float");
   }
@@ -1621,7 +1626,7 @@ static Type *check_(Node *n) {
         v->slot = slot_for(n->s, v->slot->type, v->slot->by);
         v->mixed = false;
       }
-      if (v->mixed) fail(F, n->at, "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type));
+      if (v->mixed) fail(F, n->at, numeric(v->was) && numeric(v->slot->type) && (huge(v->was) || huge(v->slot->type) || real(v->was)->w == -64 || real(v->slot->type)->w == -64) && core(v->was)->k == T_INT && core(v->slot->type)->k == T_INT ? "%s is %s on one path and %s on another: write its type where it begins, %s %s=...;" : "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type), huge(v->was) || huge(v->slot->type) ? "i128" : "u64", n->s);
       n->slot = v->slot;
       n->some = v->some && real(v->slot->type)->k == T_MAYBE;
       return n->some ? real(v->slot->type)->of : v->slot->type;
@@ -1697,7 +1702,7 @@ static Type *check_(Node *n) {
       if ((a->k == T_CHAR || b->k == T_CHAR) && (a->k == T_CHAR || numeric(a)) && (b->k == T_CHAR || numeric(b))) mend_code(n->at, a->k == T_CHAR, b->k == T_CHAR), fail(F, n->at, "a char is no number: c.code(), and char.from_code(n) back");
       number(n->a);
       number(n->b);
-      return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
+      return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : huge(a) || huge(b) ? &t_i128 : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
     }
     if (a->k == T_NONE || b->k == T_NONE) fail(F, n->at, "this gives no value");
     if (numeric(a) && numeric(b)) { not_minus_one(n); return &t_bool; }
@@ -1868,6 +1873,7 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
 static bool ends(Node *n) { /* does control never pass the end of n? */
   switch (n->k) {
   case N_RETURN: case N_BREAK: case N_CONTINUE: return true;
+  case N_EXPR: return ends_program(n);
   case N_BLOCK: return n->n && ends(n->kids[n->n - 1]);
   case N_IF: return n->c && ends(n->b) && ends(n->c);
   case N_MATCH: for (int i = 0; i < n->n; i++) if (!ends(n->kids[i]->b)) return false; return n->n > 0;
@@ -1944,6 +1950,7 @@ static void check_set(Node *n) {
   }
   char *name = n->a->s;
   n->t = 0;
+  if (!n->te && n->b->k == N_INT && n->b->s && !find_var(name)) fail(F, n->b->at, "this number does not fit in the 64 bits of an int: write i128 %s=...; or u64 %s=...;", name, name);
   if (n->te) { /* u32 h=5;  u8[] d=[]; */
     Type *w = type_of(F, n->te), *is = core(t);
     if (n->v && find_var(name)) fail(F, n->a->at, "there is a variable %s already, and it has its type from where it begins: %s=...; or another name", name, name);

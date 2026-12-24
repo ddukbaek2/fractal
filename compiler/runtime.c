@@ -3,6 +3,8 @@
 typedef signed long long i64;
 typedef unsigned long long u64;
 typedef unsigned int u32;
+typedef __int128 __attribute__((aligned(8))) i128; /* objects stand at multiples of 8 */
+typedef unsigned __int128 u128;
 typedef u64 __attribute__((may_alias)) any64; /* memory that changes its type */
 typedef u32 __attribute__((may_alias)) any32;
 typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
@@ -12,6 +14,7 @@ typedef struct { const char *p; i64 n; } str;
 /* a number that can also be null */
 typedef struct { i64 v; _Bool some; } mi;
 typedef struct { u64 v; _Bool some; } mu;
+typedef struct { i128 v; _Bool some; } mx;
 typedef struct { double v; _Bool some; } mf;
 typedef struct { _Bool v, some; } mb;
 typedef struct { u32 v; _Bool some; } mc;
@@ -511,7 +514,7 @@ static void rt_flush(void) { OUTPUT_BEGIN; rt_flush_(); OUTPUT_END; }
 #if defined(WATCHED) || defined(TAKEN)
 static u64 rt_taken; /* from the system, for what the program makes */
 #endif
-static void rt_exit(int code) {
+__attribute__((noreturn)) static void rt_exit(int code) {
   rt_flush();
 #ifdef TAKEN
   char t[] = "taken: 0000 MB\n"; /* for tests */
@@ -519,7 +522,7 @@ static void rt_exit(int code) {
   for (int i = 10; i > 6; i--, n /= 10) t[i] = (char)('0' + n % 10);
   os_write(2, t, sizeof t - 1);
 #endif
-  os_exit(code);
+  for (;;) os_exit(code);
 }
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
 __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where, const char *why, i64 n) {
@@ -1392,6 +1395,7 @@ static u64 rt_hash_text(str s) {
   if (s.n >= 4) return rt_mix(h ^ (((const rt_4 *)s.p)->v | (u64)((const rt_4 *)(s.p + s.n - 4))->v << 32));
   return s.n ? rt_mix(h ^ ((u64)(unsigned char)s.p[0] | (u64)(unsigned char)s.p[s.n >> 1] << 8 | (u64)(unsigned char)s.p[s.n - 1] << 16)) : rt_mix(h);
 }
+static u64 rt_hash_big(i128 x) { return rt_mix(rt_mix((u64)x) ^ (u64)((u128)x >> 64)); }
 static u64 rt_hash_float(double x) { union { double d; u64 u; } v = {x == 0 ? 0 : x}; return x != x ? 11 : rt_mix(v.u); }
 static inline u32 rt_short(u64 h) { u32 s = (u32)h; return s ? s : 1; }
 static rt_map *rt_map_new(void *to) {
@@ -1522,6 +1526,84 @@ static i64 rt_mod(i64 a, i64 b, const char *w) {
   if (b == 0) rt_stop(w, "integer divided by zero");
   return b == -1 ? 0 : a % b;
 }
+/* i128. no function of a C library: Windows and Linux link none */
+static u64 rt_divide(u64 high, u64 low, u64 by, u64 *left) { /* high < by */
+#ifdef __x86_64__
+  u64 q, r;
+  __asm__("divq %4" : "=a"(q), "=d"(r) : "0"(low), "1"(high), "r"(by) : "cc");
+  *left = r;
+  return q;
+#else
+  int s = __builtin_clzll(by); /* in base 2^32, two digits */
+  by <<= s;
+  u64 b1 = by >> 32, b0 = by & 0xffffffff, n2 = s ? high << s | low >> (64 - s) : high, n10 = low << s, n1 = n10 >> 32, n0 = n10 & 0xffffffff;
+  u64 q1 = n2 / b1, r = n2 - q1 * b1;
+  while (q1 >> 32 || q1 * b0 > (r << 32 | n1)) { q1--; r += b1; if (r >> 32) break; }
+  u64 n21 = (n2 << 32 | n1) - q1 * by, q0 = n21 / b1;
+  r = n21 - q0 * b1;
+  while (q0 >> 32 || q0 * b0 > (r << 32 | n0)) { q0--; r += b1; if (r >> 32) break; }
+  *left = ((n21 << 32 | n0) - q0 * by) >> s;
+  return q1 << 32 | q0;
+#endif
+}
+static u128 rt_big_parts(u128 a, u128 b, u128 *left) {
+  u64 ah = (u64)(a >> 64), al = (u64)a, bh = (u64)(b >> 64), bl = (u64)b, r;
+  if (!bh) {
+    if (!ah) { *left = al % bl; return al / bl; }
+    u64 high = ah < bl ? 0 : ah / bl, low = rt_divide(ah < bl ? ah : ah % bl, al, bl, &r);
+    *left = r;
+    return (u128)high << 64 | low;
+  }
+  if (a < b) { *left = a; return 0; }
+  int s = __builtin_clzll(bh);
+  u128 half = a >> 1;
+  u64 q = (u64)((u128)rt_divide((u64)(half >> 64), (u64)half, (u64)((b << s) >> 64), &r) << s >> 63);
+  if (q) q--;
+  u128 rest = a - (u128)q * b;
+  if (rest >= b) { rest -= b; q++; }
+  *left = rest;
+  return q;
+}
+static u128 rt_big_size(i128 a) { return a < 0 ? 0 - (u128)a : (u128)a; }
+static i128 rt_big_div(i128 a, i128 b, const char *w) {
+  if (b == 0) rt_stop(w, "integer divided by zero");
+  u128 left, q = rt_big_parts(rt_big_size(a), rt_big_size(b), &left);
+  return (i128)((a < 0) != (b < 0) ? 0 - q : q);
+}
+static i128 rt_big_mod(i128 a, i128 b, const char *w) {
+  if (b == 0) rt_stop(w, "integer divided by zero");
+  u128 left;
+  rt_big_parts(rt_big_size(a), rt_big_size(b), &left);
+  return (i128)(a < 0 ? 0 - left : left);
+}
+static double rt_big_float(i128 v) { /* the nearest float */
+  u128 u = rt_big_size(v);
+  if (!(u >> 64)) { double d = (double)(u64)u; return v < 0 ? -d : d; }
+  int s = __builtin_clzll((u64)(u >> 64));
+  u <<= s;
+  union { u64 u; double d; } k = {(u64)(1023 + 64 - s) << 52};
+  double d = (double)((u64)(u >> 64) | ((u64)u != 0)) * k.d;
+  return v < 0 ? -d : d;
+}
+static i128 rt_float_big(double x) {
+  if (x != x) return 0;
+  if (x >= 0x1p127) return (i128)(~(u128)0 >> 1);
+  if (x < -0x1p127) return (i128)((u128)1 << 127);
+  double a = x < 0 ? -x : x;
+  if (a < 0x1p63) return (i64)x;
+  union { double d; u64 u; } k = {a};
+  u128 u = (u128)((k.u & 0xfffffffffffffull) | 1ull << 52) << ((k.u >> 52) - 1075);
+  return (i128)(x < 0 ? 0 - u : u);
+}
+static i128 rt_big_power(i128 a, i64 n, const char *w) {
+  if (n < 0) rt_stop(w, "power of an int needs an exponent >= 0");
+  u128 r = 1, b = (u128)a;
+  for (; n; n >>= 1, b *= b) if (n & 1) r *= b;
+  return (i128)r;
+}
+static i128 rt_big_shl(i128 a, i64 n) { return n < 0 || n > 127 ? 0 : (i128)((u128)a << n); }
+static i128 rt_big_sar(i128 a, i64 n) { return n < 0 ? 0 : a >> (n > 127 ? 127 : n); }
+static i128 rt_big_shr(i128 a, i64 n) { return n < 0 || n > 127 ? 0 : (i128)((u128)a >> n); }
 static double rt_fmod(double a, double b) {
   if (a != a || b != b || b == 0 || a - a != 0) return 0.0 / 0.0 * (a - a);
   double x = a < 0 ? -a : a, y = b < 0 ? -b : b;
@@ -1852,6 +1934,19 @@ static void sb_int(i64 v, i64 min, int group) {
   if (v < 0) sb_c('-');
   sb_digits(t + 20 - n, n, min, group);
 }
+static void sb_big(i128 v, i64 min, int group) {
+  char t[40], *e = t + 40;
+  u128 u = rt_big_size(v), left;
+  while (u >> 64) {
+    u = rt_big_parts(u, 10000000000000000000ull, &left);
+    i64 n = rt_utoa((u64)left, e);
+    e -= n;
+    for (; n < 19; n++) *--e = '0';
+  }
+  if (u || e == t + 40) e -= rt_utoa((u64)u, e);
+  if (v < 0) sb_c('-');
+  sb_digits(e, t + 40 - e, min, group);
+}
 static void sb_uint(u64 v, i64 min, int group) { char t[20]; i64 n = rt_utoa(v, t + 20); sb_digits(t + 20 - n, n, min, group); }
 static void sb_hex(i64 v, i64 min, int upper) {
   const char *h = upper ? "0123456789ABCDEF" : "0123456789abcdef";
@@ -1862,6 +1957,7 @@ static void sb_hex(i64 v, i64 min, int upper) {
   sb_fill('0', min - n);
   sb_put(t + 16 - n, n);
 }
+static void sb_big_hex(i128 v, i64 min, int upper) { u64 high = (u64)((u128)v >> 64); if (!high) { sb_hex((i64)v, min, upper); return; } sb_hex((i64)high, min - 16, upper); sb_hex((i64)v, 16, upper); }
 static void sb_bool(int b) { if (b) sb_put("true", 4); else sb_put("false", 5); }
 static LOCAL int rt_show_deep;
 #ifdef TASKS
@@ -2231,6 +2327,17 @@ static mi rt_parse_int(str s) { /* digits with a sign in front, that fit */
   }
   return (mi){minus ? (i64)(0 - v) : (i64)v, 1};
 }
+static mx rt_parse_big(str s) { /* the same in 128 bits */
+  i64 i = s.n && (s.p[0] == '-' || s.p[0] == '+');
+  u128 v = 0, top = (~(u128)0 >> 1) + (s.n && s.p[0] == '-'), most = (u128)922337203685477580ull << 64 | 14757395258967641292ull; /* top / 10 */
+  if (i == s.n) return (mx){0};
+  for (; i < s.n; i++) {
+    u64 d = (u64)(unsigned char)s.p[i] - '0';
+    if (d > 9 || v > most || v * 10 + d > top) return (mx){0};
+    v = v * 10 + d;
+  }
+  return (mx){(i128)(s.p[0] == '-' ? 0 - v : v), 1};
+}
 static mf rt_parse_float(str s) { /* the nearest float. digits, a point, an exponent, and NaN and Infinity as they are printed */
   i64 i = s.n && (s.p[0] == '-' || s.p[0] == '+'), digits = 0, exp = 0;
   double sign = s.n && s.p[0] == '-' ? -1 : 1;
@@ -2424,6 +2531,16 @@ static int rt_json_int(rt_json *j, i64 *to, i64 least, i64 most) {
   if (!whole) { double d = rt_parse_float(s).v; v = d >= -9007199254740992.0 && d <= 9007199254740992.0 && d == (double)(i64)d ? (mi){(i64)d, 1} : (mi){0}; }
   if (!v.some && !whole) return rt_json_fail(j, s.p, "a whole number");
   if (!v.some || v.v < least || v.v > most) return rt_json_fail(j, s.p, "a number that fits");
+  *to = v.v;
+  return 1;
+}
+static int rt_json_big(rt_json *j, i128 *to) {
+  str s;
+  int whole;
+  if (!rt_json_digits(j, &s, &whole, "a whole number")) return 0;
+  mx v = rt_parse_big(s);
+  if (!whole) { double d = rt_parse_float(s).v; v = d >= -9007199254740992.0 && d <= 9007199254740992.0 && d == (double)(i64)d ? (mx){(i64)d, 1} : (mx){0}; }
+  if (!v.some) return rt_json_fail(j, s.p, whole ? "a number that fits" : "a whole number");
   *to = v.v;
   return 1;
 }
@@ -3463,10 +3580,10 @@ typedef struct rt_task {
 #endif
   rt_heap heap; /* what it was given */
   rt_kept out; /* what its result refers to */
-  u64 result[2];
+  u64 result[3];
   u64 given[];
 } rt_task;
-typedef struct rt_message { struct rt_message *next; rt_kept kept; u64 v[2]; } rt_message;
+typedef struct rt_message { struct rt_message *next; rt_kept kept; u64 v[3]; } rt_message;
 typedef struct { rt_shared h; int closed; rt_spin lock; rt_message *first, *last; rt_line waiting; } rt_channel;
 typedef struct rt_queue { rt_spin lock; u32 count, taken; rt_task *first[2], *last[2]; } __attribute__((aligned(64))) rt_queue; /* 0: those that go on, 1: those that begin */
 typedef struct rt_worker { /* a thread */

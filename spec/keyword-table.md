@@ -26,7 +26,7 @@ F5 types start with a capital letter, functions and variables are snake_case, co
 ## Files and codespaces
 C1 one definition per file, with everything that belongs to it inside. path = name, exact case: shop/Order.fractal, shop/total.fractal, shop/MAX_ITEMS.fractal
 C2 a folder is a codespace. a struct or enum is one too: what is written in it belongs to it
-C3 program entry: main.fractal in the project root: int main(){...}  (exit code)
+C3 program entry: main.fractal in the project root: int main(){...}  (exit code). process.exit(2); ends the program at once, in whatever function it stands
 C4 [c] first line: use a.b.C,x.y.D;  (dependencies outside std)
 
 ## Definitions
@@ -66,6 +66,7 @@ A1 x=value;  new variable, or gives x a new value. it may have another structure
    if branches leave x with different structures, x cannot be used until assigned again. a Boss and a Slime meet as Enemy
    a variable that every branch of an if or match gives a value lives on behind it. otherwise it ends with the block it was first assigned in
    only where the numbers shall be small it begins with its type: u32 h=2166136261;  u8[] data=[];  Map<string,u8> levels=Map();  every value it gets later is cut to that too
+   and where they need more than 64 bits: i128 all=1;  a sum or product with an i128 in it is one: math.wide(a)*b%m
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with copies of everything in it.  b=a.clone(hp:50,target:a.target);  with these values instead
@@ -155,7 +156,7 @@ X5 foreign.pointer(x)   x: a list of numbers, a CStruct, or a function that C ca
    Ptr<T> can be null. a Ptr goes where any Ptr<T> is asked, and the other way round
 
 ## Types
-int float (64-bit; use these) bool char string  T[] Map<K,V> Set<T> R(A)
+int float (64-bit; use these) i128 (whole numbers up to 38 digits) bool char string  T[] Map<K,V> Set<T> R(A)
 i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists. Ptr<T> Ptr  only for foreign code
 
 ## Operators

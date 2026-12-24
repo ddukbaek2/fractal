@@ -624,7 +624,9 @@ static void cut_words(Words *w, int a, int b, char *text) {
   if (n && b < w->n && name_sign(text[n - 1]) && strchr("a0", w->w[b].k)) text = fmt("%s ", text);
   Habit k = {w->w[a].from, b < w->n ? w->w[b].from : w->w[b - 1].to, text}; ADD(habits_, nhabits, k); }
 static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, string[]. i: no type */
+  static const char *const none[] = {"u128", "UInt128", "BigInteger", "BigInt", 0}; /* leaving them out would make another number of it */
   int a = i;
+  for (int k = 0; none[k]; k++) if (same_word(w, i, none[k])) return a;
   if (!sign(w, i, 'a')) return a;
   i = path_end(w, i) + 1;
   if (sign(w, i, '<')) {
@@ -633,6 +635,7 @@ static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, 
       if (sign(w, i, '<')) depth++;
       else if (sign(w, i, '>')) { if (!--depth) break; }
       else if (!strchr("a.,[]", w->w[i].k)) return a;
+      for (int k = 0; none[k]; k++) if (same_word(w, i, none[k])) return a;
     }
     if (i++ >= end) return a;
   }
@@ -641,7 +644,7 @@ static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, 
 }
 static char *small_word(Words *w, int i) { /* 0: not one of the numbers that keep their type in a variable */
   static const char *const all[][2] = {{"u8", "u8"}, {"u16", "u16"}, {"u32", "u32"}, {"u64", "u64"}, {"i8", "i8"}, {"i16", "i16"}, {"i32", "i32"}, {"i64", "i64"}, {"int64_t", "i64"}, {"f32", "f32"}, {"byte", "u8"}, {"sbyte", "i8"}, {"ushort", "u16"}, {"short", "i16"},
-    {"uint", "u32"}, {"ulong", "u64"}, {"uint8_t", "u8"}, {"uint16_t", "u16"}, {"uint32_t", "u32"}, {"uint64_t", "u64"}, {"int8_t", "i8"}, {"int16_t", "i16"}, {"int32_t", "i32"}, {"uint8", "u8"}, {"uint16", "u16"}, {"uint32", "u32"}, {"uint64", "u64"}};
+    {"uint", "u32"}, {"ulong", "u64"}, {"uint8_t", "u8"}, {"uint16_t", "u16"}, {"uint32_t", "u32"}, {"uint64_t", "u64"}, {"int8_t", "i8"}, {"int16_t", "i16"}, {"int32_t", "i32"}, {"uint8", "u8"}, {"uint16", "u16"}, {"uint32", "u32"}, {"uint64", "u64"}, {"i128", "i128"}, {"Int128", "i128"}, {"__int128", "i128"}, {"int128_t", "i128"}, {"__int128_t", "i128"}};
   for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (same_word(w, i, all[k][0]) && !sign(w, i - 1, '.') && !sign(w, i + 1, '.')) return (char *)all[k][1];
   return 0;
 }

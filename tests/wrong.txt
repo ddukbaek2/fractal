@@ -818,3 +818,25 @@ int main(){ x=70000; return (short)x; }
 int main(){ xs=[5,6]; n=xs.length()*(xs.pop()??0); io.print($"{n}"); return 0; }
 === '?' does not work at this place
 int main(){ xs=[5,6]; ok=false; io.print($"{ok&&(xs.pop()??0)>1} {xs.length()}"); return 0; }
+=== this number does not fit in the 64 bits of an int: write i128 x=...; or u64 x=...;
+int main(){ x=14695981039346656037; io.print($"{x}"); return 0; }
+=== this number does not fit in int
+int main(){ xs=[1]; xs.push(14695981039346656037); io.print($"{xs}"); return 0; }
+=== this number does not fit in u64
+int main(){ u64 x=18446744073709551616; io.print($"{x}"); return 0; }
+=== this number does not fit in 128 bits
+int main(){ i128 x=170141183460469231731687303715884105729; io.print($"{x}"); return 0; }
+=== x is i128 but this is float: math.floor(x) or math.round(x)
+int main(){ i128 x=1.5; io.print($"{x}"); return 0; }
+=== write its type where it begins, i128 x=...;
+int main(){ x=1; for(i in 0..3){ x=math.wide(x)*5; } io.print($"{x}"); return 0; }
+=== the largest whole numbers are in an i128, up to 38 digits: i128 x=...;
+int main(){ BigInteger x=5; io.print($"{x}"); return 0; }
+=== the largest whole numbers are in an i128, up to 38 digits: i128 x=...;
+int main(){ u128 x=5; io.print($"{x}"); return 0; }
+=== this can never run
+int main(){ process.exit(2); io.print("x"); return 0; }
+==? process.exit ends the program: a test cannot go on after it
+int main(){ return 0; }
+--- f.fractal
+int f(int n){ if(n<0){ process.exit(2); } return n; } test f(-1)==1;

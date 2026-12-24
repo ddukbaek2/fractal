@@ -1054,7 +1054,7 @@ static bool same_steady(Node *a, Node *b, bool list) { /* the same variables, nu
   if (a->k != b->k || a->value || b->value || a->n != b->n) return false;
   switch (a->k) {
   case N_NAME: return a->slot && a->slot == b->slot;
-  case N_INT: return a->v == b->v;
+  case N_INT: return a->v == b->v && !a->s && !b->s;
   case N_SOME: return same_steady(a->a, b->a, list);
   case N_FIELD: return a->field == b->field && same_steady(a->a, b->a, list);
   case N_INDEX: return list && same_steady(a->a, b->a, true) && same_steady(a->b, b->b, false);

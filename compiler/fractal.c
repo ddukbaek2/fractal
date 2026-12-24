@@ -133,6 +133,20 @@ typedef struct { File *f; Tok *t; int n, p; } Lex;
 
 static char *slice(const char *s, int a, int b) { char *r = need((size_t)(b - a) + 1); memcpy(r, s + a, (size_t)(b - a)); return r; }
 
+/* numbers that need more than 64 bits: two halves */
+static bool one_digit(uint64_t *high, uint64_t *low, int base, int digit) { /* one more digit. false: it does not fit in an i128 any more */
+  uint64_t a = (*low & 0xffffffff) * (uint64_t)base + (uint64_t)digit, b = (*low >> 32) * (uint64_t)base + (a >> 32), c = (*high & 0xffffffff) * (uint64_t)base + (b >> 32), d = (*high >> 32) * (uint64_t)base + (c >> 32);
+  if (d >> 32 || (d >> 31 && (d != 1ull << 31 || (c & 0xffffffff) || (b & 0xffffffff) || (a & 0xffffffff)))) return false;
+  *low = b << 32 | (a & 0xffffffff);
+  *high = d << 32 | (c & 0xffffffff);
+  return true;
+}
+static char *big_text(uint64_t high, uint64_t low) { /* C */
+  char *r = need(100);
+  snprintf(r, 100, "(i128)((u128)0x%llxull << 64 | 0x%llxull)", (unsigned long long)high, (unsigned long long)low);
+  return r;
+}
+
 static char *unescape(File *f, int a, int b, bool braces, int *len) {
   const char *s = f->text;
   char *r = need((size_t)(b - a) + 1);
@@ -205,9 +219,16 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
       d[n] = 0;
       if (!n || isalpha((unsigned char)s[i])) fail(f, at, s[i] == 'm' || s[i] == 'M' ? "there is no decimal: count money in cents with int, or use a float, 2.5" : "not a number: they are written without letters behind them, 5 or 2.5");
       errno = 0;
-      if (!real && (strtoull(d, 0, base) > (base == 10 ? 1ull << 63 : ~0ull) || errno)) fail(f, at, "this number does not fit in 64 bits");
+      uint64_t high = 0, low = 0;
+      for (int k = 0; !real && k < n; k++) {
+        int digit = isdigit((unsigned char)d[k]) ? d[k] - '0' : (d[k] | 32) - 'a' + 10;
+        if (!one_digit(&high, &low, base, digit)) fail(f, at, "this number does not fit in 128 bits");
+      }
       PUSH(real ? K_FLOAT : K_INT, at, i);
-      if (real) L->t[L->n - 1].f = strtod(d, 0); else L->t[L->n - 1].i = (int64_t)strtoull(d, 0, base);
+      if (real) { L->t[L->n - 1].f = strtod(d, 0); continue; }
+      L->t[L->n - 1].i = (int64_t)low;
+      if (high || (base == 10 && low >> 63)) L->t[L->n - 1].s = big_text(high, low); /* only i128 and u64 hold it */
+      else if (low >> 63) L->t[L->n - 1].f = 1; /* 0xffffffffffffffff is -1, and in an i128 it is not */
       continue;
     }
     if (c == '\'') {
@@ -349,13 +370,13 @@ typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_
 typedef struct Type Type;
 typedef struct Def Def;
 typedef struct Node Node;
-/* T_INT and T_FLOAT: w = bits in a field or an element, negative when unsigned, 0 = the usual 64.
+/* T_INT and T_FLOAT: w = bits in a field or an element, negative when unsigned, 0 = the usual 64. u64 and i128 have theirs in a variable too.
    of: the element, the value of a Map, the Ok of a Result, the result of a function, what a T_MAYBE is when it is not null.
    key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it.
    T_PTR: of = what it points to, 0 when nobody said. always can be null.
    from: the code that made the list, Map or Result, or, if written, the type in a definition: that is where it says that it holds null. */
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
-static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
+static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_i128 = {T_INT, .w = 128}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
 /* what is known about a value, see lifetime.c. lo, hi: the longest and the shortest it may live. in: the longest that something in it may live. need: how long that is needed.
    is, part, holds: it may be this parameter, a part of it, or have something of it inside */
@@ -497,6 +518,7 @@ static const char *seen(Lex *L) {
 /* what other languages have and this one has not: say at once how it is written here */
 static void habit(File *f, int at, const char *w) {
   static const char *known_[][2] = {
+    {"u128", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"UInt128", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"BigInteger", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"BigInt", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"},
     {"not", "write !x"}, {"and", "write &&"}, {"or", "write ||"}, {"True", "write true"}, {"False", "write false"},
     {"None", "write null"}, {"nil", "write null"}, {"NULL", "write null"}, {"nullptr", "write null"}, {"undefined", "write null"},
     {"do", "there is no do: while(true){... if(c){break;}}"},
@@ -667,7 +689,7 @@ static Node *interp(Lex *L, Tok *t) {
 static Node *primary(Lex *L) {
   Tok *t = cur(L);
   Node *n;
-  if (t->k == K_INT) { L->p++; n = node(L, N_INT, t->at); n->v = t->i; return n; }
+  if (t->k == K_INT) { L->p++; n = node(L, N_INT, t->at); n->v = t->i; n->s = t->s; n->f = t->f; return n; }
   if (t->k == K_FLOAT) { L->p++; n = node(L, N_FLOAT, t->at); n->f = t->f; return n; }
   if (t->k == K_STR) { L->p++; n = node(L, N_TEXT, t->at); n->s = t->s; n->v = t->i; return n; }
   if (t->k == K_CHAR) { L->p++; n = node(L, N_CHAR, t->at); n->v = t->i; return n; }
@@ -793,17 +815,22 @@ static Node *unary(Lex *L) {
   int at = cur(L)->at;
   if (got(L, "-")) {
     Node *a = unary(L);
-    if (a->k == N_INT) { a->v = (int64_t)(0 - (uint64_t)a->v); return a; }
+    if (a->k == N_INT) {
+      if (a->s) a->s = eq(a->s, big_text(0, 1ull << 63)) ? 0 : fmt("(i128)(0 - (u128)%s)", a->s);
+      a->v = (int64_t)(0 - (uint64_t)a->v);
+      a->f = 0;
+      return a;
+    }
     if (a->k == N_FLOAT) { a->f = -a->f; return a; }
     Node *n = node(L, N_NEG, at);
     n->a = a;
     return n;
   }
   if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-")) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
-    static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", 0};
+    static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", "i128", "Int128", "__int128", "int128_t", "__int128_t", 0};
     for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
   }
-  if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float") || eq(cur(L)->s, "u8") || eq(cur(L)->s, "u16") || eq(cur(L)->s, "u32"))) { /* int(x), u8(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
+  if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float") || eq(cur(L)->s, "u8") || eq(cur(L)->s, "u16") || eq(cur(L)->s, "u32") || eq(cur(L)->s, "i128"))) { /* int(x), u8(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
     Node *n = node(L, N_CAST, at);
     n->s = cur(L)->s;
     n->v = 1;
@@ -856,12 +883,12 @@ static Node *range_or_expr(Lex *L) {
   n->b = expr(L);
   return n;
 }
-/* u32 h=5;  u8[] d=[];  the only variables that are written with a type: their numbers are small, whatever they get later */
+/* u32 h=5;  u8[] d=[];  i128 x=5;  the only variables that are written with a type: their numbers have that size, whatever they get later */
 typedef struct { char *name; Node *te; } Small;
 static Small *smalls;
 static int nsmalls;
 static bool small_type(Tok *t) {
-  static const char *const all[] = {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", 0};
+  static const char *const all[] = {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "i128", "f32", 0};
   if (t->k == K_ID) for (int i = 0; all[i]; i++) if (eq(t->s, all[i])) return true;
   return false;
 }

@@ -20,7 +20,7 @@ char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ 
 ## string
 int length() (bytes)   char s[i] the one at byte i   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
 trim() trim_start() trim_end()   trim(" \t") trim_start("0") trim_end("0") these characters only   upper()   lower()   replace(old,new)   int find(part) find(part,start) find_last(part) or null   bool contains(part) starts(part) ends(part)
-int parse_int() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
+int parse_int() or null   i128 parse_i128() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
 date=Pattern(text:"(?<year>\\d{4})-(\\d\\d)");   wrong ones are build errors. any other text: Result<Pattern,string> pattern.parse(text)
@@ -38,7 +38,7 @@ Set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool co
 Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
-absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2, as Math.Round in C#) truncate(x)   bool is_nan(x) is_finite(x)   PI E
+absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2, as Math.Round in C#) truncate(x)   bool is_nan(x) is_finite(x)   PI E   i128 wide(x) (the same number: math.wide(a)*b%m)
 minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
@@ -66,7 +66,7 @@ every argument arrives as it is: never quote. there is no shell: for pipes and *
 Result<Running,IoError> start()   of a Command, instead of run(): goes on at once
 Running: Result<string,IoError> read_line() (output and errors as they come, IoError.End at the end)   Result<bool,IoError> send(text) (to its input)   end_input()
    int wait() (its code)   stop()   a Running that nothing refers to any more is stopped
-Platform platform()   enum Platform{Windows,Linux,Mac}
+Platform platform()   enum Platform{Windows,Linux,Mac}   exit(code)   ends the program at once, in whatever function it stands
 
 ## http   (https too: it uses the program curl of the system)
 Result<Response,IoError> get(url)   for the rest build a Request: Request(method:"POST",url:url,type:"application/json",body:order.json()).send()
