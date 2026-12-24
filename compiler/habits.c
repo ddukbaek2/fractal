@@ -627,6 +627,40 @@ static bool values_first(Words *w, int start, int i) { /* f(g(x),y??1): what sta
   }
   return false;
 }
+static bool in_steps(Words *w, int start, int i, int end) { /* return a&&(b??c)==1;: both=a;if(both){both=(b??c)==1;}return both; */
+  int p = start, z = 0;
+  if (same_word(w, start, "if") && sign(w, start + 1, '(')) { p = start + 2; z = closing(w, start + 1, end); }
+  else if (same_word(w, start, "return")) p++;
+  else {
+    while (p < i && strchr("a.", w->w[p].k)) p++;
+    if (p == start || (!sign(w, p, '=') && !sign(w, p, '(')) || pair(w, p, "==")) return false;
+    if (sign(w, p, '(') && !sign(w, z = closing(w, p, end), ';' ) && !sign(w, z + 1, ';')) return false; /* f(a&&(b??c)==1); */
+    p++;
+  }
+  if (!z) for (z = i; z < end && !sign(w, z, ';'); z++) if (strchr("([{", w->w[z].k)) z = closing(w, z, end);
+  if (z >= end) return false;
+  int a = p, b = z, at = 0;
+  bool not_ = false;
+  while (sign(w, a, '(') || (sign(w, a, '!') && sign(w, a + 1, '('))) {
+    int o = a + sign(w, a, '!');
+    if (closing(w, o, b) != b - 1) break;
+    not_ ^= o > a;
+    a = o + 1;
+    b--;
+  }
+  bool or_ = false;
+  for (int k = a; k < b; k++) {
+    if (strchr("([{", w->w[k].k)) { k = closing(w, k, b); continue; }
+    if (sign(w, k, '?') && !pair(w, k, "??") && !pair(w, k, "?.") && !pair(w, k - 1, "??")) return false; /* a&&b?c:d */
+    if (pair(w, k, "=>") || sign(w, k, ',')) return false;
+    if (pair(w, k, "||") && (!or_ || k < i)) { at = k; or_ = true; }
+    if (pair(w, k, "&&") && !or_ && k < i) at = k;
+  }
+  if (!at) return false;
+  char *both = free_name(w, or_ ? "either" : "both");
+  cut_words(w, start, z, fmt("%s=%s;if(%s%s){%s=%s;}%s%s%s%s", both, part(w, a, at), or_ ? "!" : "", both, both, part(w, at + 2, b), part(w, start, p), p == start + 1 ? " " : "", not_ ? "!" : "", both));
+  return true;
+}
 static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;}else{chosen=b;}f(chosen); where nothing can come out differently */
   static const char *const loops[] = {"while", "for", "foreach", "else", "do", "match", "switch", 0};
   for (int i = from, start = from, deep = 0; i < end; i++) {
@@ -665,6 +699,15 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       int c = closing(w, start + 1, end);
       cut_words(w, start, c + 2, fmt("while(true){if(!(%s)){break;}", part(w, start + 2, c)));
       return true;
+    }
+    if (same_word(w, start, "else") && same_word(w, start + 1, "if") && sign(w, start + 2, '(') && i < closing(w, start + 2, end)) { /* else if((a??b)==1){c}else{d}: else{if((a??b)==1){c}else{d}} */
+      int z = closing(w, start + 2, end) + 1;
+      while (z < end && sign(w, z, '{')) {
+        z = closing(w, z, end);
+        if (z >= end || !same_word(w, z + 1, "else")) break;
+        z += same_word(w, z + 2, "if") && sign(w, z + 3, '(') ? closing(w, z + 3, end) - z + 1 : 2;
+      }
+      if (z < end && sign(w, z, '}')) { cut_words(w, start, start + 1, "else{"); cut_words(w, z, z + 1, "}}"); return true; }
     }
     if ((in_words(w, start, loops) && !once) || (start > from && same_word(w, start - 1, "else"))) continue;
     bool inside = x.w != w->w, before = false, reads = false, makes = calls_in(&x, a, e), looks = reads_in(&x, a, e), either = false, list = false;
@@ -721,6 +764,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       for (int k = start + 2; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } or_ |= pair(w, k, "||"); if (pair(w, k, "&&") && k < i) and_ = k; }
       if (z < end && and_ && !or_ && !same_word(w, z + 1, "else")) { cut_words(w, and_, and_ + 2, "){if("); cut_words(w, z, z + 1, "}}"); return true; }
     }
+    if (either && in_steps(w, start, i, end)) return true;
     if (!either && !list && ((before && looks) || reads) && values_first(w, start, upto)) return true;
     if (either || list || (before && looks) || reads || ahead) continue;
     char *name = "chosen";
@@ -2240,6 +2284,10 @@ static void mend_call(Node *n, bool value, const char *hint) { /* the function h
     }
   }
   put_right(F, w.w[start].from, w.w[c].to, wrap ? fmt("(%s)", b.p) : b.p);
+}
+static void mend_alone(Node *n) { /* text.first_word(2): first_word(text,2), a function of the project that belongs to nobody */
+  static const char *const names[] = {"a", "a,b", "a,b,c", "a,b,c,d", "a,b,c,d,e"};
+  if (n->n >= 1 && n->n <= 5) mend_call(n, true, fmt("%s(%s)", n->s, names[n->n - 1]));
 }
 static void mend_name(int at, const char *old, const char *new_) { /* print(x): io.print(x) */
   Words w = words_at(F, at);

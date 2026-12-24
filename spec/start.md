@@ -105,10 +105,18 @@ date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: y
 `fractal language` prints this page once more. With names it prints more about them, `fractal language http json`: Task Channel (code that runs at the same time) process http net window image sound time date random json math bits file foreign (C functions).
 
 ## Commands
-`fractal build FOLDER --release` checks everything, runs the tests that stand in the code and builds the finished program FOLDER/build/NAME_OF_FOLDER (.exe on Windows). Names of files end in .fractal. Everything may stand in one main.fractal, in any order: afterwards each definition has a file of its own, without indentation.
+Everything in one command, the program and what you try with it:
+```
+cat > main.fractal <<'END'
+int main(){...}
+struct Task{...}
+END
+fractal build . --release && cd build && for a in "add milk" "list"; do ./NAME_OF_FOLDER $a; echo "=$?"; done
+```
+`fractal build` runs the tests that stand in the code too. Everything may stand in one file, in any order: afterwards each definition has a file of its own, without indentation. The program is build/NAME_OF_FOLDER (.exe on Windows).
 To change something, send only that:
 ```
-fractal write FOLDER --release <<'END'
+fractal write . --release <<'END'
 string Parser.next(){...}
 int Parser.line;
 -Parser.done;
@@ -117,4 +125,4 @@ END
 puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds.
 
 ## Now
-There is nothing else to read. Do all of it in one command: write the whole program down, straight into main.fractal, build it, and run it with your tests. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
+There is nothing else to read. Write the whole program down at once and let it run with your tests in the same command. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

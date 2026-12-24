@@ -15,11 +15,11 @@ int main(){ io.print($"{Enemy(hp:1).get()}"); return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; int get(){ hp=null; if(this.hp>3){hp=5;} return 1; } }
 === show does not belong to Enemy: write show(...)
-int main(){ Enemy(hp:1).show(); return 0; }
+int main(){ Enemy(hp:1).show(1,2,3,4,5); return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; }
 --- show.fractal
-void show(Enemy enemy){ io.print("x"); }
+void show(Enemy enemy,int a,int b,int c,int d,int e){ io.print("x"); }
 === a function is not a copy by itself
 int main(){ return 0; }
 --- a.fractal

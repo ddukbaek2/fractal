@@ -1453,7 +1453,9 @@ static Type *check_call(Node *n) {
       if (!f && built(F, n->s) >= 0) return check_built(n, built(F, n->s));
       if (t->k == T_ENUM && !t->def->data && eq(n->s, "code") && n->n == 1) return check_built(n, built(F, "enum.code"));
       if (!f || core(f->t)->k != T_FN) {
-        if (find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION)) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
+        Def *alone = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+        if (alone && !alone->outer) mend_alone(n);
+        if (alone) fail(F, n->at, "%s does not belong to %s: write %s(...)", n->s, tname(t), n->s);
         if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date") && (eq(n->s, "format") || eq(n->s, "ToString"))) fail(F, n->at, "write x.text(), or the parts: $\"{x.year}-{x.month:D2}-{x.day:D2}\"");
         if (f && n->n == 1) mend_field(n->at, n->s, n->s);
         if (t->k == T_STRUCT && n->n == 2 && one_of(" compare_to CompareTo compareTo ", n->s)) mend_name(n->at, n->s, "compare");
@@ -1486,6 +1488,7 @@ static Type *check_call(Node *n) {
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space && eq(space, "map") && n->n == 3 && one_of(" get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default ", n->s)) mend_or(n);
       if (!mine && n->n == 1 && (t->k == T_CHAR || numeric(t) || t->k == T_BOOL) && one_of(" text string str as_string into_string ", n->s)) mend_call(n, true, "$\"{x}\""), fail(F, n->at, "write $\"{x}\""); /* char.from_code(65).text() */
+      if (mine && !mine->outer) mend_alone(n);
       if (!mine && space) other_form(n, space);
       if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");

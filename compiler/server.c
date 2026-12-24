@@ -753,8 +753,20 @@ static void no_type(Words *w, Piece *p) { /* push(int v){...}: void push(int v){
   Habit k = {w->w[a].from, w->w[a].from, gives ? "int " : "void "}; /* void main gets its return 0 */
   ADD(habits_, nhabits, k);
 }
+static bool added_function(Words *w, Piece *p) { /* string string.last(int n){... this ...}: string last(string text,int n){... text ...}. string Last(this string s,int n) of C# */
+  static const char *const basic[] = {"string", "String", "int", "float", "double", "char", "bool", "u8", 0};
+  if (p->k != 'f' || p->open < 0 || p->path < 0) return false;
+  int o = p->name + 1, c = closing(w, o, p->open);
+  if (!sign(w, o, '(') || c >= p->open) return false;
+  if (same_word(w, o + 1, "this") && sign(w, o + 2, 'a')) { cut_words(w, o + 1, o + 2, ""); return true; }
+  if (p->name != p->path + 2 || !in_words(w, p->path, basic)) return false;
+  Words own = *w;
+  char *type = word_at(w, p->path), *name = free_name(&own, same_word(w, p->path, "string") || same_word(w, p->path, "String") ? "text" : "value");
+  cut_words(w, p->path, p->b, fmt("%s(%s %s%s%s)%s", word_at(w, p->name), type, name, c > o + 1 ? "," : "", part(w, o + 1, c), named_anew(part(w, c + 1, p->b), "this", name)));
+  return true;
+}
 static void tidy_piece(Words *w, Piece *p) {
-  if (constructor(w, p)) return;
+  if (constructor(w, p) || added_function(w, p)) return;
   no_type(w, p);
   tidy_head(w, p);
   bool outer = in_interface, held_ = in_holder;
@@ -994,6 +1006,8 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       if (p.k == 'f' && p.path >= 0 && p.name == p.path + 2) {
         bool there = false;
         for (int k = 0; k < n; k++) there |= eq(names[k], word_at(&w, p.path));
+        for (int k = 0; k < nfiles; k++) there |= k != i && eq(files[k]->dir, f->dir) && eq(files[k]->base, word_at(&w, p.path));
+        if (!there && n) report(f, w.w[p.path].from, fmt("there is no struct %s, so nothing can be added to it", word_at(&w, p.path)));
         clear = parts = there;
         continue;
       }

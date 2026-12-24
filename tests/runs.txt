@@ -2681,3 +2681,99 @@ a: {Card}, {}
 1 3 2 1 0
 7 1 8 9 0
 [b] []
+=== functions that are added to a basic type, and a function of the project behind a point
+--- main.fractal
+string string.after(int n){return $"{this[n..]}{this.length()}";}
+bool int.even(){return this%2==0;}
+static class More{
+public static string Shout(this string s,int times){return s.ToUpper()+"!".repeat(times);}
+}
+struct Person{string name;int age;}
+string greeting(Person p,string end){return $"{p.name}{end}";}
+string first_word(string s){return s.split(" ")[0];}
+int total(int[] xs){sum=0;for(x in xs){sum=sum+x;}return sum;}
+int main(){
+text="one two";p=Person(name:"Eva",age:4);
+io.print($"{text.after(4)} {p.age.even()} {(p.age+1).even()} {"a".Shout(2)}");
+io.print(text.first_word());
+io.print(p.greeting("?"));
+if([1,2].total()==3){io.print($"{text.first_word().after(1)}");}
+return 0;
+}
+--- ../expected
+two7 true false A!!
+one
+Eva?
+ne3
+=== ?? and c?a:b in an else if, and behind && when there is an else
+--- main.fractal
+struct Range{int low;bool fits(int n){return n>=this.low;}}
+int? number_of(string s){return s.parse_int();}
+string kind(string s){
+r=Range(low:3);
+if(s==""){
+return "nothing";
+}
+else if(!r.fits(number_of(s) ?? 0)){
+return "low";
+}
+else if((number_of(s) ?? 0)>(s.length()>1?20:5)){
+return "high";
+}
+return "fits";
+}
+int main(){
+for(s in ["","x","4","9","15","25"]){io.print(kind(s));}
+m={"a":1};
+both=5;
+for(x in ["a","b","c"]){
+if(x=="c"){
+io.print("c");
+}
+else if(m.has(x)&&x!=""&&(m.get(x) ?? 7)==1&&both==5){
+io.print("one");
+}
+else{
+io.print($"other {both}");
+}
+}
+return 0;
+}
+--- ../expected
+nothing
+low
+fits
+high
+fits
+high
+one
+other 5
+c
+=== ?? behind && and || in a return, a variable, a loop and a call
+--- main.fractal
+bool wrong(string s){return s=="x"||(s.parse_int() ?? 0)>2&&s!="5"||s=="y";}
+bool right(string s){return s!=""&&(s.parse_int() ?? 0)!=0;}
+int main(){
+for(s in ["","0","4","x","5","y"]){
+good=s!="0"&&(s.parse_int() ?? 7)==7;
+bool bad=(s==""||(s.parse_int() ?? 0)==4);
+n=0;
+while(n<3&&(s.parse_int() ?? 7)>n){n=n+1;}
+io.print($"{wrong(s)} {right(s)} {good} {bad} {n}");
+io.print(!(s==""||(s.parse_int() ?? 7)==4));
+}
+return 0;
+}
+--- ../expected
+false false true true 3
+false
+false false false false 0
+true
+true true false true 3
+false
+true false true false 3
+true
+false true false false 3
+true
+true false true false 3
+true
