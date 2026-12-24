@@ -232,8 +232,21 @@ static void replace(char *place, Type *t, char *owner, char *v, bool fits, Node 
   dropping();
 }
 static char *place(Node *n);
+/* this.items[i] in a loop: where that list is does not change when no line of the program gives this.items another one. it is read once, at the begin of the function */
+static struct { Field *f; char *from; Type *t; } steady[32];
+static int nsteady;
+static char *steady_one(Node *n) {
+  if (n->k != N_FIELD || !depth_now || !n->field || n->field->varies || !is_this(n->a) || !n->a->slot || n->a->value || in_place(core(n->a->t)) || core(n->a->t)->k != T_STRUCT || mortal(n->t)) return 0;
+  int i = 0;
+  while (i < nsteady && steady[i].f != n->field) i++;
+  if (i == 32) return 0;
+  if (i == nsteady) { steady[nsteady].f = n->field; steady[nsteady].from = var(n->a->slot); steady[nsteady++].t = n->t; }
+  return fmt("is%d_%s", i, n->field->name);
+}
 static char *object(Node *n) {
   if (in_place(core(n->t))) return convert(gen(n), n->t, core(n->t), n);
+  char *is = !n->value && !n->v && is_ref(n->t) ? steady_one(n) : 0;
+  if (is) { object(n->a); line("rt_some(%s, %s);", is, where_null(n)); return is; }
   if ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && !n->v && is_ref(n->t)) return temp(n->t, fmt("rt_%s_some(%s, %s)", mortal(n->t) ? "load" : "get", place(n), where_null(n)));
   if (careful && n->k == N_NAME && !n->value && is_ref(n->t) && mortal(n->t)) line("rt_alive(%s, %s);", var(n->slot), where(n));
   char *v = gen(n);
@@ -721,6 +734,11 @@ static char *gen_equal(Node *n) {
   held(x, w, more);
   return temp(&t_bool, fmt("%s(%s)", not ? "!" : "", equal(w, x, y, where(n))));
 }
+static bool multiplies(Node *n) { return n->k == N_BIN && (strchr("*/%", n->s[0]) || multiplies(n->a) || multiplies(n->b)); }
+static bool around_an_edge(Node *n) { /* (x+dx+size)%size, (i+1)%size: mostly it is that number, or once more than size. nothing has to be divided */
+  Node *a = n->a, *b = n->b;
+  return n->s[0] == '%' && a->k == N_BIN && !a->value && strchr("+-", a->s[0]) && !multiplies(a) && (b->k == N_NAME || b->k == N_FIELD || b->k == N_CALL);
+}
 static char *gen_binary(Node *n) {
   char *op = n->s;
   if (eq(op, "&&") || eq(op, "||")) {
@@ -750,7 +768,7 @@ static char *gen_binary(Node *n) {
   if (real_) return temp(n->t, op[0] == '%' ? fmt("rt_fmod(%s, %s)", x, y) : fmt("%s %s %s", x, op, y));
   if (op[0] == '/' || op[0] == '%') {
     if (n->b->k == N_INT && n->b->v == 0) fail(F, n->at, "divided by zero");
-    return temp(n->t, fmt("rt_%s%s(%s, %s, %s)", big ? "big_" : u ? "u" : "", op[0] == '/' ? "div" : "mod", x, y, where(n)));
+    return temp(n->t, fmt("rt_%s%s(%s, %s, %s)", big ? "big_" : u ? "u" : around_an_edge(n) ? "edge_" : "", op[0] == '/' ? "div" : "mod", x, y, where(n)));
   }
   if (big) return temp(n->t, fmt("(i128)((u128)%s %s (u128)%s)", x, op, y));
   return temp(n->t, fmt("(%s)((u64)%s %s (u64)%s)", u ? "u64" : "i64", x, op, y));
@@ -1143,7 +1161,7 @@ static void gen_set(Node *n) {
     } else if (s->again) { s->mine = true; line("mine%d = 0;", s->id); }
     if (n->filters) {
       if (!holding(s)) { replaces = true; dropping(); v = temp(s->type, v); line("rt_leave(%s);", var(s)); }
-      line("rt_moves(%s);", v);
+      line("rt_moves(%s, %s);", v, var(s));
     }
     line("%s = %s;", var(s), v);
     return;
@@ -1168,7 +1186,7 @@ static void gen_set(Node *n) {
     to = fmt("((%s *)%s->p)[%s]", stype(t), owner, i);
   }
   Field *f = is_ref(t) && core(t)->k != T_RESULT && !late ? kept_in(o) : 0;
-  if (n->filters) line("rt_moves(%s);", v);
+  if (n->filters) line("rt_moves(%s, rt_%s(%s));", v, mortal(t) ? "load" : "get", to);
   if (f ? !(f->leaks & 5) : is_ref(t) && o->k == N_INDEX && alone(o->a)) {
     v = stored(v, t, owner, n->fits, n);
     replaces = true;
@@ -1189,6 +1207,27 @@ static void gen_destroy(Node *n) {
   else if (core(t)->k == T_TEXT) { dropping(); line("{ str *p = &%s, s = *p; *p = (str){0}; rt_drop_text(s); }", p); }
   else line("%s = %s;", p, empty(t));
 }
+/* if(items[a]<items[b]){least=a;}: which of two elements is smaller cannot be foreseen. the processor computes both and picks one */
+static bool from_list(Node *n) {
+  n = without_some(n);
+  return n->k == N_FIELD ? from_list(n->a) : n->k == N_INDEX && real(n->a->t)->k == T_LIST && !calls(n);
+}
+static bool by_chance(Node *n) {
+  if (n->k != N_BIN || n->value) return false;
+  if (eq(n->s, "&&") || eq(n->s, "||")) return by_chance(n->a) || by_chance(n->b);
+  int k = real(n->a->t)->k;
+  return (n->s[0] == '<' || n->s[0] == '>') && (k == T_INT || k == T_FLOAT) && from_list(n->a) && from_list(n->b);
+}
+static bool of_numbers(Node *n) {
+  if (n->value) return false;
+  if (n->k == N_BIN) return strchr("+-", n->s[0]) && !n->s[1] && of_numbers(n->a) && of_numbers(n->b);
+  return (n->k == N_NAME || n->k == N_INT) && real(n->t)->k == T_INT;
+}
+static bool picks(Node *n) { /* it only gives one or two variables another number */
+  if (n->k != N_BLOCK || !n->n || n->n > 2) return false;
+  for (int i = 0; i < n->n; i++) { Node *x = n->kids[i]; if (x->k != N_SET || x->a->k != N_NAME || !x->a->slot || real(x->a->t)->k != T_INT || !of_numbers(x->b)) return false; }
+  return true;
+}
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
@@ -1196,7 +1235,7 @@ static void gen_statement(Node *n) {
   case N_SET: gen_set(n); break;
   case N_DESTROY: gen_destroy(n); break;
   case N_IF:
-    line("if (%s) {", gen(n->a));
+    line(by_chance(n->a) && picks(n->b) && (!n->c || picks(n->c)) ? "if (__builtin_unpredictable(%s)) {" : "if (%s) {", gen(n->a));
     level++;
     gen_block(n->b);
     level--;
@@ -1279,7 +1318,11 @@ static void gen_types(void) { /* when everything else is known */
   }
   for (int i = 0; i < nmaps; i++) {
     Type *t = maps[i];
-    if (t->k == T_MAP) put(&types, fmt("struct M%d { u32 h; %s k; %s v; };\n", i, stype(t->key), stype(t->of)));
+    if (t->k == T_MAP) {
+      char *k = stype(t->key);
+      bool wide = !strcmp(k, "i64") || !strcmp(k, "str") || !strcmp(k, "double"); /* a small value next to the hash: 16 bytes and not 24 */
+      put(&types, wide ? fmt("struct M%d { u32 h; %s v; %s k; };\n", i, stype(t->of), k) : fmt("struct M%d { u32 h; %s k; %s v; };\n", i, k, stype(t->of)));
+    }
     else put(&types, fmt("struct M%d { u32 h; %s k; };\n", i, stype(t->of)));
   }
 }
@@ -1307,6 +1350,7 @@ static void begin_code(Buf *body, Node *code) {
   scope_ids = 1;
   scopes[nscopes++] = (Scope){1, 0, 0};
   careful = I->d->ends;
+  nsteady = 0;
   keeps_text = makes(code);
 }
 static void finish(const char *head, Buf *body) {
@@ -1320,6 +1364,7 @@ static void finish(const char *head, Buf *body) {
   for (int i = 0; i < nslots; i++) if (slots[i]->asks) put(&bodies, fmt("  char %s = 0;\n", left_of(slots[i])));
   for (int i = 0; i < nlefts; i++) put(&bodies, fmt("  char %s = 0;\n", lefts[i]));
   nlefts = 0;
+  for (int i = 0; i < nsteady; i++) put(&bodies, fmt("  %s is%d_%s = %s ? rt_get(%s->f_%s) : 0;\n", ctype(steady[i].t), i, steady[i].f->name, steady[i].from, steady[i].from, steady[i].f->name));
   if (owns[1]) put(&bodies, "  rt_obj *own1 = rt_block();\n");
   put(&bodies, "  char *mark0 = rt_top;\n  (void)mark0;\n");
   for (char *l = body->p, *e; l && *l; l = e) { /* drop the lines of blocks that own nothing */

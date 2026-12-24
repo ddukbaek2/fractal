@@ -3515,3 +3515,174 @@ return 0;
 }
 --- ../expected
 [[1,2],[3,4]] [[1,2],[3,4],[2]]
+=== a remainder of a sum, that is mostly found without dividing
+--- main.fractal
+int main(){
+wrong=0;
+values=[0,1,2,3,5,7,8,-1,-2,-7,-8,-9,9,100,4611686018427387904,4611686018427387905,9223372036854775807,-9223372036854775807-1];
+for(a in values){
+for(b in values){
+if(b!=0){
+c=0;
+sum=a+c;
+if((a+c)%b!=sum%b){
+wrong=wrong+1;
+}
+}
+}
+}
+ring=[0,0,0];
+at=0;
+for(i in 0..10){
+ring[at]=ring[at]+i;
+at=(at+1)%ring.length();
+}
+io.print($"{wrong} {ring} {at} {(at-5)%ring.length()}");
+return 0;
+}
+--- ../expected
+0 [18,12,15] 1 -1
+=== a list of an object that never changes, one that does, and one that a struct made of it changes
+--- main.fractal
+int main(){
+box=Box(fixed:[1,2,3],other:[1,2,3]);
+io.print($"{box.count()} {box.other}");
+small=Small(fixed:[4,5],other:[6]);
+small.change();
+io.print($"{small.count()} {small.fixed} {small.other}");
+empty=Box(other:[1]);
+io.print($"{empty.none()}");
+return 0;
+}
+--- Box.fractal
+struct Box{
+int[] fixed;
+int[] other;
+int count(){
+sum=0;
+for(i in 0..this.fixed.length()){
+sum=sum+this.fixed[i]*10;
+this.fixed[i]=sum;
+if(i<this.other.length()){
+sum=sum+this.other[i];
+}
+this.other=[i,i];
+}
+return sum;
+}
+int none(){
+found=0;
+for(i in 0..0){
+found=found+this.fixed[i];
+}
+return found;
+}
+}
+--- Small.fractal
+struct Small from Box{
+void change(){
+for(i in 0..3){
+this.fixed=[i];
+this.fixed.push(i+1);
+}
+}
+}
+--- ../expected
+61 [2,2]
+56 [20,56] [1,1]
+0
+=== the smaller of two elements is picked
+--- main.fractal
+int main(){
+xs=[5,3,8,3,1,9,1,0];
+least=0;
+steps=0;
+for(i in 1..xs.length()){
+if(xs[i]<xs[least]){
+least=i;
+steps=steps+1;
+}
+}
+most=0;
+for(i in 0..xs.length()){
+if(i+1<xs.length()&&xs[i+1]>xs[i]){
+most=i+1;
+}else{
+most=most+0;
+}
+}
+io.print($"{least} {steps} {most}");
+return 0;
+}
+--- ../expected
+7 3 5
+=== many keys in a Map and a Set, some removed again
+--- main.fractal
+int main(){
+counts=Map();
+seen=Set();
+for(i in 0..5000){
+counts.put(i*4294967296+i%7,i);
+seen.add($"k{i%1000}");
+if(i%3==0){
+counts.remove(i*4294967296+i%7);
+}
+}
+sum=0;
+for(i in 0..5000){
+found=counts.get(i*4294967296+i%7);
+if(found!=null){
+sum=sum+found;
+}
+if(counts.contains(i)){
+sum=sum+1000000000;
+}
+}
+flags=Map();
+flags.put("a",true);
+flags.put("b",false);
+flags.put("a",false);
+small=Map();
+small.put('x',"y");
+io.print($"{counts.length()} {sum} {seen.length()} {flags} {small}");
+return 0;
+}
+--- ../expected
+3333 8331667 1000 {"a":false,"b":false} {'x':"y"}
+=== upper and lower, ASCII and not
+--- main.fractal
+int main(){
+words=["","a","Straße Zoë","ABCDEFGHIJKLMNOPQ@[`{z","0123456789abcdefé0123456789ABCDEFzÉ 한글 mixed Text that is much longer"];
+for(w in words){
+io.print($"{w.upper()}|{w.lower()}");
+}
+return 0;
+}
+--- ../expected
+|
+A|a
+STRAßE ZOË|straße zoë
+ABCDEFGHIJKLMNOPQ@[`{Z|abcdefghijklmnopq@[`{z
+0123456789ABCDEFÉ0123456789ABCDEFZÉ 한글 MIXED TEXT THAT IS MUCH LONGER|0123456789abcdefé0123456789abcdefzé 한글 mixed text that is much longer
+=== a list with the elements of another one is filtered, and the other one keeps them
+--- main.fractal
+int main(){
+all=[];
+put(all);
+io.print($"{all}");
+return 0;
+}
+--- put.fractal
+void put(int[][][] all){
+a=[[1,2],[3,4]];
+all.push(a);
+some=[q for q in a];
+some=[q for q in some if q[0]>1];
+io.print($"{some}");
+some=[[5]];
+io.print($"{some}");
+}
+--- ../expected
+[[3,4]]
+[[5]]
+[[[1,2],[3,4]]]

@@ -1029,7 +1029,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static i64 %s(rt_map *m, %s k, u32 h, const char *at)", name, ctype(key));
     bool apart = circular(key); /* a key that is not the same says nothing about what is being compared around this */
     char *out = apart ? "rt_deep = deep; rt_steps = steps; rt_pairs = pairs; " : "";
-    put(&b, fmt("  u64 n = (u64)m->x->n;\n  if (!n) return -1;\n%s  any64 *x = (any64 *)m->x->p;\n  for (u64 i = h & (n - 1); x[i]; i = (i + 1) & (n - 1)) if ((u32)x[i] == h) {\n    i64 j = (i64)(x[i] >> 32) - 1;\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n    if (e->h) { %s q = %s; if (%s) { m->last = (u64)j + 1; %sreturn j; } }\n  }\n  %sreturn -1;\n",
+    put(&b, fmt("  u64 n = (u64)m->x->n;\n  if (!n) return -1;\n%s  any32 *x = (any32 *)m->x->p;\n  for (u64 i = h & (n - 1); x[i]; i = (i + 1) & (n - 1)) if ((x[i] ^ h) < n) {\n    i64 j = (i64)(x[i] & (n - 1)) - 1;\n    struct M%d *e = &((struct M%d *)m->e->p)[j];\n    if (e->h == h) { %s q = %s; if (%s) { m->last = (u64)j + 1; %sreturn j; } }\n  }\n  %sreturn -1;\n",
                 apart ? "  int deep = rt_deep, steps = rt_steps;\n  rt_copies pairs = rt_pairs;\n  rt_deep = rt_steps = 0;\n  rt_pairs = (rt_copies){0};\n" : "", m, m, ctype(key), load_in("e->k", key), core(key)->k == T_FLOAT ? "k == q || (k != k && q != q)" : equal(key, "k", "q", "at"), out, out));
     break;
   case H_PUT: /* gives the entry for the key, new or old */

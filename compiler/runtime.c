@@ -1146,11 +1146,11 @@ static void rt_release(void *v, rt_stayer *f) {
   rt_way(o, o->born);
 }
 static void rt_leave(void *v) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) rt_way(o, o->born); } /* a list that only one variable had, and that has another one now */
-static void rt_moves(void *v) { /* this list took elements over from the one whose place it gets: they belong to it now */
+static void rt_moves(void *v, void *old) { /* this list took elements over from the old one, whose place it gets: those that belonged to that belong to it now */
   rt_list *l = v;
   if (l) for (i64 i = 0; i < (i64)l->n; i++) {
     rt_obj *o = rt_load(((ref *)l->p)[i]);
-    if (o && o->parent != NO(&l->h) && AT(o->parent)->kind == LIST) rt_put(&l->h, o);
+    if (o && old && o->parent == NO((rt_obj *)old)) rt_put(&l->h, o);
   }
 }
 #endif
@@ -1383,7 +1383,7 @@ RT_BY_BYTES(rt_sorted_ranks, rt_ranked, a[i].k)
 
 /* ---------- Map and Set ---------- */
 /* the entries stand in the order they were put in, each starts with the hash of its key, 0 = removed.
-   the index is a table of a power of two: place of the entry + 1, and the hash again */
+   the index is a table of n places, a power of two: the place of an entry + 1 in the lower bits, which is always less than n, and above that what the hash has there */
 typedef struct { rt_obj h; rt_list *e, *x; u64 live, last; } rt_map; /* last: the entry found last, + 1: get(k) is often followed by put(k,...) */
 static u64 rt_hash_text(str s) {
   u64 h = (u64)s.n * 0x9E3779B97F4A7C15ull;
@@ -1408,7 +1408,7 @@ static rt_map *rt_kept_map(void) { if (!rt_h.kept) rt_h.kept = NO(rt_map_new(rt_
 static rt_map *rt_map_copy(void *to, const rt_map *a, u64 size) {
   rt_map *m = rt_map_new(to);
   rt_fill(m->e, a->e->p, size, (i64)a->e->n);
-  rt_fill(m->x, a->x->p, 8, (i64)a->x->n);
+  rt_fill(m->x, a->x->p, 4, (i64)a->x->n);
   m->live = a->live;
   return m;
 }
@@ -1421,17 +1421,17 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
     m->last = 0;
     while (n < w * 3 + 3) n *= 2;
     x->n = 0;
-    if ((u64)x->cap < n) rt_grow(x, 8, n);
+    if ((u64)x->cap < n) rt_grow(x, 4, n);
     x->n = (char *)n;
-    any64 *t = (any64 *)x->p;
+    any32 *t = (any32 *)x->p;
     for (u64 i = 0; i < n; i++) t[i] = 0;
-    for (u64 i = 0; i < w; i++) { u32 k = *(any32 *)(e->p + i * size); u64 j = k & (n - 1); while (t[j]) j = (j + 1) & (n - 1); t[j] = (i + 1) << 32 | k; }
+    for (u64 i = 0; i < w; i++) { u32 k = *(any32 *)(e->p + i * size); u64 j = k & (n - 1); while (t[j]) j = (j + 1) & (n - 1); t[j] = (u32)((k & ~(n - 1)) | (i + 1)); }
   }
   if (e->n == e->cap) rt_grow(e, size, (u64)e->n + 1);
   u64 at = (u64)e->n, n = (u64)x->n, j = h & (n - 1);
-  any64 *t = (any64 *)x->p;
+  any32 *t = (any32 *)x->p;
   while (t[j]) j = (j + 1) & (n - 1);
-  t[j] = (at + 1) << 32 | h;
+  t[j] = (u32)((h & ~(n - 1)) | (at + 1));
   e->n = (char *)(at + 1);
   return (i64)at;
 }
@@ -1525,6 +1525,10 @@ static i64 rt_div(i64 a, i64 b, const char *w) {
 static i64 rt_mod(i64 a, i64 b, const char *w) {
   if (b == 0) rt_stop(w, "integer divided by zero");
   return b == -1 ? 0 : a % b;
+}
+static inline i64 rt_edge_mod(i64 a, i64 b, const char *w) { /* a is a sum, mostly from 0 to 2*b */
+  if (RARE((u64)b - 1 >= 1ull << 62 || (u64)a >= (u64)b << 1)) return rt_mod(a, b, w);
+  return a >= b ? a - b : a;
 }
 /* i128. no function of a C library: Windows and Linux link none */
 static u64 rt_divide(u64 high, u64 low, u64 by, u64 *left) { /* high < by */
@@ -2311,7 +2315,18 @@ static rt_list *rt_ranges(int letters) { /* first and last of every range of let
 }
 static str rt_case(str s, int up) {
   char *p = rt_top;
-  for (i64 i = 0; i < s.n;) { u32 c = rt_next(s, &i); sb_char(up ? uc_upper(c) : uc_lower(c)); }
+  unsigned char from = up ? 'a' : 'A';
+  for (i64 i = 0; i < s.n;) {
+    i64 a = i;
+    while (i + 16 <= s.n && !((((const rt_8 *)(s.p + i))->v | ((const rt_8 *)(s.p + i + 8))->v) & 0x8080808080808080ull)) i += 16;
+    if (i > a) { /* ASCII: 16 at once */
+      rt_need(i - a);
+      char *to = rt_top;
+      for (i64 k = 0; k < i - a; k++) { unsigned char c = (unsigned char)s.p[a + k]; to[k] = (char)(c ^ ((unsigned char)(c - from) < 26) << 5); }
+      rt_top += i - a;
+    }
+    for (int k = 0; k < 16 && i < s.n; k++) { u32 c = rt_next(s, &i); sb_char(up ? uc_upper(c) : uc_lower(c)); }
+  }
   return sb_end(p);
 }
 static u32 rt_scalar(i64 n, const char *w) { if (n < 0 || n > 0x10FFFF || (n >= 0xD800 && n < 0xE000)) rt_stop(w, "not a Unicode character"); return (u32)n; }

@@ -1100,6 +1100,14 @@ static bool swaps(Node *x, Node *y, Node *z) {
   if (is_ref(of) ? is_cell(of) || real(of)->k == T_RESULT || !same_steady(y->a->a, z->a->a, true) : heavy(of)) return false;
   return same_steady(i, y->a, true) && same_steady(j, z->a, true) && !has_slot(i, s) && !has_slot(j, s);
 }
+static void gets_another(Node *n) { /* the field n does, and so does that of each struct made of this one */
+  if (n->field->varies || core(n->a->t)->k != T_STRUCT) return;
+  Def **all = 0;
+  int k = 0;
+  all_kept(core(n->a->t)->def, &all, &k);
+  for (int i = 0; i < k; i++) for (int j = 0; j < all[i]->nfields; j++) if (eq(all[i]->fields[j].name, n->field->name)) all[i]->fields[j].varies = true;
+  n->field->varies = dirty = true;
+}
 static void prepare(Node *n) { /* before the first look: nothing is known */
   if (!n) return;
   n->level = late ? 0 : around;
@@ -1134,6 +1142,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   if (n->k == N_COMP && n->slot) n->slot->home = least(n->slot->home, around);
   if (n->k == N_CASE) for (int i = 0; i < n->n; i++) if (n->kids[i]->slot) n->kids[i]->slot->home = least(n->kids[i]->slot->home, around);
   if (n->k == N_SET && without_some(n->b)->k == N_NAME && without_some(n->b)->slot) { Slot *s = without_some(n->b)->slot; s->goal = s->goal ? &several : n; }
+  if (n->k == N_SET && n->a->k == N_FIELD && n->a->field) gets_another(n->a);
   if (n->k == N_SET && n->a->k == N_NAME) {
     int h = around;
     while (h && n->outside < nest[h]->outside) h--;

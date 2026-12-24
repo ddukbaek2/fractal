@@ -457,7 +457,7 @@ struct Node {
   char *into;   /* C: the block or the object that it is made in */
   char *put;    /* C: a push in a loop that made room for all of them: where the next one goes */
 };
-struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; char *preset; int preset_from, preset_to; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
+struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; bool varies; /* a line of the program gives it another value */ char *preset; int preset_from, preset_to; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
 typedef struct { Field *f; int how; } Lent;
 typedef enum { D_FUNCTION, D_STRUCT, D_ENUM, D_CONST } DKind;
 struct Def {
@@ -1588,7 +1588,7 @@ int main(int argc, char **argv) {
     put(&all, runtime);
     put(&all, program.numbers);
     put(&all, program.code);
-    char *cmd = fmt("\"%s\" %s %s %s \"%s\" -o \"%s\" %s", clang, options, release ? "-O3" : "-O0", mac ? "" : "-nostdlib", c, exe, link), *parts = fmt("%s.parts", stem);
+    char *cmd = fmt("\"%s\" %s %s %s \"%s\" -o \"%s\" %s", clang, options, release ? "-O3 -mllvm -slp-threshold=1" : "-O0", mac ? "" : "-nostdlib", c, exe, link), *parts = fmt("%s.parts", stem);
     if (keep || !still_linked(parts, exe, hash_of(hash_text(all.p), cmd, strlen(cmd)))) {
       if (!write_file(c, all.p)) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
       if (end_process(start_process(cmd))) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }
