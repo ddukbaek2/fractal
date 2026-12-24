@@ -51,6 +51,9 @@ for part in 1 3; do
   "$fractal" test "$dir/page$part" > /dev/null 2>&1 || { bad=1; echo "FAILED page: program $part"; "$fractal" test "$dir/page$part"; }
 done
 echo "the first page is right"
+# a word without a part of its own is answered with the lines that say it
+"$fractal" language match bytes | grep -q "^S2 match" || { bad=1; echo "FAILED language match"; }
+"$fractal" language nothing_like_it > /dev/null 2>&1 && { bad=1; echo "FAILED language nothing_like_it"; }
 rm -rf "$dir"
 # what people write in other languages is put into the one form, and every definition into its own file
 dir=$(mktemp -d)

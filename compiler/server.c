@@ -1482,8 +1482,22 @@ static bool put_part(Buf *b, const char *table, const char *name) { /* the parts
   }
   return any;
 }
+static int put_lines(Buf *b, const char *table, const char *name, int most) { /* the lines of a table that have this word in them, not the list of all keywords */
+  int n = (int)strlen(name), found = 0;
+  bool goes_on = false; /* the lines below that belong to it begin with spaces */
+  for (const char *p = table; *p && found < most;) {
+    const char *end = p + strcspn(p, "\n");
+    bool here_ = false;
+    for (const char *w = p; n && w + n <= end; w++) if (as_word(w, name, n) && !name_sign(w[n]) && (w == p || !name_sign(w[-1]))) here_ = true;
+    goes_on = table == keyword_table && (*p == ' ' ? goes_on : here_ && isupper((unsigned char)*p) && isdigit((unsigned char)p[1]));
+    here_ |= goes_on;
+    if (here_ && *p != '#' && strncmp(p, "void struct ", 12)) { while (*p == ' ') p++; put_n(b, p, (size_t)(end - p)); put(b, "\n"); found++; }
+    p = *end ? end + 1 : end;
+  }
+  return found;
+}
 static bool put_language(Buf *b, const char *name) { /* all about one thing */
-  static const char *also[][2] = {{"task", "Concurrency"}, {"channel", "Concurrency"}, {"spawn", "Concurrency"}, {"foreign", "System code"}, {"raw", "System code"}, {"destroy", "Lifetime"}, {"list", "T[]"}, {0}};
+  static const char *also[][2] = {{"task", "Concurrency"}, {"channel", "Concurrency"}, {"spawn", "Concurrency"}, {"foreign", "System code"}, {"raw", "System code"}, {"destroy", "Lifetime"}, {"list", "T[]"}, {"array", "T[]"}, {"args", "io"}, {"stdout", "io"}, {"stderr", "io"}, {"stdin", "io"}, {"dict", "Map"}, {"dictionary", "Map"}, {"strings", "string"}, {0}};
   bool any = false;
   if (eq(name, "all")) { put(b, keyword_table); put(b, "\n"); put(b, library_table); return true; }
   for (int j = 0; also[j][0]; j++) if (strlen(name) == strlen(also[j][0]) && as_word(name, also[j][0], (int)strlen(name))) {
@@ -1493,6 +1507,11 @@ static bool put_language(Buf *b, const char *name) { /* all about one thing */
   any |= put_part(b, keyword_table, name);
   any |= put_part(b, library_table, name);
   if (any) return true;
+  Buf lines = {0};
+  if (eq(name, "bytes") || eq(name, "byte")) name = "u8";
+  int most = 11 - put_lines(&lines, keyword_table, name, 7);
+  put_lines(&lines, library_table, name, most);
+  if (lines.n) { put(b, fmt("## where %s stands\n", name)); put_n(b, lines.p, lines.n); put(b, "\n"); return true; }
   put(b, fmt("there is nothing about %s. there is: all", name));
   for (const char *p = library_table; (p = strstr(p, "\n## ")); p += 4) if (strncmp(p + 4, "every", 5)) { put(b, " "); put_n(b, p + 4, strcspn(p + 4, " <,\n")); }
   put(b, "\n");
