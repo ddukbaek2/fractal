@@ -1947,10 +1947,11 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       }
       if (clear) { cut_words(w, i, c + 1, b.p); i = c; continue; }
     }
-    if (same_word(w, i, "new") && type_end(w, i + 1, end) > i + 2 && sign(w, type_end(w, i + 1, end), '(') && sign(w, type_end(w, i + 1, end) + 1, ')') && !sign(w, type_end(w, i + 1, end) + 2, '{')) { /* new List<int[]>() */
+    int made_ = same_word(w, i, "new") ? i + 1 : sign(w, i, 'a') && sign(w, i + 1, '<') && !(i && sign(w, i - 1, '.')) ? i : -1, after = made_ < 0 ? -1 : type_end(w, made_, end);
+    if (after > made_ + 1 && ((sign(w, after, '(') && sign(w, after + 1, ')') && !sign(w, after + 2, '{')) || (sign(w, after, '{') && sign(w, after + 1, '}')))) { /* new List<int[]>()  Map<string,int>()  Set<string>{} */
       static const char *const lists[] = {"List", "Queue", "Stack", "LinkedList", "ArrayList", 0}, *const maps[] = {"Dictionary", "Map", "HashMap", 0}, *const sets_[] = {"HashSet", "Set", 0};
-      char *made = in_words(w, i + 1, lists) ? "[]" : in_words(w, i + 1, maps) ? "Map()" : in_words(w, i + 1, sets_) ? "Set()" : 0;
-      if (made) { int t = type_end(w, i + 1, end); cut_words(w, i, t + 2, made); i = t + 1; continue; }
+      char *made = in_words(w, made_, lists) ? "[]" : in_words(w, made_, maps) ? "Map()" : in_words(w, made_, sets_) ? "Set()" : 0;
+      if (made) { cut_words(w, i, after + 2, made); i = after + 1; continue; }
     }
     if (sign(w, i, 'a') && !(i && sign(w, i - 1, '.')) && sign(w, path_end(w, i) + 1, '[')) { /* Node[]() string[]{} */
       int t = path_end(w, i) + 1;

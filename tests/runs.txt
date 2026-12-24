@@ -2511,3 +2511,21 @@ true false true false true false
 newer
 </ol></ul> [9] [7]
 a��b€ true
+=== an empty Map, Set or list with its types, wherever it stands
+--- main.fractal
+struct Store{Map<string,Set<int>> groups=Map<string,Set<int>>();List<List<int>> rows=new List<List<int>>();
+int size(int extra,Map<string,float> prices,int more){return prices.length()+extra+more;}
+}
+int count(int a,Set<string> names,string[] words){return a+names.length()+words.length();}
+Map<string,int> made(){numbers=Map<string,int>{};numbers["a"]=1;return numbers;}
+int main(){
+store=Store();
+store.rows.push([1,2]);store.groups["x"]=Set<int>();
+io.print($"{store.size(1,Map<string,float>(),2)} {count(2,Set<string>(),List<string>())} {made()} {store.rows} {store.groups.length()}");
+queue=new Queue<int>{};queue.push(4);a=1;b=2;
+io.print($"{queue} {a<b&&b>(a)}");
+return 0;
+}
+--- ../expected
+3 2 {"a":1} [[1,2]] 1
+[4] true
