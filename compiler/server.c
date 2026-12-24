@@ -23,6 +23,7 @@ static int text_end(const char *s, int i) { /* behind the " that closes the text
     if (s[i] == '\\') { if (s[i + 1]) i++; continue; }
     if (!in && s[i] == '"') return i + 1;
     if (!filled) continue;
+    if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
     if (s[i] == '"') { for (i++; s[i] && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\' && s[i + 1]) i++; if (s[i] != '"') return i; continue; }
     if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
     if (s[i] == '{') in++;
@@ -533,10 +534,11 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
   f->text = splice(f->text, w.w[at].from, w.w[at + n - 1].to, slice(code->s, code->w[p->second].to, end_ < code->n ? code->w[end_].from : code->w[code->n - 1].to));
 }
 static char *tidy(char *text);
-static char *tidy(char *text);
+static char *told_apart(char *text);
 static void change(char *text) { /* what the AI wrote goes into the files */
   char *better = tidy(text);
   if (better) text = better;
+  if ((better = told_apart(text))) text = better;
   Words w = words_of(text);
   char *folder = its_folder, *path, *rest, *why;
   File **changed = 0, *last = 0; /* last: tests that follow belong to it */
@@ -859,6 +861,43 @@ static char *tidy_once(char *text) {
   return with_habits(text);
 }
 static bool same_file(const char *a, const char *b) { for (; *a && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {} return !*a && !*b; } /* for Windows and Mac */
+static char *told_apart(char *text) { /* struct Bill and a function bill would be one file on Windows and Mac: the function gets another name, wherever it is called. 0: there is nothing to do */
+  Words w = words_of(text);
+  char **types = 0, **functions = 0;
+  bool *makes = 0;
+  int ntypes = 0, nfunctions = 0, nmakes = 0;
+  for (int i = 0; i < w.n;) {
+    Piece p = piece_at(&w, i, w.n, true);
+    i = p.b > i ? p.b : i + 1;
+    if (p.name < 0 || p.name != p.path || !strchr("sefc", p.k)) continue;
+    char *name = word_at(&w, p.name);
+    if (p.k != 'f') { ADD(types, ntypes, name); continue; }
+    bool old = false;
+    for (int k = 0; k < nfiles; k++) old |= eq(files[k]->base, name);
+    if (old) continue;
+    ADD(functions, nfunctions, name);
+    ADD(makes, nmakes, (p.name > 0 && same_file(word_at(&w, p.name - 1), name)));
+  }
+  for (int i = 0; i < nfiles; i++) if (isupper((unsigned char)*files[i]->base)) ADD(types, ntypes, files[i]->base);
+  nhabits = 0;
+  for (int f = 0; f < nfunctions; f++) for (int t = 0; t < ntypes; t++) {
+    char *name = functions[f], *new_ = fmt(makes[f] ? "make_%s" : "%s_of", name);
+    if (!same_file(name, types[t]) || eq(name, types[t]) || isupper((unsigned char)*name)) continue;
+    if (strstr(text, new_)) new_ = fmt("%s_it", name);
+    if (strstr(text, new_)) break;
+    size_t n = strlen(name);
+    for (int i = 0; i < w.n; i++) {
+      if (same_word(&w, i, name) && sign(&w, i + 1, '(') && !sign(&w, i - 1, '.')) cut_words(&w, i, i + 1, new_);
+      if (sign(&w, i, '"') && w.s[w.w[i].from] == '$') for (int c = w.w[i].from + 2, in = 0; c < w.w[i].to; c++) { /* $"{bill(order)}" */
+        in += w.s[c] == '{' ? 1 : w.s[c] == '}' ? -1 : 0;
+        if (in > 0 && !strncmp(w.s + c, name, n) && w.s[c + n] == '(' && !name_sign(w.s[c - 1]) && w.s[c - 1] != '.') { Habit h = {c, c + (int)n, new_}; ADD(habits_, nhabits, h); }
+      }
+    }
+    fprintf(stderr, "%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name);
+    break;
+  }
+  return nhabits ? with_habits(text) : 0;
+}
 static void take_apart(const char *root) { /* a file with several definitions, as in other languages: each gets its own. whatever is unclear stays as it is, and the parser says so */
   for (int i = 0; i < nfiles; i++) {
     File *f = files[i];
@@ -868,6 +907,7 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       FILE *out = fopen(fmt("%s/%s", root, f->path), "wb");
       if (out) { fputs(f->text, out); fclose(out); }
     }
+    if ((better = told_apart(f->text))) f->text = better;
     char *text = fmt("%s", f->text), **names = 0;
     Words w = words_of(text);
     int n = 0;

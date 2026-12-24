@@ -292,12 +292,17 @@ static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) {
   if (d) mention(from, at, d->f, d->at, false);
   return d;
 }
+static Field *field_of(Def *d, const char *name);
 static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   Def *d = find_def(from, at, name, k1, k2);
   if (!d && library_name(from, name)) fail(from, at, "%s is in the standard library: write %s", name, library_name(from, name));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && (defs[i]->k == k1 || defs[i]->k == k2) && eq(defs[i]->name, name)) fail(from, at, "%s belongs to %s: write %s.%s", name, defs[i]->outer->name, defs[i]->outer->name, name);
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && is_type(defs[i]) && !strncmp(name, defs[i]->name, strlen(defs[i]->name)) && name[strlen(defs[i]->name)] == '.') fail(from, at, "%s belongs to %s: write %s.%s", defs[i]->name, defs[i]->outer->name, defs[i]->outer->name, name);
   if (!d && from == F && isupper((unsigned char)*name) && find_def(from, at, small_name(name), D_FUNCTION, D_FUNCTION)) mend_name(at, name, small_name(name));
+  if (!d && from == F && strchr(name, '.') && isupper((unsigned char)*name) && written && written->k == D_STRUCT) { /* Cells.length: the same for a value */
+    char *first_ = slice(name, 0, (int)(strchr(name, '.') - name));
+    if (field_of(written, small_name(first_))) mend_name(at, first_, fmt("this.%s", small_name(first_)));
+  }
   if (!d) habit(from, at, name);
   if (!d) fail(from, at, "%s is not defined", name);
   return d;

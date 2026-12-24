@@ -785,10 +785,10 @@ int main(){ c=Command.Help; match(c){Helpp{}_{}} return 0; }
 int main(){ return 0; }
 int f(){ return 1; }
 int f(int x){ return 1; }
-=== Calc and calc would be the same file
+=== Calc and CALC would be the same file
 struct Calc{int x;}
 int main(){ return 0; }
-int calc(int x){ return 1; }
+struct CALC{int y;}
 === math.minimum takes 2 values but got 1
 int main(){ x=5; return math.minimum(x); }
 === not a number: they are written without letters behind them, 5 or 2.5

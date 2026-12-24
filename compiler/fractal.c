@@ -122,6 +122,12 @@ static int escape_end(const char *s, int i) { /* behind \n or \u{1F600} */
   while (isxdigit((unsigned char)s[k])) k++;
   return s[k] == '}' ? k + 1 : i + 2;
 }
+static int quoted_end(const char *s, int i) { /* the ' that closes '(' or '\n' at i. i itself when it is no character */
+  int k = i + 1;
+  if (s[i] != '\'' || !s[k] || s[k] == '\n' || s[k] == '\'') return i;
+  if (s[k] == '\\') k = escape_end(s, k); else for (k++; (s[k] & 0xC0) == 0x80; k++) {}
+  return s[k] == '\'' ? k : i;
+}
 typedef struct { Kind k; int at, end; char *s; int64_t i; double f; } Tok;
 typedef struct { File *f; Tok *t; int n, p; } Lex;
 
@@ -225,6 +231,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
         if (s[i] == '\\') { i = escape_end(s, i) - 1; continue; }
         if (!in && s[i] == '"') break;
         if (!interp) continue;
+        if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
         if (in && s[i] == '"') { for (i++; i < b && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\') i++; continue; }
         if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
         if (s[i] == '{') in++;
@@ -260,6 +267,7 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
     put(b, slice(s, done, ++i));
     int a = i, depth = 0;
     for (; depth || (s[i] != '}' && s[i] != ',' && s[i] != ':'); i++) {
+      if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
       if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
       if (s[i] == ')' || s[i] == ']') depth--;
@@ -622,6 +630,7 @@ static Node *interp(Lex *L, Tok *t) {
     if (i >= t->end) break;
     int a = ++i, depth = 0, cut = -1, colon = -1;
     for (; s[i] != '}' || depth; i++) {
+      if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
       if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
       if (s[i] == ')' || s[i] == ']') depth--;

@@ -266,7 +266,9 @@ static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in
     if (!sign(w, i, '[') || closing(w, i, end) >= end) continue;
     int c = closing(w, i, end), f = i + 1, s = c;
     for (; f < c && !same_word(w, f, "for"); f++) if (strchr("([{", w->w[f].k)) f = closing(w, f, c);
-    if (f >= c || find_question(w, i + 1, f) >= f || !sign(w, f + 1, 'a') || !same_word(w, f + 2, "in")) continue;
+    bool asks = false; /* at any depth: [-(m.get(x)??0) for x in xs] */
+    for (int k = i + 1; k < f; k++) asks |= sign(w, k, '?');
+    if (f >= c || !asks || !sign(w, f + 1, 'a') || !same_word(w, f + 2, "in")) continue;
     for (int k = f + 3; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } if (same_word(w, k, "if")) { s = k; break; } if (same_word(w, k, "for")) s = -1; }
     if (s < 0) continue;
     int start = statement_before(w, from, i);

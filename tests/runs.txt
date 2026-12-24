@@ -2210,3 +2210,66 @@ return 0;
 --- ../expected
 3 9 2 4 true [2,4]
 a|a-b|cbc|3
+=== a??b after any value: worked out once, wherever it stands
+--- main.fractal
+struct Task{string due;}
+struct Shop{string[] names;}
+int first(string d){return d.replace("-","").parse_int()??0;}
+int main(){
+xs=[5,6];
+io.print($"{(xs.pop()??0)} {xs.length()} {first("12-3")} {first("x")} {xs.find(3)??-1}");
+words=["x","4"];
+n=words[0].parse_int()??words[1].parse_int()??9;
+t=0;
+for(x in words){t+=x.parse_int()??10;}
+io.print($"{n} {t} {[x.parse_int()??0 for x in words]}");
+shop=Shop();
+for(x in shop.names??["none"]){io.print(x);}
+m=Map();
+m["a"]=2;
+i=0;
+while(i<(m.get("a")??0)){i+=1;}
+ys=[3,1,2];
+while((ys.pop()??0)>1){i+=10;}
+io.print($"{i} {ys.length()}");
+if(ys.length()>0&&(ys.pop()??0)==3&&ys.length()==0){io.print("split");}
+tasks=[Task(due:"b"),Task(due:null),Task(due:"a")];
+tasks.sort_by([x.due??"~" for x in tasks]);
+io.print($"{tasks[0].due}{tasks[1].due} {tasks[2].due??"never"}");
+return 0;
+}
+--- ../expected
+6 1 123 0 -1
+4 14 [0,4]
+none
+12 1
+split
+ab never
+=== a struct Bill and a function bill, which would be one file on Windows and Mac
+--- main.fractal
+struct Bill{int total;}
+int WIDTH=9;
+Bill bill(int x){return Bill(total:x*2);}
+int width(string s){return s.length()+WIDTH;}
+int main(){
+io.print($"{bill(5).total} {width("abc")}");
+return 0;
+}
+--- ../expected
+10 12
+=== characters in the parts of a text, and what stands in front of a choice in it
+--- main.fractal
+struct E{int t;float average(){this.t=this.t+1;return 2.0*this.t;}}
+int main(){
+e=E(t:1);
+xs=[5,6];
+c=',';
+io.print($"{e.t} {e.average(),8:F2} {e.t>2?"big":"small"}");
+io.print($"{xs.length()} {xs.pop()??0} {xs.length()}");
+io.print($"it's {c=='('} {c=='}'} {c=='"'} {c==':'} {c==',',7}{','}{'\''}{'"'}");
+return 0;
+}
+--- ../expected
+1     4.00 small
+2 6 1
+it's false false false false    true,'"

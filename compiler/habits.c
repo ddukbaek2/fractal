@@ -575,9 +575,24 @@ static int choice_in(Words *x, int a, int b, int *from, int *other, int *to) { /
   }
   return b;
 }
-static const char *const pure_[] = {"length", "contains", "Contains", "ContainsKey", "contains_key", "includes", "has", "get", "find", "starts", "ends", "StartsWith", "EndsWith", "startsWith", "endsWith", "trim", "Trim", "upper", "lower", "ToUpper", "ToLower", "ToString", "is_digit", "is_letter", "is_space", "Abs", "Max", "Min", "absolute", "maximum", "minimum", "join", 0};
+static const char *const pure_[] = {"length", "parse_int", "parse_float", "contains", "Contains", "ContainsKey", "contains_key", "includes", "has", "get", "find", "starts", "ends", "StartsWith", "EndsWith", "startsWith", "endsWith", "trim", "Trim", "upper", "lower", "ToUpper", "ToLower", "ToString", "is_digit", "is_letter", "is_space", "Abs", "Max", "Min", "absolute", "maximum", "minimum", "join", 0};
 static bool calls_in(Words *w, int a, int b) { for (int i = a; i + 1 < b; i++) if (sign(w, i, 'a') && sign(w, i + 1, '(') && !(in_words(w, i, pure_) && (sign(w, i - 1, '.') || same_word(w, i, "ContainsKey"))) && !same_word(w, i, "if") && !same_word(w, i, "return") && closing(w, i + 1, b) < b) return true; return false; } /* that are over before b */
 static bool reads_in(Words *w, int a, int b) { for (int i = a; i < b; i++) if (sign(w, i, '.') || sign(w, i, '[') || (sign(w, i, 'a') && sign(w, i + 1, '('))) return true; return false; }
+static int value_end(Words *w, int i, int end);
+static bool or_else_at(Words *x, int q, int from, int end, int *a, int *e) { /* f().g[1]??b with the ?? at q: where it begins and ends. Only where nothing else can be meant */
+  int k = q - 1;
+  for (; k >= from;) {
+    if (strchr(")]", x->w[k].k)) { int deep = 0; for (; k >= from; k--) { if (strchr(")]}", x->w[k].k)) deep++; if (strchr("([{", x->w[k].k) && !--deep) break; } if (k < from) return false; if (k > from && (sign(x, k - 1, 'a') || strchr(")]", x->w[k - 1].k)) && !same_word(x, k - 1, "return") && !same_word(x, k - 1, "in")) { k--; continue; } break; }
+    if (k > from + 1 && sign(x, k, 'a') && sign(x, k - 1, '.') && !pair(x, k - 2, "..")) { k -= 2; continue; }
+    break;
+  }
+  if (k < from || k >= q || !strchr("a([", x->w[k].k)) return false;
+  if (k > from && !strchr("([,;{}=:<>", x->w[k - 1].k) && !same_word(x, k - 1, "return") && !same_word(x, k - 1, "in")) return false;
+  int v = q + 2, stop = value_end(x, sign(x, v, '-') ? v + 1 : v, end);
+  if (stop <= v || same_word(x, v, "throw") || (stop < end && !strchr(")],;}:", x->w[stop].k) && !pair(x, stop, "??"))) return false;
+  *a = k, *e = stop;
+  return true;
+}
 static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;}else{chosen=b;}f(chosen); where nothing can come out differently */
   static const char *const loops[] = {"while", "for", "foreach", "else", "do", "match", "switch", 0};
   for (int i = from, start = from, deep = 0; i < end; i++) {
@@ -586,12 +601,15 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     if (strchr("{};", w->w[i].k) && deep <= 0) { start = i + 1; deep = 0; continue; }
     int a = -1, o = 0, e = 0, q = 0;
     Words x = *w;
-    if (sign(w, i, '?')) { int stop = i; while (stop < end && !(strchr(";{}", w->w[stop].k))) { if (strchr("([", w->w[stop].k)) stop = closing(w, stop, end); stop++; } q = choice_in(w, start - 1 < from ? from : start - 1, stop, &a, &o, &e); if (q != i) a = -1; }
+    bool null_ = false; /* a??b */
+    if (pair(w, i, "??")) { null_ = or_else_at(w, i, start, end, &a, &e) && !(sign(w, a - 1, '=') && !pair(w, a - 2, "==") && sign(w, e, ';')); if (!null_) { a = -1; i++; continue; } q = i; o = i + 1; }
+    else if (sign(w, i, '?')) { int stop = i; while (stop < end && !(strchr(";{}", w->w[stop].k))) { if (strchr("([", w->w[stop].k)) stop = closing(w, stop, end); stop++; } q = choice_in(w, start - 1 < from ? from : start - 1, stop, &a, &o, &e); if (q != i) a = -1; }
     else if (sign(w, i, '"') && w->s[w->w[i].from] == '$') {
       char *s = w->s;
       for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1 && a < 0; k++) {
         if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
         if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
+        if (in && quoted_end(s, k) > k) { k = quoted_end(s, k); continue; }
         if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
         if (s[k] == '{' && !in++) lo = k + 1;
         if (s[k] == '}' && in && !--in) {
@@ -601,23 +619,72 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
           x = words_of(only_);
           q = choice_in(&x, 0, x.n, &a, &o, &e);
           if (q >= x.n) a = -1;
+          for (int m = 0; m < x.n && a < 0; m++) if (pair(&x, m, "??")) { null_ = or_else_at(&x, m, 0, x.n, &a, &e); if (!null_) { a = -1; break; } q = m; o = m + 1; }
           x.s = w->s;
         }
       }
     }
     if (a < 0) continue;
-    if (in_words(w, start, loops) || (start > from && same_word(w, start - 1, "else"))) continue;
+    bool once = false; /* for(x in c?a:b): what a loop goes through is asked for once, before it */
+    if ((same_word(w, start, "for") || same_word(w, start, "foreach")) && sign(w, start + 1, '(') && x.w == w->w) for (int k = start + 2; k < a; k++) once |= same_word(w, k, "in") && sign(w, k - 1, 'a') && i < closing(w, start + 1, end);
+    if (same_word(w, start, "while") && sign(w, start + 1, '(') && i < closing(w, start + 1, end) && sign(w, closing(w, start + 1, end) + 1, '{')) { /* asked for in each round */
+      int c = closing(w, start + 1, end);
+      cut_words(w, start, c + 2, fmt("while(true){if(!(%s)){break;}", part(w, start + 2, c)));
+      return true;
+    }
+    if ((in_words(w, start, loops) && !once) || (start > from && same_word(w, start - 1, "else"))) continue;
     bool inside = x.w != w->w, before = false, reads = false, makes = calls_in(&x, a, e), looks = reads_in(&x, a, e), either = false, list = false;
     int upto = inside ? i : a;
     before = calls_in(w, start, upto) || (inside && calls_in(&x, 0, a));
     reads = reads_in(w, start, upto) && makes;
     for (int k = start; k < upto; k++) { either |= pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "??"); if (sign(w, k, '[') && closing(w, k, end) > i) for (int m = k; m < closing(w, k, end); m++) list |= same_word(w, m, "for"); if (pair(w, k, "=>")) list = true; }
-    if (inside) for (int k = w->w[i].from + 2; k < x.w[0].from; k++) before |= w->s[k] == '('; /* a call in the same text, in front of it */
     if (reads) { reads = false; for (int k = start; k < upto; k++) reads |= sign(w, k, '[') || (sign(w, k, '.') && !sign(w, k + 2, '(') && !sign(w, k + 2, '=')); }
-    if (either || list || (before && looks) || reads) continue;
+    bool ahead = false; /* what stands in the same text, in front of it */
+    if (inside) {
+      char *front = fmt("%s", w->s);
+      for (int k = 0, in = 0; front[k]; k++) {
+        if (k < w->w[i].from + 2 || k >= x.w[0].from) { front[k] = ' '; continue; }
+        if (front[k] == '{') { in++; front[k] = ';'; continue; }
+        if (front[k] == '}') { in--; front[k] = ';'; continue; }
+        if (!in) front[k] = ' ';
+      }
+      Words y = words_of(front);
+      ahead = (calls_in(&y, 0, y.n) && (looks || makes)) || (makes && reads_in(&y, 0, y.n));
+      if (ahead && !either && !list && !(before && looks) && !reads) { /* $"{f(x)} {c?a:b}": what stands in front is worked out first, one after the other */
+        char *s_ = w->s;
+        for (int k = w->w[i].from + 2, in = 0, lo = 0; k < x.w[0].from; k++) {
+          if (!in && (s_[k] == '{' || s_[k] == '}') && s_[k + 1] == s_[k]) { k++; continue; }
+          if (!in && s_[k] == '\\') { k = escape_end(s_, k) - 1; continue; }
+          if (in && quoted_end(s_, k) > k) { k = quoted_end(s_, k); continue; }
+          if (in && s_[k] == '"') { for (k++; k < x.w[0].from && s_[k] != '"'; k++) if (s_[k] == '\\') k++; continue; }
+          if (s_[k] == '{' && !in++) lo = k + 1;
+          if (s_[k] != '}' || !in || --in) continue;
+          char *only_ = fmt("%s", s_);
+          memset(only_, ' ', (size_t)lo);
+          memset(only_ + k, ' ', strlen(only_ + k));
+          Words z = words_of(only_);
+          int stop = 0;
+          while (stop < z.n && !sign(&z, stop, ',') && !sign(&z, stop, ':')) { if (strchr("([{", z.w[stop].k)) stop = closing(&z, stop, z.n); stop++; }
+          if (!stop || stop > z.n || !reads_in(&z, 0, stop)) continue;
+          char *shown = free_name(w, "shown");
+          Habit first = {w->w[start].from, w->w[start].from, fmt("%s=%s;", shown, slice(s_, z.w[0].from, z.w[stop - 1].to))}, second = {z.w[0].from, z.w[stop - 1].to, shown};
+          ADD(habits_, nhabits, first);
+          ADD(habits_, nhabits, second);
+          return true;
+        }
+      }
+    }
+    if (either && same_word(w, start, "if") && sign(w, start + 1, '(')) { /* if(a&&(b??c)==1){d}: if(a){if((b??c)==1){d}} */
+      int c = closing(w, start + 1, end), z = c < end && sign(w, c + 1, '{') ? closing(w, c + 1, end) : end, and_ = 0;
+      bool or_ = false;
+      for (int k = start + 2; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } or_ |= pair(w, k, "||"); if (pair(w, k, "&&") && k < i) and_ = k; }
+      if (z < end && and_ && !or_ && !same_word(w, z + 1, "else")) { cut_words(w, and_, and_ + 2, "){if("); cut_words(w, z, z + 1, "}}"); return true; }
+    }
+    if (either || list || (before && looks) || reads || ahead) continue;
     char *name = "chosen";
     for (int n = 2;; n++) { bool there = false; for (int k = 0; k < w->n; k++) there |= same_word(w, k, name) || (sign(w, k, '"') && strstr(word_at(w, k), name)); if (!there) break; name = fmt("chosen%d", n); }
-    char *asked_ = bare_(&x, a, q), *value = bare_(&x, q + 1, o), *or_ = bare_(&x, o + 1, e);
+    char *asked_ = bare_(&x, a, q), *value = null_ ? asked_ : bare_(&x, q + 1, o), *or_ = bare_(&x, o + 1, e);
+    if (null_) asked_ = fmt("%s!=null", value);
     char *new_ = eq(asked_, fmt("%s!=null", value)) && !eq(or_, "null") ? fmt("%s=%s;if(%s==null){%s=%s;}", name, value, name, name, or_) : fmt("if(%s){%s=%s;}else{%s=%s;}", asked_, name, value, name, or_);
     if (sign(&x, a - 1, '(') && sign(&x, e, ')') && !(a > 1 && strchr("a)]", x.w[a - 2].k) && !same_word(&x, a - 2, "return"))) a--, e++;
     Habit first = {w->w[start].from, w->w[start].from, new_}, second = {x.w[a].from, x.w[e - 1].to, name};
@@ -1182,6 +1249,7 @@ static bool in_texts(Words *w, int i, int from, bool (*f)(Words *, int, int)) { 
   for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1 && !done; k++) {
     if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
     if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
+    if (in && quoted_end(s, k) > k) { k = quoted_end(s, k); continue; }
     if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
     if (s[k] == '{' && !in++) lo = k + 1;
     if (s[k] != '}' || !in || --in) continue;
@@ -1474,6 +1542,7 @@ static void inside_text(Words *w, int i) { /* the same between the { } of a $"..
   for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1; k++) {
     if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
     if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
+    if (in && quoted_end(s, k) > k) { k = quoted_end(s, k); continue; }
     if (in && s[k] == '"') { for (k++; k < w->w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
     if (s[k] == '{' && !in++) lo = k + 1;
     if (s[k] == '}' && in && !--in) {
@@ -1492,6 +1561,12 @@ static void inside_text(Words *w, int i) { /* the same between the { } of a $"..
         else for (int m = from_ + 1; m < to_ - 1; m++) { if (strchr("{}", s[m])) put_n(&b, s + m, 1); put_n(&b, s + m, 1); }
         Habit h = {lo - 1, k + 1, b.p};
         if (s[from_] == '$' || !strstr(slice(s, from_, to_), "\\u")) { ADD(habits_, nhabits, h); continue; }
+      }
+      if (k - lo >= 3 && s[lo] == '\'' && s[k - 1] == '\'' && (k - lo == 3 || s[lo + 1] == '\\')) { /* {','} in a text: the sign itself */
+        char *sign_ = slice(s, lo + 1, k - 1);
+        Habit h = {lo - 1, k + 1, eq(sign_, "\"") ? "\\\"" : eq(sign_, "\\'") ? "'" : eq(sign_, "{") ? "{{" : eq(sign_, "}") ? "}}" : sign_};
+        ADD(habits_, nhabits, h);
+        continue;
       }
       char *format = colon < part_.n && find_sign(&part_, 0, colon, '?') >= colon ? own_format(s + part_.w[colon].to, k - part_.w[colon].to) : 0;
       if (format) { Habit h = {part_.w[colon].from, k, format}; ADD(habits_, nhabits, h); part_.n = colon; }
@@ -1978,6 +2053,7 @@ static Words words_at(File *f, int at) { /* the words around at. inside of $"{..
     for (int k = w.w[i].from + 2, in = 0; k < w.w[i].to - 1; k++) {
       if (!in && (s[k] == '{' || s[k] == '}') && s[k + 1] == s[k]) { k++; continue; }
       if (!in && s[k] == '\\') { k = escape_end(s, k) - 1; continue; }
+      if (in && quoted_end(s, k) > k) { k = quoted_end(s, k); continue; }
       if (in && s[k] == '"') { for (k++; k < w.w[i].to && s[k] != '"'; k++) if (s[k] == '\\') k++; continue; }
       if (s[k] == '{' && !in++) lo = k + 1;
       if (s[k] == '}' && in && !--in) { hi = k; if (lo <= at && at < hi) break; lo = hi = -1; }
