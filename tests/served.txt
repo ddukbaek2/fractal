@@ -1,6 +1,8 @@
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fractal",},"instructions":"For everything in .fractal files. Begin with language and read together."}}
 {"jsonrpc":"2.0","id":10,"result":{"content":[{"type":"text","text":"main.fractal:4: double is not defined | io.print($\"{line} {double(5)} {io.arguments()}\");"}]}}
 {"jsonrpc":"2.0","id":11,"result":{"content":[{"type":"text","text":"## char\nbool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)\n\nthere is nothing about foo. there is: all T[] string pattern char Map Task math bits io file process http net window image sound time date random json foreign"}]}}
+{"jsonrpc":"2.0","id":12,"result":{"content":[{"type":"text","text":"main.fractal:4: double is not defined | io.print($\"{line} {double(5)} {io.arguments()}\");\nthird.fractal:2: three has no value yet | return x/three;\neverything that you sent is in the project: send only what changes"}]}}
+{"jsonrpc":"2.0","id":13,"result":{"content":[{"type":"text","text":"Nobody is not defined\nmain.fractal:4: double is not defined | io.print($\"{line} {double(5)} {io.arguments()}\");\neverything else that you sent is in the project: send only what changes"}]}}
 {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"1 tests passed\n8"}]}}
 {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"int twice(int x){\nreturn x*2;\n}\ntest twice(2)==4;\ntwice is used by main"}]}}
 {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"twice.fractal:2: build text with $\"{a}{b}\" | return x*\"a\";"}]}}

@@ -118,7 +118,7 @@ int Parser.line;
 -Parser.done;
 ```
 puts one function of the struct Parser in the place of the old one or adds it, adds a field, and takes a function or field away.
-For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own. The compiler takes the indentation out of the files: no line in them begins with a space or a tab.
+The name of a file ends in .fractal: main.fractal. For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own. The compiler takes the indentation out of the files: no line in them begins with a space or a tab.
 
 ## Now
 There is nothing else to read. Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

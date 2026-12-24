@@ -535,6 +535,7 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
 }
 static char *tidy(char *text);
 static char *told_apart(char *text);
+static int nwritten; /* how many files the last change went into */
 static void change(char *text) { /* what the AI wrote goes into the files */
   char *better = tidy(text);
   if (better) text = better;
@@ -604,6 +605,7 @@ static void change(char *text) { /* what the AI wrote goes into the files */
     TOUCHED(last);
   }
   for (int i = 0; i < nchanged; i++) { char *better = tidy(changed[i]->text); changed[i]->text = packed_text(better ? better : changed[i]->text); save_file(changed[i]); }
+  nwritten = nchanged;
 }
 /* what the hand of an AI writes out of habit, and what can only mean one thing: int x=5; var x=5; x++; x+=2; new Item(...). it is put into the one form before anything else reads it.
    whatever is unclear stays, and the parser says what to write */
@@ -1579,11 +1581,13 @@ static void put_places(Buf *out, Buf *text, int most) { /* shop/total.fractal:3:
   }
   if (n > most) { snprintf(t, sizeof t, "and %d more\n", n - most); put(out, t); }
 }
+static int kept; /* what write was given is in its files, even if there are mistakes in it. 2: all of it. 3: all but what the answer names */
 static bool step(Buf *out, char **arguments, const char *in, size_t n, bool with_code) { /* one part of an answer. false: it did not go well */
   bool late;
   char t[80] = "";
   int code = ask(arguments, in, n, &late);
   Buf compiler = said(&heard.compiler), program = said(&heard.program);
+  for (size_t i = 0; i < compiler.n; i++) if (compiler.p[i] == 2 || compiler.p[i] == 3) { kept = compiler.p[i]; memmove(compiler.p + i, compiler.p + i + 1, compiler.n - i); compiler.n--; break; }
   put_places(out, &compiler, eq(arguments[0], "read") ? 1 << 30 : 20);
   put_places(out, &program, 1 << 30);
   if (out->n && out->p[out->n - 1] != '\n') put(out, "\n");
@@ -1604,7 +1608,9 @@ static bool answer(Asked *a, Buf *out) { /* false: it did not go well */
   } else if (a->tool == 'r') good = step(out, (char *[]){"read", ".", "--asked", a->users ? "--users" : 0, 0}, a->text, strlen(a->text), false);
   else {
     bool ok = !renames(a->text) || step(out, (char *[]){"rename", ".", "--asked", 0}, a->text, strlen(a->text), false); /* first of all: before a change the project has no mistakes, so it is known what each name means */
+    kept = 0;
     if (!cancelled) ok &= step(out, (char *[]){"test", ".", "--asked", 0}, a->text, strlen(a->text), false);
+    if (!ok && kept) put(out, kept == 2 ? "everything that you sent is in the project: send only what changes\n" : "everything else that you sent is in the project: send only what changes\n"); /* or else all of it comes once more */
     if (!cancelled && ok && (a->runs || a->release || (a->builds && there_is("main.fractal")))) {
       char **all = calloc((size_t)a->narguments + 6, sizeof *all);
       int n = 3;

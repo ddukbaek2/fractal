@@ -10,3 +10,5 @@
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nothing"}}
 {"jsonrpc":"2.0","id":8,"method":"ping"}
 {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"language","arguments":{"about":"char foo"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"write","arguments":{"code":"int half(int x){return x/2;} int third(int x){return x/three;}"}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"write","arguments":{"code":"int Nobody.f(){return 1;} int half(int x){return x/2;} int third(int x){return x/3;}"}}}

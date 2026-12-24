@@ -1944,6 +1944,11 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       char *made = in_words(w, i + 1, lists) ? "[]" : in_words(w, i + 1, maps) ? "Map()" : in_words(w, i + 1, sets_) ? "Set()" : 0;
       if (made) { int t = type_end(w, i + 1, end); cut_words(w, i, t + 2, made); i = t + 1; continue; }
     }
+    if (sign(w, i, 'a') && !(i && sign(w, i - 1, '.')) && sign(w, path_end(w, i) + 1, '[')) { /* Node[]() string[]{} */
+      int t = path_end(w, i) + 1;
+      while (sign(w, t, '[') && sign(w, t + 1, ']')) t += 2;
+      if (sign(w, t - 1, ']') && ((sign(w, t, '(') && sign(w, t + 1, ')')) || (sign(w, t, '{') && sign(w, t + 1, '}')))) { cut_words(w, i, t + 2, "[]"); i = t + 1; continue; }
+    }
     if (same_word(w, i, "new") && sign(w, i + 1, 'a') && isupper((unsigned char)w->s[w->w[i + 1].from])) { /* new Node{Name="a",Rank=2} */
       int o = path_end(w, i + 1) + 1;
       if (sign(w, o, '(') && sign(w, o + 1, ')')) o += 2;

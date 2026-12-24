@@ -1043,6 +1043,11 @@ static Type *check_build(Node *n) {
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
+  if (d && c && n->n) { /* Items(values:xs): only a struct is made with names */
+    bool named = true;
+    for (int i = 0; i < n->n; i++) { bool there = false; for (int k = 0; k < d->nfields; k++) there |= n->names[i] && eq(n->names[i], d->fields[k].name); named &= there; }
+    if (named) c = 0;
+  }
   if (d && c) fail(F, n->at, "%s is a struct and a case of %s: write %s.%s", name, owner->name, owner->name, name);
   if (!d && !c && (eq(name, "Regex") || eq(name, "RegExp") || eq(name, "Regexp"))) fail(F, n->at, "%s is not a struct here: write Pattern(text:\"[0-9]+\")", name);
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);

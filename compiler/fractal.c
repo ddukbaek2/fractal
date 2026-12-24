@@ -1432,7 +1432,7 @@ int main(int argc, char **argv) {
     _setmode(1, _O_BINARY);
 #endif
     text = all_input();
-    if (test) change(text);
+    if (test) { change(text); if (nwritten > 1) { putchar(problems.p ? 3 : 2); fflush(stdout); } } /* for step in server.c: it is kept, even with mistakes in it */
     if (problems.p) { fputs(problems.p, stdout); fflush(stdout); }
   }
   if (!nfiles && !eq(what, "read")) { fprintf(stderr, "fractal: no .fractal files in %s\n", root); return 2; }

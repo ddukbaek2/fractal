@@ -2433,3 +2433,25 @@ ax5true1.5
 2
 3
 point
+=== empty lists, Maps and Sets written with their types. a struct that is named like a case: with the names of its fields it is the struct
+--- main.fractal
+struct Items{int[] values;}
+struct Bag{string[] names; Map<string,int> counts;}
+enum Value{Nil,Many(Items items)}
+enum Expression{Items(int line,int[] elements),Other}
+int[] none(){return int[]();}
+int main(){
+xs=Items[]();xs.push(Items(values:[1,2]));
+ys=string[]{};ys.push("a");
+zs=int[][]();zs.push([1]);
+b=Bag(names:string[](),counts:Map<string,int>());b.names.push("x");b.counts.put("k",2);
+io.print($"{xs[0].values} {ys} {zs[0][0]} {none().length()} {b.names} {b.counts}");
+v=Value.Many(Items(values:[3]));e=Expression.Items(4,[5]);
+match(v){Many(x){io.print($"{x.values}");}_{}}
+match(e){Items(line,elements){io.print($"{line} {elements}");}_{}}
+return 0;
+}
+--- ../expected
+[1,2] ["a"] 1 0 ["x"] {"k":2}
+[3]
+4 [5]
