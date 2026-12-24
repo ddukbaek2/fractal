@@ -3430,3 +3430,88 @@ return Ok(n/2);
 --- ../expected
 in a task
 odd
+=== a value that a loop replaces has another name, and a second loop replaces it again
+--- main.fractal
+int main(){
+a=[[1,2],[3,4]];
+b=a;
+for(i in 0..4){
+a=step(a);
+b=step(b);
+}
+b=a;
+row=a[1];
+for(i in 0..3){
+a=step(a);
+}
+io.print($"{a} {b} {row}");
+last=a[0];
+a=[[0]];
+io.print($"{last}");
+return 0;
+}
+--- step.fractal
+int[][] step(int[][] a){
+return [[x+1 for x in r] for r in a];
+}
+--- ../expected
+[[8,9],[10,11]] [[5,6],[7,8]] [7,8]
+[8,9]
+=== a list with two names is filtered under one of them, and goes on under the other
+--- main.fractal
+int main(){
+all=[];
+put(all);
+io.print($"{all}");
+return 0;
+}
+--- put.fractal
+void put(int[][][] all){
+a=[[1,2],[3,4]];
+b=a;
+b=[q for q in b if q[0]>1];
+io.print($"{b}");
+all.push(a);
+}
+--- ../expected
+[[3,4]]
+[[[1,2],[3,4]]]
+=== what each round puts into a list of its own is still there behind the loop
+--- main.fractal
+int main(){
+io.print($"{last([[8],[7,6]])}");
+return 0;
+}
+--- last.fractal
+int[] last(int[][] a){
+r=first(a);
+for(i in 0..2){
+r=[x+1 for x in a[0]];
+pair=[r,[5]];
+if(pair.length()>2){return pair[1];}
+}
+return r;
+}
+--- first.fractal
+int[] first(int[][] a){
+b=[[x*2 for x in r] for r in a];
+return b[0];
+}
+--- ../expected
+[9]
+=== two variables that have been each other
+--- main.fractal
+int main(){
+a=[[1,2],[3,4]];
+b=[[5],[6]];
+for(i in 0..3){
+b=a;
+a=b;
+a=[q for q in a if q.length()>1];
+b.push([i]);
+}
+io.print($"{a} {b}");
+return 0;
+}
+--- ../expected
+[[1,2],[3,4]] [[1,2],[3,4],[2]]

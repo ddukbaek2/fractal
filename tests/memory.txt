@@ -277,3 +277,9 @@ Row make(int id,string[][] parts){return Row(id:id,parts:parts);}
 string[] cut(int i){return [$"part {i} that is long enough to be seen","b","c"];}
 Row parse(int i){p=cut(i);if(i%5==0){return null;}r=make(i,[p]);q=cut(i+1);r.parts.push(q);return r;}
 int main(){rows=[];n=0;for(i in 0..500000){r=parse(i);if(r==null||r.id%3!=0){continue;}rows.push(r);n=n+rows[0].parts.length();rows.remove(0);}io.print($"{n}");return 0;}
+=== a state that a function builds with push, and a loop that replaces it
+int[][] next(int[][] cells){result=[];for(r in cells){row=[];for(x in r){row.push(x%9+1);}result.push(row);}return result;}
+int main(){cells=[[1,2],[3,4]];for(_ in 0..500000){cells=next(cells);}io.print($"{cells.length()}");return 0;}
+=== the same, and what is in it is read behind the loop
+int[][] next(int[][] cells){result=[];for(r in cells){row=[];for(x in r){row.push(x%9+1);}result.push(row);}return result;}
+int main(){cells=[[1,2],[3,4]];for(_ in 0..500000){cells=next(cells);}total=0;for(row in cells){total=total+row.sum();}last=cells[1];io.print($"{total} {last}");return 0;}

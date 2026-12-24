@@ -68,6 +68,12 @@ static bool late; /* FRACTAL_LATE, for tests: nothing ends before its function d
 static void rise(uint64_t *x, uint64_t up) { if ((*x | up) != *x) { *x |= up; moved = true; } }
 static void stands(Node *n, int level, int in, uint64_t up) { if (!pulling) { lower(&n->level, level); lower(&n->inner, in); rise(&n->up, up); } }
 static void demand_part(Node *n, int level, int in, uint64_t up);
+static bool turned(Node *n) { /* for(...){state=step(state);} row=state.rows[0]; what is read behind the loop is of the last value, and before it of the first one: no round ends these */
+  Slot *s = n->slot;
+  Node *l = n->round;
+  while (l && l->level > s->home) l = l->round;
+  return s->again && s->turns && !s->turns_more && l != s->turns;
+}
 static void demand(Node *n, int level, int in, uint64_t up) { /* the value of n lasts to this level, what is in it to that one. up: it may go into what these parameters hold, or something that is not known */
   if (pulling && up) level = least(level, 0);
   if (!n || (level == NEVER && in == NEVER && !up) || (!is_ref(n->t) && !(pulling && of_text(n)))) return;
@@ -76,7 +82,7 @@ static void demand(Node *n, int level, int in, uint64_t up) { /* the value of n 
   switch (n->k) {
   case N_NAME:
     if (!n->slot) return;
-    if (pulling) lower(&n->slot->pull, below);
+    if (pulling) { if (!turned(n)) lower(&n->slot->pull, below); }
     else { lower(&n->slot->need, level); lower(&n->slot->inner, in); rise(&n->slot->up, up); }
     return;
   case N_SOME: case N_TRY: demand(n->a, level, in, up); return;
@@ -111,7 +117,7 @@ static void demand_part(Node *n, int level, int in, uint64_t up) { /* something 
   demand(n, level < 0 ? NEVER : level, in < 0 ? NEVER : in, up);
 }
 static void demand_as(Node *n, Slot *s, bool part) { /* the variable can be n, or a part of it */
-  int level = pulling ? s->pull : s->need;
+  int level = !pulling ? s->need : s->again ? s->home : s->pull; /* again: b=a; between two loops. b has it while the second one gives a and b new values */
   if (part) demand_part(n, level, s->inner, pulling ? 0 : s->up); else demand(n, level, s->inner, pulling ? 0 : s->up);
 }
 
@@ -330,12 +336,22 @@ static void gives_back(Node *v, Life hl, Node *h, Field *f) { /* v belongs to h 
 }
 static Node several; /* more than one place */
 static int which_given(Slot *s) { for (int i = 0; i < I->d->nfields && i < 16; i++) if (eq(s->name, I->d->fields[i].name)) return i; return -1; }
+static bool alone_(Node *h);
 static bool alone(Node *h) { /* only this list or Map refers to what belongs to it, and variables */
+  Slot *s = h && without_some(h)->k == N_NAME ? without_some(h)->slot : 0;
+  if (!s) return alone_(h);
+  if (s->looked) return false;
+  s->looked = true;
+  bool yes = alone_(h);
+  s->looked = false;
+  return yes;
+}
+static bool alone_(Node *h) {
   if (late || !h) return false;
   h = without_some(h);
   if (h->k == N_FIELD) { Field *f = kept_in(h); return f && !(f->leaks & 7); }
   if (h->k == N_INDEX || (h->k == N_CALL && of_library(h) && gives_part(h))) return alone(h->k == N_INDEX ? h->a : h->kids[0]); /* t.rows[i][k]=v; and that list belongs to t.rows itself, see deep() */
-  if (h->k != N_NAME || !h->slot || h->value || h->slot->leaks & (given(h->slot) ? 7 : 15)) return false; /* a part of a parameter is returned: the callers know that */
+  if (h->k != N_NAME || !h->slot || h->value || h->slot->leaks & (given(h->slot) ? 7 : 11)) return false; /* a part of a parameter is returned: the callers know that. a list that is returned itself takes what belongs to it along */
   if (given(h->slot)) { /* void put(Value[] row,int i,Value v){row[i]=v;}: when it is so in every call */
     int i = which_given(h->slot);
     if (i < 0 || h->slot->first || I->d->valued) return false;
@@ -356,7 +372,17 @@ static bool alone(Node *h) { /* only this list or Map refers to what belongs to 
   depth--;
   return yes;
 }
-static int deep(Node *h) { /* how many lists are around this one, up to the field or the variable that alone() knows about. each has to belong to the next, or something else may refer to it.
+static int deep_(Node *h);
+static int deep(Node *h) {
+  Slot *s = without_some(h)->k == N_NAME ? without_some(h)->slot : 0;
+  if (!s) return deep_(h);
+  if (s->looked) return 99;
+  s->looked = true;
+  int n = deep_(h);
+  s->looked = false;
+  return n;
+}
+static int deep_(Node *h) { /* how many lists are around this one, up to the field or the variable that alone() knows about. each has to belong to the next, or something else may refer to it.
   less than 0: this one may also be in none yet */
   h = without_some(h);
   if (h->k == N_INDEX) return 1 + abs(deep(h->a));
@@ -402,7 +428,7 @@ static bool gives_up(Node *v, Life h, Node *mark) { /* does what v is put into g
   if (late) return false;
   v = without_some(v);
   if (v->k != N_NAME) return let_out(v);
-  return v->slot && !v->value && !one_place(v, h, mark) && handy(v->slot);
+  return v->slot && !v->value && !one_place(v, h, mark) && handy(v->slot) && h.hi <= v->slot->home; /* r=...;for(...){r=[1];pair=[r,x];} r is there when that pair has ended */
 }
 static void given_up(Node *v, Node *h, Field *f, Node *mark) {
   v = without_some(v);
@@ -914,17 +940,17 @@ static void hands(Node *n) { /* return n; in a loop */
   }
   if (n->k != N_NAME || !n->slot || !n->slot->again) feeds(n, &giving); /* else it is in the right place already */
 }
-static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)]; */
+static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)]; the new list takes what is in the old one. b=a;b=[x for x in b]; a still has the old one */
   Node *c = without_some(set->b);
   if (c->k == N_SLICE && !c->value && is_ref(set->b->t) && is_ref(real(c->t)->of)) { /* this.shots=this.shots[1..]; */
-    bool f = same_place(set->a, c->a) && alone(set->a) && !(set->a->k == N_NAME && set->a->slot->sink);
+    bool f = same_place(set->a, c->a) && alone(set->a) && !(set->a->k == N_NAME && (set->a->slot->sink || set->a->slot->mixed));
     if (f != c->filters) moved = true;
     c->filters = set->filters = f;
     return;
   }
   if (c->k != N_COMP || c->value || !c->slot || !is_ref(c->slot->type) || !is_ref(set->b->t)) return;
   Node *v = without_some(c->a);
-  bool f = v->k == N_NAME && v->slot == c->slot && !c->slot->first && same_place(set->a, c->b) && alone(set->a) && !(set->a->k == N_NAME && set->a->slot->sink);
+  bool f = v->k == N_NAME && v->slot == c->slot && !c->slot->first && same_place(set->a, c->b) && alone(set->a) && !(set->a->k == N_NAME && (set->a->slot->sink || set->a->slot->mixed));
   if (f != c->filters) moved = true;
   c->filters = set->filters = f;
 }
@@ -1114,6 +1140,8 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
     Slot *s = n->a->slot;
     s->changes = s->first && s->first != n;
     s->first = n;
+    if (around > h) { if (s->turns && s->turns != nest[h + 1]) s->turns_more = true; s->turns = nest[h + 1]; }
+    if (s->home != NEVER && s->home != h) s->turns_more = true;
     s->home = least(s->home, h);
     s->site = least(s->site, around > h ? around : NEVER);
     Node *b = without_some(n->b);
@@ -1174,7 +1202,8 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
     s->made = s->outs = s->twice = s->stored = s->asks = false;
     s->sure = 0;
     s->up = 0;
-    s->changes = false;
+    s->changes = s->turns_more = false;
+    s->turns = 0;
     s->first = s->put = s->into = 0;
   }
   giving = (Slot){.type = I->rt, .need = CALLER, .inner = CALLER, .site = NEVER};

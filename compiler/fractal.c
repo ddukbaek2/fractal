@@ -397,6 +397,8 @@ typedef struct Slot {
   Node *by; /* the line that begins it. a variable with the same name in another block is another one */
   bool outs, twice, stored; /* c=undo.pop(); outs: a line gives it what left a list. twice: the same value can be put into two places. stored: it is put into one */
   bool asks; Node *sure; /* asks: a C variable says whether nothing else has its value. sure: the only line that puts it anywhere, and that always comes */
+  bool looked; /* alone() and deep() are at it: a=b;b=a; */
+  Node *turns; bool turns_more; /* the loop, in the block that it begins in, that gives it new values. more: there are several */
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
