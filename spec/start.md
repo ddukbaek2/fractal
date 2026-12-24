@@ -1,55 +1,15 @@
 # Fractal 0.0.44
 
-Write what you would write in C#. This page says everything that is different. For every line that is wrong the compiler says what to write instead: write first, then let it check.
+Fractal is written like C#: structs with their fields and functions, functions outside of them, `$"{x,-10}{y,8:F2}"`, `a ?? b`, `c ? a : b`, `for(x in xs)`, `[x.name for x in xs if x.age>5]`. Write what you would write in C#: the compiler puts most of what is different right by itself (`foreach`, `var`, `List`, `Dictionary`, `Console.WriteLine`), and where it cannot it names the line and says what to write there.
 
-## Three programs
-```
-struct Task{
-int id;
-string text;
-string[] tags;
-bool done;
-bool has(string tag){return this.tags.contains(tag);}
-Comparison compare(Task other){return this.id.compare(other.id);}
-}
-enum Command{Help,Add(string text),Done(int id)}
+Four things are not as in C#:
+- There are no exceptions. What can fail gives a `Result<T,E>`: `match(file.read(path)){Ok(text){...} Err(error){...}}`, and `x=try f();` hands an Err on to the caller. `return Ok(5);` `return Err("bad id");`
+- `text.parse_int()`, `map.get(k)` and `list.find(v)` give null when there is nothing.
+- `int main(){args=io.arguments(); ... return 0;}` is the program, `io.print(s)` and `io.print_error(s)` write a line.
+- An object is made with the names of its fields: `Task(id:1,text:"a")`.
 
-int main(){
-words=io.arguments();
-match(parse_command(words)){
-Ok(command){return execute(command);}
-Err(message){io.print_error(message);return 1;}
-}
-}
+An enum can hold values: `enum Shape{Circle(float radius),Square(float side),Point}`, `shape=Shape.Circle(2.0);`, `match(shape){Circle(r){...} Square(a){...} Point{...}}`.
 
-Result<Command,string> parse_command(string[] words){
-if(words.length()==0){return Ok(Command.Help);}
-match(words[0]){
-"add"{return Ok(Command.Add(words[1..].join(" ")));}
-"done"{
-id=try parse_id(words[1]);
-return Ok(Command.Done(id));
-}
-_{return Err($"unknown command {words[0]}");}
-}
-}
-
-int execute(Command command){
-match(command){
-Help{io.print("add TEXT, done ID");}
-Add(text){io.print($"added {Task(id:1,text:text,tags:[],done:false)}");}
-Done(id){io.print($"{id} is done");}
-}
-return 0;
-}
-
-Result<int,string> parse_id(string text){
-n=text.parse_int();
-if(n==null){return Err($"bad id {text}");}
-return Ok(n);
-}
-test parse_id("12")==Ok(12);
-```
 ```
 struct City{
 string name;
@@ -123,20 +83,6 @@ test most_words("it isn't; is it?").lines()[1]=="it      66.7";
 ```
 The most frequent come first there, equal ones in the order of the alphabet: sort_by leaves what is equal as it was. s[i] is a char too.
 
-## What is different
-- A variable has no type in front of it and no var: `n=5; names=[]; counts=Map(); seen=Set();`. Fields, parameters and results have one: `int id  float price  string[] names  Map<string,int> counts`. int has 64 bits, float is a double. Only a variable with small numbers gets a type too: `u32 hash=5; u8[] bytes=[];`.
-- Objects are made without new, with the names of the fields: `Task(id:1,text:"a",tags:[])`. A field that is left out is null. A case of an enum takes its values in order: `Add("milk")`.
-- There are only structs, enums and functions. A struct behaves like a class of C#: two variables can name the same object. `==` compares what is in it.
-- Inside a struct always `this.id`, `this.has("x")`. A function that belongs to no object stands on its own: no static, no public, no using. In a big project folders are the namespaces: `float shapes.area(Shape s){...}` goes into shapes/area.fractal, and everybody calls `shapes.area(s)`, or `area(s)` while only one has that name.
-- `for(t in tasks){}`, `for(i in 0..10){}` (0 to 9), `while(c){}`, `break`, `continue`.
-- Text is only built with `$"{t.id} {t.text,-width} {price,9:F2}"`, never with +. Parts: `s[0..3] s[3..] xs[1..]`.
-- Instead of LINQ: `[t.text for t in tasks if t.done]`. There are no lambdas. `tasks.sort()` uses compare, `tasks.sort_by([t.due for t in tasks])` takes one key for each element.
-- Instead of switch: `match(x){Add(text){...} Help{...} 5|6{...} "a"{...} null{...} _{...}}`.
-- Instead of exceptions: what can fail gives a `Result<T,E>`. match on it, or `x=try f();` hands the Err on to the caller, as a text if the errors there are strings. `file.read(path)` and `file.write(path,text)` give one too.
-- A constant is a definition of its own: `int LIMIT=10;`, `string[] DAYS=["mon","tue"];`.
-- Memory is freed by itself. No comments. Line ends and spaces mean nothing: leave out the indentation.
-- What means the same in C#, JavaScript or Python is put right for you: `int x=5; x++; new Task(id:1); m["k"]; a?b:c; x ?? 0; "a"+b; t=>t.due`, comments.
-
 ## The library
 A function belongs to a value: `xs.push(v)`. All others stand behind the name of their group: `math.floor(x)`.
 ```
@@ -152,9 +98,10 @@ io          print(s)  print_error(s)  Result<string,IoError> read_line()  string
 file        Result<string,IoError> read(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)  Result<string[],IoError> list(folder)  bool exists(path)
             enum IoError{NotFound,Denied,End,Other(string message)}
 math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)
+pattern     line=Pattern(text:"^(\\w+): (\\d+)$");  bool line.is_in(s)  Match line.find(s) or null: m.groups[1] is the first ( )  Match[] find_all(s)  split(s)  replace(s,"$1")
 date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: year month day  add_days(n)  compare(other)  int weekday()  (1 Monday)
 ```
-More about one of these with `fractal language http json`: Task Channel (code that runs at the same time) pattern (regular expressions) process http net window image sound time date random json math bits file foreign (C functions).
+`fractal language` prints this page once more. With names it prints more about them, `fractal language http json`: Task Channel (code that runs at the same time) process http net window image sound time date random json math bits file foreign (C functions).
 
 ## Commands
 ```
@@ -164,7 +111,14 @@ struct Task{...}
 END
 ```
 does everything at once: puts the definitions into the project, checks them, runs the tests behind them, builds the finished program FOLDER/build/NAME_OF_FOLDER (.exe on Windows) and runs it with `add milk`. It says `built ...` when all is right: nothing has to be built or looked for after that. Any number of definitions, in any order. Each gets its own file. A definition that is there already is replaced; `-parse_id;` deletes it.
-For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own.
+To change a program, send only what changes, not the whole struct:
+```
+string Parser.next(){...}
+int Parser.line;
+-Parser.done;
+```
+puts one function of the struct Parser in the place of the old one or adds it, adds a field, and takes a function or field away.
+For files that you wrote in another way: `fractal build FOLDER --release`, `fractal run FOLDER -- add milk`, `fractal test FOLDER`. When one holds several definitions, each gets its own. The compiler takes the indentation out of the files: no line in them begins with a space or a tab.
 
 ## Now
 There is nothing else to read. Write the whole program down at once, straight into the files, and build it. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

@@ -2412,3 +2412,24 @@ return 0;
 2 9 8 0
 2 9 0 2
 {"a":1,"q":2}
+=== the text of a character, a number and a bool, asked for by a function; an enum whose values hold something
+--- main.fractal
+enum Shape{Circle(float radius),Square(float side),Point}
+struct Label{int size; string text(){return $"<{this.size}>";}}
+int main(){
+c='a';n=5;b=n>3;f=1.5;s="xy";
+io.print(c.text()+s[0].string()+n.text()+b.text()+f.str());
+io.print(char.from_code(44032).text());
+io.print(Label(size:2).text());
+for(shape in [Shape.Circle(2.0),Shape.Square(3.0),Shape.Point]){
+match(shape){Circle(r){io.print($"{r}");} Square(a){io.print($"{a}");} Point{io.print("point");}}
+}
+return 0;
+}
+--- ../expected
+ax5true1.5
+가
+<2>
+2
+3
+point

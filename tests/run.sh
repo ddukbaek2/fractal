@@ -45,7 +45,7 @@ diff tests/served.txt "$dir/served" && echo "the server answers" || { bad=1; ech
 rm -rf "$dir"
 # the programs of the page to begin with
 dir=$(mktemp -d)
-for part in 1 3 5; do
+for part in 1 3; do
   mkdir "$dir/page$part"
   awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part/main.fractal"
   "$fractal" test "$dir/page$part" > /dev/null 2>&1 || { bad=1; echo "FAILED page: program $part"; "$fractal" test "$dir/page$part"; }
