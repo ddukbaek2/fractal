@@ -98,7 +98,7 @@ int main(){ return this.x; }
 int main(){ return half(-2); }
 --- half.fractal
 int half(int x where it>=0){ return x/2; }
-=== stopped: index out of range
+=== stopped: index out of range: 5 in a list of 2
 int main(){ xs=[1,2]; i=5; return xs[i]; }
 === stopped: used null
 int main(){ e=Enemy(hp:1); return e.next.hp; }
@@ -386,7 +386,7 @@ int main(){
 task=spawn io.print("a");
 return 0;
 }
-=== work.fractal:1: stopped: index out of range
+=== work.fractal:1: stopped: index out of range: 2 in a list of 2
 int main(){
 task=spawn work([1,2]);
 io.print($"{task.join()}");

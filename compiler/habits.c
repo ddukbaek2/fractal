@@ -661,6 +661,7 @@ static bool in_steps(Words *w, int start, int i, int end) { /* return a&&(b??c)=
   cut_words(w, start, z, fmt("%s=%s;if(%s%s){%s=%s;}%s%s%s%s", both, part(w, a, at), or_ ? "!" : "", both, both, part(w, at + 2, b), part(w, start, p), p == start + 1 ? " " : "", not_ ? "!" : "", both));
   return true;
 }
+static bool indexed(Words *w, int a, int b) { for (; a < b; a++) if (sign(w, a, '[') && !sign(w, a + 1, ']')) return true; return false; } /* rows[t].rank, not int[] x */
 static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;}else{chosen=b;}f(chosen); where nothing can come out differently */
   static const char *const loops[] = {"while", "for", "foreach", "else", "do", "match", "switch", 0};
   for (int i = from, start = from, deep = 0; i < end; i++) {
@@ -670,7 +671,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     int a = -1, o = 0, e = 0, q = 0;
     Words x = *w;
     bool null_ = false; /* a??b */
-    if (pair(w, i, "??")) { null_ = or_else_at(w, i, start, end, &a, &e) && !(sign(w, a - 1, '=') && !pair(w, a - 2, "==") && sign(w, e, ';')); if (!null_) { a = -1; i++; continue; } q = i; o = i + 1; }
+    if (pair(w, i, "??")) { null_ = or_else_at(w, i, start, end, &a, &e) && !(sign(w, a - 1, '=') && !pair(w, a - 2, "==") && sign(w, e, ';') && !indexed(w, start, a - 1)); if (!null_) { a = -1; i++; continue; } q = i; o = i + 1; }
     else if (sign(w, i, '?')) { int stop = i; while (stop < end && !(strchr(";{}", w->w[stop].k))) { if (strchr("([", w->w[stop].k)) stop = closing(w, stop, end); stop++; } q = choice_in(w, start - 1 < from ? from : start - 1, stop, &a, &o, &e); if (q != i) a = -1; }
     else if (sign(w, i, '"') && w->s[w->w[i].from] == '$') {
       char *s = w->s;
@@ -2504,6 +2505,17 @@ static void mend_own_copy(int at, const char *name) { /* tags=[quote(x) for x in
   for (int k = i + 2; k + 2 < e; k++) field |= same_word(&w, k, "this") && sign(&w, k + 1, '.') && same_word(&w, k + 2, name);
   for (int k = from; k < to; k++) times += same_word(&w, k, name) && !sign(&w, k - 1, '.') && sign(&w, k + 1, '=') && !pair(&w, k + 1, "==");
   if (!field || !(same || (made && times == 1)) || !word_in(&w, e, to, name)) return;
+  put_right(F, w.w[from].from, w.w[to - 1].to, named_anew(part(&w, from, to), name, free_name(&w, fmt("own_%s", name))));
+}
+static void mend_other_kind(int at, const char *name) { /* renamed=Map(); where the struct has int renamed: a variable of its own. it gets another name in this function, this.renamed stays what it is */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at), from = -1, to = 0;
+  if (!same_word(&w, i, name) || !sign(&w, i + 1, '=') || pair(&w, i + 1, "==")) return;
+  Piece top = piece_at(&w, 0, w.n, true);
+  if (!is_holder(&top)) return;
+  for (int k = first_inside(&w, &top); k < top.b - 1;) { Piece in = piece_at(&w, k, top.b - 1, false); if (in.k == 'f' && in.open >= 0 && in.open < i && i < in.b) { from = in.open; to = in.b; } k = in.b > k ? in.b : k + 1; }
+  if (from < 0) return;
+  for (int k = from; k < i; k++) if (same_word(&w, k, name) && !sign(&w, k - 1, '.')) return; /* before that it was the field */
   put_right(F, w.w[from].from, w.w[to - 1].to, named_anew(part(&w, from, to), name, free_name(&w, fmt("own_%s", name))));
 }
 static void mend_clear(Node *n, const char *space) { /* xs.clear();: everybody who has the list sees it, so xs=[]; would not be the same */

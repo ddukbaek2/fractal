@@ -89,7 +89,8 @@ A function belongs to a value: `xs.push(v)`. All others stand behind the name of
 every type  T clone()  Comparison compare(other)  string json()
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
-string      int length()  (bytes)  string[] split(between)  string[] lines()  char[] chars()  trim() trim_start() trim_end()  upper()  lower()
+int         64 bits with a sign, + - * go around at the end.  `i32 y=x;` and `i32[] cells` hold 32 bits, what is larger goes around.  -7/2 is -3, -7%2 is -1.  bits.and(a,b)
+string      int length()  (bytes. `$"{s,-w}"` fills up by characters)  string[] split(between)  string[] lines()  char[] chars()  trim() trim_start() trim_end()  upper()  lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)
 Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in
@@ -105,13 +106,16 @@ date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: y
 `fractal language` prints this page once more. With names it prints more about them, `fractal language http json`: Task Channel (code that runs at the same time) process http net window image sound time date random json math bits file foreign (C functions).
 
 ## Commands
-Everything in one command, the program and what you try with it:
+Everything in one command: the program and all that you try with it, also every mistake that has a message.
 ```
 cat > main.fractal <<'END'
 int main(){...}
 struct Task{...}
 END
-fractal build . --release && cd build && for a in "add milk" "list"; do ./NAME_OF_FOLDER $a; echo "=$?"; done
+t(){ echo "== $*"; build/NAME_OF_FOLDER "$@"; echo "=$?"; }
+f(){ printf "$1" > f.txt; t f.txt; }
+fractal build . --release && { printf 'add milk\nadd tea\n' > a.txt; t a.txt; t a.txt 2; t; t nofile
+f ''; f 'ad milk\n'; f 'add\n'; }
 ```
 `fractal build` runs the tests that stand in the code too. Everything may stand in one file, in any order: afterwards each definition has a file of its own, without indentation. The program is build/NAME_OF_FOLDER (.exe on Windows).
 To change something, send only that:
@@ -125,4 +129,4 @@ END
 puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds.
 
 ## Now
-There is nothing else to read. Write the whole program down at once and let it run with your tests in the same command. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
+There is nothing else to read. Write the whole program down at once and let it run with all your tests in the same command. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.

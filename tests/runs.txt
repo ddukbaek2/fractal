@@ -2556,7 +2556,7 @@ return 0;
 true true A É한😀B true
 [name = é한] false true
 ["name","é한"] 1 0
-main.fractal:47: stopped: this place is behind the end of the text
+main.fractal:47: stopped: this place is behind the end of the text: 12 in a text of 12
 === else in a match, functions without a type, u8(x), a last return, and functions of the project that are called like those of a library
 --- main.fractal
 enum Shape{Empty,Circle(int r),Named(string name)}
@@ -2777,3 +2777,73 @@ false true false false 3
 true
 true false true false 3
 true
+=== a variable with the name of a field that holds something of another kind
+--- main.fractal
+struct Report{
+int renamed;
+int seen;
+string[] lines;
+Map<string,int> index;
+void run(string[] a){
+renamed=Map();
+seen=[];
+for(x in a){renamed.put(x,1);if(!seen.contains(x)){seen.push(x);}}
+if(renamed.get("a")!=null){this.renamed=this.renamed+1;}
+this.lines.push($"{this.renamed} {renamed.length()} {seen.join("+")}");
+}
+void count(){
+seen=seen+1;
+index=0;
+while(index<3){index=index+1;}
+this.lines.push($"{index} {this.index.length()} {seen}");
+}
+void write(string a){
+lines="";
+for(c in a){lines=$"{lines}{c}-";}
+this.lines.push(lines);
+}
+}
+int main(){
+m={"x":1};
+r=Report(renamed:0,seen:4,lines:[],index:m);
+r.run(["a","b","a"]);
+r.count();
+r.write("abc");
+for(l in r.lines){io.print(l);}
+return 0;
+}
+--- ../expected
+1 2 a+b
+3 1 5
+a-b-c-
+=== ?? in what a place in a list, in a Map or a field of it gets
+--- main.fractal
+struct Row{int rank;string name;}
+struct Board{int[] places;void set(Map<string,int> m,string k){this.places[1]=m.get(k) ?? 3;}}
+int main(){
+names=["a","b"];
+m={"b":4};
+rows=[Row(rank:0,name:"b"),Row(rank:0,name:"c")];
+for(t in 0..rows.length()){rows[t].rank=names.find(rows[t].name) ?? 9;}
+io.print($"{rows[0].rank} {rows[1].rank}");
+xs=[[0,0],[0,0]];
+for(i in 0..2){for(j in 0..2)xs[i][j]=m.get(names[j]) ?? i;}
+io.print($"{xs[0][0]} {xs[1][0]} {xs[1][1]}");
+n=Map();
+n["a"]=m.get("z") ?? 7;
+n["b"]=m.get("q") ?? m.get("b") ?? 1;
+io.print($"{n["a"]} {n["b"]}");
+int[] ys=null ?? [1,2];
+b=Board(places:[0,0]);
+b.set(m,"x");
+io.print($"{ys.length()} {b.places[1]}");
+b.set(m,"b");
+io.print($"{b.places[1]}");
+return 0;
+}
+--- ../expected
+1 9
+0 1 4
+7 4
+2 3
+4

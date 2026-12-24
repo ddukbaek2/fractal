@@ -628,10 +628,21 @@ static void known_(Node *c, bool yes, bool lengths) { /* the condition c turned 
   if (v && v->slot == x->slot) v->some = true;
 }
 static void known(Node *c, bool yes) { known_(c, yes, !can_spill(c)); }
+static bool many(Type *t) { return t->k == T_LIST || t->k == T_MAP || t->k == T_SET; }
+static bool single(Type *t) { return t->k == T_INT || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_CHAR || t->k == T_TEXT; }
 static void new_var(char *name, Slot *s, int at) { /* a parameter may have the name of a field, a variable may not: forgetting this. would go unnoticed */
   if (find_var(name) || (written && written->k == D_STRUCT && field_of(written, name))) unsure = false; /* whatever it holds */
   if (find_var(name)) fail(F, at, "%s is already a variable here: give this one another name", name);
-  if (written && written->k == D_STRUCT && field_of(written, name)) mend_own_copy(at, name);
+  if (written && written->k == D_STRUCT && field_of(written, name)) {
+    Type *is = core(real(s->type)), *was = core(real(field_of(written, name)->t));
+    if (many(is) ? single(was) : single(is) && many(was)) { /* what comes behind it means the variable */
+      mend_other_kind(at, name);
+      complain(F, at, fmt("%s is a field: write this.%s, or give the variable another name", name, name));
+      add_var(name, s);
+      return;
+    }
+    mend_own_copy(at, name);
+  }
   if (written && written->k == D_STRUCT && field_of(written, name)) fail(F, at, "%s is a field: write this.%s, or give the variable another name", name, name);
   add_var(name, s);
 }

@@ -535,6 +535,21 @@ __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where
   for (;;) os_exit(101);
 }
 __attribute__((noreturn, cold, noinline)) static void rt_stop(const char *where, const char *why) { rt_stop_(where, why, rt_cstr(why)); }
+__attribute__((noreturn, cold, noinline)) static void rt_stop_at(const char *where, const char *why, i64 i, const char *of, i64 n) { /* index out of range: 3 in a list of 3 */
+  char all[160];
+  i64 k = 0;
+  for (int part = 0; part < 4; part++) {
+    if (part % 2 == 0) { for (const char *t = part ? of : why; *t; t++) all[k++] = *t; continue; }
+    char digits[20];
+    int d = 0;
+    i64 v = part == 1 ? i : n;
+    u64 u = v < 0 ? 0 - (u64)v : (u64)v;
+    do digits[d++] = (char)('0' + u % 10); while (u /= 10);
+    if (v < 0) all[k++] = '-';
+    while (d) all[k++] = digits[--d];
+  }
+  rt_stop_(where, all, k);
+}
 #if defined(WATCHED) || defined(TAKEN)
 static int os_more(char *p, u64 n) { /* a debug build: a loop that keeps everything shall not take the memory of the whole computer */
   if (__atomic_add_fetch(&rt_taken, n, 0) > 4ull << 30) rt_stop("program", "more than 4 GB of memory: something keeps what it does not need any more. take it out of its list or Map, or destroy(x); it. (a --release build has no such limit)");
@@ -1293,7 +1308,7 @@ static void rt_room(rt_list *l, u64 elem, i64 n, const char *w) {
   if ((u64)n > HP_REGION / 16) rt_stop(w, "out of memory");
   rt_grow(l, elem, (u64)n);
 }
-static inline void rt_at(const rt_list *l, i64 i, const char *w) { if (__builtin_expect((u64)i >= (u64)l->n, 0)) rt_stop(w, "index out of range"); }
+static inline void rt_at(const rt_list *l, i64 i, const char *w) { if (__builtin_expect((u64)i >= (u64)l->n, 0)) rt_stop_at(w, "index out of range: ", i, " in a list of ", (i64)l->n); }
 
 static void rt_check_part(i64 a, i64 b, i64 n, const char *w) { if (a < 0 || b < a || b > n) rt_stop(w, "this part is out of range"); }
 static void rt_fill(rt_list *l, const char *p, u64 elem, i64 n) { if (n > 0) { rt_grow(l, elem, (u64)n); rt_copy(l->p, p, n * (i64)elem); l->n = (char *)n; } }
@@ -1311,7 +1326,7 @@ static rt_list *rt_slice_own(const rt_list *l, i64 a, i64 b, const char *w, ref 
 }
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
   i64 n = (i64)l->n;
-  if (i < 0 || i > n) rt_stop(w, "index out of range");
+  if (i < 0 || i > n) rt_stop_at(w, "index out of range: ", i, " in a list of ", n);
   if (l->n == l->cap) rt_grow(l, elem, (u64)n + 1);
   for (i64 k = n * (i64)elem - 1; k >= i * (i64)elem; k--) l->p[k + (i64)elem] = l->p[k];
   l->n = (char *)(n + 1);
@@ -1778,7 +1793,7 @@ static str rt_part(str s, i64 a, i64 b, const char *w) {
 
 #define RT_REST 0x200000u /* s[i] inside of a character: its rest. it belongs to the same kind (is_letter), is equal to no other character and writes nothing, so a loop over all places copies the text */
 static u32 rt_char_far(str s, i64 i, const char *w) {
-  if (i < 0 || i >= s.n) rt_stop(w, "this place is behind the end of the text");
+  if (i < 0 || i >= s.n) rt_stop_at(w, "this place is behind the end of the text: ", i, " in a text of ", s.n);
   i64 a = i;
   while (a > 0 && i - a < 3 && ((unsigned char)s.p[a] & 0xC0) == 0x80) a--;
   int rest = a < i;
