@@ -593,6 +593,27 @@ static bool or_else_at(Words *x, int q, int from, int end, int *a, int *e) { /* 
   *a = k, *e = stop;
   return true;
 }
+static bool values_first(Words *w, int start, int i) { /* f(g(x),y??1): what stands in front of y is worked out first, one after the other: shown=g(x); */
+  for (int o = start; o < i; o++) {
+    if (!strchr("([", w->w[o].k)) continue;
+    if (closing(w, o, w->n) < i) { o = closing(w, o, w->n); continue; }
+    for (int k = o + 1, s = k; k < i; k++) {
+      if (strchr("([", w->w[k].k)) { if (closing(w, k, w->n) > i) break; k = closing(w, k, w->n); continue; }
+      if (!sign(w, k, ',')) continue;
+      int v = sign(w, s, 'a') && sign(w, s + 1, ':') ? s + 2 : s;
+      bool plain = !reads_in(w, v, k);
+      for (int m = v; m < k; m++) plain &= !(sign(w, m, '"') && w->s[w->w[m].from] == '$');
+      s = k + 1;
+      if (plain || v >= k) continue;
+      char *shown = free_name(w, "shown");
+      Habit first = {w->w[start].from, w->w[start].from, fmt("%s=%s;", shown, part(w, v, k))};
+      ADD(habits_, nhabits, first);
+      cut_words(w, v, k, shown);
+      return true;
+    }
+  }
+  return false;
+}
 static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;}else{chosen=b;}f(chosen); where nothing can come out differently */
   static const char *const loops[] = {"while", "for", "foreach", "else", "do", "match", "switch", 0};
   for (int i = from, start = from, deep = 0; i < end; i++) {
@@ -635,10 +656,11 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
     if ((in_words(w, start, loops) && !once) || (start > from && same_word(w, start - 1, "else"))) continue;
     bool inside = x.w != w->w, before = false, reads = false, makes = calls_in(&x, a, e), looks = reads_in(&x, a, e), either = false, list = false;
     int upto = inside ? i : a;
-    before = calls_in(w, start, upto) || (inside && calls_in(&x, 0, a));
+    before = calls_in(w, start, upto);
+    for (int k = start; k < upto; k++) before |= sign(w, k, '"') && w->s[w->w[k].from] == '$' && strchr(word_at(w, k), '('); /* f($"{g()}",x??1) */
     reads = reads_in(w, start, upto) && makes;
     for (int k = start; k < upto; k++) { either |= pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "??"); if (sign(w, k, '[') && closing(w, k, end) > i) for (int m = k; m < closing(w, k, end); m++) list |= same_word(w, m, "for"); if (pair(w, k, "=>")) list = true; }
-    if (reads) { reads = false; for (int k = start; k < upto; k++) reads |= sign(w, k, '[') || (sign(w, k, '.') && !sign(w, k + 2, '(') && !sign(w, k + 2, '=')); }
+    if (reads) { reads = false; for (int k = start; k < upto; k++) reads |= sign(w, k, '[') || (sign(w, k, '.') && !pair(w, k, "..") && !sign(w, k + 2, '=') && (!sign(w, k + 2, '(') || closing(w, k + 2, end) < upto)); /* xs.length()*(xs.pop()??0): the length comes first */ }
     bool ahead = false; /* what stands in the same text, in front of it */
     if (inside) {
       char *front = fmt("%s", w->s);
@@ -650,21 +672,26 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       }
       Words y = words_of(front);
       ahead = (calls_in(&y, 0, y.n) && (looks || makes)) || (makes && reads_in(&y, 0, y.n));
-      if (ahead && !either && !list && !(before && looks) && !reads) { /* $"{f(x)} {c?a:b}": what stands in front is worked out first, one after the other */
+      bool own = (calls_in(&x, 0, a) && looks) || (reads_in(&x, 0, a) && makes); /* {f(x)+(y??1)}: all of it is worked out in front of the text */
+      for (int k = 0; k < a; k++) { either |= pair(&x, k, "&&") || pair(&x, k, "||") || pair(&x, k, "??"); list |= pair(&x, k, "=>") || (sign(&x, k, '[') && closing(&x, k, x.n) > a && word_in(&x, k, closing(&x, k, x.n), "for")); }
+      if (own && (either || list)) continue;
+      if ((ahead || own) && !(before && looks) && !reads) { /* $"{f(x)} {c?a:b}": what stands in front is worked out first, one after the other */
         char *s_ = w->s;
-        for (int k = w->w[i].from + 2, in = 0, lo = 0; k < x.w[0].from; k++) {
+        for (int k = w->w[i].from + 2, in = 0, lo = 0; k < w->w[i].to - 1; k++) {
           if (!in && (s_[k] == '{' || s_[k] == '}') && s_[k + 1] == s_[k]) { k++; continue; }
           if (!in && s_[k] == '\\') { k = escape_end(s_, k) - 1; continue; }
           if (in && quoted_end(s_, k) > k) { k = quoted_end(s_, k); continue; }
-          if (in && s_[k] == '"') { for (k++; k < x.w[0].from && s_[k] != '"'; k++) if (s_[k] == '\\') k++; continue; }
+          if (in && s_[k] == '"') { for (k++; k < w->w[i].to && s_[k] != '"'; k++) if (s_[k] == '\\') k++; continue; }
           if (s_[k] == '{' && !in++) lo = k + 1;
           if (s_[k] != '}' || !in || --in) continue;
           char *only_ = fmt("%s", s_);
           memset(only_, ' ', (size_t)lo);
           memset(only_ + k, ' ', strlen(only_ + k));
           Words z = words_of(only_);
+          bool mine = lo <= x.w[0].from && x.w[0].from < k;
+          if (mine && !own) break;
           int stop = 0;
-          while (stop < z.n && !sign(&z, stop, ',') && !sign(&z, stop, ':')) { if (strchr("([{", z.w[stop].k)) stop = closing(&z, stop, z.n); stop++; }
+          while (stop < z.n && !sign(&z, stop, ',') && !(sign(&z, stop, ':') && (!mine || stop >= e))) { if (strchr("([{", z.w[stop].k)) stop = closing(&z, stop, z.n); stop++; }
           if (!stop || stop > z.n || !reads_in(&z, 0, stop)) continue;
           char *shown = free_name(w, "shown");
           Habit first = {w->w[start].from, w->w[start].from, fmt("%s=%s;", shown, slice(s_, z.w[0].from, z.w[stop - 1].to))}, second = {z.w[0].from, z.w[stop - 1].to, shown};
@@ -673,6 +700,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
           return true;
         }
       }
+      if (own) continue;
     }
     if (either && same_word(w, start, "if") && sign(w, start + 1, '(')) { /* if(a&&(b??c)==1){d}: if(a){if((b??c)==1){d}} */
       int c = closing(w, start + 1, end), z = c < end && sign(w, c + 1, '{') ? closing(w, c + 1, end) : end, and_ = 0;
@@ -680,6 +708,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       for (int k = start + 2; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } or_ |= pair(w, k, "||"); if (pair(w, k, "&&") && k < i) and_ = k; }
       if (z < end && and_ && !or_ && !same_word(w, z + 1, "else")) { cut_words(w, and_, and_ + 2, "){if("); cut_words(w, z, z + 1, "}}"); return true; }
     }
+    if (!either && !list && ((before && looks) || reads) && values_first(w, start, upto)) return true;
     if (either || list || (before && looks) || reads || ahead) continue;
     char *name = "chosen";
     for (int n = 2;; n++) { bool there = false; for (int k = 0; k < w->n; k++) there |= same_word(w, k, name) || (sign(w, k, '"') && strstr(word_at(w, k), name)); if (!there) break; name = fmt("chosen%d", n); }
@@ -785,6 +814,41 @@ static bool is_field(Words *w, Piece *p, const char *name) { /* of the struct p 
   for (int i = first_inside(w, p); i < p->b - 1;) { Piece in = piece_at(w, i, p->b - 1, false); if ((in.k == 'v' || in.k == 'c') && in.name >= 0 && (same_word(w, in.name, name) || eq(small_name(word_at(w, in.name)), small_name(name)))) return true; i = in.b > i ? in.b : i + 1; }
   return false;
 }
+static bool declared(Words *w, int a, int b, const char *name);
+static bool made_empty(Words *w, const char *name) { /* class Bag{Bag(){...}} is here, or make_bag() is there already: new Bag() has to call it */
+  static const char *const before[] = {"public", "private", "protected", "internal", 0};
+  for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, name) && sign(w, i + 1, '(') && sign(w, i + 2, ')') && sign(w, i + 3, '{') && (strchr("{};", w->w[i - 1].k) || in_words(w, i - 1, before))) return true;
+  char *made = fmt("make_%s", small_name(name));
+  for (int i = 0; i < nfiles; i++) if (eq(files[i]->base, made) && strstr(files[i]->text, fmt("%s()", made))) return true;
+  for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, made) && sign(w, i + 1, '(') && sign(w, i + 2, ')') && sign(w, i + 3, '{')) return true;
+  return false;
+}
+static bool sets_up(Words *w, Piece *p, int a, int found, int c, int o) { /* a constructor that does more than to set fields: Bag make_bag(int n){made=Bag();made.set_up(n);return made;} */
+  Buf given = {0};
+  put(&given, "");
+  if (!sign(w, o, '{')) return false;
+  for (int i = p->open + 1; i < p->b; i++) if (same_word(w, i, "set_up")) return false;
+  for (int i = found + 2; i < c; i++) {
+    if (sign(w, i, '=')) return false;
+    if (strchr("([{", w->w[i].k)) { i = closing(w, i, c); continue; }
+    if (sign(w, i, 'a') && strchr(",)", w->w[i + 1].k)) put(&given, fmt("%s%s", given.n ? "," : "", word_at(w, i)));
+  }
+  char *name = word_at(w, p->name);
+  int e = closing(w, o, p->b);
+  char *body = part(w, o, e + 1);
+  for (int i = o + 1; i < e; i++) { /* items=new List<int>();items.Add(n);: a field, unless a variable or a value given has its name */
+    bool known = false;
+    if (!sign(w, i, 'a') || !strchr("{};", w->w[i - 1].k) || !strchr("=+-*/[.", w->w[i + 1].k) || !is_field(w, p, word_at(w, i)) || declared(w, found + 1, e, word_at(w, i))) continue;
+    for (int k = found + 2; k < c; k++) known |= same_word(w, k, word_at(w, i)) && strchr(",)", w->w[k + 1].k);
+    for (int k = o + 1; k < i; k++) known |= same_word(w, k, word_at(w, i)) && strchr("{};", w->w[k - 1].k);
+    if (!known) body = named_anew(body, word_at(w, i), fmt("this.%s", small_name(word_at(w, i))));
+  }
+  cut_words(w, a, found + 1, "void set_up");
+  cut_words(w, o, e + 1, body);
+  Habit made = {w->w[p->b - 1].to, w->w[p->b - 1].to, fmt("\n%s make_%s(%s){made=%s();made.set_up(%s);return made;}\n", name, small_name(name), part(w, found + 2, c), name, given.p)};
+  ADD(habits_, nhabits, made);
+  return true;
+}
 static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(string name){this.name=name;}}: Item make_item(string name){return Item(name:name);} */
   static const char *const extra[] = {"public", "private", "protected", "internal", 0};
   if (p->k != 's' || p->open < 0 || p->name != p->path) return false;
@@ -802,13 +866,13 @@ static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(st
   put(&b, "");
   for (int i = o + 1; i < e;) {
     int s = find_sign(w, i, e, ';'), k = i + 2 * (same_word(w, i, "this") && sign(w, i + 1, '.'));
-    if (s >= e || !sign(w, k, 'a') || !sign(w, k + 1, '=') || pair(w, k + 1, "==") || !is_field(w, p, word_at(w, k))) return false;
+    if (s >= e || !sign(w, k, 'a') || !sign(w, k + 1, '=') || pair(w, k + 1, "==") || !is_field(w, p, word_at(w, k))) return sets_up(w, p, a, found, c, o);
     for (int j = k + 2; j < s; j++) {
-      if (same_word(w, j, "this") || pair(w, j, "=>")) return false;
+      if (same_word(w, j, "this") || pair(w, j, "=>")) return sets_up(w, p, a, found, c, o);
       if (!sign(w, j, 'a') || sign(w, j - 1, '.') || !is_field(w, p, word_at(w, j))) continue;
       bool given = false;
       for (int m = found + 2; m < c; m++) given |= same_word(w, m, word_at(w, j)) && strchr(",)", w->w[m + 1].k);
-      if (!given) return false; /* what another field has by now */
+      if (!given) return sets_up(w, p, a, found, c, o); /* what another field has by now */
     }
     put(&b, fmt("%s%s:%s", b.n ? "," : "", small_name(word_at(w, k)), part(w, k + 2, s)));
     i = s + 1;
@@ -1416,6 +1480,17 @@ static bool inner_functions(Words *w, Piece *p) { /* int main(){int twice(int x)
 static bool own_fields(Words *w, Piece *p) { /* balance-=amount; in a function of a struct that has balance: this.balance-=amount; */
   if (!held_in || held_in->k != 's') return false;
   bool done = false;
+  if (held_in->path > 0 && same_word(w, held_in->path - 1, "class")) { /* class Bag{int total;void Clear(){total=0;}}: in C# that is the field, unless a variable has its name */
+    char *body = part(w, p->open, p->b);
+    for (int i = p->open + 1; i < p->b - 1; i++) {
+      char *x = word_at(w, i);
+      bool before = false;
+      if (!sign(w, i, 'a') || !strchr("{};)", w->w[i - 1].k) || !sign(w, i + 1, '=') || pair(w, i + 1, "==") || !is_field(w, held_in, x) || declared(w, p->name, p->b - 1, x)) continue;
+      for (int k = p->open + 1; k < i; k++) before |= same_word(w, k, x) && strchr("{};)", w->w[k - 1].k) && sign(w, k + 1, '=');
+      if (!before) { body = named_anew(body, x, fmt("this.%s", can_be_small(x) ? small_name(x) : x)); done = true; }
+    }
+    if (done) { cut_words(w, p->open, p->b, body); return true; }
+  }
   for (int i = p->open + 1; i < p->b - 1; i++) { /* the first thing that is done with it reads it, or its name is one of a field: it is the field everywhere */
     if (!sign(w, i, 'a') || !strchr("{};", w->w[i - 1].k) || !sign(w, i + 1, '=') || pair(w, i + 1, "==")) continue;
     char *x = word_at(w, i);
@@ -2194,6 +2269,13 @@ static void mend_compare(Node *n) { /* a.CompareTo(b)>0: a>b */
   if (c >= w.n || a < 0) return;
   while (k < w.n && strchr("=!<>", w.w[k].k)) k++;
   if (k > c + 1 && k < c + 4 && same_word(&w, k, "0")) put_right(F, w.w[a].from, w.w[k].to, fmt("%s%s%s", part(&w, a, name - 1), part(&w, c + 1, k), part(&w, name + 2, c)));
+}
+static void mend_or(Node *n) { /* counts.get(word,0), counts.GetValueOrDefault(word,0): (counts.get(word)??0) */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1), c = sign(&w, name + 1, '(') ? closing(&w, name + 1, w.n) : w.n;
+  if (c >= w.n || a < 0) return;
+  int z = find_sign(&w, name + 2, c, ',');
+  if (z < c - 1) put_right(F, w.w[a].from, w.w[c].to, fmt("(%s.get(%s)??%s)", part(&w, a, name - 1), part(&w, name + 2, z), part(&w, z + 1, c)));
 }
 static void mend_its_name(Node *n) { /* a=1;ys=[a*2 for a in xs]: its variable gets another name */
   Words w = words_at(F, n->at);

@@ -1218,7 +1218,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " replace_all replaceAll ReplaceAll ", "s.replace(old,new) replaces all"},
     {"string", " characters toCharArray ToCharArray to_chars ", "s.chars()"},
     {"map", " has has_key contains_key containsKey ContainsKey includes exists ", "m.contains(k)"},
-    {"map", " get_or getOrDefault get_or_default getOrElse GetValueOrDefault setdefault entry unwrap_or ", "x=m.get(k);if(x==null){x=0;}"},
+    {"map", " get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default setdefault entry unwrap_or ", "x=m.get(k);if(x==null){x=0;}"},
     {"map", " set insert add Add Set append update ", "m.put(k,v)"},
     {"map", " items entries iter iteritems each ", "for(k in m){v=m.get(k);...}"},
     {"map", " delete erase pop Remove remove_value ", "m.remove(k)"},
@@ -1476,6 +1476,7 @@ static Type *check_call(Node *n) {
       char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
+      if (!mine && space && eq(space, "map") && n->n == 3 && one_of(" get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default ", n->s)) mend_or(n);
       if (!mine && space) other_form(n, space);
       if (!mine) other_name(n, 0);
       fail(F, n->at, mine && !mine->outer ? "%s has no function %s: write %s(...)" : other ? "%s has no function %s, but there is %s" : space && eq(space, "math") ? "%s has no function %s. math has%s" : "%s has no function %s%s", tname(n->kids[0]->t), n->s, mine && !mine->outer ? n->s : other ? other : space ? names_in(space) : "");
@@ -1498,6 +1499,10 @@ static Type *check_call(Node *n) {
   if (d && d->outer && !out && I && d->outer == I->d->outer) mend_name(n->at, n->s, fmt("this.%s", n->s));
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
+  if (!d && out && F && !F->lib && written && written->k == D_STRUCT) { /* found.add(x) in a function of the struct that has found */
+    char *first_ = strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out;
+    if (!find_var(first_) && field_of(written, first_)) mend_name(n->at, first_, fmt("this.%s", first_)), fail(F, n->at, "%s is a field: write this.%s", first_, first_);
+  }
   if (!d && out) ended(n->at, strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out);
   if (!d) other_form(n, out ? last_part(out) : "-");
   if (!d) other_name(n, out);
@@ -1589,8 +1594,8 @@ static Type *check_(Node *n) {
       for (int i = 0; i < ndefs; i++) there |= eq(defs[i]->name, n->s);
       Def *owner = 0;
       Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
+      if ((!one || owner->f->lib) && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), one = 0; /* class Point{int X;}: X is its field, not the key X */
       if (one && one->nsub) fail(F, n->at, "%s holds values: write %s(...)", n->s, n->s);
-      if (!one && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s)));
       if (one) {
         char *whole = fmt("%s.%s", owner->outer ? fmt("%s.%s", owner->outer->name, owner->name) : owner->name, n->s);
         mend_name(n->at, n->s, whole);

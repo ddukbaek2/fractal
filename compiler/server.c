@@ -638,6 +638,8 @@ static char *small_word(Words *w, int i) { /* 0: not one of the numbers that kee
   return 0;
 }
 static char *type_of_words(Words *w, int *at, int end);
+static bool made_empty(Words *w, const char *name);
+static char *small_name(const char *s);
 static bool is_upper(const char *s) { for (; *s; s++) if (islower((unsigned char)*s)) return false; return true; }
 static void tidy_code(Words *w, int from, int end) { /* the inside of a function */
   for (int i = from; i < end; i++) {
@@ -645,7 +647,11 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
       int t = type_end(w, i + 1, end);
       char *made = same_word(w, i + 1, "List") ? "[]" : same_word(w, i + 1, "Map") || same_word(w, i + 1, "Dictionary") || same_word(w, i + 1, "HashMap") ? "Map()" : same_word(w, i + 1, "Set") || same_word(w, i + 1, "HashSet") ? "Set()" : 0;
       if (made && sign(w, t, '(') && sign(w, t + 1, ')')) cut_words(w, i, t + 2, made);
-      else if (!made && t == path_end(w, i + 1) + 1 && sign(w, t, '(') && isupper((unsigned char)w->s[w->w[t - 1].from])) cut_words(w, i, i + 1, "");
+      else if (!made && t == path_end(w, i + 1) + 1 && sign(w, t, '(') && isupper((unsigned char)w->s[w->w[t - 1].from])) {
+        char *name = word_at(w, i + 1), *make = fmt("make_%s", small_name(name));
+        if (t == i + 2 && sign(w, t + 1, ')') && !same_word(w, from - 4, make) && made_empty(w, name)) { cut_words(w, i, i + 2, make); continue; }
+        cut_words(w, i, i + 1, "");
+      }
     }
     if (sign(w, i, 'a') && sign(w, i + 1, '<') && i > from && !same_word(w, i - 1, "new") && !strchr(".<,", w->w[i - 1].k)) { /* m=Map<string,int>() */
       int t = type_end(w, i, end);
@@ -846,9 +852,48 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   return with_habits(text);
 }
 static char *tidy_once(char *text);
+/* struct Parser{int index_of(int v){...}}: this name belongs to the program. s.index_of(x) is s.find(x) only where nobody wrote an own one. own names are covered while the habits are put right */
+static const char *const taken_[] = {"any", "equals", "indexOf", "index_of", "lastIndexOf", "last_index_of", "ljust", "rjust", "order_by", "padEnd", "padStart", "pad_left", "pad_right", "rfind", "slice", "sorted", "substr", "substring", "toSorted", "Any", "Equals", "GetLength", "IndexOf", "LastIndexOf", "OrderBy", "OrderByDescending", "PadLeft", "PadRight", "Remove", "Substring", 0};
+static char *called(const char *text, const char *name, const char *new_) { /* wherever name( stands. 0: nowhere */
+  Buf b = {0};
+  size_t n = strlen(name);
+  bool any = false;
+  for (int i = 0; text[i];) {
+    if (!strncmp(text + i, name, n) && (text[i + n] == '(' || (text[i + n] == ' ' && text[i + n + 1] == '(')) && (!i || !name_sign(text[i - 1]))) { put(&b, new_); i += (int)n; any = true; }
+    else put_n(&b, text + i++, 1);
+  }
+  return any ? b.p : 0;
+}
+static bool wrote_own(const char *text, const char *name) { /* struct A{int name(){...}} or int A.name(){...} */
+  if (!strstr(text, name)) return false;
+  Words w = words_of(fmt("%s", text));
+  for (int i = 0; i < w.n;) {
+    Piece p = piece_at(&w, i, w.n, true), hit;
+    i = p.b > i ? p.b : i + 1;
+    if (p.k == 'f' && p.name > p.path && same_word(&w, p.name, name)) return true;
+    if (is_holder(&p) && inside_named(&w, &p, name, &hit) && hit.k == 'f') return true;
+  }
+  return false;
+}
 static char *tidy(char *text) { /* 0: there was nothing to do */
   char *better = 0;
-  for (int i = 0; i < 200; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; } /* one habit can stand in another */
+  bool covered[sizeof taken_ / sizeof *taken_] = {0}, any = false;
+  for (int t = 0; taken_[t]; t++) {
+    const char *name = taken_[t];
+    char *now = better ? better : text, *more;
+    if (!strstr(now, name)) continue;
+    bool own = wrote_own(now, name), big = isupper((unsigned char)*name);
+    const char *name_ = big ? small_name(name) : name; /* a file that is there already has it as index_of */
+    for (int i = 0; i < nfiles && !own; i++) own = wrote_own(files[i]->text, name_);
+    if (own && (more = called(now, name, fmt("own__%s", name_)))) { better = more; covered[t] = true; any |= big; }
+  }
+  for (int i = 0; i < 200; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; any = true; } /* one habit can stand in another */
+  if (!any) return 0;
+  for (int t = 0; taken_[t]; t++) if (covered[t]) {
+    const char *name = isupper((unsigned char)*taken_[t]) ? small_name(taken_[t]) : taken_[t];
+    char *more = called(better, fmt("own__%s", name), name);
+    if (more) better = more;
+  }
   return better;
 }
 static char *tidy_once(char *text) {

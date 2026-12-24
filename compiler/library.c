@@ -241,6 +241,7 @@ static Type *check_built(Node *n, int at) {
   if (n->n == 3 && library[at].args == 2 && eq(library[at].name, "string.find")) at++;
   Built b = library[at].b;
   const char *name = library[at].name;
+  if (n->n == 3 && eq(name, "map.get")) mend_or(n);
   if (n->n != library[at].args && b != B_CLONE && !(n->n == 2 && (b == B_JOIN || b == B_RECEIVE))) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
   n->v = at + 1;
   if (library[at].changes && n->n) not_constant(n->kids[0]);

@@ -2290,3 +2290,125 @@ return 0;
 --- ../expected
 7
 8
+=== a??b and c?a:b behind other values that are worked out: always from left to right
+--- main.fractal
+struct Order{int id;string customer;string note;}
+string say(string s){io.print(s);if(s=="x"){return null;}return s;}
+int next(int[] a){a.push(1);return a.length();}
+int two(string s,int b){io.print(s);return b;}
+Order make(int[] a){return Order(id:next(a),customer:a.length()>1?"many":$"one {next(a)}",note:"");}
+int main(){
+m=Map();
+m.put("k",Order(id:say("1").length(),customer:say("x")??"none",note:say("n")??"no"));
+io.print($"{m.get("k").customer} {m.get("k").note}");
+a=[];
+x=make(a);
+y=make(a);
+io.print($"{x.id} {x.customer}, {y.id} {y.customer}");
+b=[];
+z=two($"{next(b)}",b.find(1)??-1);
+c=[];
+io.print($"{z} {[next(c),c.maximum()??0,next(c)]}");
+xs=[5,6];
+io.print($"{xs.length()} {xs.pop()??0} {next(xs)} {xs.maximum()??0}");
+return 0;
+}
+--- ../expected
+1
+x
+n
+none n
+1 one 2, 3 many
+1
+0 [1,1,2]
+2 6 2 5
+=== a choice never changes what is read in front of it: what cannot be kept in order is refused
+--- main.fractal
+int main(){
+xs=[5,6];
+n=math.minimum(xs.length(),xs.pop()??0);
+m=(xs.pop()??0)-xs.length();
+io.print($"{n} {m}");
+return 0;
+}
+--- ../expected
+2 5
+=== functions of an own struct that have the name of one of another language: they are the ones that are called
+--- main.fractal
+class Bag{
+private int[] items;
+public Bag(){items=new int[]{4,7};}
+public int IndexOf(int v){for(int i=0;i<items.Length;i++){if(items[i]==v)return i;}return 99;}
+public string Substring(int n){return "sub"+n;}
+public bool Any(){return items.Length>5;}
+public int Second(){return IndexOf(7)*10;}
+}
+class Point{
+public int X;
+public int Y;
+public string Name;
+public bool Equals(Point o){return X==o.X;}
+public int Sum(){return X+Y;}
+public string Text(){return $"({X},{Y})";}
+}
+struct Row{int[] xs;Result<int,string>index_of(int line,int v){if(v>9){return Err($"line {line}");}return Ok(v+1);}Result<int,string>next(int v){n=try this.index_of(1,v);return Ok(n*2);}string pad_left(int n){return $"<{n}>";}int[] sorted(){return this.xs;}}
+int main(){
+var b=new Bag();
+Console.WriteLine($"{b.IndexOf(4)} {b.IndexOf(5)} {b.Substring(3)} {b.Any()} {b.Second()}");
+var p=new Point{X=1,Y=2,Name="p"};
+var q=new Point{X=1,Y=3,Name="q"};
+Console.WriteLine($"{p.Equals(q)} {p==q} {p.Sum()} {q.Text()}");
+r=Row(xs:[3,1]);
+match(r.next(4)){Ok(n){io.print($"{n}");}Err(e){io.print(e);}}
+match(r.next(10)){Ok(n){io.print($"{n}");}Err(e){io.print(e);}}
+io.print($"{r.pad_left(2)} {r.sorted()}");
+return 0;
+}
+--- ../expected
+0 99 sub3 false 10
+true false 3 (1,3)
+10
+line 1
+<2> [3,1]
+=== classes as they are written in C#: constructors that do more than to set fields, fields without this, a value for what a map does not have
+--- main.fractal
+class Bag{
+private List<int> items;
+public Bag(){items=new List<int>();items.Add(3);}
+public int First(){return items[0];}
+}
+class Grid{
+private int[] cells;
+public int Width;
+public Grid(int width,int height){Width=width;cells=new int[width*height];for(int i=0;i<cells.Length;i++){cells[i]=i;}}
+public int At(int x,int y){return cells[y*Width+x];}
+}
+class Words{
+private Dictionary<string,int> counts;
+private int total=5;
+private List<string> seen=new List<string>();
+public Words(string[] words){counts=new Dictionary<string,int>();foreach(var w in words){counts[w]=counts.GetValueOrDefault(w,0)+1;total++;}}
+public void See(string w){seen.Add(w);if(seen.Count>1){total=0;}}
+public string Text(){return $"{counts.GetValueOrDefault("a",0)} {counts.GetValueOrDefault("z",9)} {total} {seen.Count}";}
+}
+class Box{public Bag Inner;public Box(){Inner=new Bag();}}
+int main(){
+var g=new Grid(3,2);
+var w=new Words(new string[]{"a","b","a"});
+var bag=new Bag();
+var box=new Box();
+Console.WriteLine($"{bag.First()} {g.At(1,1)} {g.Width} {box.Inner.First()}");
+Console.WriteLine(w.Text());
+w.See("x");
+w.See("y");
+Console.WriteLine(w.Text());
+m=Map();
+for(x in ["a","q","q"]){m.put(x,m.get(x,0)+1);}
+io.print($"{m}");
+return 0;
+}
+--- ../expected
+3 4 3 3
+2 9 8 0
+2 9 0 2
+{"a":1,"q":2}
