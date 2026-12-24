@@ -575,7 +575,7 @@ static str rt_keep(char *mark, str s) {
     rt_copy(mark, s.p, s.n);
     s.p = mark;
     rt_top = mark + s.n;
-  } else rt_top = mark;
+  } else rt_top = s.p < mark && s.p >= rt_base && s.p + s.n > mark ? (char *)s.p + s.n : mark; /* a text from outside may have grown past mark where it stands */
   return s;
 }
 

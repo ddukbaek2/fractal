@@ -3106,3 +3106,42 @@ return 0;
 [1.5] [] [] [ab]
 [a] [x] [è]
 [o] [x] [q] [q] [z] [ z]
+=== a text that a function was given and makes longer stays whole when it comes back
+--- main.fractal
+main(){
+a=pad($"#{1}",5);
+b=pad("open",6);
+io.print($"[{a}] [{b}]");
+for(i in 9..11){
+c=pad($"#{i}",5);
+d=twice($"<{i}>");
+io.print($"[{c}] [{pad(d,10)}] {found($"k{i}",2) ?? "-"} {found($"q{i}",3) ?? "-"}");
+}
+}
+--- pad.fractal
+string pad(string s,int width){
+result=s;
+while(result.length()<width){
+result=$"{result} ";
+}
+return result;
+}
+--- twice.fractal
+string twice(string s){
+s+=s;
+return s;
+}
+--- found.fractal
+string? found(string s,int n){
+if(s.starts_with("q")){
+return null;
+}
+for(i in 0..n){
+s+=$"{i}";
+}
+return s;
+}
+--- ../expected
+[#1   ] [open  ]
+[#9   ] [<9><9>    ] k901 -
+[#10  ] [<10><10>  ] k1001 -
