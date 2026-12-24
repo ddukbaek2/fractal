@@ -2625,3 +2625,34 @@ return 0;
 -a;-b!
 a <x>,<y> 4 12 18
 [] Card(name:"a",tags:[],first:2) [3] [3] {} 0 0
+=== c?a??b:d, a default inside of a choice
+--- main.fractal
+int added(int a,int b){return a+b;}
+int place(string[] names,string name,bool wanted){return wanted?names.find(name)??9:0;}
+int main(){
+names=["a","b"];places=[0];yes=true;
+places.push(yes?names.find("b")??0:7);
+places.push(yes?names.find("z")??5:7);
+places.push(!yes?1:names.find("z")??6);
+first=yes?names.find("z")??8:0;
+second=!yes?names.find("z")??8:yes?names.find("b")??3:4;
+io.print($"{places} {first} {second} {added(1,yes?names.find("z")??5:0)} {place(names,"b",true)} {place(names,"q",true)} {place(names,"b",false)}");
+if((yes?names.find("z")??5:0)>3){io.print("more");}
+return 0;
+}
+--- ../expected
+[0,1,5,6] 8 1 6 1 9 0
+more
+=== the names of a struct's fields with an equal sign
+--- main.fractal
+struct Spot{int x;int y;}
+struct Kind{string name;string text;Spot spot;bool big;}
+Kind made(int n){return Kind(name:"text",text="VARCHAR("+$"{n}"+")",spot=Spot(x=n,y=n+1),big=n==3);}
+int main(){
+io.print($"{made(3)} {made(4).big}");
+io.print($"{Spot(x=1,y=2)}");
+return 0;
+}
+--- ../expected
+Kind(name:"text",text:"VARCHAR(3)",spot:Spot(x:3,y:4),big:true) false
+Spot(x:1,y:2)

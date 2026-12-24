@@ -19,6 +19,7 @@ static int find_other(Words *w, int q, int b) { /* its : */
   int deep = 0;
   for (int i = q + 1; i < b; i++) {
     if (strchr("([{", w->w[i].k)) { i = closing(w, i, b); continue; }
+    if (pair(w, i, "??") || pair(w, i, "?.")) { i++; continue; } /* c?a??b:d */
     if (sign(w, i, '?')) deep++;
     if (sign(w, i, ':') && !deep--) return i;
   }
@@ -572,7 +573,7 @@ static int choice_in(Words *x, int a, int b, int *from, int *other, int *to) { /
     }
     if (o >= b || k + 1 == q || o == q + 1) return b;
     int more = 0;
-    for (e = o + 1; e < b && !strchr(")],;}", x->w[e].k) && !(sign(x, e, ':') && !more); e++) { if (strchr("([{", x->w[e].k)) e = closing(x, e, b); else more += sign(x, e, '?') ? 1 : sign(x, e, ':') ? -1 : 0; }
+    for (e = o + 1; e < b && !strchr(")],;}", x->w[e].k) && !(sign(x, e, ':') && !more); e++) { if (strchr("([{", x->w[e].k)) e = closing(x, e, b); else if (pair(x, e, "??") || pair(x, e, "?.")) e++; else more += sign(x, e, '?') ? 1 : sign(x, e, ':') ? -1 : 0; }
     if (e > b || e == o + 1) return b;
     *from = k + 1, *other = o, *to = e;
     return q;
@@ -1812,6 +1813,11 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       cut_words(w, a - not_, i + 2, stands_alone(w, a - not_, i + 2) ? new_ : fmt("(%s)", new_));
       i++;
       continue;
+    }
+    if (sign(w, i, '=') && i > from + 2 && sign(w, i - 1, 'a') && !pair(w, i, "==") && !pair(w, i, "=>") && strchr("(,", w->w[i - 2].k)) { /* Card(name="a",price=2): Card(name:"a",price:2) */
+      int k = i - 2;
+      for (; k > from && !strchr("({};", w->w[k].k); k--) if (strchr(")]}", w->w[k].k)) { int deep = 0; for (; k > from; k--) { if (strchr(")]}", w->w[k].k)) deep++; if (strchr("([{", w->w[k].k) && !--deep) break; } }
+      if (k > from && sign(w, k, '(') && sign(w, k - 1, 'a') && isupper((unsigned char)*word_at(w, k - 1)) && is_type_file(word_at(w, k - 1))) { cut_words(w, i, i + 1, ":"); continue; }
     }
     if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from) { int e = lambdas(w, i, end); if (e) { i = e; continue; } }
     if (sign(w, i, '0') && !strchr("+-", i + 1 < end ? w->w[i + 1].k : ';') + 1) { /* 5L 1.5f 0xFFL 10UL */
