@@ -3145,3 +3145,25 @@ return s;
 [#1   ] [open  ]
 [#9   ] [<9><9>    ] k901 -
 [#10  ] [<10><10>  ] k1001 -
+=== function is a name like any other
+--- main.fractal
+int main(){
+function=Call(function:"twice",arguments:[4]);
+io.print($"{function.function} {apply(function.function,function.arguments[0])}");
+for(f in [function]){
+io.print(f.function);
+}
+return 0;
+}
+--- Call.fractal
+struct Call{
+string function;
+int[]arguments;
+}
+--- apply.fractal
+int apply(string function,int x){
+return function=="twice"?x*2:x;
+}
+--- ../expected
+twice 8
+twice

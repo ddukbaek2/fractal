@@ -559,7 +559,7 @@ static void want(Lex *L, const char *s) {
 static bool symbol(Tok *t, const char *s);
 static bool copying; /* inside a struct or enum that is a copy: base is the original there */
 static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
-  static const char *w[] = {"void", "function", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "try", "this", "spawn", "true", "false", "null", 0};
+  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "try", "this", "spawn", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }

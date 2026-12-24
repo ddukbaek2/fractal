@@ -7,7 +7,7 @@ Five things are not as in C#:
 - `text.parse_int()` (all of the text is `[+-]?[0-9]+`, in 64 bits), `map.get(k)` and `list.find(v)` give null when there is nothing.
 - `int main(){args=io.arguments(); ... return 0;}` is the program, `io.print(s)` and `io.print_error(s)` write a line.
 - An object is made with the names of its fields: `Task(id:1,text:"a")`.
-- Functions can call themselves a million levels deep: a parser needs no limit for `((((`.
+- Recursion is safe hundreds of thousands of levels deep: a parser needs no limit for `((((`, and no test of it.
 
 An enum can hold values: `enum Shape{Circle(float radius),Square(float side),Point}`, `shape=Shape.Circle(2.0);`, `match(shape){Circle(r){...} Square(a){...} Point{...}}`.
 
@@ -122,15 +122,17 @@ printf 'add milk\nadd tea\n' > a.txt; t a.txt; t a.txt 2; t; t nofile
 f ''; f 'ad milk\n'; f 'add\n'
 ```
 `fractal build` runs the tests that stand in the code too. Everything may stand in one file, in any order: afterwards each definition has a file of its own, without indentation. The program is build/NAME_OF_FOLDER (.exe on Windows).
-To change something, send only that:
+In a program that is there already, `wc -c *.fractal` shows the definitions, one in each file; read those that matter for the change. Then again one command with everything: the change, the build and all that you try. A whole function, a new one, a field:
 ```
-fractal write . --release <<'END'
+fractal write . --release <<'END' || exit
 string Parser.next(){...}
 int Parser.line;
 -Parser.done;
 END
+t(){ ... }
+t a.txt; t b.txt 2; t
 ```
-puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds.
+puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds. A few lines in a long function: change them in its file, then `fractal build . --release || exit` and the tests behind it.
 
 ## Now
 There is nothing else to read. Write the whole program down at once and let it run with all your tests in the same command. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
