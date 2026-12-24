@@ -1761,16 +1761,29 @@ static u32 rt_next(str s, i64 *at) { /* one character. what is not UTF-8 gives U
   *at += k;
   return c;
 }
+static i64 rt_char_end(str s, i64 i) { /* a part holds whole characters: a place inside of one means its end. so s[..i] and s[i..] together are always s */
+  if (i <= 0 || i >= s.n || ((unsigned char)s.p[i] & 0xC0) != 0x80) return i;
+  i64 a = i, e;
+  while (a > 0 && i - a < 3 && ((unsigned char)s.p[a] & 0xC0) == 0x80) a--;
+  e = a;
+  rt_next(s, &e);
+  return e > i ? e : i;
+}
 static str rt_part(str s, i64 a, i64 b, const char *w) {
   rt_check_part(a, b, s.n, w);
-  if ((a < s.n && ((unsigned char)s.p[a] & 0xC0) == 0x80) || (b < s.n && ((unsigned char)s.p[b] & 0xC0) == 0x80)) rt_stop(w, "this part cuts a character in two");
+  a = rt_char_end(s, a);
+  b = rt_char_end(s, b);
   return (str){s.p + a, b - a};
 }
 
+#define RT_REST 0x200000u /* s[i] inside of a character: its rest. it belongs to the same kind (is_letter), is equal to no other character and writes nothing, so a loop over all places copies the text */
 static u32 rt_char_far(str s, i64 i, const char *w) {
   if (i < 0 || i >= s.n) rt_stop(w, "this place is behind the end of the text");
-  if (((unsigned char)s.p[i] & 0xC0) == 0x80) rt_stop(w, "this place is inside of a character that has several bytes: for(c in s) goes from one to the next");
-  return rt_next(s, &i);
+  i64 a = i;
+  while (a > 0 && i - a < 3 && ((unsigned char)s.p[a] & 0xC0) == 0x80) a--;
+  int rest = a < i;
+  u32 c = rt_next(s, &a);
+  return rest ? c | RT_REST : c;
 }
 static inline u32 rt_char_at(str s, i64 i, const char *w) { return (u64)i < (u64)s.n && !(s.p[i] & 0x80) ? (u32)s.p[i] : rt_char_far(s, i, w); }
 
@@ -1779,6 +1792,7 @@ static void sb_c(char c) { sb_put(&c, 1); }
 static void sb_char(u32 c) {
   char t[4];
   if (c < 0x80) { sb_c((char)c); return; }
+  if (c & RT_REST) return;
   if (c < 0x800) { t[0] = (char)(0xC0 | c >> 6); t[1] = (char)(0x80 | (c & 63)); sb_put(t, 2); return; }
   if (c < 0x10000) { t[0] = (char)(0xE0 | c >> 12); t[1] = (char)(0x80 | (c >> 6 & 63)); t[2] = (char)(0x80 | (c & 63)); sb_put(t, 3); return; }
   t[0] = (char)(0xF0 | c >> 18); t[1] = (char)(0x80 | (c >> 12 & 63)); t[2] = (char)(0x80 | (c >> 6 & 63)); t[3] = (char)(0x80 | (c & 63));
@@ -2130,7 +2144,7 @@ static str rt_replace(str s, str from, str to, const char *w) {
     i = e + from.n;
   }
 }
-static int uc_space(u32 c) { return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
+static int uc_space(u32 c) { if (c > 127) c &= ~RT_REST; return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
 static str rt_trim(str s, int sides) { /* 1: the start, 2: the end */
   i64 a = 0, b = s.n;
   if (sides & 1) for (i64 i = 0; i < s.n && uc_space(rt_next(s, &i));) a = i;
@@ -2147,12 +2161,14 @@ static str rt_trim(str s, int sides) { /* 1: the start, 2: the end */
 #define UC_COUNT(t) (int)(sizeof t / sizeof *t)
 static int uc_letter(u32 c) {
   if (c < 128) return (c | 32) >= 'a' && (c | 32) <= 'z';
+  c &= ~RT_REST;
   int a = 0, b = UC_COUNT(uc_letters) / 2;
   while (b - a > 1) { int m = (a + b) / 2; if (uc_letters[m * 2] <= c) a = m; else b = m; }
   return c >= uc_letters[a * 2] && c <= uc_letters[a * 2 + 1];
 }
 static int uc_digit(u32 c) {
   if (c < 128) return c >= '0' && c <= '9';
+  c &= ~RT_REST;
   for (int i = 0; i < UC_COUNT(uc_zeros); i++) if (c - uc_zeros[i] < 10) return 1;
   return 0;
 }
@@ -2161,8 +2177,8 @@ static u32 uc_map(u32 c, const int (*t)[4], int n) {
   while (b - a > 1) { int m = (a + b) / 2; if ((u32)t[m][0] <= c) a = m; else b = m; }
   return c >= (u32)t[a][0] && c <= (u32)t[a][1] && (c - (u32)t[a][0]) % (u32)t[a][3] == 0 ? (u32)((int)c + t[a][2]) : c;
 }
-static u32 uc_upper(u32 c) { return c < 128 ? (c >= 'a' && c <= 'z' ? c - 32 : c) : uc_map(c, uc_up, UC_COUNT(uc_up)); }
-static u32 uc_lower(u32 c) { return c < 128 ? (c >= 'A' && c <= 'Z' ? c + 32 : c) : uc_map(c, uc_low, UC_COUNT(uc_low)); }
+static u32 uc_upper(u32 c) { return c < 128 ? (c >= 'a' && c <= 'z' ? c - 32 : c) : uc_map(c & ~RT_REST, uc_up, UC_COUNT(uc_up)) | (c & RT_REST); }
+static u32 uc_lower(u32 c) { return c < 128 ? (c >= 'A' && c <= 'Z' ? c + 32 : c) : uc_map(c & ~RT_REST, uc_low, UC_COUNT(uc_low)) | (c & RT_REST); }
 static rt_list *rt_ranges(int letters) { /* first and last of every range of letters or digits */
   int n = letters ? UC_COUNT(uc_letters) : UC_COUNT(uc_zeros) * 2;
   i64 all[sizeof uc_letters / 4 + sizeof uc_zeros / 2];

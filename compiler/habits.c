@@ -367,7 +367,7 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
     for (i = c + 2; i < e;) {
       int o = find_sign(w, i, e, '{');
       if (o >= e) { put(&b, fmt("%s%s", gap(w, i), part(w, i, e))); break; }
-      bool arrow = pair(w, o - 2, "=>"), other = same_word(w, i, "default") && o - (arrow ? 2 : 0) == i + 1;
+      bool arrow = pair(w, o - 2, "=>"), other = (same_word(w, i, "default") || same_word(w, i, "else")) && o - (arrow ? 2 : 0) == i + 1;
       shaped |= arrow || other;
       put(&b, fmt("%s%s", gap(w, i), other ? "_" : part(w, i, arrow ? o - 2 : o)));
       i = o;

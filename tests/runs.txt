@@ -1958,7 +1958,7 @@ struct Holder{string text;string[] names;}
 ['a','=','b','é','!'] true ! n !
 y c 121
 olleh
-main.fractal:25: stopped: this place is inside of a character that has several bytes: for(c in s) goes from one to the next
+
 === lists in order, searches and sums with lambdas
 --- main.fractal
 struct Card{string name;int cost;float weight;}
@@ -2529,3 +2529,56 @@ return 0;
 --- ../expected
 3 2 {"a":1} [[1,2]] 1
 [4] true
+=== places inside of a character that has several bytes: nothing is lost, nothing is there twice
+--- main.fractal
+int main(){
+s="a é한😀b";t="";u="";v=[];good=true;
+for(i in 0..s.length()){t=t+s[i];u=u+s[i..i+1];v.push(s[i].upper());}
+for(i in 0..s.length()+1){good=good&&s[..i]+s[i..]==s;}
+io.print($"{t==s} {u==s} {v.text()} {good}");
+line="  name = é한  ";a=0;b=line.length();
+while(a<b&&line[a]==' '){a=a+1;}
+while(b>a&&line[b-1]==' '){b=b-1;}
+line=line[a..b];
+io.print($"[{line}] {line[line.length()-1]=='한'} {line[line.length()-3]=='한'}");
+words=[];i=0;
+while(i<line.length()){
+from=i;
+while(i<line.length()&&line[i].is_letter()){i=i+1;}
+if(i>from){words.push(line[from..i]);}else{i=i+1;}
+}
+n=0;for(k in 0..s.length()){if(s[k]=='é'){n=n+1;}}
+io.print($"{words} {n} {s.Substring(3,1).length()}");
+io.print($"{s[s.length()]}");
+return 0;
+}
+--- ../expected
+true true A É한😀B true
+[name = é한] false true
+["name","é한"] 1 0
+main.fractal:47: stopped: this place is behind the end of the text
+=== else in a match, functions without a type, u8(x), a last return, and functions of the project that are called like those of a library
+--- main.fractal
+enum Shape{Empty,Circle(int r),Named(string name)}
+struct Heap{int[] xs=[];
+push(int v){this.xs.push(v);}
+clear(){this.xs=[];}
+int first(int least){while(true){if(this.xs[0]>=least){return this.xs[0];}this.xs[0]=this.xs[0]+1;}return -1;}
+}
+Heap.add(int a,int b){this.push(a);if(b<0){return;}this.push(b);}
+int[] sorted(Heap[] heaps){return [heap.xs.length() for heap in heaps];}
+show(Shape shape){match(shape){Circle(r){io.print($"circle {r}");}else{io.print("other");}}}
+main(){
+heap=Heap();heap.push(3);heap.add(4,-1);heap.add(5,6);
+show(Shape.Empty);show(Shape.Circle(heap.first(5)));show(Shape.Named("x"));
+u8[] bytes=[];c=300;letter='z';bytes.push(u8(c));bytes.push(u8(letter));bytes.push(u8(32));
+io.print($"{[3,1,2].sorted()} {sorted([heap,Heap()])} {bytes} {u16(65536+7)} {heap.xs}");
+heap.clear();
+io.print($"{heap}");
+}
+--- ../expected
+other
+circle 5
+other
+[1,2,3] [4,0] [44,122,32] 7 [5,4,5,6]
+Heap(xs:[])

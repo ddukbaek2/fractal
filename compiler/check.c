@@ -1564,7 +1564,8 @@ static Type *check_(Node *n) {
   case N_CAST: {
     Type *t = core(check(n->a));
     if (n->v) { /* int(x). of a text or a character it is unclear: the number that is written there, or its code? */
-      if (t->k == T_INT || t->k == T_FLOAT) mend_call_cast(n);
+      if (t->k == T_INT || t->k == T_FLOAT || (t->k == T_CHAR && *n->s == 'u')) mend_call_cast(n);
+      if (*n->s == 'u') fail(F, n->at, "no casts: a %s variable or list keeps only what fits. bits.and(x,0xff) is the last byte", n->s);
       fail(F, n->at, eq(n->s, "int") ? "int is not a word of Fractal: no casts: math.floor(x) math.round(x) text.parse_int() c.code()" : "float is not a word of Fractal: no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()");
     }
     mend_cast(n, t);
@@ -2159,7 +2160,7 @@ static void check_lines(Node *n, int count) {
       add_var(lifted[j].name, &nothing);
       vars[nvars - 1].unset = vars[nvars - 1].mixed = true;
     }
-    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && (n->kids[i - 1]->k == N_MATCH || n->kids[i - 1]->k == N_IF))) fail(F, n->kids[i]->at, "this can never run"); /* a last return after a match that always returns does no harm */
+    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && n->kids[i - 1]->k != N_RETURN)) fail(F, n->kids[i]->at, "this can never run"); /* a last return after a match or a loop that always returns does no harm */
     check_statement(n->kids[i]);
   }
   here = now.up;

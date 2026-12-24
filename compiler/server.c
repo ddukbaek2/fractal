@@ -736,8 +736,26 @@ static void tidy_inside(Words *w, int from, int end) {
   if (nhabits == was && !chosen_lists(w, from, end)) choices(w, from, end);
 }
 static Piece *top_piece, *held_in; /* the outermost definition, and the struct around the function */
+static void no_type(Words *w, Piece *p) { /* push(int v){...}: void push(int v){...}. one that gives something has to say what */
+  static const char *const not_[] = {"if", "while", "for", "switch", "match", "do", "else", "return", "test", 0};
+  int a = p->path;
+  while (a - 2 >= p->a && sign(w, a - 1, '.') && sign(w, a - 2, 'a')) a -= 2;
+  if (p->open < 0 || a < 0 || p->name < a || !sign(w, p->name, 'a') || !sign(w, p->name + 1, '(') || in_words(w, a, not_) || (a > p->a && (sign(w, a - 1, ']') || sign(w, a - 1, '>') || sign(w, a - 1, 'a')))) return;
+  if (held_in && !strcmp(word_at(w, held_in->name), word_at(w, p->name))) return; /* a constructor */
+  int c = closing(w, p->name + 1, p->open), e = closing(w, p->open, w->n);
+  if (c >= p->open || e >= w->n || (c > p->name + 2 && !(sign(w, c - 1, 'a') && strchr("a]>", w->w[c - 2].k)))) return;
+  bool gives = false;
+  for (int i = p->open + 1; i < e; i++) {
+    if (pair(w, i, "=>") && sign(w, i + 2, '{')) { i = closing(w, i + 2, e); continue; }
+    gives |= same_word(w, i, "return") && !sign(w, i + 1, ';');
+  }
+  if (gives && !(a == p->name && same_word(w, a, "main"))) return;
+  Habit k = {w->w[a].from, w->w[a].from, gives ? "int " : "void "}; /* void main gets its return 0 */
+  ADD(habits_, nhabits, k);
+}
 static void tidy_piece(Words *w, Piece *p) {
   if (constructor(w, p)) return;
+  no_type(w, p);
   tidy_head(w, p);
   bool outer = in_interface, held_ = in_holder;
   in_interface = is_holder(p) && (same_word(w, p->path - 1, "interface"));
@@ -862,26 +880,28 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
 static char *tidy_once(char *text);
 /* struct Parser{int index_of(int v){...}}: this name belongs to the program. s.index_of(x) is s.find(x) only where nobody wrote an own one. own names are covered while the habits are put right */
 static const char *const taken_[] = {"any", "equals", "indexOf", "index_of", "lastIndexOf", "last_index_of", "ljust", "rjust", "order_by", "padEnd", "padStart", "pad_left", "pad_right", "rfind", "slice", "sorted", "substr", "substring", "toSorted", "Any", "Equals", "GetLength", "IndexOf", "LastIndexOf", "OrderBy", "OrderByDescending", "PadLeft", "PadRight", "Remove", "Substring", 0};
-static char *called(const char *text, const char *name, const char *new_) { /* wherever name( stands. 0: nowhere */
+static char *called(const char *text, const char *name, const char *new_, bool bare) { /* wherever name( stands, bare: not x.name(. 0: nowhere */
   Buf b = {0};
   size_t n = strlen(name);
   bool any = false;
   for (int i = 0; text[i];) {
-    if (!strncmp(text + i, name, n) && (text[i + n] == '(' || (text[i + n] == ' ' && text[i + n + 1] == '(')) && (!i || !name_sign(text[i - 1]))) { put(&b, new_); i += (int)n; any = true; }
+    if (!strncmp(text + i, name, n) && (text[i + n] == '(' || (text[i + n] == ' ' && text[i + n + 1] == '(')) && (!i || (!name_sign(text[i - 1]) && !(bare && text[i - 1] == '.')))) { put(&b, new_); i += (int)n; any = true; }
     else put_n(&b, text + i++, 1);
   }
   return any ? b.p : 0;
 }
-static bool wrote_own(const char *text, const char *name) { /* struct A{int name(){...}} or int A.name(){...} */
-  if (!strstr(text, name)) return false;
+static int wrote_own(const char *text, const char *name) { /* 2: struct A{int name(){...}} or int A.name(){...}. 1: int name(){...} */
+  if (!strstr(text, name)) return 0;
+  int own = 0;
   Words w = words_of(fmt("%s", text));
   for (int i = 0; i < w.n;) {
     Piece p = piece_at(&w, i, w.n, true), hit;
     i = p.b > i ? p.b : i + 1;
-    if (p.k == 'f' && p.name > p.path && same_word(&w, p.name, name)) return true;
-    if (is_holder(&p) && inside_named(&w, &p, name, &hit) && hit.k == 'f') return true;
+    if (p.k == 'f' && p.name > p.path && same_word(&w, p.name, name)) return 2;
+    if (is_holder(&p) && inside_named(&w, &p, name, &hit) && hit.k == 'f') return 2;
+    if (p.open >= 0 && p.name == p.path && p.name >= 0 && !is_holder(&p) && same_word(&w, p.name, name) && sign(&w, p.name + 1, '(')) own = 1;
   }
-  return false;
+  return own;
 }
 static char *tidy(char *text) { /* 0: there was nothing to do */
   char *better = 0;
@@ -890,16 +910,17 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
     const char *name = taken_[t];
     char *now = better ? better : text, *more;
     if (!strstr(now, name)) continue;
-    bool own = wrote_own(now, name), big = isupper((unsigned char)*name);
+    int own = wrote_own(now, name);
+    bool big = isupper((unsigned char)*name);
     const char *name_ = big ? small_name(name) : name; /* a file that is there already has it as index_of */
-    for (int i = 0; i < nfiles && !own; i++) own = wrote_own(files[i]->text, name_);
-    if (own && (more = called(now, name, fmt("own__%s", name_)))) { better = more; covered[t] = true; any |= big; }
+    for (int i = 0; i < nfiles && own < 2; i++) { int there = wrote_own(files[i]->text, name_); if (there > own) own = there; }
+    if (own && (more = called(now, name, fmt("own__%s", name_), own == 1))) { better = more; covered[t] = true; any |= big; }
   }
   for (int i = 0; i < 200; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; any = true; } /* one habit can stand in another */
   if (!any) return 0;
   for (int t = 0; taken_[t]; t++) if (covered[t]) {
     const char *name = isupper((unsigned char)*taken_[t]) ? small_name(taken_[t]) : taken_[t];
-    char *more = called(better, fmt("own__%s", name), name);
+    char *more = called(better, fmt("own__%s", name), name, false);
     if (more) better = more;
   }
   return better;

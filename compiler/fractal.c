@@ -801,7 +801,7 @@ static Node *unary(Lex *L) {
     static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", 0};
     for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
   }
-  if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float"))) { /* int(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
+  if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float") || eq(cur(L)->s, "u8") || eq(cur(L)->s, "u16") || eq(cur(L)->s, "u32"))) { /* int(x), u8(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
     Node *n = node(L, N_CAST, at);
     n->s = cur(L)->s;
     n->v = 1;

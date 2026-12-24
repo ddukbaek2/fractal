@@ -116,7 +116,7 @@ V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) Io
    Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
-V3 xs[i], xs[a..b], xs[a..]  element, slice. s[i] of a string: the char that begins at byte i
+V3 xs[i], xs[a..b], xs[a..]  element, slice. s[i] of a string: the char at byte i. inside of a longer character: its rest, which writes nothing and is equal to no other
 V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
 V5 == !=  compare contents, for every type, circles too. every type can be a Map key, null cannot. floats: IEEE
 
