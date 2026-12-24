@@ -2847,3 +2847,192 @@ return 0;
 7 4
 2 3
 4
+=== new T[][]{...}, and a choice with a call in a list
+--- main.fractal
+bool[][] table(){return new bool[][]{new bool[]{true,false},new bool[]{true}};}
+string name(int j){return $"m{j}";}
+int take(int[] xs){xs[0]=9;return 7;}
+int main(){
+sets=new int[][]{};
+sets.push([1]);
+io.print($"{sets.length()} {table()[1].length()}");
+months=2;
+for(j in 1..3){
+cells=[j<months ? name(1+j) : "total"];
+io.print(cells[0]);
+}
+xs=[1,2];
+ys=[xs[0],months>1 ? take(xs) : 5];
+io.print($"{ys[0]} {ys[1]}");
+return 0;
+}
+--- ../expected
+1 1
+m2
+total
+1 7
+=== a regular expression as it is written in C#, and values at the top that say no type
+--- main.fractal
+LIMIT=5;
+LOW=-1.5;
+MARKS=['a','b'];
+TITLE="rows";
+static readonly Regex AMOUNT=new Regex(@"^(-?)([0-9]{1,9})(\.([0-9]{1,2}))?$");
+DATE=Pattern("^(\d{4})-(\d\d)$");
+int main(){
+io.print($"{LIMIT} {LOW} {MARKS[1]} {TITLE}");
+m=AMOUNT.Match("-5.2");
+if(m.Success){io.print($"{m.Groups[2].Value} {m.groups[4]} [{AMOUNT.find("5").groups[4]}]");}
+io.print($"{AMOUNT.IsMatch("5.")} {Regex.IsMatch("a b","\w \w")} {DATE.is_match("2026-01")}");
+d=DATE.match("2026-07");
+io.print($"{d[1]} {d[2]} {d.text} {d.index}");
+io.print($"{Regex.Replace("a5b6","\d","#")} {Regex.Split("a, b;c","[,;] *").length()} {Regex.Match("x=1","=(.)").groups[1]}");
+for(x in new Regex("[a-z]+").Matches("ab 1 cd")){io.print(x.Value);}
+return 0;
+}
+--- ../expected
+5 -1.5 b rows
+5 2 []
+false true true
+2026 07 2026-07 0
+a#b# 3 1
+ab
+cd
+=== names in capitals in a function, a list of bytes, a list that can hold null, a copy of a field
+--- main.fractal
+MAX=3;
+struct Way{int a;}
+struct Wide{int hi;int lo;}
+Wide Wide.plus(Wide o){
+E=1000000000000000000;
+lo=this.lo+o.lo;
+hi=this.hi+o.hi;
+if(lo>=E){lo-=E;hi+=1;}
+return Wide(hi:hi,lo:lo);
+}
+int low(int a,int b){
+B=1000;
+E=100;
+x=a/B;
+return x*E+b;
+}
+string[] words(string line){
+chars=line.bytes();
+i=0;
+all=[];
+while(i<chars.length()){
+word=[];
+while(i<chars.length()&&chars[i]!=32){word.push(chars[i]);i+=1;}
+all.push(word.text() ?? "");
+i+=1;
+}
+return all;
+}
+int main(){
+w=Wide(hi:1,lo:999999999999999999).plus(Wide(hi:2,lo:5));
+io.print($"{w.hi} {w.lo} {low(5000,3)}");
+io.print(words("ab ü c").join("|"));
+Way?[][] ways=[];
+Way?[] row=[];
+row.push(null);
+row.push(Way(a:1));
+ways.push(row);
+io.print($"{ways[0][0]==null} {ways[0].length()} {ways[^1].length()}");
+N=MAX;
+N+=1;
+xs=[i*i for i in 0..N];
+io.print($"{N} {MAX} {xs[^1]} {xs[..^2].length()} {"hello"[^4..]}");
+return 0;
+}
+--- ../expected
+4 4 503
+ab|ü|c
+true 2 2
+4 3 9 2 ello
+=== what belongs to a new object, and is changed later, put into another, or given back alone
+--- main.fractal
+struct Row{int id;string[][] parts;}
+struct Keep{Row? last;Row[] all;}
+string[] cut(int i){return [$"part {i} that is long","b"];}
+Row make(int id,string[][] parts){return Row(id:id,parts:parts);}
+Row maybe(int i,string[][] parts){if(i%2==0){return Row(id:i,parts:[]);}return Row(id:i,parts:parts);}
+string[] given_back(Keep k,int i){p=cut(i);r=make(i,[p]);k.last=r;p.push("later");return p;}
+Row filled(int i){p=cut(i);q=[p];r=make(i,q);q.push(cut(i+1));p.push("more");return r;}
+Row kept(Row[] all,int i){p=cut(i);r=make(i,[p]);all.push(r);r.parts.push(cut(i+1));p.push("kept");return r;}
+string[] part(int i){p=cut(i);r=make(i,[p]);return r.parts[0];}
+Row[] both(int i){p=cut(i);a=make(i,[p]);b=make(i+1,[p]);p.push("both");return [a,b];}
+Row? best(int n){Row? b=null;for(i in 0..n){p=cut(i);r=make(i,[p]);if(b==null||i%7==3){b=r;}}return b;}
+Row chosen(int i){p=cut(i);r=maybe(i,[p]);r.parts.push(p);return r;}
+Row inside(Keep k,int i){p=cut(i);r=Row(id:i,parts:[p]);k.all.push(r);p.push("in");return r;}
+Row two(int i){p=cut(i);q=cut(i+1);r=Row(id:i,parts:[]);r.parts.push(p);if(i>2){r.parts.push(q);}q.push("two");p.push("one");return r;}
+Row swap(Row old,int i){p=cut(i);r=make(i,old.parts);old.parts=[p];p.push("old");return r;}
+string show(Row? r){if(r==null){return "null";}return $"{r.id}:"+", ".join([ "/".join(p) for(p in r.parts)]);}
+int churn(int n){t=0;for(i in 0..n){x=[cut(i),cut(i+1)];t+=x.length();}return t;}
+int main(){
+k=Keep(last:null,all:[]);
+all=[];
+lines=[];
+for(i in 0..4){
+g=given_back(k,i);
+f=filled(i);
+x=kept(all,i);
+y=part(i);
+b=both(i);
+c=chosen(i);
+n=inside(k,i);
+t=two(i);
+o=make(i+50,[y]);
+w=swap(o,i);
+z=best(i+1);
+churn(50);
+y.push("end");
+lines.push($"{"/".join(g)} {show(k.last)} {show(f)} {show(x)} {"/".join(y)} {show(b[0])} {show(b[1])} {show(c)} {show(n)} {show(t)} {show(o)} {show(w)} {show(z)}");
+}
+churn(1000);
+for(l in lines){io.print(l);}
+for(r in all){io.print(show(r));}
+for(r in k.all){io.print(show(r));}
+io.print(show(k.last));
+return 0;
+}
+--- ../expected
+part 0 that is long/b/later 0:part 0 that is long/b/later 0:part 0 that is long/b/more, part 1 that is long/b 0:part 0 that is long/b/kept, part 1 that is long/b part 0 that is long/b/end 0:part 0 that is long/b/both 1:part 0 that is long/b/both 0:part 0 that is long/b 0:part 0 that is long/b/in 0:part 0 that is long/b/one 50:part 0 that is long/b/old 0:part 0 that is long/b/end 0:part 0 that is long/b
+part 1 that is long/b/later 1:part 1 that is long/b/later 1:part 1 that is long/b/more, part 2 that is long/b 1:part 1 that is long/b/kept, part 2 that is long/b part 1 that is long/b/end 1:part 1 that is long/b/both 2:part 1 that is long/b/both 1:part 1 that is long/b, part 1 that is long/b 1:part 1 that is long/b/in 1:part 1 that is long/b/one 51:part 1 that is long/b/old 1:part 1 that is long/b/end 0:part 0 that is long/b
+part 2 that is long/b/later 2:part 2 that is long/b/later 2:part 2 that is long/b/more, part 3 that is long/b 2:part 2 that is long/b/kept, part 3 that is long/b part 2 that is long/b/end 2:part 2 that is long/b/both 3:part 2 that is long/b/both 2:part 2 that is long/b 2:part 2 that is long/b/in 2:part 2 that is long/b/one 52:part 2 that is long/b/old 2:part 2 that is long/b/end 0:part 0 that is long/b
+part 3 that is long/b/later 3:part 3 that is long/b/later 3:part 3 that is long/b/more, part 4 that is long/b 3:part 3 that is long/b/kept, part 4 that is long/b part 3 that is long/b/end 3:part 3 that is long/b/both 4:part 3 that is long/b/both 3:part 3 that is long/b, part 3 that is long/b 3:part 3 that is long/b/in 3:part 3 that is long/b/one, part 4 that is long/b/two 53:part 3 that is long/b/old 3:part 3 that is long/b/end 3:part 3 that is long/b
+0:part 0 that is long/b/kept, part 1 that is long/b
+1:part 1 that is long/b/kept, part 2 that is long/b
+2:part 2 that is long/b/kept, part 3 that is long/b
+3:part 3 that is long/b/kept, part 4 that is long/b
+0:part 0 that is long/b/in
+1:part 1 that is long/b/in
+2:part 2 that is long/b/in
+3:part 3 that is long/b/in
+3:part 3 that is long/b/later
+=== a tree 80000 levels deep, each level is made by a function and returned
+--- main.fractal
+struct Node{int kind;Node[] kids;}
+Node make(int kind,Node[] kids){return Node(kind:kind,kids:kids);}
+int depth(Node n){if(n.kids.length()==0){return 0;} return 1+depth(n.kids[0]);}
+struct Parser{string s;int pos;bool failed;string peek(){if(this.pos>=this.s.length()){return "$";}return this.s[this.pos..this.pos+1];}
+Node either(){n=this.both();while(!this.failed&&this.peek()=="|"){this.pos+=1;m=this.both();n=make(1,[n,m]);}return n;}
+Node both(){n=this.single();while(!this.failed&&this.peek()=="&"){this.pos+=1;m=this.single();n=make(2,[n,m]);}return n;}
+Node single(){if(this.peek()=="("){this.pos+=1;inner=this.either();if(this.failed||this.peek()!=")"){this.failed=true;return make(0,[]);}this.pos+=1;return make(3,[inner]);}this.pos+=1;return make(0,[]);}
+}
+int main(){n=40000;s="(".repeat(n)+"a"+")&b".repeat(n);p=Parser(s:s,pos:0,failed:false);t=p.either();io.print($"{depth(t)}");return 0;}
+--- ../expected
+80000
+=== a struct Stop and a constant STOP, which would be one file on Windows and Mac
+--- main.fractal
+struct Stop{int at;string name;}
+STOP=Pattern(@"^([a-z]+) ([0-9]+)$");
+LIMIT=3;
+struct Limit{int most;}
+Stop? read(string s){m=STOP.find(s);if(m==null){return null;}return Stop(at:m.groups[2].parse_int() ?? 0,name:m.groups[1]);}
+int main(){
+s=read("main 12");
+if(s!=null){io.print($"{s.name} {s.at} {STOP.is_in("x 1")} {LIMIT} {Limit(most:LIMIT).most}");}
+return 0;
+}
+--- ../expected
+main 12 true 3 3

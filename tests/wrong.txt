@@ -717,7 +717,7 @@ int main(){ return f("a"); }
 --- f.fractal
 int f(string pattern){ x=pattern.parse(pattern); return 0; }
 === write Pattern(text:"[0-9]+")
-int main(){ r=Regex("a+"); return 0; }
+int main(){ r=RegExp("a+","g"); return 0; }
 === write Pattern(text:"[0-9]+").find_all(s)
 int main(){ x=re.findall("a+","a"); return 0; }
 === write bytes.from_gzip() or bytes.from_zlib()
@@ -814,7 +814,7 @@ int main(){ u32 h=1.5; return h; }
 int main(){ h=1; u32 h=2; return h; }
 === no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte
 int main(){ x=70000; return (short)x; }
-=== '?' is not used in Fractal
+=== '?' does not work at this place
 int main(){ xs=[5,6]; n=xs.length()*(xs.pop()??0); io.print($"{n}"); return 0; }
-=== '?' is not used in Fractal
+=== '?' does not work at this place
 int main(){ xs=[5,6]; ok=false; io.print($"{ok&&(xs.pop()??0)>1} {xs.length()}"); return 0; }

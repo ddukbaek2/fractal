@@ -302,6 +302,7 @@ static Type *check_built(Node *n, int at) {
   case B_TEXT:
     if (real(t->of)->k == T_CHAR) return &t_text;
     if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
+    if (real(t->of)->k == T_INT && n->kids[0]->k == N_NAME) mend_bytes(n->kids[0]->at, n->kids[0]->s);
     fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));
   case B_PUSH: case B_INSERT: {
     Node *v = b == B_PUSH ? k1 : k2;

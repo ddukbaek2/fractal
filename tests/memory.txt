@@ -266,3 +266,14 @@ struct Item{int id;string text;}
 Item make(int i){return Item(id:i,text:$"item {i}");}
 Item keep(Item[] all,Item x){all.push(x);return x;}
 int main(){all=[];n=0;for(i in 0..500000){x=keep(all,make(i));n=n+x.id;all.remove(0);}io.print($"{n}");return 0;}
+=== rows that are read, some are not wanted
+struct Row{int id;string[][] parts;}
+string[] cut(int i){return [$"part {i} that is long enough to be seen","b","c"];}
+Row parse(int i){p=cut(i);if(i%5==0){return null;}return Row(id:i,parts:[p]);}
+int main(){rows=[];n=0;for(i in 0..500000){r=parse(i);if(r==null||r.id%3!=0){continue;}rows.push(r);n=n+rows[0].parts.length();rows.remove(0);}io.print($"{n}");return 0;}
+=== the same, the row is made by a function and filled later
+struct Row{int id;string[][] parts;}
+Row make(int id,string[][] parts){return Row(id:id,parts:parts);}
+string[] cut(int i){return [$"part {i} that is long enough to be seen","b","c"];}
+Row parse(int i){p=cut(i);if(i%5==0){return null;}r=make(i,[p]);q=cut(i+1);r.parts.push(q);return r;}
+int main(){rows=[];n=0;for(i in 0..500000){r=parse(i);if(r==null||r.id%3!=0){continue;}rows.push(r);n=n+rows[0].parts.length();rows.remove(0);}io.print($"{n}");return 0;}

@@ -246,7 +246,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
     static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", 0};
     int len = 1;
     for (int k = 0; two[k]; k++) if (!strncmp(s + i, two[k], 2)) len = 2;
-    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, "'%c' is not used in Fractal%s", c, c == '?' ? s[i + 1] == '?' ? ": if(x==null){x=5;}" : ": if(c){x=a;}else{x=b;}" : c == '&' ? ": bits.and(a,b)" : c == '^' ? ": math.power(x,n), or bits.xor(a,b)" : c == '~' ? ": bits.not(a)" : c == '@' ? ": there are no decorators" : c == '`' ? ": text is written \"...\"" : "");
+    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, c == '?' ? "'%c' does not work at this place%s" : "'%c' is not used in Fractal%s", c, c == '?' ? s[i + 1] == '?' ? ": write x=a??b; in a line of its own before it" : ": write x=c?a:b; in a line of its own before it" : c == '&' ? ": bits.and(a,b)" : c == '^' ? ": math.power(x,n), or bits.xor(a,b)" : c == '~' ? ": bits.not(a)" : c == '@' ? ": there are no decorators" : c == '`' ? ": text is written \"...\"" : "");
     i += len;
     PUSH(K_SYM, at, i);
     L->t[L->n - 1].s = slice(s, at, i);
@@ -466,6 +466,7 @@ struct Def {
   uint64_t *keeps; /* for each parameter: into which ones it, or something of it, is put. 64 further on: only it, not something of it. the last of each stands for what the function gives */
   uint64_t leaks[3]; /* a bit for each parameter: something else refers to it, to something in it, or to something behind a field of that, after the call */
   Lent *lends; int nlends; /* it returns what this field holds, or an element of that. see leaks() */
+  uint64_t stands_in; /* a bit for each parameter: it is in something new that is given, itself and not only a part of it */
   uint64_t takes, shared; /* a bit for each parameter: it is put into one object, that it belongs to then. some call gives it what something else knows */
   bool valued; /* used as a value: nobody knows who calls it */
   uint64_t lost[4]; /* a bit for each type of which something can lose its place while it runs */
@@ -1186,6 +1187,9 @@ static void mend_left_out(int at, const char *values);
 static bool presets_go(void);
 static void mend_case(Node *n, Field *sub, int count);
 static void mend_plus(int at);
+static void mend_group(int at);
+static void mend_capital(int at, const char *name);
+static void mend_bytes(int at, const char *name);
 static void mend_text(Node *n);
 static void mend_sorted(Node *n);
 static void mend_last(int at);

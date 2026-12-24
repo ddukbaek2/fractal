@@ -99,7 +99,7 @@ static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside o
     p.k = '?';
     p.path = a;
     p.name = q;
-    if (sign(w, a, 'a') && sign(w, q + 1, '=') && sign(w, q + 2, 'a')) { p.k = '='; p.second = q + 2; i = path_end(w, q + 2); p.b = sign(w, i + 1, ';') ? i + 2 : i + 1; return p; }
+    if (sign(w, a, 'a') && sign(w, q + 1, '=') && sign(w, q + 2, 'a') && !sign(w, path_end(w, q + 2) + 1, '(')) { p.k = '='; p.second = q + 2; i = path_end(w, q + 2); p.b = sign(w, i + 1, ';') ? i + 2 : i + 1; return p; }
     if (sign(w, a, 'a') && sign(w, q + 1, '{')) {
       p.open = q + 1;
       i = closing(w, q + 1, end);
@@ -765,7 +765,19 @@ static bool added_function(Words *w, Piece *p) { /* string string.last(int n){..
   cut_words(w, p->path, p->b, fmt("%s(%s %s%s%s)%s", word_at(w, p->name), type, name, c > o + 1 ? "," : "", part(w, o + 1, c), named_anew(part(w, c + 1, p->b), "this", name)));
   return true;
 }
+static void no_kind(Words *w, Piece *p) { /* LIMIT=5;: int LIMIT=5; */
+  int a = p->a, v = a + 2;
+  if (p->k != '?' || !sign(w, a, 'a') || !sign(w, a + 1, '=') || pair(w, a + 1, "==") || !sign(w, p->b - 1, ';')) return;
+  bool list = sign(w, v, '[');
+  v += list;
+  v += sign(w, v, '-') && sign(w, v + 1, '0');
+  const char *first = word_at(w, v), *kind = sign(w, v, '"') || (*first == '$' && first[1] == '"') ? "string" : sign(w, v, '\'') ? "char" : same_word(w, v, "true") || same_word(w, v, "false") ? "bool" : sign(w, v, '0') ? strpbrk(first, ".") || (sign(w, v + 1, '.') && sign(w, v + 2, '0')) ? "float" : "int" : sign(w, v, 'a') && isupper((unsigned char)*first) && sign(w, v + 1, '(') && strcmp(first, "Map") && strcmp(first, "Set") ? first : 0;
+  if (!kind || (list && closing(w, a + 2, p->b) != p->b - 2)) return;
+  Habit k = {w->w[a].from, w->w[a].from, fmt("%s%s ", kind, list ? "[]" : "")};
+  ADD(habits_, nhabits, k);
+}
 static void tidy_piece(Words *w, Piece *p) {
+  no_kind(w, p);
   if (constructor(w, p) || added_function(w, p)) return;
   no_type(w, p);
   tidy_head(w, p);
@@ -940,7 +952,7 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
 static char *tidy_once(char *text) {
   char *quotes = unwrapped(text);
   if (quotes || (quotes = plain_quotes(text))) return quotes;
-  if ((quotes = joined_text(text)) || (quotes = other_escapes(text))) return quotes;
+  if ((quotes = joined_text(text)) || (quotes = pattern_text(text)) || (quotes = maybe_lists(text)) || (quotes = other_escapes(text))) return quotes;
   Words w = words_of(fmt("%s", text));
   nhabits = 0;
   for (int i = 0; i < w.n;) { Piece p = piece_at(&w, i, w.n, true); top_piece = &p; tidy_piece(&w, &p); i = p.b > i ? p.b : i + 1; }
@@ -949,14 +961,15 @@ static char *tidy_once(char *text) {
 static bool same_file(const char *a, const char *b) { for (; *a && tolower((unsigned char)*a) == tolower((unsigned char)*b); a++, b++) {} return !*a && !*b; } /* for Windows and Mac */
 static char *told_apart(char *text) { /* struct Bill and a function bill would be one file on Windows and Mac: the function gets another name, wherever it is called. 0: there is nothing to do */
   Words w = words_of(text);
-  char **types = 0, **functions = 0;
+  char **types = 0, **functions = 0, **constants = 0;
   bool *makes = 0;
-  int ntypes = 0, nfunctions = 0, nmakes = 0;
+  int ntypes = 0, nfunctions = 0, nmakes = 0, nconstants = 0;
   for (int i = 0; i < w.n;) {
     Piece p = piece_at(&w, i, w.n, true);
     i = p.b > i ? p.b : i + 1;
     if (p.name < 0 || p.name != p.path || !strchr("sefc", p.k)) continue;
     char *name = word_at(&w, p.name);
+    if (p.k == 'c') ADD(constants, nconstants, name);
     if (p.k != 'f') { ADD(types, ntypes, name); continue; }
     bool old = false;
     for (int k = 0; k < nfiles; k++) old |= eq(files[k]->base, name);
@@ -977,6 +990,21 @@ static char *told_apart(char *text) { /* struct Bill and a function bill would b
       if (sign(&w, i, '"') && w.s[w.w[i].from] == '$') for (int c = w.w[i].from + 2, in = 0; c < w.w[i].to; c++) { /* $"{bill(order)}" */
         in += w.s[c] == '{' ? 1 : w.s[c] == '}' ? -1 : 0;
         if (in > 0 && !strncmp(w.s + c, name, n) && w.s[c + n] == '(' && !name_sign(w.s[c - 1]) && w.s[c - 1] != '.') { Habit h = {c, c + (int)n, new_}; ADD(habits_, nhabits, h); }
+      }
+    }
+    fprintf(stderr, "%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name);
+    break;
+  }
+  for (int c = 0; c < nconstants; c++) for (int t = 0; t < ntypes; t++) { /* struct Stop and STOP=Pattern("..."); */
+    char *name = constants[c], *new_ = fmt("%s_VALUE", name);
+    if (!same_file(name, types[t]) || eq(name, types[t]) || !isupper((unsigned char)name[1])) continue;
+    if (strstr(text, new_)) break;
+    size_t n = strlen(name);
+    for (int i = 0; i < w.n; i++) {
+      if (same_word(&w, i, name) && !sign(&w, i - 1, '.')) cut_words(&w, i, i + 1, new_);
+      if (sign(&w, i, '"') && w.s[w.w[i].from] == '$') for (int k = w.w[i].from + 2, in = 0; k < w.w[i].to; k++) {
+        in += w.s[k] == '{' ? 1 : w.s[k] == '}' ? -1 : 0;
+        if (in > 0 && !strncmp(w.s + k, name, n) && !name_sign(w.s[k + n]) && !name_sign(w.s[k - 1]) && w.s[k - 1] != '.') { Habit h = {k, k + (int)n, new_}; ADD(habits_, nhabits, h); }
       }
     }
     fprintf(stderr, "%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name);

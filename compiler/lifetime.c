@@ -99,7 +99,8 @@ static void demand(Node *n, int level, int in, uint64_t up) { /* the value of n 
     for (int i = 0; i < n->n; i++) {
       Life *g = n->inst ? &n->inst->d->gives : 0;
       if (!g || g->is & bit_of(i)) demand(n->kids[i], level, in, up);
-      if (!g || (g->part | g->holds) & bit_of(i)) demand_part(n->kids[i], below, below, up);
+      if (g && n->inst->d->stands_in & bit_of(i) && below == CALLER && !n->round) demand(n->kids[i], below, below, up); /* return make(3,[inner]); all of it leaves, so it is made there at once */
+      else if (!g || (g->part | g->holds) & bit_of(i)) demand_part(n->kids[i], below, below, up);
     }
     return;
   default: return;
@@ -530,6 +531,10 @@ static void keeps(Life h, uint64_t v, uint64_t it) { /* a function puts somethin
     if (it >> i & 1 && (d->keeps[IT + i] | to) != d->keeps[IT + i]) { d->keeps[IT + i] |= to; dirty = true; }
   }
 }
+static void in_result(Life h, Life v) { /* v goes into h. is that something new which leaves, and v a parameter? */
+  uint64_t which = (h.is | h.part) & MINE ? v.is & GIVEN & ~I->d->stands_in : 0;
+  if (which) { I->d->stands_in |= which; dirty = true; }
+}
 static void same_lifetimes(Def *d, Def *m) { /* calling d can call m */
   Life was = d->gives, all = was;
   all.is |= m->gives.is;
@@ -542,6 +547,7 @@ static void same_lifetimes(Def *d, Def *m) { /* calling d can call m */
   if (!d->others) d->others = dirty = true;
   for (int i = 0; i < 3; i++) if ((d->leaks[i] | m->leaks[i]) != d->leaks[i]) { d->leaks[i] |= m->leaks[i]; dirty = true; }
   for (int i = 0; i < m->nlends; i++) lend(d, m->lends[i].f, m->lends[i].how);
+  if (m->stands_in & ~d->stands_in) { d->stands_in |= m->stands_in; dirty = true; }
   if (m->takes & ~d->takes) { d->takes |= m->takes; dirty = true; }
   for (int w = 0; w < 4; w++) if (m->lost[w] & ~d->lost[w]) { d->lost[w] |= m->lost[w]; dirty = true; }
   if (d->shared & ~m->shared) { m->shared |= d->shared; dirty = true; }
@@ -641,6 +647,7 @@ static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes in
     return;
   }
   if (v->k == N_NAME && v->slot) put_once(v->slot, h, mark);
+  in_result(hl, vl);
   if (!over && one_place(v, hl, mark)) gives_back(v, hl, h, f);
   Node *m = maker(v);
   bool own = !late && (m ? !m->goes && only_new(m) && its_own(m) : one_place(v, hl, mark)) && (mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h));
@@ -655,7 +662,7 @@ static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes in
     else if (may_be && vl.hi > d && !pulling) demand(v, NEVER, NEVER, holders(hl) ? holders(hl) : ANYTHING);
     else demand(v, d, d, holders(hl));
     if (!own || vl.in != NEVER || every(vl)) {
-      absorb(h, vl);
+      absorb(h, own && (m || !given(without_some(v)->slot)) ? (Life){vl.in, -NEVER, vl.in, NEVER, 0, 0, vl.holds} : vl);
       keeps(hl, every(vl), vl.is);
     }
   }
@@ -687,11 +694,12 @@ static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of
     return;
   }
   if (v->k == N_NAME) v->whole = f;
+  if (!taken) in_result(*w, l);
   bool own = !late && !m && !taken && !whole->filters && one_place(v, *w, v) && !(f && f->leaks & 5);
   if (taken) demand_part(whole->a, d, d, up); else demand(v, own && w->hi != OUTER ? lasts(*w) : d, d, up);
-  bool new = m && only_new(m);
-  w->in = least(w->in, new ? l.in : least(l.lo, l.in));
-  w->holds |= new ? l.holds : every(l);
+  bool new = m && only_new(m), as_new = new || (own && !given(without_some(v)->slot)); /* p=cut(s);return Row(parts:[p]); p belongs to the list as if it was made there */
+  w->in = least(w->in, as_new ? l.in : least(l.lo, l.in));
+  w->holds |= as_new ? l.holds : every(l);
   keeps(*w, new ? l.holds : every(l), m ? 0 : l.is);
   if (!telling) return;
   v->fits = l.lo == NEVER || new || (!over && longer(l, *w));
@@ -707,6 +715,7 @@ static Life visit_clone(Node *n) { /* everything in it is new too */
 static Life left_at(Node *n, Life l) { if (l.lo != NEVER && let_out(n)) l.hi = most(l.hi, n->level); return l; } /* it left its list here, and may end with this round */
 static Life visit_call(Node *n) {
   Life a[64], r = lives(n);
+  uint64_t along = 0; /* a bit for each value that belongs to what the function gives, as if it was made in it */
   int count = n->n < 64 ? n->n : 64;
   Built b = of_library(n) ? which(n) : B_LENGTH;
   bool clones = of_library(n) && b == B_CLONE, puts = of_library(n) && (b == B_PUSH || b == B_INSERT || b == B_PUT || b == B_ADD), gives = is_ref(n->t);
@@ -741,7 +750,10 @@ static Life visit_call(Node *n) {
     Life into = {OUTER, OUTER}; /* does it stay when this function ends? */
     for (int j = 0; j < count; j++) if (k && k[PLACE(i)] & bit_of(j) && a[j].hi >= 0) into.hi = a[j].hi;
     if (g && every(*g) & bit_of(i) && n->level >= 0) into.hi = n->level;
-    if (m ? only_new(m) && its_own(m) : one_place(n->kids[i], into, n->kids[i])) continue;
+    if (m ? only_new(m) && its_own(m) : one_place(n->kids[i], into, n->kids[i])) {
+      if (i < 60 && !late && n->inst->d->stands_in & bit_of(i) && (m || !given(without_some(n->kids[i])->slot))) along |= bit_of(i);
+      continue;
+    }
     if (gives_up(n->kids[i], into, n->kids[i])) { /* job=todo.remove(0);finish(job,done); whether it did belong to todo is found out when the program runs */
       given_up(n->kids[i], 0, 0, n->kids[i]);
       if (telling) n->kids[i]->lent = true;
@@ -767,13 +779,15 @@ static Life visit_call(Node *n) {
     bool itself = k && k[IT + PLACE(i)] & bit_of(j);
     keeps(part_of(a[j]), every(a[i]), itself ? a[i].is : 0);
   }
+  if (n->inst) for (int i = 0; i < count; i++) if (n->inst->d->stands_in & bit_of(i)) in_result(r, a[i]);
   if (!gives) return nothing;
   if (g && !(g->is & MINE) && (g->is | g->part) & GIVEN) r = nothing; /* it never makes a new one: what it gives was there before */
   for (int i = 0; i < count; i++) {
     if (!is_ref(n->kids[i]->t) || a[i].lo == NEVER) continue;
     if (!g || g->is & bit_of(i)) r = either(r, a[i]);
     if (!g || g->part & bit_of(i)) r = either(r, part_of(a[i]));
-    if (!g || g->holds & bit_of(i)) { r.in = least(r.in, least(a[i].lo, a[i].in)); r.holds |= every(a[i]); }
+    if (along & bit_of(i)) { r.in = least(r.in, a[i].in); r.holds |= a[i].holds; }
+    else if (!g || g->holds & bit_of(i)) { r.in = least(r.in, least(a[i].lo, a[i].in)); r.holds |= every(a[i]); }
   }
   if (!g || g->part & ANYTHING) { r.lo = OUTER; r.part |= ANYTHING; }
   if (!g || every(*g) & ANYTHING) { r.in = OUTER; r.holds |= ANYTHING; }
@@ -1118,6 +1132,18 @@ static void forget(Node *n) { /* what feeds() said */
   forget(n->a);
   if (n->k != N_CALL) { forget(n->b); forget(n->c); }
 }
+static void leaves_first(Node *n) { /* what is returned is made for the caller, and the statements before the return should know that at the first look */
+  if (!n) return;
+  switch (n->k) {
+  case N_BLOCK: for (int i = n->n - 1; i >= 0; i--) leaves_first(n->kids[i]); return;
+  case N_IF: leaves_first(n->c); leaves_first(n->b); return;
+  case N_WHILE: case N_FOR: leaves_first(n->b); return;
+  case N_MATCH: for (int i = 0; i < n->n; i++) leaves_first(n->kids[i]->b); return;
+  case N_RETURN: if (n->a && is_ref(n->a->t)) demand(n->a, CALLER, CALLER, 0); return;
+  case N_SET: if (n->a->k == N_NAME && n->a->slot && is_ref(n->a->slot->type) && is_ref(n->b->t) && !is_cell(n->b->t)) demand_as(n->b, n->a->slot, false); return;
+  default: return;
+  }
+}
 static void settle(Node **code, int n) {
   int rounds = 0;
   do {
@@ -1165,6 +1191,7 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   given_lives();
   for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name)) { slots[j]->home = 0; slots[j]->mixed = I->d->shared & bit_of(i); break; }
   for (int i = 0; i < nslots; i++) { slots[i]->home = slots[i]->home == NEVER ? 0 : slots[i]->home; slots[i]->need = slots[i]->home; slots[i]->inner = NEVER; }
+  if (!late) for (int i = n - 1; i >= 0; i--) leaves_first(code[i]);
   settle(code, n);
   /* state=step(state); in a loop. when nothing else can hold an old value, it goes with the round that replaced it */
   bool any = giving.again = giving.site != NEVER && !late;

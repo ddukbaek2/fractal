@@ -1470,6 +1470,11 @@ static Type *check_call(Node *n) {
         if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Date") && (eq(n->s, "format") || eq(n->s, "ToString"))) fail(F, n->at, "write x.text(), or the parts: $\"{x.year}-{x.month:D2}-{x.day:D2}\"");
         if (f && n->n == 1) mend_field(n->at, n->s, n->s);
         if (t->k == T_STRUCT && n->n == 2 && one_of(" compare_to CompareTo compareTo ", n->s)) mend_name(n->at, n->s, "compare");
+        if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Pattern")) {
+          if (n->n == 2 && one_of(" is_match isMatch IsMatch test matches fits ", n->s)) mend_name(n->at, n->s, eq(n->s, "matches") ? "find_all" : "is_in");
+          if (n->n == 2 && one_of(" exec search find_first ", n->s)) mend_name(n->at, n->s, "find");
+          if (n->n == 2 && one_of(" Matches find_iter finditer findall match_all matchAll ", n->s)) mend_name(n->at, n->s, "find_all");
+        }
         other_name(n, 0);
         fail(F, n->at, "%s has no function %s%s", tname(t), n->s, names_of(t->def, true));
       }
@@ -1747,6 +1752,7 @@ static Type *check_(Node *n) {
     if (n->k == N_SLICE) { if (t->k != T_LIST && t->k != T_TEXT) fail(F, n->at, "cannot take a part of %s", tname(t)); return t; }
 
     if (t->k == T_TEXT) return &t_char; /* the character that begins at byte i */
+    if (t->k == T_STRUCT && t->def->f->lib && eq(t->def->name, "Match")) mend_group(n->at), fail(F, n->at, "write m.groups[1]");
     if (t->k != T_LIST) fail(F, n->at, "cannot index %s", tname(t));
     return wide(t->of);
   }
@@ -1779,6 +1785,7 @@ static Type *check_(Node *n) {
     Field *f = field_of(t->def, n->s);
     if (!f && member_of(t->def, n->s) && member_of(t->def, n->s)->k == D_FUNCTION && member_of(t->def, n->s)->nfields == 1) mend_field(n->at, n->s, fmt("%s()", n->s));
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
+    if (!f && t->def->f->lib && eq(t->def->name, "Match")) mend_field(n->at, n->s, one_of(" text value Value string ", n->s) ? "groups[0]" : one_of(" index Index ", n->s) ? "start" : one_of(" Groups captures Captures ", n->s) ? "groups" : n->s);
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
     mention_field(F, n->at, f, false);
     n->field = f;
@@ -1942,6 +1949,7 @@ static void check_set(Node *n) {
     t = real(t)->k == T_NULL ? t : wide(w);
   }
   spill_way(name, true);
+  if (isupper((unsigned char)name[0]) && !find_def(F, n->a->at, name, D_CONST, D_CONST)) mend_capital(n->a->at, name);
   if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
   if (eq(name, "this")) fail(F, n->a->at, "%s is a word of the language", name);
   Var *v = find_var(name);
