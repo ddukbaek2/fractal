@@ -2273,3 +2273,20 @@ return 0;
 1     4.00 small
 2 6 1
 it's false false false false    true,'"
+=== a value out of one match goes into the next, and what that gives is used further down
+--- main.fractal
+int main(){
+match(file.read("numbers.json")){
+Ok(all){text=all;}
+Err(error){text="[7,8]";}
+}
+match(Json.from_json(text)){
+Ok(root){data=root;}
+Err(message){return 1;}
+}
+for(o in data.items()){io.print(o.json());}
+return 0;
+}
+--- ../expected
+7
+8

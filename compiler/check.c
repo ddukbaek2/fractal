@@ -555,7 +555,7 @@ static bool declares(Node *n, const char *name) { /* the variable of a for, a pa
   if (!n) return false;
   if ((n->k == N_FOR || n->k == N_COMP) && eq(n->s, name)) return true;
   if (n->k == N_CASE) for (int i = 0; n->names && i < n->n; i++) if (eq(n->names[i], name)) return true;
-  for (int i = 0; i < n->n; i++) if (declares(n->kids[i], name)) return true;
+  for (int i = 0; n->kids && i < n->n; i++) if (declares(n->kids[i], name)) return true; /* a case has names, no kids */
   return declares(n->a, name) || declares(n->b, name) || declares(n->c, name);
 }
 static bool gives_first(Node *n, const char *name) { /* does this if or match give the variable a value? */
