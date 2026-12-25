@@ -1570,10 +1570,12 @@ int main(int argc, char **argv) {
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
   char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident%s %s", getenv("FRACTAL_DIRTY") ? " -fsanitize=alignment,shift,signed-integer-overflow,integer-divide-by-zero,bool,return,unreachable,float-cast-overflow -fsanitize-trap=all" : "", system_), *clang = fmt("%sclang", tools);
   bool built = false;
-  if (!release && !keep && !getenv("FRACTAL_WHOLE")) {
-    Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0};
-    job.link = win && *tools ? fmt("\"%slld-link\" -nologo -nodefaultlib -entry:rt_start -subsystem:%s -stack:1073741824 -out:\"%s\" \"%s\"", tools, window ? "windows" : "console", exe, lib)
-                             : fmt("\"%s\" %s %s -o \"%s\" %s", clang, system_, mac ? "" : "-nostdlib", exe, link);
+  char *fast = "-O3 -mllvm -slp-threshold=1";
+  if (!keep && !getenv("FRACTAL_WHOLE") && (!release || strlen(program.code) > (getenv("FRACTAL_PARTS") ? 0 : 160000))) { /* a small program is ready soon, and in one piece it is faster */
+    Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0, "-O0", release};
+    if (release) job.level = fmt("%s -ffunction-sections -fdata-sections -fvisibility=hidden", fast);
+    job.link = win && *tools ? fmt("\"%slld-link\" -nologo -nodefaultlib%s -entry:rt_start -subsystem:%s -stack:1073741824 -out:\"%s\" \"%s\"", tools, release ? " -opt:ref" : "", window ? "windows" : "console", exe, lib)
+                             : fmt("\"%s\" %s %s%s -o \"%s\" %s", clang, system_, mac ? "" : "-nostdlib", !release ? "" : win ? " -Wl,-opt:ref" : mac ? " -Wl,-dead_strip -Wl,-x" : " -Wl,--gc-sections -Wl,-s", exe, link);
     built = build_parts(&job, &program, defines);
     if (!built && getenv("FRACTAL_PARTS")) { fputs("fractal: the build of parts failed\n", stderr); return 2; }
   }
@@ -1588,7 +1590,7 @@ int main(int argc, char **argv) {
     put(&all, runtime);
     put(&all, program.numbers);
     put(&all, program.code);
-    char *cmd = fmt("\"%s\" %s %s %s \"%s\" -o \"%s\" %s", clang, options, release ? "-O3 -mllvm -slp-threshold=1" : "-O0", mac ? "" : "-nostdlib", c, exe, link), *parts = fmt("%s.parts", stem);
+    char *cmd = fmt("\"%s\" %s %s %s \"%s\" -o \"%s\" %s", clang, options, release ? fast : "-O0", mac ? "" : "-nostdlib", c, exe, link), *parts = fmt("%s.parts", stem);
     if (keep || !still_linked(parts, exe, hash_of(hash_text(all.p), cmd, strlen(cmd)))) {
       if (!write_file(c, all.p)) { fprintf(stderr, "fractal: cannot write %s\n", c); return 2; }
       if (end_process(start_process(cmd))) { fprintf(stderr, "fractal: clang could not build %s (this is a bug in fractal)\n", c); return 2; }

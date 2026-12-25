@@ -1122,13 +1122,13 @@ static Inst *order_of(Node *n) { /* the compare that needs_order found */
 /* an element leaves its container: look at it, take it out. an object ends when nothing else refers to it */
 static char *looked(char *from, Type *t) { char *v = next_temp(); line("%s %s = %s;", is_ref(t) ? "ref" : ctype(wide(t)), v, from); return v; }
 static bool replaces; /* some place gets rid of what it held */
-static bool alone(Node *h);
+static bool lets_go(Node *h);
 static int deep(Node *h);
 static char *drop_from(char *l, Node *h) { int n = deep(h); return n ? fmt("rt_drop_deep(%d, %s", n, l) : fmt("rt_drop(%s", l); } /* C: the beginning of the call */
 static void let_go(char *was, Type *t, char *l, Node *h, Node *by) { /* by: the call that gives it */
   if (by && by->lets == 2) { replaces = true; line("%s = rt_leaves_it(%d, %s, %s);", by->left, deep(h), l, was); dropping(); return; }
   if (core(t)->k == T_TEXT) { line("rt_drop_text(%s);", was); dropping(); }
-  else if (is_ref(t) && alone(h)) { replaces = true; line("%s%s, %s, %s);", by && by->lets ? fmt("%s = ", by->left) : "", drop_from(l, h), was, stays(t, 0)); dropping(); }
+  else if (is_ref(t) && lets_go(h)) { replaces = true; line("%s%s, %s, %s);", by && by->lets ? fmt("%s = ", by->left) : "", drop_from(l, h), was, stays(t, 0)); dropping(); }
 }
 static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *c_size(Type *t) { return !t ? "1" : c_struct(t) ? fmt("(sizeof(%s) - sizeof(rt_obj))", struct_name(real(t)->def)) : fmt("sizeof(%s)", stype(t)); }
@@ -1352,7 +1352,7 @@ static char *gen_built_(Node *n) {
   if (adds) {
     char *e = next_temp(), *had = b == B_ADD ? temp(&t_int, fmt("%s->live", l)) : 0;
     line("struct M%d *%s = %s(%s, %s, %s);", m, e, helper(H_PUT, t, 0), l, k, at);
-    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], alone(n->kids[0]) ? n->kids[0] : 0);
+    if (b == B_PUT) replace(fmt("%s->v", e), t->of, l, x, n->fits, n->kids[2], lets_go(n->kids[0]) ? n->kids[0] : 0);
     if (had) { line("(void)%s;", e); return temp(&t_bool, fmt("%s->live != %s", l, had)); } /* true: it was not there yet */
     return "";
   }

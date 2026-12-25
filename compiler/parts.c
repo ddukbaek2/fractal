@@ -2,7 +2,10 @@
    functions with just the types, prototypes and constants they speak of. Its object file is named by a hash of that text, so what is there and has the right
    name is right. The numbers in the names (f12_hit, S5_Enemy) come from the order in which things are met: here they become names that only depend on what
    they stand for, or else one new function would change all parts.
-   In <project>/build/<name>.parts/ there is only what the last build needed. The runtime is in cache/ beside fractal: all projects use the same */
+   In <project>/build/<name>.parts/ there is only what the last build needed. The runtime is in cache/ beside fractal: all projects use the same
+
+   A release build of a large program is cut too, so that several processors work on it. What calls each other stays together, and a part sees the small functions
+   of the others and of the runtime (BORROWED), so they still go into the code that calls them */
 
 /* ---------- names that stay ---------- */
 static uint64_t hash_of(uint64_t h, const char *s, size_t n) { for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 0x100000001B3ull; return h; }
@@ -163,13 +166,31 @@ static char *without_values(const char *p, size_t n) { /* static int a = 1, b[] 
 }
 
 /* ---------- the runtime ---------- */
-static void cut_runtime(const char *whole, Buf *head, Buf *body) { /* head: what the parts of the program see. body: C that makes all of it */
+#define BORROWED "extern inline __attribute__((gnu_inline)) "
+static char **unseen; /* variables of the runtime that only the runtime itself can see */
+static int nunseen;
+static void not_seen(const char *s) { /* static struct { ... } rt_clock;  void *rt_args; */
+  int deep = 0;
+  for (const char *p = s; *p && !(deep == 0 && (*p == '=' || *p == ';')); p++) {
+    if (*p == '{') deep++; else if (*p == '}') deep--;
+    if (deep || strncmp(p, "rt_", 3) || (p > s && (isalnum((unsigned char)p[-1]) || p[-1] == '_'))) continue;
+    int n = 0;
+    while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+    ADD(unseen, nunseen, slice(p, 0, n));
+    p += n - 1;
+  }
+}
+static bool can_lend(const char *text, bool runtime) { /* the runtime: a variable in a function is there once */
+  return strlen(text) < 1600 && !strstr(text, "noinline") && !strstr(text, "noreturn") && !strstr(text, "cold") && !strstr(text, "asm") && !strstr(text, "...") && !(runtime && (strstr(text, "static ") || strstr(text, "#") || strstr(text, "uc_") || strstr(text, "rt_region")));
+}
+static bool sees_all(const char *text) { for (int i = 0; i < nunseen; i++) if (strstr(text, unseen[i])) return false; return true; }
+static void cut_runtime(const char *whole, Buf *head, Buf *body, bool lend) { /* head: what the parts of the program see. body: C that makes all of it */
   Cut one;
   for (const char *p = whole; (p = next_cut(p, &one));) {
     char *s = slice(one.p, 0, (int)one.n), *open_ = strpbrk(s, "{;"), *hidden = strstr(s, "static ");
     if (hidden && open_ && hidden > open_) hidden = 0;
     bool inline_ = strstr(slice(s, 0, open_ ? (int)(open_ - s) : 0), "static inline"), assembler = starts_with(s, "__asm__") || starts_with(s, "asm");
-    if (one.k == P_TYPE && !starts_with(s, "struct") && !starts_with(s, "typedef") && !starts_with(s, "enum") && !starts_with(s, "union")) put(body, s); /* a variable with a type of its own */
+    if (one.k == P_TYPE && !starts_with(s, "struct") && !starts_with(s, "typedef") && !starts_with(s, "enum") && !starts_with(s, "union")) { put(body, s); not_seen(s); } /* a variable with a type of its own */
     else if (one.k == P_TYPE || one.k == P_OTHER || one.k == P_PROTO || inline_ || starts_with(s, "typedef") || starts_with(s, "extern")) {
       if (hidden && !inline_ && one.k == P_PROTO) memset(hidden, ' ', 6);
       if (!assembler) put(head, s);
@@ -177,8 +198,11 @@ static void cut_runtime(const char *whole, Buf *head, Buf *body) { /* head: what
     } else {
       if (hidden) memset(hidden, ' ', 6);
       put(body, s);
-      if (one.k == P_FUNCTION) { put(head, slice(s, 0, (int)(open_ - s))); put(head, ";"); }
+      if (one.k == P_FUNCTION && lend && hidden && can_lend(s, true) && sees_all(s)) { put(head, BORROWED); put(head, s); }
+      else if (one.k == P_FUNCTION) { put(head, slice(s, 0, (int)(open_ - s))); put(head, ";"); }
+      else if (lend && hidden && strstr(s, "char *rt_region[2];")) put(head, "extern char *const rt_region[2];"); /* where the memory begins is set before anything of the program runs. when clang knows that it stays so, loops do not read it again */
       else if (hidden) put(head, without_values(s, one.n));
+      else not_seen(s);
     }
     put(head, "\n");
     put(body, "\n");
@@ -325,7 +349,7 @@ static bool still_linked(const char *folder, const char *exe, uint64_t what) { /
 static void now_linked(const char *folder, const char *exe, uint64_t what) { write_file(fmt("%s/linked", folder), fmt("%016llx %s", (unsigned long long)what, stamp_of(exe))); }
 
 /* ---------- a build of parts ---------- */
-typedef struct { char *clang, *options, *runtime, *folder, *exe, *link; } Job; /* link: the command, up to the object files */
+typedef struct { char *clang, *options, *runtime, *folder, *exe, *link, *level; bool release; } Job; /* link: the command, up to the object files. level: how much clang does for speed */
 static int cut_of(char **names, int *at, size_t size, const char *s, size_t n) {
   size_t i = (size_t)(hash_of(HASH_BEGIN, s, n) >> 7) & (size - 1);
   while (names[i] && (strncmp(names[i], s, n) || names[i][n])) i = (i + 1) & (size - 1);
@@ -405,6 +429,26 @@ static void cut_program(const char *code) {
   }
   for (int i = 0; i < ncuts; i++) if (cuts[i].k != P_OTHER) find_needs(&cuts[i]);
 }
+static int *near_order, nnear; /* functions, what one calls behind it */
+static void near_to(int i) {
+  if (cuts[i].k != P_FUNCTION || cuts[i].mark == -2) return;
+  cuts[i].mark = -2;
+  ADD(near_order, nnear, i);
+  for (int j = 0; j < cuts[i].nneeds; j++) near_to(cuts[i].needs[j]);
+}
+static size_t times(const char *s, const char *what) { size_t n = 0; for (; (s = strstr(s, what)); s++) n++; return n; }
+static size_t work_of(const char *text) { return strlen(text) + 4000 * (times(text, "for (") + times(text, "rt_store_text(")); } /* measured: what clang does with a function takes as long as these say */
+static int *shares(int parts) { /* which part gets it. the parts take about the same time */
+  int *of = need(sizeof *of * (size_t)ncuts);
+  size_t size = 0;
+  nnear = 0;
+  for (int i = 0; i < ncuts; i++) if (cuts[i].k == P_FUNCTION) size += work_of(cuts[i].text);
+  for (int i = ncuts - 1; i >= 0; i--) near_to(i); /* main comes late, and what calls others comes behind it */
+  size_t done = 0;
+  for (int i = 0; i < nnear; i++) { size_t n = work_of(cuts[near_order[i]].text); of[near_order[i]] = (int)((done + n / 2) * (size_t)parts / (size + 1)); done += n; }
+  for (int i = 0; i < ncuts; i++) cuts[i].mark = 0;
+  return of;
+}
 static bool build_parts(Job *job, Program *p, const char *defines) {
   char *folder = job->folder, *cache = cache_folder();
   if (!*cache) return false;
@@ -412,6 +456,7 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
   /* the runtime */
   char *given = fmt("%s#define CASES rt_cases\nextern const int rt_cases, rt_tags[];\n", defines);
   uint64_t h = hash_of(hash_text(given), job->options, strlen(job->options));
+  h = hash_of(h, job->level, strlen(job->level));
   h = hash_of(h, job->runtime, strlen(job->runtime));
   char me[4096] = {0};
   own_path(me, sizeof me);
@@ -422,10 +467,10 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
     Buf head = {0}, body = {0};
     put(&head, given);
     put(&body, given);
-    cut_runtime(job->runtime, &head, &body);
+    cut_runtime(job->runtime, &head, &body, job->release);
     char *part = fmt("%s-%ld", mine, this_process()), *hc = fmt("%s.h", mine), *bc = fmt("%s.c", part);
     if ((!there_is(hc) && !write_file(hc, head.p)) || !write_file(bc, body.p)) return false;
-    char *cmd[2] = {fmt("\"%s\" %s -O2 -c \"%s\" -o \"%s.o\"", job->clang, job->options, bc, part), fmt("\"%s\" %s -O0 -x c-header \"%s\" -o \"%s.pch\"", job->clang, job->options, hc, part)};
+    char *cmd[2] = {fmt("\"%s\" %s %s -c \"%s\" -o \"%s.o\"", job->clang, job->options, job->release ? job->level : "-O2", bc, part), fmt("\"%s\" %s %s -x c-header \"%s\" -o \"%s.pch\"", job->clang, job->options, job->level, hc, part)};
     bool good = run_all(cmd, 2);
     if (!getenv("FRACTAL_PARTS")) remove(bc);
     if (!good || !move_file(fmt("%s.o", part), rt) || !move_file(fmt("%s.pch", part), seen_)) return false;
@@ -437,7 +482,8 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
   size_t size = 0;
   for (int i = 0; i < ncuts; i++) if (cuts[i].k == P_FUNCTION) size += strlen(cuts[i].text);
   int parts = 1, ncmd = 0, npart = 0;
-  while (parts < 64 && size / (size_t)parts > 48000) parts *= 2;
+  if (job->release) parts = 4; else while (parts < 64 && size / (size_t)parts > 48000) parts *= 2;
+  int *share = job->release ? shares(parts) : 0;
   char **cmd = need(sizeof *cmd * (size_t)parts), **from = need(sizeof *from * (size_t)parts), **to = need(sizeof *to * (size_t)parts);
   nkeep_files = 0;
   Buf objects = {0};
@@ -447,10 +493,18 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
     char *in = need((size_t)ncuts);
     for (int i = 0; i < ncuts; i++) {
       Cut *x = &cuts[i];
-      if ((x->k != P_FUNCTION && x->k != P_VARIABLE) || hash_text(x->name) % (uint64_t)parts != (uint64_t)part) continue;
+      if ((x->k != P_FUNCTION && x->k != P_VARIABLE) || (share && x->k == P_FUNCTION ? share[i] : (int)(hash_text(x->name) % (uint64_t)parts)) != part) continue;
       in[i] = true;
       if (x->k == P_FUNCTION) needed(i, part + 1);
       for (int j = 0; j < x->nneeds; j++) needed(x->needs[j], part + 1);
+    }
+    char *lent = share ? need((size_t)ncuts) : 0;
+    for (int deep = 0; share && deep < 2; deep++) for (int i = 0; i < ncuts; i++) if (deep ? lent[i] == 1 : in[i]) for (int j = 0; j < cuts[i].nneeds; j++) {
+      int k = cuts[i].needs[j];
+      if (in[k] || lent[k] || cuts[k].k != P_FUNCTION || !can_lend(cuts[k].text, false)) continue;
+      lent[k] = (char)(deep + 1);
+      needed(k, part + 1);
+      for (int l = 0; l < cuts[k].nneeds; l++) needed(cuts[k].needs[l], part + 1);
     }
     for (int i = 0; i < ncuts; i++) if (cuts[i].mark == part + 1 && cuts[i].k == P_TYPE) put(&t, fmt("struct %s;\n", cuts[i].name));
     for (int i = 0; i < ncuts; i++) if (cuts[i].mark == part + 1 && cuts[i].k == P_TYPE) { put(&t, cuts[i].text); put(&t, "\n"); }
@@ -467,6 +521,7 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
     }
     if (!part) put(&t, cases.p);
     Buf code = {0};
+    for (int i = 0; lent && i < ncuts; i++) if (lent[i]) { put(&code, BORROWED); put(&code, for_all(cuts[i].text)); put(&code, "\n"); }
     for (int i = 0; i < ncuts; i++) if (in[i]) { put(&code, for_all(cuts[i].text)); put(&code, "\n"); }
     if (part) for (char *l = cases.p, *e; l && *l; l = e + 1) { /* only those that it uses */
       e = strchr(l, '\n');
@@ -485,7 +540,7 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
     if (!write_file(c, t.p)) return false;
     from[ncmd] = c;
     to[ncmd] = path;
-    cmd[ncmd++] = fmt("\"%s\" %s -O0 -include-pch \"%s\" -c \"%s\" -o \"%s.o\"", job->clang, job->options, seen_, c, c);
+    cmd[ncmd++] = fmt("\"%s\" %s %s -include-pch \"%s\" -c \"%s\" -o \"%s.o\"", job->clang, job->options, job->level, seen_, c, c);
   }
   bool good = run_all(cmd, ncmd);
   for (int i = 0; i < ncmd; i++) {

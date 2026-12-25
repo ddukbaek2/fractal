@@ -3686,3 +3686,459 @@ io.print($"{some}");
 [[3,4]]
 [[5]]
 [[[1,2],[3,4]]]
+=== a Result that a variable outside of the loop keeps, while the Map gets another value for it
+--- main.fractal
+int main(){
+m=Map();
+kept=look(m,0);
+sum=0;
+for(i in 0..4000){
+m.put($"k{i%7}",Thing(name:$"n{i}",marks:[i]));
+if(i%5==0){
+kept=look(m,i);
+}
+if(i%4==0){
+m.remove($"k{i%8}");
+}
+match(kept){
+Ok(v){
+sum=(sum*31+v.name.length()+v.marks.length())%1000003;
+}
+Err(e){
+sum=(sum*31+e.length())%1000003;
+}
+}
+}
+io.print($"{sum}");
+return 0;
+}
+--- Thing.fractal
+struct Thing{
+string name;
+int[]marks;
+}
+--- V.fractal
+enum V{
+Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+}
+--- look.fractal
+Result<Thing,string>look(Map<string,Thing>m,int i){
+found=m.get($"k{i%9}");
+if(found==null){
+return Err("nothing");
+}
+return Ok(found);
+}
+--- make.fractal
+V make(int i){
+if(i%4==0){
+return V.Int(i);
+}
+if(i%4==1){
+return V.Txt($"t{i}");
+}
+if(i%4==2){
+return V.Many([V.Int(i),V.Txt($"m{i}"),V.Box(Thing(name:$"b{i}",marks:[i,i+1]))]);
+}
+return V.Box(Thing(name:$"n{i}",marks:[i]));
+}
+--- show.fractal
+string show(V v){
+match(v){
+Int(n){
+return $"{n}";
+}
+Txt(t){
+return t;
+}
+Many(items){
+return $"[{[show(x)for x in items].join(" ")}]";
+}
+Box(thing){
+return $"{thing.name}{thing.marks.length()}";
+}
+}
+}
+--- ../expected
+616039
+=== the same with values of an enum, and from a list
+--- main.fractal
+int main(){
+m=Map();
+list=[];
+kept=look(m,list,0);
+best=V.Int(0);
+sum=0;
+for(i in 0..4000){
+m.put($"k{i%7}",make(i));
+list.push(make(i+3));
+if(i%5==0){
+kept=look(m,list,i);
+}
+if(i%4==0){
+m.remove($"k{i%8}");
+}
+if(i%6==1){
+match(look(m,list,i+1)){
+Ok(v){
+m.put($"k{(i+1)%9}",V.Int(i));
+list=[];
+best=v;
+}
+Err(e){}
+}
+}
+match(kept){
+Ok(v){
+sum=(sum*31+show(v).length())%1000003;
+}
+Err(e){
+sum=(sum*31+e.length())%1000003;
+}
+}
+sum=(sum*31+show(best).length())%1000003;
+}
+io.print($"{sum}");
+return 0;
+}
+--- Thing.fractal
+struct Thing{
+string name;
+int[]marks;
+}
+--- V.fractal
+enum V{
+Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+}
+--- look.fractal
+Result<V,string>look(Map<string,V>m,V[]list,int i){
+found=m.get($"k{i%9}");
+if(found==null){
+last=list.pop();
+if(last==null){
+return Err("nothing");
+}
+return Ok(last);
+}
+return Ok(found);
+}
+--- make.fractal
+V make(int i){
+if(i%4==0){
+return V.Int(i);
+}
+if(i%4==1){
+return V.Txt($"t{i}");
+}
+if(i%4==2){
+return V.Many([V.Int(i),V.Txt($"m{i}"),V.Box(Thing(name:$"b{i}",marks:[i,i+1]))]);
+}
+return V.Box(Thing(name:$"n{i}",marks:[i]));
+}
+--- show.fractal
+string show(V v){
+match(v){
+Int(n){
+return $"{n}";
+}
+Txt(t){
+return t;
+}
+Many(items){
+return $"[{[show(x)for x in items].join(" ")}]";
+}
+Box(thing){
+return $"{thing.name}{thing.marks.length()}";
+}
+}
+}
+--- ../expected
+105077
+=== a list of Results keeps values that their Map loses
+--- main.fractal
+int main(){
+m=Map();
+kept=[];
+for(i in 0..3000){
+m.put($"k{i%7}",make(i));
+if(i%5==0){
+kept.push(look(m,$"k{i%9}"));
+}
+if(i%11==0){
+m.remove($"k{i%6}");
+}
+}
+sum=0;
+for(r in kept){
+match(r){
+Ok(v){
+sum=(sum*31+show(v).length())%1000003;
+}
+Err(e){
+sum=sum+e.length();
+}
+}
+}
+io.print($"{sum}");
+return 0;
+}
+--- Thing.fractal
+struct Thing{
+string name;
+int[]marks;
+}
+--- V.fractal
+enum V{
+Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+}
+--- look.fractal
+Result<V,string>look(Map<string,V>m,string k){
+found=m.get(k);
+if(found==null){
+return Err($"no {k}");
+}
+return Ok(found);
+}
+--- make.fractal
+V make(int i){
+if(i%4==0){
+return V.Int(i);
+}
+if(i%4==1){
+return V.Txt($"t{i}");
+}
+if(i%4==2){
+return V.Many([V.Int(i),V.Txt($"m{i}"),V.Box(Thing(name:$"b{i}",marks:[i,i+1]))]);
+}
+return V.Box(Thing(name:$"n{i}",marks:[i]));
+}
+--- show.fractal
+string show(V v){
+match(v){
+Int(n){
+return $"{n}";
+}
+Txt(t){
+return t;
+}
+Many(items){
+return $"[{[show(x)for x in items].join(" ")}]";
+}
+Box(thing){
+return $"{thing.name}{thing.marks.length()}";
+}
+}
+}
+--- ../expected
+192646
+=== what is not taken into the filtered list may be known elsewhere
+--- main.fractal
+int main(){
+b=[V.Int(1)];
+rows=Map();
+s=0;
+for(i in 0..90){
+b.push(V.Many([V.Int(i),V.Int(i+3)]));
+rows.put(i%7,V.Many([y for y in b]));
+b=[y for y in b if weigh(y,2)%2==0];
+}
+for(k in rows.keys()){
+x=rows.get(k);
+if(x!=null){
+s=(s*31+weigh(x,4))%1000003;
+}
+}
+io.print($"{s}");
+return 0;
+}
+--- V.fractal
+enum V{
+Int(int n),Many(V[]items)
+}
+--- weigh.fractal
+int weigh(V v,int d){
+if(d==0){
+return 5;
+}
+match(v){
+Int(n){
+return n%1009;
+}
+Many(items){
+s=7;
+for(x in items){
+s=(s*3+weigh(x,d-1))%10007;
+}
+return s;
+}
+}
+}
+--- ../expected
+802353
+=== lists that are known twice, and values that leave them
+--- main.fractal
+int main(){
+t=Table(rows:Map(),cells:[[V.Int(1)],[]]);
+sum=0;
+old=V.Int(0);
+for(i in 0..300){
+t.put($"r{i%5}",i%4,make(i));
+if(i%3==0){
+old=t.take($"r{i%6}");
+}
+a=t.cells[0];
+b=t.cells[1];
+a.push(old);
+first=a[0];
+if(i%2==0){
+t.cells[0]=b;
+t.cells[1]=a;
+}
+if(a.length()>4){
+x=a.remove(0);
+b.push(x);
+a[1]=first;
+}
+if(b.length()>6){
+t.cells[1]=[y for y in b if show(y).length()%2==0];
+}
+sum=(sum*31+show(old).length()+show(first).length())%1000003;
+}
+for(row in t.cells){
+for(v in row){
+sum=(sum*31+show(v).length())%1000003;
+}
+}
+io.print($"{sum}");
+return 0;
+}
+--- Table.fractal
+struct Table{
+Map<string,V[]>rows;
+V[][]cells;
+void put(string key,int at,V v){
+row=this.rows.get(key);
+if(row==null){
+row=[];
+this.rows.put(key,row);
+}
+while(row.length()<=at){
+row.push(V.Int(0));
+}
+row[at]=v;
+}
+V take(string key){
+row=this.rows.get(key);
+if(row==null){
+return V.Txt("none");
+}
+v=row.pop();
+if(v==null){
+this.rows.remove(key);
+return V.Txt("empty");
+}
+return v;
+}
+}
+--- Thing.fractal
+struct Thing{
+string name;
+int[]marks;
+}
+--- V.fractal
+enum V{
+Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+}
+--- make.fractal
+V make(int i){
+if(i%4==0){
+return V.Int(i);
+}
+if(i%4==1){
+return V.Txt($"t{i}");
+}
+if(i%4==2){
+return V.Many([V.Int(i),V.Txt($"m{i}"),V.Box(Thing(name:$"b{i}",marks:[i,i+1]))]);
+}
+return V.Box(Thing(name:$"n{i}",marks:[i]));
+}
+--- show.fractal
+string show(V v){
+match(v){
+Int(n){
+return $"{n}";
+}
+Txt(t){
+return t;
+}
+Many(items){
+return $"[{[show(x)for x in items].join(" ")}]";
+}
+Box(thing){
+return $"{thing.name}{thing.marks.length()}";
+}
+}
+}
+--- ../expected
+319177
+=== a remainder that the compiler knows to be inside
+--- main.fractal
+int main(){
+bad=0;
+for(n in 1..9){
+for(m in 1..6){
+bad=bad+around(n,m)+moving(n,m);
+}
+}
+io.print($"bad {bad}");
+return 0;
+}
+--- around.fractal
+int around(int n,int m){
+bad=0;
+cells=[x*x for x in 0..n*m];
+for(y in 0..m){
+for(x in 0..n){
+for(dy in -1..2){
+for(dx in -1..2){
+a=(y+dy+m)%m*n+(x+dx+n)%n;
+b=rest(y+dy+m,m)*n+rest(x+dx+n,n);
+if(a!=b||cells[a]!=b*b){
+bad=bad+1;
+}
+if((x+dx)%n!=rest(x+dx,n)||(x-1)%n!=rest(x-1,n)||(x+y)%n!=rest(x+y,n)||(n-1-x)%n!=rest(n-1-x,n)){
+bad=bad+1;
+}
+}
+}
+}
+}
+return bad;
+}
+--- moving.fractal
+int moving(int n,int m){
+bad=0;
+for(x in 0..n){
+n=n+1;
+if((x+2+n)%n!=rest(x+2+n,n)){
+bad=bad+1;
+}
+if(n>30){
+n=2;
+}
+if((x+1)%n!=rest(x+1,n)){
+bad=bad+1;
+}
+x=x+m;
+if((x+n)%n!=rest(x+n,n)||(x-n)%n!=rest(x-n,n)){
+bad=bad+1;
+}
+}
+return bad;
+}
+--- rest.fractal
+int rest(int a,int b){
+return a%b;
+}
+--- ../expected
+bad 0

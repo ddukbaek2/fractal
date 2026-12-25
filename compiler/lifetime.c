@@ -162,9 +162,25 @@ static void parts_shared(Type *t, int how) { /* each has its own value, but what
   t = core(t);
   for (int i = 0; i < t->def->nfields; i++) for (int j = 0; j < t->def->fields[i].nsub; j++) if (is_ref(t->def->fields[i].sub[j].t)) known_in(&t->def->fields[i].sub[j], how);
 }
+static bool cells_kept; /* a Result only refers to its value. does the program keep one that holds such a value? */
+static bool of_cells(Type *t) { /* a list or a Map of such values. each has its own in every place, so that nothing else can refer to one that is in here */
+  t = core(t);
+  return !cells_kept && (t->k == T_LIST || t->k == T_MAP || t->k == T_SET) && ((t->of && is_cell(t->of)) || (t->key && is_cell(t->key))) && (!t->of || is_cell(t->of) || !is_ref(t->of)) && (!t->key || is_cell(t->key) || !is_ref(t->key));
+}
 static void leaks(Node *n, int how) {
   while (n->k == N_SOME || n->k == N_TRY) n = n->a;
   if (!how || n->value || !is_ref(n->t)) return;
+  if (how & 3 && !cells_kept && core(n->t)->k == T_RESULT && core(n->t)->of && is_ref(core(n->t)->of) && !new_one(n)) {
+    Type *t = core(core(n->t)->of);
+    while (t->k == T_RESULT && t->of && is_ref(t->of)) t = core(t->of);
+    if (is_cell(t)) { cells_kept = dirty = true; if (getenv("FRACTAL_WHY")) fprintf(stderr, "a Result with a %s is kept, see %s\n", t->def->name, I->d->f->path); }
+  }
+  if (how & 10 && of_cells(n->t)) { /* more=a.concatenate(b): what the values refer to is the same in both */
+    Type *t = core(n->t);
+    if (t->of && is_cell(t->of)) parts_shared(t->of, how >> 1 & 5);
+    if (t->key && is_cell(t->key)) parts_shared(t->key, how >> 1 & 5);
+    how = (how & 53) | behind(how & 10);
+  }
   if (how & 10 && is_cell(n->t)) { /* Value.Many(items): the list is known, not the value that names it */
     parts_shared(n->t, how >> 1 & 5);
     how = (how & 53) | behind(how & 10);
@@ -298,8 +314,11 @@ static bool can_end(Node *set, Slot *s) { /* what the variable gets here, before
   Node *l = set->round;
   while (l && l->round && l->level > s->home) l = l->round;
   if (!l || l->lost[3] >> 63) return true;
-  for (int i = 0; i < nlost_types; i++) if (l->lost[i / 64] >> i % 64 & 1 && found_in(lost_types[i], s->type, true)) return true;
-  return false;
+  Type *t = core(s->type);
+  for (;; t = core(t->of)) { /* a Result only refers to its value */
+    for (int i = 0; i < nlost_types; i++) if (l->lost[i / 64] >> i % 64 & 1 && found_in(lost_types[i], t, true)) return true;
+    if (t->k != T_RESULT || !t->of || !is_ref(t->of)) return false;
+  }
 }
 static bool gives_it(Node *n, Slot *s) { /* does n give the variable another value? */
   if (!n) return false;
@@ -346,6 +365,7 @@ static bool alone(Node *h) { /* only this list or Map refers to what belongs to 
   s->looked = false;
   return yes;
 }
+static bool lets_go(Node *h) { return !late && h && (of_cells(h->t) || alone(h)); } /* may what leaves this list or Map end? */
 static bool alone_(Node *h) {
   if (late || !h) return false;
   h = without_some(h);
@@ -374,6 +394,7 @@ static bool alone_(Node *h) {
 }
 static int deep_(Node *h);
 static int deep(Node *h) {
+  if (of_cells(h->t)) return 0; /* it does not matter who refers to the list */
   Slot *s = without_some(h)->k == N_NAME ? without_some(h)->slot : 0;
   if (!s) return deep_(h);
   if (s->looked) return 99;
@@ -603,13 +624,13 @@ static void aim(Node *h, Life hl, Node *v, Field *f, bool element) { /* before v
   Node *m = is_ref(v->t) ? maker(v) : 0;
   if (!m || m->value || is_result(m) || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
   bool out = hl.lo != NEVER && hl.hi < 0 && hl.lo == OUTER && !calls(h);
-  bool only = (element ? alone(h) : f && !(f->leaks & 5) && !late) && !calls(h) && its_own(m), quiet = h->k == N_NAME || !disturbs(v);
+  bool only = (element ? lets_go(h) : f && !(f->leaks & 5) && !late) && !calls(h) && its_own(m), quiet = h->k == N_NAME || !disturbs(v);
   m->sole = only && quiet;
   Node *goes = m->sole || (out && !(only && only_new(m))) ? h : 0; /* this.a=f(this); f could give this.b another value: it is made here, and then this.b takes it */
   if (m->goes != goes) { m->goes = goes; moved = true; }
 }
 static void put_once(Slot *s, Node *h, Node *mark) { /* the variable s is put into h */
-  if (s->put == mark) return;
+  if (s->put == mark || s->put == &several) return;
   s->into = h;
   s->put = s->put ? &several : mark;
   moved = true;
@@ -676,7 +697,7 @@ static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes in
   in_result(hl, vl);
   if (!over && one_place(v, hl, mark)) gives_back(v, hl, h, f);
   Node *m = maker(v);
-  bool own = !late && (m ? !m->goes && only_new(m) && its_own(m) : one_place(v, hl, mark)) && (mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h));
+  bool own = !late && (m ? !m->goes && only_new(m) && its_own(m) : one_place(v, hl, mark)) && (mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : lets_go(mark->k == N_SET ? mark->a->a : h));
   if (!belongs(v, vl, stem(h))) {
     int d = hl.hi == OUTER ? NEVER : least(lasts(hl), hl.need);
     /* row=[...];if(row[0]>5){rows.push(row);}: it is made for its round, and the line that puts it there makes it last longer. so nothing is kept for the times when that does not happen */
@@ -1187,6 +1208,7 @@ static void settle(Node **code, int n) {
     moved = false;
     for (int i = 0; i < n; i++) if (code[i]->k >= N_SET) follow(code[i]); else visit(code[i]);
   } while (moved && ++rounds < 1000 && !spoiled);
+  if (rounds >= 1000 && getenv("FRACTAL_WHY")) fprintf(stderr, "%s in %s: its lifetimes never settle\n", I->d->name ? I->d->name : "a test", I->d->f->path);
 }
 static void given_lives(void) { /* only the parameters are there */
   for (int i = 0; i < nslots; i++) slots[i]->life = nothing;

@@ -1145,7 +1145,7 @@ static void rt_release(void *v, rt_stayer *f) {
   if (f) f(rt_home(o), o);
   rt_way(o, o->born);
 }
-static void rt_leave(void *v) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) rt_way(o, o->born); } /* a list that only one variable had, and that has another one now */
+static void rt_leave(void *v, rt_stayer *f) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) { if (f) f(rt_home(o), o); rt_way(o, o->born); } } /* a list that only one variable had, and that has another one now */
 static void rt_moves(void *v, void *old) { /* this list took elements over from the old one, whose place it gets: those that belonged to that belong to it now */
   rt_list *l = v;
   if (l) for (i64 i = 0; i < (i64)l->n; i++) {
@@ -1528,7 +1528,24 @@ static i64 rt_mod(i64 a, i64 b, const char *w) {
 }
 static inline i64 rt_edge_mod(i64 a, i64 b, const char *w) { /* a is a sum, mostly from 0 to 2*b */
   if (RARE((u64)b - 1 >= 1ull << 62 || (u64)a >= (u64)b << 1)) return rt_mod(a, b, w);
-  return a >= b ? a - b : a;
+  i64 r = a >= b ? a - b : a;
+  __builtin_assume((u64)r < (u64)b);
+  return r;
+}
+/* the compiler knows: when b is at least `least`, a is from 0 to 3*b, or from 0 to 2*b (up). see wraps() */
+static inline i64 rt_wrap(i64 a, i64 b, i64 least, const char *w) {
+  if (RARE((u64)b - (u64)least > 1ull << 60)) return rt_mod(a, b, w);
+  i64 r = a - b;
+  r = r < 0 ? r + b : r;
+  r = r >= b ? r - b : r;
+  __builtin_assume((u64)r < (u64)b);
+  return r;
+}
+static inline i64 rt_wrap_up(i64 a, i64 b, i64 least, const char *w) {
+  if (RARE((u64)b - (u64)least > 1ull << 60)) return rt_mod(a, b, w);
+  i64 r = a >= b ? a - b : a;
+  __builtin_assume((u64)r < (u64)b);
+  return r;
 }
 /* i128. no function of a C library: Windows and Linux link none */
 static u64 rt_divide(u64 high, u64 low, u64 by, u64 *left) { /* high < by */

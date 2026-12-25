@@ -739,6 +739,65 @@ static bool around_an_edge(Node *n) { /* (x+dx+size)%size, (i+1)%size: mostly it
   Node *a = n->a, *b = n->b;
   return n->s[0] == '%' && a->k == N_BIN && !a->value && strchr("+-", a->s[0]) && !multiplies(a) && (b->k == N_NAME || b->k == N_FIELD || b->k == N_CALL);
 }
+/* (x+dx+size)%size where x goes from 0 to size and dx from -1 to 2: it is x+dx, or once size more or less than that. how much the sum can be is known here, so nothing is asked when the program runs */
+static Node *ranges[64]; /* the loops over a..b around this line */
+static int nranges;
+static bool during(Node *loop) { if (loop->k == N_COMP ? loop->b->k != N_RANGE : loop->a->k != N_RANGE) return false; if (nranges < 64) ranges[nranges] = loop; nranges++; return true; }
+static bool gives_to(Node *n, Slot *s) { /* could running n give this variable another value? */
+  if (!n) return false;
+  if (n->k == N_FN || n->k == N_SPAWN || ((n->k == N_FOR || n->k == N_COMP) && n->slot == s) || (n->k == N_SET && n->a->k == N_NAME && n->a->slot == s)) return true;
+  for (int i = 0; i < n->n; i++) if (gives_to(n->kids[i], s)) return true;
+  return gives_to(n->a, s) || gives_to(n->b, s) || gives_to(n->c, s);
+}
+static bool gives_field(Node *n, Field *f) {
+  if (!n) return false;
+  if (n->k == N_FN || n->k == N_SPAWN || n->k == N_TRY || n->k == N_DESTROY || (n->k == N_CALL && (n->inst || !n->v)) || (n->k == N_SET && n->a->k == N_FIELD && eq(n->a->field->name, f->name))) return true;
+  for (int i = 0; i < n->n; i++) if (gives_field(n->kids[i], f)) return true;
+  return gives_field(n->a, f) || gives_field(n->b, f) || gives_field(n->c, f);
+}
+static bool same_number(Node *a, Node *b) {
+  if (a->value || b->value || a->k != b->k || real(a->t)->k != T_INT) return false;
+  if (a->k == N_NAME) return a->slot && a->slot == b->slot;
+  return a->k == N_FIELD && a->field == b->field && is_this(a->a) && is_this(b->a) && !in_place(core(a->a->t));
+}
+static bool stays_so(Node *n, Node *loop) { Node *in[] = {loop->k == N_COMP ? loop->a : loop->b, loop->c}; for (int i = 0; i < 2; i++) if (n->k == N_NAME ? gives_to(in[i], n->slot) : gives_field(in[i], n->field)) return false; return true; }
+typedef struct { bool known; int64_t lo, hi; int times; } Reach; /* from lo to hi, and that many times the divisor more. in a loop variable, `times` counts only for hi */
+static bool plain_number(Node *n, int64_t *v) {
+  if (n->value) return plain_number(n->value, v);
+  if (n->k == N_NEG) { if (!plain_number(n->a, v)) return false; *v = -*v; return true; }
+  if (n->k != N_INT || n->s || n->v > 1 << 30 || n->v < -(1 << 30)) return false;
+  *v = n->v;
+  return true;
+}
+static Reach reach(Node *n, Node *by, bool *moves_) { /* moves_: a variable goes up to the divisor */
+  int64_t v;
+  if (plain_number(n, &v)) return (Reach){true, v, v, 0};
+  if (same_number(n, by)) return (Reach){true, 0, 0, 1};
+  if (n->value || real(n->t)->k != T_INT || huge(real(n->t)) || real(n->t)->w == -64) return (Reach){0};
+  if (n->k == N_NAME && n->slot) for (int i = least(nranges, 64) - 1; i >= 0; i--) if (ranges[i]->slot == n->slot) {
+    Node *l = ranges[i], *r = l->k == N_COMP ? l->b : l->a;
+    bool no = false;
+    if (!stays_so(n, l)) return (Reach){0};
+    Reach a = reach(r->a, by, &no), b = reach(r->b, by, &no);
+    if (no || !a.known || !b.known || a.times || b.times < 0 || b.times > 1 || (b.times && !stays_so(by, l)) || (b.times && *moves_)) return (Reach){0};
+    if (b.times) *moves_ = true;
+    return (Reach){true, a.lo, b.hi - 1, 0};
+  }
+  if (n->k != N_BIN || (!eq(n->s, "+") && !eq(n->s, "-"))) return (Reach){0};
+  bool other = false, plus = *n->s == '+';
+  Reach a = reach(n->a, by, moves_), b = reach(n->b, by, plus ? moves_ : &other);
+  if (other || !a.known || !b.known || (!plus && b.times)) return (Reach){0};
+  Reach c = {true, plus ? a.lo + b.lo : a.lo - b.hi, plus ? a.hi + b.hi : a.hi - b.lo, a.times + b.times};
+  if (c.lo < -(1 << 30) || c.hi > 1 << 30 || c.times > 1) c.known = false;
+  return c;
+}
+static int64_t wraps(Node *n) { /* the divisor has to be at least that. 0: it is not such a sum */
+  if (n->s[0] != '%' || n->a->k != N_BIN || n->a->value || (n->b->k != N_NAME && n->b->k != N_FIELD)) return 0;
+  bool to_the_edge = false;
+  Reach r = reach(n->a, n->b, &to_the_edge);
+  if (!r.known || !to_the_edge || (!r.times && r.lo < 0)) return 0;
+  return (r.times ? 1 : -1) * (-r.lo > r.hi + 1 ? -r.lo > 1 ? -r.lo : 1 : r.hi + 1 > 1 ? r.hi + 1 : 1);
+}
 static char *gen_binary(Node *n) {
   char *op = n->s;
   if (eq(op, "&&") || eq(op, "||")) {
@@ -768,6 +827,8 @@ static char *gen_binary(Node *n) {
   if (real_) return temp(n->t, op[0] == '%' ? fmt("rt_fmod(%s, %s)", x, y) : fmt("%s %s %s", x, op, y));
   if (op[0] == '/' || op[0] == '%') {
     if (n->b->k == N_INT && n->b->v == 0) fail(F, n->at, "divided by zero");
+    int64_t wrap = big || u ? 0 : wraps(n);
+    if (wrap) return temp(n->t, fmt("rt_wrap%s(%s, %s, %d, %s)", wrap > 0 ? "" : "_up", x, y, (int)(wrap > 0 ? wrap : -wrap), where(n)));
     return temp(n->t, fmt("rt_%s%s(%s, %s, %s)", big ? "big_" : u ? "u" : around_an_edge(n) ? "edge_" : "", op[0] == '/' ? "div" : "mod", x, y, where(n)));
   }
   if (big) return temp(n->t, fmt("(i128)((u128)%s %s (u128)%s)", x, op, y));
@@ -907,12 +968,14 @@ static char *gen(Node *n) {
       nth = fmt("(at%d - %s)", id, va);
     } else open_for(n->slot, n->b, n, 0, 0);
     in_comp++;
+    bool in = during(n);
     if (n->c) { line("if (%s) {", gen(n->c)); level++; }
     char *v = temp(of, gen_into(n->a, of, l)), *k = next_temp();
     line("%s %s = %s;", stype(of), k, stored(v, of, l, n->a->fits, n->a));
     if (known) line("((%s *)%s->p)[%s] = %s;", stype(of), l, nth, k);
     else line("RT_ADD(%s, %s, %s);", stype(of), l, k);
     in_comp--;
+    nranges -= in;
     if (n->c) { level--; line("}"); }
     level--;
     line("}");
@@ -1017,7 +1080,9 @@ static void gen_loop(Node *n) {
     open_for(n->slot, n->a, n, n->b, &r);
     memcpy(mine, rooms, sizeof mine);
     nrooms = 0;
+    bool in = during(n);
     gen_body(n->b, r);
+    nranges -= in;
     level--;
     line("}");
     leave(r);
@@ -1045,7 +1110,9 @@ static void gen_loop(Node *n) {
     line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, va, id, vb, id);
     level++;
     line("%s = at%d;", name, id);
+    bool in = during(n);
     gen_body(n->b, r);
+    nranges -= in;
     level--;
     line("}");
     level--;
@@ -1160,8 +1227,9 @@ static void gen_set(Node *n) {
       line("rt_renew(%s, %s, &mine%d, %s, %s);", block_at(s->need), hold_of(s), s->id, var(s), v);
     } else if (s->again) { s->mine = true; line("mine%d = 0;", s->id); }
     if (n->filters) {
-      if (!holding(s)) { replaces = true; dropping(); v = temp(s->type, v); line("rt_leave(%s);", var(s)); }
+      v = temp(s->type, v);
       line("rt_moves(%s, %s);", v, var(s));
+      if (!holding(s)) { replaces = true; dropping(); line("rt_leave(%s, %s);", var(s), stays(s->type, 0)); } /* what was not taken ends with the old list. something in it may be known elsewhere */
     }
     line("%s = %s;", var(s), v);
     return;
@@ -1187,7 +1255,7 @@ static void gen_set(Node *n) {
   }
   Field *f = is_ref(t) && core(t)->k != T_RESULT && !late ? kept_in(o) : 0;
   if (n->filters) line("rt_moves(%s, rt_%s(%s));", v, mortal(t) ? "load" : "get", to);
-  if (f ? !(f->leaks & 5) : is_ref(t) && o->k == N_INDEX && alone(o->a)) {
+  if (f ? !(f->leaks & 5) : is_ref(t) && o->k == N_INDEX && lets_go(o->a)) {
     v = stored(v, t, owner, n->fits, n);
     replaces = true;
     dropping();
@@ -1339,7 +1407,7 @@ static void begin(void) { /* one round of checking */
   here = 0;
 }
 static void begin_code(Buf *body, Node *code) {
-  temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = 0;
+  temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = nranges = 0;
   building = 0;
   owns = 0;
   holds = 0;
