@@ -1155,6 +1155,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   n->round = around ? nest[around] : 0;
   n->whole = 0;
   n->into = 0;
+  n->lone = 0;
   n->goes = 0;
   if (n->k == N_BLOCK) for (int i = 0; i < n->n; i++) n->kids[i]->block = n;
   if (n->k == N_EXPR && n->a) n->a->block = n->block;

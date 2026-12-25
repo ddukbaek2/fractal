@@ -1072,7 +1072,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     if (!order && (of == T_INT || of == T_FLOAT || of == T_CHAR) && !huge(t->of)) { /* many numbers */
       bool sign = of == T_INT && real(t->of)->w >= 0;
       char *key = of == T_FLOAT ? fmt("rt_key_float((double)((%s *)l->p)[i]%s)", E, rank ? " + 0.0" : "") : fmt("(u64)((%s *)l->p)[i]%s", E, sign ? " ^ 1ull << 63" : "");
-      if (rank) put(&b, fmt("  if (n > RT_BYTES) {\n    rt_ranked *a = rt_raw((u64)n * 2 * sizeof *a);\n    for (i64 i = 0; i < n; i++) a[i] = (rt_ranked){%s, i};\n    rt_ranked *s = rt_sorted_ranks(a, a + n, n);\n    rt_list *r = rt_list_new(to);\n    rt_grow(r, 8, (u64)n);\n    for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n    r->n = (char *)n;\n    rt_raw_end(a);\n    return r;\n  }\n", key));
+      if (rank) put(&b, fmt("  if (n > RT_BYTES) {\n    rt_ranked *a = rt_raw((u64)n * 2 * sizeof *a);\n    for (i64 i = 0; i < n; i++) a[i] = (rt_ranked){%s, i};\n    rt_ranked *s = rt_sorted_ranks(a, a + n, n);\n    rt_list *r = rt_list_new(to);\n    rt_grow(r, 8, (u64)n);\n    for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n    r->n = (rt_len)n;\n    rt_raw_end(a);\n    return r;\n  }\n", key));
       else put(&b, fmt("  if (n > RT_BYTES) {\n    u64 *a = rt_raw((u64)n * 2 * 8);\n    for (i64 i = 0; i < n; i++) a[i] = %s;\n    u64 *s = rt_sorted_numbers(a, a + n, n);\n    for (i64 i = 0; i < n; i++) ((%s *)l->p)[i] = (%s)%s;\n    rt_raw_end(a);\n    return;\n  }\n", key, E, E, of == T_FLOAT ? "rt_float_key(s[i])" : sign ? "(s[i] ^ 1ull << 63)" : "s[i]"));
     }
     put(&b, fmt("  %s *a = rt_raw((u64)n * 2 * sizeof(%s)), *s = a, *d = a + n;\n", S, S));
@@ -1081,7 +1081,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     put(&b, fmt("  for (i64 f = 0; f < n; f += 16) for (i64 i = f + 1; i < n && i < f + 16; i++) {\n    %s x = s[i];\n    i64 j = i;\n    for (; j > f && %s_after(l, s[j - 1], x, at); j--) s[j] = s[j - 1];\n    s[j] = x;\n  }\n", S, name));
     put(&b, fmt("  for (i64 w = 16; w < n; w *= 2) {\n    for (i64 f = 0; f < n; f += 2 * w) {\n      i64 i = f, m = f + w < n ? f + w : n, j = m, e = f + 2 * w < n ? f + 2 * w : n, o = f;\n      if (m == e || !%s_after(l, s[m - 1], s[m], at)) { for (; i < e; i++) d[i] = s[i]; continue; }\n      while (i < m && j < e) d[o++] = %s_after(l, s[i], s[j], at) ? s[j++] : s[i++];\n      while (i < m) d[o++] = s[i++];\n      while (j < e) d[o++] = s[j++];\n    }\n    %s *t = s; s = d; d = t;\n  }\n", name, name, S));
     put(&b, "  if ((i64)l->n != n) rt_stop(at, \"the list changed while it was being sorted\");\n");
-    if (rank && of == T_TEXT) put(&b, "  rt_list *r = rt_list_new(to);\n  rt_grow(r, 8, (u64)n);\n  for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n  r->n = (char *)n;\n");
+    if (rank && of == T_TEXT) put(&b, "  rt_list *r = rt_list_new(to);\n  rt_grow(r, 8, (u64)n);\n  for (i64 i = 0; i < n; i++) ((i64 *)r->p)[i] = s[i].i;\n  r->n = (rt_len)n;\n");
     else if (rank) put(&b, "  rt_list *r = rt_list_new(to);\n  rt_fill(r, (char *)s, sizeof(i64), n);\n");
     else if (of == T_TEXT) put(&b, "  for (i64 i = 0; i < n; i++) ((str *)l->p)[i] = s[i].s;\n");
     else put(&b, fmt("  for (i64 i = 0; i < n; i++) ((%s *)l->p)[i] = s[i];\n", S));
@@ -1266,6 +1266,7 @@ static char *gen_built_(Node *n) {
       else put(&c, (char[]){*s, 0});
     }
     if (real(n->t)->k == T_NONE) { line("%s;", c.p); return ""; }
+    if (n->lone) { char *s = temp(&t_text, v[0]); return temp(n->t, fmt("rt_chars_in(rt_clear(%s), %s)", n->lone, s)); } /* it may have been made of the old list */
     if (is_ref(n->t)) line("rt_to = %s;", made_in(n));
     return temp(n->t, c.p);
   }
@@ -1375,7 +1376,7 @@ static char *gen_built_(Node *n) {
       char *r = temp(n->t, in_place(real(n->t)) || real(n->t)->k == T_TEXT ? fmt("(%s){0}", ctype(n->t)) : empty(n->t)), *e = fmt("((%s *)%s->p)[(i64)%s->n]", E, l, l);
       if (sure_) line("if (RARE(!%s->n)) rt_stop(%s, \"used null\");", l, at);
       line(sure_ ? "{" : "if (%s->n) {", l);
-      line("%s->n = (char *)((u64)%s->n - 1);", l, l);
+      line("%s->n--;", l);
       char *was = looked(e, of);
       line("%s = %s;", r, convert(load_in(was, of), wide(of), n->t, n));
       let_go(was, of, l, n->kids[0], n);

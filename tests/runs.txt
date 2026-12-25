@@ -4966,3 +4966,173 @@ z true
 z�a😀漢é
 []
 a-a
+=== a list that is emptied in a loop, given back by a function, or kept by something else
+--- main.fractal
+int main(){
+row=[0];
+row.pop();
+rows=[];
+total=0;
+for(i in 0..5){
+row=[];
+for(n in neighbours(i)){
+row.push(n);
+}
+total=total+row.sum();
+kept=[i];
+rows.push(kept);
+if(i%2==0){
+kept=[i,i];
+kept.push(7);
+rows.push(kept);
+}
+word="ab".chars();
+word.push('c');
+if(i==4){
+io.print($"{word.text()} {row.length()} {doubled(row).sum()}");
+}
+}
+first=neighbours(1);
+second=neighbours(2);
+io.print($"{total} {rows} {first} {second} {last(3)}");
+walked=[1,2];
+for(x in walked){
+walked=[x+10];
+io.print($"{x} {walked}");
+}
+return 0;
+}
+--- neighbours.fractal
+int[] neighbours(int n){
+result=[];
+if(n>0){
+result.push(n-1);
+}
+result.push(n+1);
+return result;
+}
+--- doubled.fractal
+int[] doubled(int[] all){
+if(all.length()==0){
+return [];
+}
+return [x*2 for x in all];
+}
+--- last.fractal
+int[] last(int n){
+found=[];
+for(i in 0..n){
+found=[i];
+found.push(n);
+}
+return found;
+}
+--- ../expected
+abc 2 16
+21 [[0],[0,0,7],[1],[2],[2,2,7],[3],[4],[4,4,7]] [0,2] [1,3] [2,3]
+1 [11]
+2 [12]
+=== what a branch makes ends with the branch, or is there behind it when something needs it
+--- main.fractal
+int main(){
+box=Box(all:[],name:"");
+for(i in 0..7){
+io.print($"{step(box,i)} {box.name} {box.all}");
+}
+return 0;
+}
+--- Box.fractal
+struct Box{
+string[][] all;
+string name;
+}
+--- step.fractal
+string step(Box box,int n){
+last="none";
+kept=[""];
+if(n==6){
+return kept[0];
+}
+return choose(box,n,last);
+}
+--- choose.fractal
+string choose(Box box,int n,string before){
+last=before;
+if(n==0){
+parts="a b c".split(" ");
+parts.push($"{n}");
+box.all.push(parts);
+return parts[3];
+}else if(n==1){
+parts=["x","y"];
+last=parts[1];
+if(box.all.length()>0){
+more=[p for p in parts];
+more.push("z");
+box.all.push(more);
+if(more.length()==3){
+return more[2];
+}
+}
+}
+match(n){
+2{
+names=[$"{n}{n}",last];
+box.name=names[0];
+return names[0];
+}
+3|4{
+names=[$"{n}"];
+if(n==3){
+box.name=$"{names[0]}!";
+}else{
+names.push($"{n*n}");
+box.all.push(names);
+}
+}
+else{
+last="other";
+}
+}
+return $"{last} {n}";
+}
+--- ../expected
+0  [["a","b","c","0"]]
+z  [["a","b","c","0"],["x","y","z"]]
+22 22 [["a","b","c","0"],["x","y","z"]]
+none 3 3! [["a","b","c","0"],["x","y","z"]]
+none 4 3! [["a","b","c","0"],["x","y","z"],["4","16"]]
+other 5 3! [["a","b","c","0"],["x","y","z"],["4","16"]]
+ 3! [["a","b","c","0"],["x","y","z"],["4","16"]]
+=== a task that a branch starts is waited for where the function ends
+--- main.fractal
+int main(){
+here=Channel();
+go=Channel();
+work(1,go,here);
+here.send("the function is over");
+here.close();
+for(line in here){
+io.print(line);
+}
+return 0;
+}
+--- work.fractal
+void work(int n,Channel<int> go,Channel<string> here){
+if(n==1){
+task=spawn wait_for(go,here);
+here.send("started");
+}
+here.send("behind the branch");
+go.send(1);
+}
+--- wait_for.fractal
+void wait_for(Channel<int> go,Channel<string> here){
+go.receive();
+here.send("the task is over");
+}
+--- ../expected
+started
+behind the branch
+the task is over
+the function is over

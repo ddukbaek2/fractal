@@ -397,10 +397,12 @@ typedef struct Slot {
   Node *by; /* the line that begins it. a variable with the same name in another block is another one */
   bool outs, twice, stored; /* c=undo.pop(); outs: a line gives it what left a list. twice: the same value can be put into two places. stored: it is put into one */
   bool asks; Node *sure; /* asks: a C variable says whether nothing else has its value. sure: the only line that puts it anywhere, and that always comes */
+  bool in_branch; /* the statement that branches_own() looks at gives it a value */
   bool looked; /* alone() and deep() are at it: a=b;b=a; */
   Node *turns; bool turns_more; /* the loop, in the block that it begins in, that gives it new values. more: there are several */
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *fixed; bool not_fixed; /* steps=[-1,1,-w,w]; and nothing changes it or gets hold of it */
+  bool lone, not_lone, renewed; /* word=[]; nothing but this variable ever refers to its list: there is one, and it becomes empty. renewed: in a loop */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */
@@ -456,6 +458,7 @@ struct Node {
   bool fits, sound; /* it, or what is in it, is known to outlive what holds it */
   Slot *carried;
   char *into;   /* C: the block or the object that it is made in */
+  char *lone;   /* C: a list that nobody needs any more. what makes this one empties it and takes it */
   char *put;    /* C: a push in a loop that made room for all of them: where the next one goes */
 };
 struct Field { char *name; int at; Node *where; Type *t; bool remove, numbered; Node *te; Field *sub; int nsub; Def *by; int asks, leaks; bool varies; /* a line of the program gives it another value */ char *preset; int preset_from, preset_to; }; /* sub: the values of an enum case. by: the type it was written in. asks: 2 when the function compares this parameter with null, 1 when not */
@@ -495,6 +498,7 @@ struct Def {
   bool valued; /* used as a value: nobody knows who calls it */
   uint64_t lost[4]; /* a bit for each type of which something can lose its place while it runs */
   uint64_t asked, common; int deep[16]; /* a bit for each parameter: is it the only list or Map that refers to what is in it? common: not in every call. deep: how many lists that one is in, see alone() */
+  bool no_fill; /* it gives a list of numbers, but not one that its caller could have made for it: see fills() */
   bool known; /* something else can refer to what it gives */
   bool others, hands; /* Job next(){return this.jobs.remove(0);} hands: it gives what it took out of a list. others: not in every return, something else may refer to that */
   bool old_result; /* the Result it gives may have existed before */

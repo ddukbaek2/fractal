@@ -627,7 +627,7 @@ typedef struct {
 /* parent, child, next, prev: numbers of objects, in units of 8 bytes. 0: none
    prev of a block: the innermost block that holds the rounds of a loop. loop of such a block: how many loops had begun, else 0
    birth of a text, born of an object: how many loops had begun
-   known: an object may refer to it that nobody asked, so it belongs to no other one. type: which struct it is, where that can be one of several */
+   known: an object may refer to it that nobody asked, so it belongs to no other one. type: which struct it is, where that can be one of several. of a list: the size of its elements together, see hp_class */
 enum { LIST = 1, BLOCK = 2, ENDED = 3, TEXT = 4, IN_STRIP = 5, MAP = 6 }; /* kind */
 #ifndef CASES /* State.Idle of an enum with cases that hold values: the program has one of each. they stand before the first block, and belong to nobody */
 #define CASES 0
@@ -638,7 +638,8 @@ static const int rt_tags[1];
 #ifndef AGES /* the tests try smaller limits */
 #define AGES 0xFFFFFFFFu /* the last number for a loop */
 #endif
-typedef struct { rt_obj h; char *n, *p, *cap; int cls; } rt_list; /* n and cap are numbers kept as pointers so that writing an int element cannot change them */
+typedef unsigned _BitInt(32) rt_len; /* a type that no element has: writing an element cannot change the length of its list, and clang knows that */
+typedef struct { rt_obj h; char *p; rt_len n, cap; } rt_list; /* h.type: the size of what p is, see hp_class */
 typedef struct {
   char *top[2], *end[2]; /* 0: the elements of lists, 1: objects */
 #ifdef TASKS
@@ -651,6 +652,8 @@ typedef struct {
 #ifdef TASKS
   u32 pieces, now, handles; /* its memory, the piece that new objects come from, its Tasks and Channels */
   int step[2]; /* the size of the next piece */
+#else
+  char *rest, *rest_end; /* 0, or top and end of the elements that hp_more goes back to */
 #endif
 } rt_heap;
 static char *rt_region[2]; /* object 0 is an ended one: null */
@@ -708,6 +711,7 @@ typedef u32 ref;
 
 /* sizes: steps of 8 bytes up to 1024, then powers of two */
 static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 7) / 8) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 128; }
+#define RT_LARGE 133 /* the class of 64 KB */
 static inline u64 hp_size(int c) { return c < 128 ? ((u64)c + 1) * 8 : 2048ull << (c - 128); }
 #ifdef TASKS
 /* All tasks take their memory from the same two regions, in pieces of 256 << size bytes. The pieces of a heap go back all at once.
@@ -872,6 +876,17 @@ __attribute__((noinline)) static void *hp_more(int obj, int c) {
 __attribute__((noinline)) static void *hp_more(int obj, int c) {
   char **top = &rt_h.top[obj], **end = &rt_h.end[obj], *base = rt_region[obj];
   u64 n = hp_size(c);
+  if (!obj && (u64)(*end - *top) < n) { /* a list that grew has left large places behind: small ones go there before more memory is taken */
+    int k = 160;
+    if (n <= 4096) for (k = RT_LARGE; k < 160 && !hp_free[0][k]; k++);
+    if (k < 160) {
+      if (!rt_h.rest) { rt_h.rest = *top; rt_h.rest_end = *end; }
+      *top = hp_free[0][k];
+      *end = *top + hp_size(k);
+      hp_free[0][k] = *(anyptr *)*top;
+    } else if (rt_h.rest && n <= 4096) { *top = rt_h.rest; *end = rt_h.rest_end; rt_h.rest = 0; }
+    else if (rt_h.rest) { top = &rt_h.rest; end = &rt_h.rest_end; }
+  }
   if ((u64)(*end - *top) < n) {
     u64 more = (n + 0xFFFFF) & ~0xFFFFFull;
     if ((u64)(*end - base) + more > HP_REGION || !os_more(*end, more)) rt_stop("program", "out of memory");
@@ -1000,7 +1015,7 @@ __attribute__((noinline)) static void rt_end_all(rt_obj *top) { /* every child, 
   for (;;) {
     if (o->child) { rt_obj *c = AT(o->child); o->child = 0; o = c; continue; }
     u32 next = o->next, parent = o->parent;
-    if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
+    if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->h.type);
     HANDLE_ENDS(o)
     rt_give_back(o);
     if (next) o = AT(next);
@@ -1012,7 +1027,7 @@ static void rt_gone(void *v) { /* this one, before its owner ends: nothing refer
   if (IS_WORD(o)) return;
   rt_detach(o);
   if (o->child) rt_end_all(o);
-  if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
+  if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->h.type);
   HANDLE_ENDS(o)
   rt_give_back(o);
 }
@@ -1194,7 +1209,7 @@ static void rt_destroy(void *v, rt_stayer *f) {
     if (x->kind != TEXT) rt_way(x, x->born);
   }
   rt_put(rt_way_out(top, top->born), top);
-  if (top->kind == LIST && ((rt_list *)top)->p) { hp_raw_free(((rt_list *)top)->p, ((rt_list *)top)->cls); ((rt_list *)top)->p = 0; ((rt_list *)top)->n = ((rt_list *)top)->cap = 0; }
+  if (top->kind == LIST && ((rt_list *)top)->p) { hp_raw_free(((rt_list *)top)->p, ((rt_list *)top)->h.type); ((rt_list *)top)->p = 0; ((rt_list *)top)->n = ((rt_list *)top)->cap = 0; }
   HANDLE_ENDS(top)
   top->kind = ENDED;
   top->type = 0;
@@ -1412,29 +1427,41 @@ static void rt_keep_texts(char *mark, str **t, rt_growing ***own, int n) {
 static rt_list *rt_list_new(void *to) { rt_list *l = rt_new(to, sizeof(rt_list), 0); l->h.kind = LIST; return l; }
 __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   u64 n = (u64)l->n * elem, need = want * elem;
+  if (RARE(want >> 32)) rt_stop("program", "out of memory");
   int c = hp_class(need + !need);
   char *p = hp_alloc(0, c);
   if (l->p) {
     rt_copy(p, l->p, (i64)n);
-    hp_raw_free(l->p, l->cls);
+    hp_raw_free(l->p, l->h.type);
   }
   l->p = p;
-  l->cls = c;
-  l->cap = (char *)(elem & (elem - 1) ? hp_size(c) / elem : hp_size(c) >> __builtin_ctzll(elem)); /* a division takes long */
+  l->h.type = (u32)c;
+  u64 cap = elem & (elem - 1) ? hp_size(c) / elem : hp_size(c) >> __builtin_ctzll(elem); /* a division takes long */
+  l->cap = (rt_len)(cap >> 32 ? 0xFFFFFFFF : cap);
 }
 /* one more element: twice the room, so that all the copies together are no longer than the list. not one element more: that would be four times the room */
 #define RT_MORE(l, elem) ((u64)(l)->n * (elem) < 32 ? 63 / (elem) + 1 : (u64)(l)->n * 2)
-#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), RT_MORE(l, sizeof(T))); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
+#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), RT_MORE(l, sizeof(T))); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n++; } while (0)
+/* word=[]; the compiler knows that nothing refers to the old list any more: the new one is the same, and has its room already */
+__attribute__((noinline, cold)) static void rt_shrink(rt_list *l) { hp_raw_free(l->p, l->h.type); l->p = 0; l->cap = 0; l->h.type = 0; }
+static inline rt_list *rt_clear(rt_list *l) {
+#ifdef DIRTY
+  if (l->p) rt_shrink(l);
+#endif
+  l->n = 0;
+  if (RARE(l->h.type >= RT_LARGE)) rt_shrink(l);
+  return l;
+}
 /* room for a list whose length is known before it is filled */
 static void rt_room(rt_list *l, u64 elem, i64 n, const char *w) {
-  if (n <= 0) return;
+  if (n <= (i64)l->cap) return;
   if ((u64)n > HP_REGION / 16) rt_stop(w, "out of memory");
   rt_grow(l, elem, (u64)n);
 }
 static inline void rt_at(const rt_list *l, i64 i, const char *w) { if (__builtin_expect((u64)i >= (u64)l->n, 0)) rt_stop_at(w, "index out of range: ", i, " in a list of ", (i64)l->n); }
 
 static void rt_check_part(i64 a, i64 b, i64 n, const char *w) { if (a < 0 || b < a || b > n) rt_stop(w, "this part is out of range"); }
-static void rt_fill(rt_list *l, const char *p, u64 elem, i64 n) { if (n > 0) { rt_grow(l, elem, (u64)n); rt_copy(l->p, p, n * (i64)elem); l->n = (char *)n; } }
+static void rt_fill(rt_list *l, const char *p, u64 elem, i64 n) { if (n > 0) { rt_grow(l, elem, (u64)n); rt_copy(l->p, p, n * (i64)elem); l->n = (rt_len)n; } }
 static rt_list *rt_list_from(const char *p, u64 elem, i64 n) { rt_list *l = rt_list_new(rt_to); rt_fill(l, p, elem, n); return l; }
 static rt_list *rt_slice(const rt_list *l, u64 elem, i64 a, i64 b, const char *w) { rt_check_part(a, b, (i64)l->n, w); return rt_list_from(l->p + (u64)a * elem, elem, b - a); }
 static rt_list *rt_slice_refs(const rt_list *l, i64 a, i64 b, const char *w, rt_lifter *f) { /* of objects that may end before the new list */
@@ -1452,9 +1479,9 @@ static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more ele
   if (i < 0 || i > n) rt_stop_at(w, "index out of range: ", i, " in a list of ", n);
   if (l->n == l->cap) rt_grow(l, elem, RT_MORE(l, elem));
   for (i64 k = n * (i64)elem - 1; k >= i * (i64)elem; k--) l->p[k + (i64)elem] = l->p[k];
-  l->n = (char *)(n + 1);
+  l->n = (rt_len)(n + 1);
 }
-static void rt_close(rt_list *l, u64 elem, i64 i) { i64 n = (i64)l->n; rt_copy(l->p + (u64)i * elem, l->p + (u64)(i + 1) * elem, (n - i - 1) * (i64)elem); l->n = (char *)(n - 1); }
+static void rt_close(rt_list *l, u64 elem, i64 i) { i64 n = (i64)l->n; rt_copy(l->p + (u64)i * elem, l->p + (u64)(i + 1) * elem, (n - i - 1) * (i64)elem); l->n = (rt_len)(n - 1); }
 static void rt_arrange(rt_list *l, u64 elem, const rt_list *order, const char *w) { /* element order[i] goes to i */
   i64 n = (i64)l->n;
   if ((i64)order->n != n) rt_stop(w, "sort_by takes one key for each element");
@@ -1538,12 +1565,12 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
   if (((u64)e->n + 1) * 2 > (u64)x->n) { /* leave out the removed ones and make a larger index */
     u64 w = 0, n = 16;
     for (u64 i = 0; i < (u64)e->n; i++) if (*(any32 *)(e->p + i * size)) { if (w != i) rt_copy(e->p + w * size, e->p + i * size, (i64)size); w++; }
-    e->n = (char *)w;
+    e->n = (rt_len)w;
     m->last = 0;
     while (n < w * 3 + 3) n *= 2;
     x->n = 0;
     if ((u64)x->cap < n) rt_grow(x, 4, n);
-    x->n = (char *)n;
+    x->n = (rt_len)n;
     any32 *t = (any32 *)x->p;
     for (u64 i = 0; i < n; i++) t[i] = 0;
     for (u64 i = 0; i < w; i++) { u32 k = *(any32 *)(e->p + i * size); u64 j = k & (n - 1); while (t[j]) j = (j + 1) & (n - 1); t[j] = (u32)((k & ~(n - 1)) | (i + 1)); }
@@ -1553,7 +1580,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
   any32 *t = (any32 *)x->p;
   while (t[j]) j = (j + 1) & (n - 1);
   t[j] = (u32)((h & ~(n - 1)) | (at + 1));
-  e->n = (char *)(at + 1);
+  e->n = (rt_len)(at + 1);
   return (i64)at;
 }
 
@@ -2362,9 +2389,8 @@ static void sb_exponent(double x, i64 dec) {
 }
 
 /* ---------- string and char ---------- */
-static rt_list *rt_chars(str s) {
-  rt_list *l = rt_list_new(rt_to);
-  if (s.n > 0) rt_grow(l, 4, s.n < 1024 ? (u64)s.n : (u64)s.n / 3 + 256); /* never more characters than bytes */
+static rt_list *rt_chars_in(rt_list *l, str s) {
+  if (s.n > (i64)l->cap) rt_grow(l, 4, s.n < 1024 ? (u64)s.n : (u64)s.n / 3 + 256); /* never more characters than bytes */
   for (i64 i = 0; i < s.n;) { u32 c = rt_next(s, &i); RT_ADD(u32, l, c); }
   return l;
 }
@@ -2374,6 +2400,7 @@ static i64 rt_count_chars(str s) {
   return k;
 }
 static rt_list *rt_bytes(str s) { return rt_list_from(s.p, 1, s.n); }
+static rt_list *rt_chars(str s) { return rt_chars_in(rt_list_new(rt_to), s); }
 static str rt_from_chars(const rt_list *l) { char *s = rt_top; for (i64 i = 0; i < (i64)l->n; i++) sb_char(((u32 *)l->p)[i]); return sb_end(s); }
 static str rt_utf8(const rt_list *l) { /* null when it is not UTF-8 */
   str s = {l->n ? l->p : "", (i64)l->n};
@@ -3308,7 +3335,7 @@ static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err, int raw) { /* the n
     rt_copy(l->p, (char *)head, 16);
     rt_copy(l->p + 16, out->p, out->n);
     rt_copy(l->p + 16 + out->n, err->p, err->n);
-    l->n = (char *)(u64)(16 + out->n + err->n);
+    l->n = (rt_len)(u64)(16 + out->n + err->n);
     if (out->p) os_block_end(out->p, out->room);
     if (err->p) os_block_end(err->p, err->room);
     return l;
@@ -5664,7 +5691,7 @@ static str rt_c_text(const char *p) { /* up to the 0. null when it is not UTF-8 
   if (!p) return (str){0};
   u64 n = 0;
   while (p[n]) n++;
-  return rt_utf8(&(rt_list){.p = (char *)p, .n = (char *)n});
+  return rt_utf8(&(rt_list){.p = (char *)p, .n = (rt_len)n});
 }
 static str rt_c_wide(const unsigned short *p) {
   char *s = rt_top;
