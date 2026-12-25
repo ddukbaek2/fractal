@@ -1,0 +1,10 @@
+void fewer_engines(){
+kept=inner.engines();
+if(kept.length()>=100){
+for(text in kept.keys()){
+old=kept.remove(text);
+old.finish();
+destroy(old);
+}
+}
+}

@@ -4,14 +4,7 @@ if(kept.contains(text)){
 return Ok(kept.get(text));
 }
 program=try inner.program_of(text);
-if(kept.length()>=100){
-for(old in kept.keys()){
-other=kept.remove(old);
-other.finish();
-destroy(other);
-}
-}
-engine=inner.Engine(program:program,ahead:inner.automaton_of(program,false),back:inner.automaton_of(program,true),trace:[],marks:[],mark_steps:[],seen:[0 for x in program.what],came:[0 for x in program.what],trace_stack:[],stamp:0,from:0,start:0,end:0);
+engine=inner.Engine(program:program,ahead:inner.automaton_of(program,false),back:inner.automaton_of(program,true),trace:[],marks:[],mark_steps:[],seen:[0 for x in program.what],came:[0 for x in program.what],trace_stack:[],quick_row:[-1 for x in program.what],quick_step:[0 for x in program.what],quick_age:0,stamp:0,from:0,start:0,end:0);
 kept.put(text,engine);
 return Ok(engine);
 }

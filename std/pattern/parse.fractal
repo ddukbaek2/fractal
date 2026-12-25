@@ -1,4 +1,7 @@
 Result<Pattern,string> parse(string text){
+if(!inner.engines().contains(text)){
+inner.fewer_engines();
+}
 engine=try inner.read_engine(text);
 return Ok(Pattern(text:engine.program.text));
 }

@@ -14,32 +14,42 @@ int[] stack;
 int[] work;
 int[] ready;
 bool closed;
-void drop(){
-destroy(this.table);
-for(list in [this.items,this.item_at,this.row_sides,this.slots,this.starts]){
-destroy(list);
-}
-}
 void finish(){
-this.drop();
-for(list in [this.seen,this.stack,this.work,this.ready]){
+for(list in [this.items,this.item_at,this.row_sides,this.slots,this.starts,this.seen,this.stack,this.work,this.ready]){
 destroy(list);
 }
+destroy(this.table);
 }
 void clear(){
-this.drop();
-this.table=[0 for i in 0..this.program.width*2];
-this.items=[];
-this.item_at=[0,0,0];
-this.row_sides=[-1,-1];
-this.slots=[0 for i in 0..64];
-this.starts=[0,0,0,0];
+while(this.table.length()>0){
+this.table.pop();
+}
+for(i in 0..this.program.width*2){
+this.table.push(0);
+}
+this.empty(this.items);
+this.empty(this.item_at);
+this.empty(this.row_sides);
+for(i in 0..2){
+this.item_at.push(0);
+this.row_sides.push(-1);
+}
+this.item_at.push(0);
+for(i in 0..this.slots.length()){
+this.slots[i]=0;
+}
+for(i in 0..4){
+this.starts[i]=0;
+}
 this.age=this.age+1;
 }
 int slot_of(int side){
+return this.slot(this.work,0,this.work.length(),side);
+}
+int slot(int[] steps,int low,int high,int side){
 sum=side+1;
-for(x in this.work){
-sum=bits.and(sum*1000003+x,1099511627775);
+for(i in low..high){
+sum=bits.and(sum*1000003+steps[i],1099511627775);
 }
 return bits.and(bits.xor(sum,bits.shift_right(sum,20)),this.slots.length()-1);
 }
@@ -108,20 +118,15 @@ return number*width;
 void more_slots(){
 old=this.slots;
 this.slots=[0 for i in 0..old.length()*4];
-parts=this.work;
 for(number in old){
 if(number!=0){
-this.work=this.items[this.item_at[number]..this.item_at[number+1]];
-slot=this.slot_of(this.row_sides[number]);
+slot=this.slot(this.items,this.item_at[number],this.item_at[number+1],this.row_sides[number]);
 while(this.slots[slot]!=0){
 slot=bits.and(slot+1,this.slots.length()-1);
 }
 this.slots[slot]=number;
-destroy(this.work);
 }
 }
-this.work=parts;
-destroy(old);
 }
 void empty(int[] list){
 while(list.length()>0){

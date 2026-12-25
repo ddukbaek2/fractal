@@ -307,12 +307,23 @@ static char *age_of(const char *path) { /* texts that can be compared */
 #endif
 }
 static void note_file(const char *folder, const char *name) { if (starts_with(name, "kernel32")) return; char *path = fmt("%s/%s", folder, name); old_files = realloc(old_files, sizeof *old_files * (size_t)(nold_files + 1)); old_files[nold_files].name = path; old_files[nold_files++].stamp = age_of(path); }
-static void keep_newest(const char *folder, int most) {
+static size_t stem_of(const char *path) { const char *p = path; for (const char *q = path; *q; q++) if (*q == '/' || *q == '\\') p = q + 1; return (size_t)(p - path) + strcspn(p, ".-"); }
+static bool made_together(int i, int j) { size_t n = stem_of(old_files[i].name); return n == stem_of(old_files[j].name) && !strncmp(old_files[i].name, old_files[j].name, n); }
+static void keep_newest(const char *folder, int most) { /* what was made together goes together: 12ab.h, 12ab.o and 12ab.pch. one without the others is of no use */
   nold_files = 0;
   each_file(folder, note_file);
-  for (int n = nold_files; n > most; n--) {
-    int oldest = 0;
-    for (int i = 1; i < nold_files; i++) if (old_files[i].stamp && (!old_files[oldest].stamp || strcmp(old_files[i].stamp, old_files[oldest].stamp) < 0)) oldest = i;
+  for (;;) {
+    int groups = 0, oldest = -1;
+    char *age = 0;
+    for (int i = 0; i < nold_files; i++) if (old_files[i].stamp) {
+      char *newest = old_files[i].stamp;
+      bool first = true;
+      for (int j = 0; j < nold_files; j++) if (old_files[j].stamp && made_together(i, j)) { if (j < i) first = false; if (strcmp(old_files[j].stamp, newest) > 0) newest = old_files[j].stamp; }
+      groups += first;
+      if (first && (!age || strcmp(newest, age) < 0)) { oldest = i; age = newest; }
+    }
+    if (groups <= most) return;
+    for (int j = nold_files - 1; j >= 0; j--) if (j != oldest && old_files[j].stamp && made_together(oldest, j)) { remove(old_files[j].name); old_files[j].stamp = 0; }
     remove(old_files[oldest].name);
     old_files[oldest].stamp = 0;
   }
@@ -463,18 +474,19 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
   char *same = fmt("%s %s %s", job->clang, stamp_of(job->clang), stamp_of(me));
   h = hash_of(h, same, strlen(same));
   char *mine = fmt("%s/%016llx", cache, (unsigned long long)h), *rt = fmt("%s.o", mine), *seen_ = fmt("%s.pch", mine);
-  if (!there_is(rt) || !there_is(seen_)) {
+  char *hc = fmt("%s.h", mine);
+  if (!there_is(rt) || !there_is(seen_) || !there_is(hc)) {
     Buf head = {0}, body = {0};
     put(&head, given);
     put(&body, given);
     cut_runtime(job->runtime, &head, &body, job->release);
-    char *part = fmt("%s-%ld", mine, this_process()), *hc = fmt("%s.h", mine), *bc = fmt("%s.c", part);
+    char *part = fmt("%s-%ld", mine, this_process()), *bc = fmt("%s.c", part);
     if ((!there_is(hc) && !write_file(hc, head.p)) || !write_file(bc, body.p)) return false;
     char *cmd[2] = {fmt("\"%s\" %s %s -c \"%s\" -o \"%s.o\"", job->clang, job->options, job->release ? job->level : "-O2", bc, part), fmt("\"%s\" %s %s -x c-header \"%s\" -o \"%s.pch\"", job->clang, job->options, job->level, hc, part)};
     bool good = run_all(cmd, 2);
     if (!getenv("FRACTAL_PARTS")) remove(bc);
     if (!good || !move_file(fmt("%s.o", part), rt) || !move_file(fmt("%s.pch", part), seen_)) return false;
-    keep_newest(cache, 24);
+    keep_newest(cache, 16);
   }
   /* the program */
   find_names(p);

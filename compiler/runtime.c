@@ -9,6 +9,7 @@ typedef u64 __attribute__((may_alias)) any64; /* memory that changes its type */
 typedef u32 __attribute__((may_alias)) any32;
 typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
 typedef struct __attribute__((packed, may_alias)) { u32 v; } rt_4;
+typedef unsigned char rt_16 __attribute__((vector_size(16), aligned(1), may_alias));
 typedef void *__attribute__((may_alias)) anyptr;
 typedef struct { const char *p; i64 n; } str;
 /* a number that can also be null */
@@ -599,16 +600,16 @@ typedef struct {
   union { u32 next, loop; };
   u32 prev;
   union { u32 depth, birth; };
-  u32 cls : 8, kind : 3, known : 1, type : 20;
 #if defined(ENDS) || defined(BORN)
   u32 gen, born;
 #endif
+  u32 cls : 8, kind : 3, known : 1, type : 20; /* the last one: it stands right before a text, see IN_STRIP */
 } rt_obj;
 /* parent, child, next, prev: numbers of objects, in units of 8 bytes. 0: none
    prev of a block: the innermost block that holds the rounds of a loop. loop of such a block: how many loops had begun, else 0
    birth of a text, born of an object: how many loops had begun
    known: an object may refer to it that nobody asked, so it belongs to no other one. type: which struct it is, where that can be one of several */
-enum { LIST = 1, BLOCK = 2, ENDED = 3, TEXT = 4 }; /* kind */
+enum { LIST = 1, BLOCK = 2, ENDED = 3, TEXT = 4, IN_STRIP = 5, MAP = 6 }; /* kind */
 #ifndef CASES /* State.Idle of an enum with cases that hold values: the program has one of each. they stand before the first block, and belong to nobody */
 #define CASES 0
 static const int rt_tags[1];
@@ -1058,13 +1059,48 @@ struct rt_my3b { struct rt_my3 before; OWN(rt_abroad); OWN(rt_stay_deep); };
 #else
 #define rt_abroad 0
 #endif
+/* what the program itself has written needs no copy */
+#define STAYS_TEXT(s) (rt_abroad ? !(s).p : !((s).p >= rt_base && (s).p < rt_end) && !IN_HEAP((s).p))
+/* The texts of a list or a Map stand one behind the other in strips. Before each one stands a number with IN_STRIP and how far the head of its strip is,
+   where a text of its own has the end of its head. So a word of 5 letters takes 9 bytes and no object. A strip ends with the list, or when none of its texts is needed */
+typedef struct { rt_obj h; u32 used, gone, room; } rt_strip;
+#define STRIP 512 /* a text that stays keeps so much at most */
+#define STRIP_OF(s) ((rt_strip *)((s).p - (((const rt_4 *)((s).p - 4))->v >> 12)))
+static inline void rt_copy_short(char *to, str s, u64 room) { /* room: so much may be written there */
+  if (s.n <= 16 && room >= 16 && ((u64)s.p & 4095) <= 4080) *(rt_16 *)to = *(const rt_16 *)s.p; /* the bytes behind it can be read, and nobody looks at the copy of them */
+  else rt_copy(to, s.p, s.n);
+}
+static str rt_strip_text(rt_obj *to, str s) {
+  if (STAYS_TEXT(s)) return s;
+  rt_strip *t = to->child ? (rt_strip *)AT(to->child) : 0;
+  u64 n = (u64)s.n + 4;
+  if (!t || t->h.kind != TEXT || !t->h.type || n > t->room - t->used) {
+    u64 size = t && t->h.kind == TEXT && t->h.type ? hp_size((int)t->h.cls) * 2 : 64;
+    if (size > STRIP) size = STRIP;
+    if (size < sizeof *t + n) size = sizeof *t + n;
+    int c = hp_class(size);
+    t = hp_alloc(1, c);
+    rt_head(&t->h, (rt_obj){.birth = rt_age, .cls = (u32)c, .kind = TEXT, .type = 1});
+    t->used = t->gone = 0;
+    t->room = (u32)(hp_size(c) - sizeof *t);
+    rt_attach(to, &t->h);
+  }
+  char *p = (char *)(t + 1) + t->used + 4;
+  ((rt_4 *)(p - 4))->v = (u32)(p - (char *)t) << 12 | IN_STRIP << 8;
+  rt_copy_short(p, s, t->room - t->used - 4);
+  t->used += (u32)n;
+  return (str){p, s.n};
+}
 static str rt_store_text(void *to, str s) {
-  if (rt_abroad ? !s.p : !(s.p >= rt_base && s.p < rt_end) && !IN_HEAP(s.p)) return s; /* written in the program */
-  int c = hp_class(sizeof(rt_obj) + (u64)s.n);
+  if (((rt_obj *)to)->kind == LIST || ((rt_obj *)to)->kind == MAP) return rt_strip_text(to, s);
+  if (STAYS_TEXT(s)) return s;
+  int c = hp_class(sizeof(rt_obj) + (u64)s.n + !s.n); /* 8 bytes at least: so many are written */
   rt_obj *o = hp_alloc(1, c);
   rt_head(o, (rt_obj){.birth = rt_age, .cls = (u32)c, .kind = TEXT});
   rt_attach(to, o);
-  rt_copy((char *)(o + 1), s.p, s.n);
+  if (s.n > 8) rt_copy_short((char *)(o + 1), s, 16);
+  else if (((u64)s.p & 4095) <= 4088) *(rt_8 *)(o + 1) = *(const rt_8 *)s.p;
+  else rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
 /* the block where something ends that lost its place in an object, but that a variable may still hold: the one of the running round of a loop,
@@ -1094,7 +1130,16 @@ static void rt_way(rt_obj *o, u32 birth) { /* it goes there, and counts as made 
   rt_counts_as(o, to->depth);
   rt_put(to, o);
 }
-static void rt_drop_text(str s) { if (IN_HEAP(s.p)) { rt_obj *o = (rt_obj *)s.p - 1; rt_put(rt_way_out(o, o->birth), o); } } /* another one took its place */
+static void rt_drop_text(str s) { /* another one took its place */
+  if (!IN_HEAP(s.p)) return;
+  rt_obj *o = (rt_obj *)s.p - 1;
+  if ((((const rt_4 *)(s.p - 4))->v >> 8 & 7) == IN_STRIP) {
+    rt_strip *t = STRIP_OF(s);
+    if ((t->gone += (u32)s.n + 4) < t->used) return;
+    o = &t->h;
+  }
+  rt_put(rt_way_out(o, o->birth), o);
+}
 
 #if defined(ENDS) || defined(BORN)
 /* v ends early. what is in it and may be known elsewhere goes to the block `to`, where v would have ended. the compiler writes such a function for each type */
@@ -1354,9 +1399,11 @@ __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   if (l->p) hp_raw_free(l->p, l->cls);
   l->p = p;
   l->cls = c;
-  l->cap = (char *)(hp_size(c) / elem);
+  l->cap = (char *)(elem & (elem - 1) ? hp_size(c) / elem : hp_size(c) >> __builtin_ctzll(elem)); /* a division takes long */
 }
-#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), (u64)(l)->n + 1); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
+/* one more element: twice the room, so that all the copies together are no longer than the list */
+#define RT_MORE(l) ((u64)(l)->n * 2 + 1)
+#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), RT_MORE(l)); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
 /* room for a list whose length is known before it is filled */
 static void rt_room(rt_list *l, u64 elem, i64 n, const char *w) {
   if (n <= 0) return;
@@ -1382,7 +1429,7 @@ static rt_list *rt_slice_own(const rt_list *l, i64 a, i64 b, const char *w, ref 
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
   i64 n = (i64)l->n;
   if (i < 0 || i > n) rt_stop_at(w, "index out of range: ", i, " in a list of ", n);
-  if (l->n == l->cap) rt_grow(l, elem, (u64)n + 1);
+  if (l->n == l->cap) rt_grow(l, elem, RT_MORE(l));
   for (i64 k = n * (i64)elem - 1; k >= i * (i64)elem; k--) l->p[k + (i64)elem] = l->p[k];
   l->n = (char *)(n + 1);
 }
@@ -1452,6 +1499,7 @@ static u64 rt_hash_float(double x) { union { double d; u64 u; } v = {x == 0 ? 0 
 static inline u32 rt_short(u64 h) { u32 s = (u32)h; return s ? s : 1; }
 static rt_map *rt_map_new(void *to) {
   rt_map *m = rt_new(to, sizeof *m, 0);
+  m->h.kind = MAP;
   m->e = rt_list_new(m);
   m->x = rt_list_new(m);
   return m;
@@ -1479,7 +1527,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
     for (u64 i = 0; i < n; i++) t[i] = 0;
     for (u64 i = 0; i < w; i++) { u32 k = *(any32 *)(e->p + i * size); u64 j = k & (n - 1); while (t[j]) j = (j + 1) & (n - 1); t[j] = (u32)((k & ~(n - 1)) | (i + 1)); }
   }
-  if (e->n == e->cap) rt_grow(e, size, (u64)e->n + 1);
+  if (e->n == e->cap) rt_grow(e, size, RT_MORE(e));
   u64 at = (u64)e->n, n = (u64)x->n, j = h & (n - 1);
   any32 *t = (any32 *)x->p;
   while (t[j]) j = (j + 1) & (n - 1);
@@ -1957,8 +2005,12 @@ static u32 rt_char_far(str s, i64 i, const char *w) {
 }
 static inline u32 rt_char_at(str s, i64 i, const char *w) { return (u64)i < (u64)s.n && !(s.p[i] & 0x80) ? (u32)s.p[i] : rt_char_far(s, i, w); }
 
-static void sb_put(const char *p, i64 n) { rt_need(n); rt_copy(rt_top, p, n); rt_top += n; }
-static void sb_c(char c) { sb_put(&c, 1); }
+static void sb_put(const char *p, i64 n) {
+  if (n <= 16 && rt_end - rt_top >= 16 && (p + 16 <= rt_top || p >= rt_end) && ((u64)p & 4095) <= 4080) *(rt_16 *)rt_top = *(const rt_16 *)p; /* 16 bytes at once are faster than n */
+  else { rt_need(n); rt_copy(rt_top, p, n); }
+  rt_top += n;
+}
+static void sb_c(char c) { rt_need(1); *rt_top++ = c; }
 static void sb_char(u32 c) {
   char t[4];
   if (c < 0x80) { sb_c((char)c); return; }
@@ -2275,7 +2327,17 @@ static void sb_exponent(double x, i64 dec) {
 }
 
 /* ---------- string and char ---------- */
-static rt_list *rt_chars(str s) { rt_list *l = rt_list_new(rt_to); for (i64 i = 0; i < s.n;) { u32 c = rt_next(s, &i); RT_ADD(u32, l, c); } return l; }
+static rt_list *rt_chars(str s) {
+  rt_list *l = rt_list_new(rt_to);
+  if (s.n > 0) rt_grow(l, 4, s.n < 1024 ? (u64)s.n : (u64)s.n / 3 + 256); /* never more characters than bytes */
+  for (i64 i = 0; i < s.n;) { u32 c = rt_next(s, &i); RT_ADD(u32, l, c); }
+  return l;
+}
+static i64 rt_count_chars(str s) {
+  i64 k = 0;
+  for (i64 i = 0; i < s.n; k++) if (s.p[i] & 0x80) rt_next(s, &i); else i++;
+  return k;
+}
 static rt_list *rt_bytes(str s) { return rt_list_from(s.p, 1, s.n); }
 static str rt_from_chars(const rt_list *l) { char *s = rt_top; for (i64 i = 0; i < (i64)l->n; i++) sb_char(((u32 *)l->p)[i]); return sb_end(s); }
 static str rt_utf8(const rt_list *l) { /* null when it is not UTF-8 */
@@ -2297,7 +2359,6 @@ static rt_list *rt_utf16(str s) {
 }
 static int rt_starts(str s, str p) { return s.n >= p.n && rt_eq((str){s.p, p.n}, p); }
 static int rt_ends(str s, str p) { return s.n >= p.n && rt_eq((str){s.p + s.n - p.n, p.n}, p); }
-typedef unsigned char rt_16 __attribute__((vector_size(16), aligned(1), may_alias));
 typedef u64 rt_2 __attribute__((vector_size(16)));
 static mi rt_find(str s, str p, i64 from) { /* 16 places at once: where the first and the last letter are right */
   if (from < 0) from = 0;
@@ -2799,7 +2860,7 @@ static rt_list *rt_file_list(str path) {
     i64 n = 0;
     while (w[n]) n++;
     if (w[0] == '.' && (n == 1 || (n == 2 && w[1] == '.'))) continue;
-    str s = rt_store_text(&l->h, os_narrow(w, n));
+    str s = rt_strip_text(&l->h, os_narrow(w, n));
     RT_ADD(str, l, s);
     rt_top = mark;
   } while (FindNextFileW(h, found));
@@ -2832,7 +2893,7 @@ static rt_list *rt_arguments(void) { /* split as every Windows program does, wit
       else out[n++] = *c++;
     }
     rt_top = (char *)(out + n);
-    if (!first) { str s = rt_store_text(&l->h, os_narrow(out, n)); RT_ADD(str, l, s); }
+    if (!first) { str s = rt_strip_text(&l->h, os_narrow(out, n)); RT_ADD(str, l, s); }
     rt_top = mark;
   }
   return l;
@@ -2909,7 +2970,7 @@ static void rt_entry(rt_list *l, const char *name) { /* one entry of a folder */
   if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))) return;
   char *mark = rt_top;
   sb_put(name, rt_cstr(name));
-  str s = rt_store_text(&l->h, sb_end(mark));
+  str s = rt_strip_text(&l->h, sb_end(mark));
   RT_ADD(str, l, s);
   rt_top = mark;
 }
@@ -3217,7 +3278,7 @@ static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err, int raw) { /* the n
     return l;
   }
   sb_int(code, 0, 0);
-  str s = rt_store_text(&l->h, sb_end(mark));
+  str s = rt_strip_text(&l->h, sb_end(mark));
   RT_ADD(str, l, s);
   rt_top = mark;
   for (int i = 0; i < 2; i++) {
@@ -3225,7 +3286,7 @@ static rt_list *rt_ran(i64 code, os_pile *out, os_pile *err, int raw) { /* the n
     str t = {a->n ? a->p : "", a->n};
     if (!rt_is_text(t)) t = os_other_text(t);
     else { sb_put(t.p, t.n); t = sb_end(mark); }
-    s = rt_store_text(&l->h, t);
+    s = rt_strip_text(&l->h, t);
     RT_ADD(str, l, s);
     rt_top = mark;
     if (a->p) os_block_end(a->p, a->room);
@@ -5028,7 +5089,7 @@ static rt_list *rt_net_find(str host) { /* the addresses of a name, as the syste
   if (bad || rt_quits()) found = 0;
   for (typeof(found) a = found; a; a = a->next) {
     char *top = rt_top;
-    str s = rt_store_text(&l->h, rt_net_written(a->address));
+    str s = rt_strip_text(&l->h, rt_net_written(a->address));
     RT_ADD(str, l, s);
     rt_top = top;
   }

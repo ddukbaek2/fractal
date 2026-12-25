@@ -4452,3 +4452,134 @@ code 14000000098
 0-1-2-3-n7
 Code(14000000098)
 [Ok("0-1-2-3-n3"),Ok("0-n4"),Err("no name for 5"),Ok("0-1-2-n6")]
+=== texts that are put into lists and Maps, replaced, taken out and held
+--- main.fractal
+int main(){
+r=Rand(x:7);
+l=[];
+m=Map();
+held="";
+old=["a"];
+total=0;
+all=[];
+for(i in 0..4000){
+k=r.next(16);
+if(k<4){
+l.push(word(r));
+}else if(k==4&&l.length()>0){
+held=l[r.next(l.length())];
+}else if(k==5&&l.length()>0){
+l[r.next(l.length())]=word(r);
+}else if(k==6&&l.length()>0){
+held=l.remove(r.next(l.length()));
+}else if(k==7){
+l.insert(r.next(l.length()+1),word(r));
+}else if(k==8&&l.length()>0){
+held=l.pop();
+}else if(k==9){
+m.put($"k{r.next(40)}",word(r));
+}else if(k==10){
+m.remove($"k{r.next(40)}");
+}else if(k==11){
+v=m.get($"k{r.next(40)}");
+if(v!=null){
+held=v;
+l.push(v);
+}
+}else if(k==12&&l.length()>2){
+a=r.next(l.length());
+b=r.next(l.length());
+l[a]=l[b];
+}else if(k==13&&l.length()>60){
+old=l;
+l=[x for x in old if x.length()%3!=0];
+}else if(k==14){
+m.put($"n{r.next(5)}",held);
+}else if(k==15&&r.next(200)==0){
+all.push(l.clone());
+l=[];
+}
+if(i%50==0){
+total=(total*7+sum(l)+held.length()+held.chars().length()*3)%1000003;
+}
+if(i%400==0){
+io.print($"{i} {l.length()} {m.length()} {total} {held}");
+}
+}
+for(k in m.keys()){
+io.print($"{k}={m.get(k)}");
+}
+for(x in all){
+io.print($"{x.length()} {sum(x)}");
+}
+io.print($"{sum(l)} {sum(old)} {l.join("|").length()}");
+return 0;
+}
+--- Rand.fractal
+struct Rand{
+int x;
+int next(int n){
+this.x=(this.x*1103515245+12345)%2147483648;
+return this.x/65536%n;
+}
+}
+--- sum.fractal
+int sum(string[]l){
+s=7;
+for(x in l){
+s=(s*31+x.length())%1000003;
+for(b in x.bytes()){
+s=(s*33+b)%1000003;
+}
+}
+return s;
+}
+--- word.fractal
+string word(Rand r){
+k=r.next(12);
+if(k==0){
+return "";
+}
+if(k==1){
+return $"long {r.next(1000)} {["가나다" for it in 0..r.next(60)].join("")}";
+}
+if(k==2){
+return "fixed";
+}
+s="";
+for(i in 0..r.next(20)){
+s=$"{s}{r.next(10)}";
+}
+return s;
+}
+--- ../expected
+0 0 0 7 
+400 50 23 793062 5572841696593769
+800 59 23 37519 266679783
+1200 111 28 952288 4574
+1600 7 24 675900 480726541307
+2000 46 26 985379 5
+2400 78 24 751193 30
+2800 130 26 165004 
+3200 174 29 367957 32134389403160353
+3600 200 22 66153 3020609275
+n3=7123158269185521
+n0=long 544 가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다
+n1=54421578269845
+n4=2914
+n2=07553464083604508
+k21=2448531978
+k18=36528959224190003
+k4=long 930 가나다가나다가나다가나다가나다가나다가나다가나다가나다
+k12=800646527461202
+k22=7488248641339
+k16=06923605593073
+k38=087
+k30=553
+k11=long 541 가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다가나다
+k5=fixed
+k24=3488581246154736
+k6=0269638365258585
+136 841626
+196 797174
+632852 712702 1570

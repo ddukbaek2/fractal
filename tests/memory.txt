@@ -298,3 +298,9 @@ enum Value{Int(int n),Num(float x),Text(string text)}
 Result<Value,string> add(Value a,int i){match(a){Int(n){if(n<0){return Err($"negative at {i}");}return Ok(Value.Int(n+i));}Num(x){return Ok(Value.Num(x+0.5));}Text(t){return Err(t);}}}
 Result<Value,string> twice(Value a,int i){b=try add(a,i);return add(b,1);}
 int main(){v=Value.Int(0);w=Value.Num(1.0);few=[];bad=0;for(i in 0..1000000){match(twice(v,i)){Ok(x){v=x;}Err(e){bad=bad+e.length();}}match(twice(w,i)){Ok(x){w=x;}Err(e){bad=bad+1;}}few.push(v);if(few.length()>100){few=[];}if(i%3==0){match(add(Value.Text($"text {i}"),i)){Ok(x){bad=0;}Err(e){bad=bad+e.length()%2;}}}}io.print($"{v} {w} {bad}");return 0;}
+=== texts in a list that is a queue, a stack, and one with random places
+int main(){queue=[];stack=["first"];places=["" for i in 0..1000];x=1;n=0;for(i in 0..1000000){queue.push($"waits {i}");if(queue.length()>100){n=n+queue.remove(0).length();}stack.push($"on top {i}");if(stack.length()>50){while(stack.length()>10){n=n+stack.pop().length();}}x=(x*1103515245+12345)%2147483648;places[x/65536%1000]=$"place {i}";}io.print($"{n} {queue.length()} {stack.length()} {places.length()}");return 0;}
+=== texts in a Map whose values are replaced and whose keys come and go
+int main(){m=Map();x=1;n=0;for(i in 0..1000000){x=(x*1103515245+12345)%2147483648;m.put($"key {x/65536%1000}",$"value {i}");m.put($"goes {i}","soon");m.remove($"goes {i-50}");n=n+m.length();}io.print($"{n}");return 0;}
+=== patterns that are made while the program runs
+int main(){n=0;for(i in 0..20000){match(pattern.parse($"^(a+)-{i}(b*)$")){Ok(p){m=p.find($"aaa-{i}bb");if(m!=null){n=n+m.groups[1].length()+m.groups[2].length();}}Err(e){io.print(e);}}}io.print($"{n}");return 0;}

@@ -12,6 +12,9 @@ int[] seen;
 int stamp;
 int[] came;
 int[] trace_stack;
+int[] quick_row;
+int[] quick_step;
+int quick_age;
 bool next(string text){
 if(this.from>text.length()){
 return false;
@@ -61,8 +64,7 @@ this.mark_steps.push(steps);
 void unmark(){
 this.marks.pop();
 this.marks.pop();
-steps=this.mark_steps.pop();
-destroy(steps);
+this.mark_steps.pop();
 }
 void fill(string text,int low){
 machine=this.back;
@@ -104,15 +106,21 @@ at=this.start;
 this.mark(this.end,[0],plan.side_after(text,this.end));
 this.fill(text,at);
 step=plan.start;
+this.forget();
 while(true){
 if(states.length()==0){
 this.unmark();
 this.fill(text,at);
+this.forget();
 }
-state=inner.popped(states);
-step=this.choice(step,state/plan.width,at,text,slots);
+row=inner.popped(states)/plan.width;
+if(this.quick_row[step]==row){
+step=this.quick_step[step];
+}else{
+step=this.choice(step,row,at,text,slots);
 if(step==0){
 break;
+}
 }
 step=plan.two[step];
 at=at+inner.code_size(inner.code_at(text,at));
@@ -121,6 +129,14 @@ while(this.mark_steps.length()>0){
 this.unmark();
 }
 return slots;
+}
+void forget(){
+if(this.quick_age!=this.back.age){
+this.quick_age=this.back.age;
+for(i in 0..this.quick_row.length()){
+this.quick_row[i]=-1;
+}
+}
 }
 int choice(int from,int row,int at,string text,int[] slots){
 plan=this.program;
@@ -131,6 +147,7 @@ right=plan.side_after(text,at);
 this.stamp=this.stamp+1;
 stack.push(from);
 stack.push(from);
+plain=true;
 while(true){
 last=inner.popped(stack);
 step=inner.popped(stack);
@@ -145,12 +162,23 @@ while(place!=from){
 place=before[place];
 if(plan.what[place]==3){
 slots[plan.one[place]]=at;
+plain=false;
 }
 }
 this.back.empty(stack);
+if(plain&&step!=0){
+this.quick_row[from]=row;
+this.quick_step[from]=step;
+}
 return step;
 }
-}else if(what!=4||inner.holds(plan.one[step],left,right)){
+}else{
+if(what==4){
+plain=false;
+if(!inner.holds(plan.one[step],left,right)){
+continue;
+}
+}
 stack.push(plan.two[step]);
 stack.push(step);
 if(what==2){
@@ -166,7 +194,7 @@ for(automaton in [this.ahead,this.back]){
 automaton.finish();
 destroy(automaton);
 }
-for(list in [this.trace,this.marks,this.seen,this.came,this.trace_stack]){
+for(list in [this.trace,this.marks,this.seen,this.came,this.trace_stack,this.quick_row,this.quick_step]){
 destroy(list);
 }
 destroy(this.mark_steps);
