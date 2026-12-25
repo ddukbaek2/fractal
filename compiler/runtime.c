@@ -500,6 +500,10 @@ __attribute__((noinline)) static void rt_copy_(char *d, const char *s, i64 n) {
   *(rt_16 *)(d + n - 16) = last;
 #undef PART
 }
+/* p, when more is read there than the text has: the page can be read, but C knows no such thing. where clang sees that p is a short constant like ".exe", it
+   takes it that this never runs, and leaves out what leads there. so it does not get to see that. the "m" says that the bytes are read: without it, what was
+   just written to a short array would be left out */
+#define BEHIND(p) ({ const char *p_ = (p); __asm__("" : "+r"(p_) : "m"(*p_)); p_; })
 static inline void rt_copy(char *d, const char *s, i64 n) { if (__builtin_constant_p(n)) for (i64 i = 0; i < n; i++) d[i] = s[i]; else rt_copy_(d, s, n); }
 
 static char rt_out[1 << 16] __attribute__((aligned(16))); /* else the linker of an arm64 Mac chooses 32 KB, and warns that this is too much */
@@ -1101,7 +1105,7 @@ typedef struct { rt_obj h; u32 used, gone, room; } rt_strip;
 #define STRIP 512 /* a text that stays keeps so much at most */
 #define STRIP_OF(s) ((rt_strip *)((s).p - (((const rt_4 *)((s).p - 4))->v >> 12)))
 static inline void rt_copy_short(char *to, str s, u64 room) { /* room: so much may be written there */
-  if (s.n <= 16 && room >= 16 && ((u64)s.p & 4095) <= 4080) *(rt_16 *)to = *(const rt_16 *)s.p; /* the bytes behind it can be read, and nobody looks at the copy of them */
+  if (s.n <= 16 && room >= 16 && ((u64)s.p & 4095) <= 4080) *(rt_16 *)to = *(const rt_16 *)BEHIND(s.p); /* the bytes behind it can be read, and nobody looks at the copy of them */
   else rt_copy(to, s.p, s.n);
 }
 static str rt_strip_text(rt_obj *to, str s) {
@@ -1133,7 +1137,7 @@ static str rt_store_text(void *to, str s) {
   rt_head(o, (rt_obj){.birth = rt_age, .cls = (u32)c, .kind = TEXT});
   rt_attach(to, o);
   if (s.n > 8) rt_copy_short((char *)(o + 1), s, 16);
-  else if (((u64)s.p & 4095) <= 4088) *(rt_8 *)(o + 1) = *(const rt_8 *)s.p;
+  else if (((u64)s.p & 4095) <= 4088) *(rt_8 *)(o + 1) = *(const rt_8 *)BEHIND(s.p);
   else rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
@@ -2059,7 +2063,7 @@ static u32 rt_char_far(str s, i64 i, const char *w) {
 static inline u32 rt_char_at(str s, i64 i, const char *w) { return (u64)i < (u64)s.n && !(s.p[i] & 0x80) ? (u32)s.p[i] : rt_char_far(s, i, w); }
 
 static void sb_put(const char *p, i64 n) {
-  if (n <= 16 && rt_end - rt_top >= 16 && (p + 16 <= rt_top || p >= rt_end) && ((u64)p & 4095) <= 4080) *(rt_16 *)rt_top = *(const rt_16 *)p; /* 16 bytes at once are faster than n */
+  if (n <= 16 && rt_end - rt_top >= 16 && (p + 16 <= rt_top || p >= rt_end) && ((u64)p & 4095) <= 4080) *(rt_16 *)rt_top = *(const rt_16 *)BEHIND(p); /* 16 bytes at once are faster than n */
   else { rt_need(n); rt_copy(rt_top, p, n); }
   rt_top += n;
 }
@@ -3105,8 +3109,8 @@ static void os_careful(void) { /* asked to end, this program ends the others fir
   for (int i = 0; i < 3; i++) {
 #if defined(__x86_64__)
     struct { void *f; u64 flags; void *back; u64 mask; } was = {0}, act = {(void *)os_end_asked, 0x04000000, (void *)os_end_asked, 0};
-#else
-    struct { void *f; u64 flags; u64 mask; } was = {0}, act = {(void *)os_end_asked, 0, 0};
+#else /* the place for the way back is there too, only nobody has to fill it in */
+    struct { void *f; u64 flags; void *back; u64 mask; } was = {0}, act = {(void *)os_end_asked, 0, 0, 0};
 #endif
     if (!os_call(SYS_SIGACTION, asked[i], 0, (i64)&was, 8, 0, 0) && !was.f) os_call(SYS_SIGACTION, asked[i], (i64)&act, 0, 8, 0, 0);
   }
@@ -3139,7 +3143,7 @@ static void rt_watch(void) { /* touching what is below the stack ends the progra
 #if defined(__x86_64__)
   static struct { void *f; u64 flags; void *back; u64 mask; } act = {(void *)rt_trouble, 0x0C000000, (void *)rt_trouble, 0};
 #else
-  static struct { void *f; u64 flags; u64 mask; } act = {(void *)rt_trouble, 0x08000000, 0};
+  static struct { void *f; u64 flags; void *back; u64 mask; } act = {(void *)rt_trouble, 0x08000000, 0, 0};
 #endif
   os_call(SYS_SIGACTION, 11, (i64)&act, 0, 8, 0, 0);
 }
@@ -4760,7 +4764,7 @@ static void rt_close_channel(rt_handle *h) {
 typedef struct { rt_shared h; i64 fd; struct rt_eye *watch; int closed, busy, door, answered, ended, last, linger; u64 owner; char *rest; i64 from, to; } rt_socket; /* linger: see rt_net_end */
 typedef struct { unsigned char b[32]; int n; } os_address; /* what the system calls a sockaddr */
 #if defined(_WIN32)
-static struct {
+typedef struct {
   int (__stdcall *WSAStartup)(u32, void *);
   i64 (__stdcall *socket)(int, int, int);
   int (__stdcall *connect)(i64, const void *, int);
@@ -4780,7 +4784,8 @@ static struct {
   int (__stdcall *WSAGetLastError)(void);
   int (__stdcall *GetAddrInfoW)(const wide *, const wide *, const void *, void **);
   void (__stdcall *FreeAddrInfoW)(void *);
-} os_ws;
+} os_network;
+static os_network os_ws;
 static int os_ready_net; /* 1: it can be used */
 static void os_net(void) {
   static const wide file[] = {'w', 's', '2', '_', '3', '2', '.', 'd', 'l', 'l', 0};

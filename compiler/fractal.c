@@ -1545,7 +1545,6 @@ int main(int argc, char **argv) {
   base = strrchr(full, '/') ? strrchr(full, '/') + 1 : full;
   bool win = !strncmp(target, "windows", 7), mac = !strncmp(target, "mac", 3), arm = strstr(target, "arm64") != 0;
   char *stem = fmt("%s/build/%s%s", full, base, test ? "-test" : ""), *c = fmt("%s.c", stem), *exe = fmt("%s%s", stem, win ? ".exe" : "");
-  FILE *f;
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
   char *defines = fmt("%s%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "", program.words ? "#define WORDS\n" : "",
@@ -1553,7 +1552,8 @@ int main(int argc, char **argv) {
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
 #if defined(_WIN32)
-  if ((f = fopen(exe, "rb"))) { /* Windows does not let go of a program that runs */
+  FILE *f = fopen(exe, "rb");
+  if (f) { /* Windows does not let go of a program that runs */
     fclose(f);
     if (!(f = fopen(exe, "r+b"))) { fprintf(stderr, "fractal: %s still runs: stop it first\n", exe); return 2; }
     fclose(f);
