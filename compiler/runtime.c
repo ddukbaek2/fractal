@@ -502,7 +502,7 @@ __attribute__((noinline)) static void rt_copy_(char *d, const char *s, i64 n) {
 }
 static inline void rt_copy(char *d, const char *s, i64 n) { if (__builtin_constant_p(n)) for (i64 i = 0; i < n; i++) d[i] = s[i]; else rt_copy_(d, s, n); }
 
-static char rt_out[1 << 16];
+static char rt_out[1 << 16] __attribute__((aligned(16))); /* else the linker of an arm64 Mac chooses 32 KB, and warns that this is too much */
 static i64 rt_outn;
 #ifdef TASKS
 static os_mutex rt_output = OS_MUTEX; /* for rt_out */

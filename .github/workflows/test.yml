@@ -42,12 +42,33 @@ jobs:
       - name: LLVM on Linux and Windows
         if: runner.os != 'macOS' && steps.llvm.outputs.cache-hit != 'true'
         run: sh tools/llvm.sh ${{ matrix.system }}
-      - name: clang and lld on Mac
+      - name: clang of Xcode on Mac
         if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           clang --version
-          brew install lld
+      # only the tests need them, to build for the other systems. the last official LLVM that has both kinds of Macs
+      - uses: actions/cache@v4
+        id: linkers
+        if: runner.os == 'macOS'
+        with:
+          path: linkers
+          key: linkers-20.1.7-${{ matrix.system }}
+      - name: Linkers on Mac
+        if: runner.os == 'macOS' && steps.linkers.outputs.cache-hit != 'true'
+        run: |
+          case ${{ matrix.system }} in
+            mac-x64) n=LLVM-20.1.7-macOS-X64 sum=ccf82ffe7e136ee49659cb57157856a7963d0950fac3d05aabba0db75bfba26f ;;
+            *) n=LLVM-20.1.7-macOS-ARM64 sum=6aa75de00575ad0663183b00f00f39992ded611b5136e57649ace1e6a53c0d16 ;;
+          esac
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/l.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.7/$n.tar.xz"
+          echo "$sum  $RUNNER_TEMP/l.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/l.tar.xz" -C "$RUNNER_TEMP" "$n/bin/lld" "$n/bin/llvm-ar"
+          mkdir linkers && mv "$RUNNER_TEMP/$n/bin/lld" "$RUNNER_TEMP/$n/bin/llvm-ar" linkers/
+          cd linkers && ln -s lld ld.lld && ln -s lld lld-link && ln -s llvm-ar llvm-dlltool
+      - name: Linkers can be found
+        if: runner.os == 'macOS'
+        run: echo "$PWD/linkers" >> "$GITHUB_PATH"
       - name: Build
         run: sh build.sh
       - name: Pack
@@ -79,6 +100,7 @@ jobs:
           $out
           if (-not ($out -match 'hello, Fractal')) { exit 1 }
       - name: Test
+        timeout-minutes: 60
         run: sh tests/run.sh
   release:
     if: startsWith(github.ref, 'refs/tags/')

@@ -1475,6 +1475,7 @@ static char *gen_try(Node *n) {
       e = o;
     }
   }
+  if (!n->s && !n->i) e = convert(e, t->key, r->key, n); /* the error of f can be a copy of the one that this function gives */
   bool direct = direct_result(I);
   char *o = 0;
   if (direct) { e = temp(r->key, convert(e, r->key, r->key, n)); line("rv->ok = 0;"); result_side(e, "e", r->key, false); }
