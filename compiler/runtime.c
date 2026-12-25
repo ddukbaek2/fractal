@@ -2424,7 +2424,8 @@ static str rt_replace(str s, str from, str to, const char *w) {
     i = e + from.n;
   }
 }
-static int uc_space(u32 c) { if (c > 127) c &= ~RT_REST; return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
+__attribute__((noinline)) static int uc_space_wide(u32 c) { c &= ~RT_REST; return c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
+static inline int uc_space(u32 c) { return c < 128 ? c == 32 || c - 9 < 5 : uc_space_wide(c); }
 static str rt_trim(str s, int sides) { /* 1: the start, 2: the end */
   i64 a = 0, b = s.n;
   if (sides & 1) for (i64 i = 0; i < s.n && uc_space(rt_next(s, &i));) a = i;
@@ -2452,19 +2453,19 @@ static str rt_trim_of(str s, str set, int sides) {
 }
 @UNICODE@
 #define UC_COUNT(t) (int)(sizeof t / sizeof *t)
-static int uc_letter(u32 c) {
-  if (c < 128) return (c | 32) >= 'a' && (c | 32) <= 'z';
+__attribute__((noinline)) static int uc_letter_wide(u32 c) {
   c &= ~RT_REST;
   int a = 0, b = UC_COUNT(uc_letters) / 2;
   while (b - a > 1) { int m = (a + b) / 2; if (uc_letters[m * 2] <= c) a = m; else b = m; }
   return c >= uc_letters[a * 2] && c <= uc_letters[a * 2 + 1];
 }
-static int uc_digit(u32 c) {
-  if (c < 128) return c >= '0' && c <= '9';
+static inline int uc_letter(u32 c) { return c < 128 ? (c | 32) - 'a' < 26 : uc_letter_wide(c); }
+__attribute__((noinline)) static int uc_digit_wide(u32 c) {
   c &= ~RT_REST;
   for (int i = 0; i < UC_COUNT(uc_zeros); i++) if (c - uc_zeros[i] < 10) return 1;
   return 0;
 }
+static inline int uc_digit(u32 c) { return c < 128 ? c - '0' < 10 : uc_digit_wide(c); }
 static u32 uc_map(u32 c, const int (*t)[4], int n) {
   int a = 0, b = n;
   while (b - a > 1) { int m = (a + b) / 2; if ((u32)t[m][0] <= c) a = m; else b = m; }
