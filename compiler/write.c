@@ -256,12 +256,13 @@ static char *object(Node *n) {
 static char **constants;
 static int nconstants;
 static Node *readable(Node *n) { /* n is only read here: a constant list of numbers or texts stands in the program once, and is not made each time */
-  Type *t = n->value ? real(n->t) : 0, *of = t && t->k == T_LIST ? real(t->of) : 0;
-  if (!of || n->value->k != N_LIST || !n->value->n || (of->k != T_INT && of->k != T_FLOAT && of->k != T_CHAR && of->k != T_BOOL && of->k != T_TEXT) || limited(of)) return n;
+  Node *l = n->value ? n->value : n; /* or ["low", "high"].find(x) */
+  Type *t = l->k == N_LIST ? real(n->t) : 0, *of = t && t->k == T_LIST ? real(t->of) : 0;
+  if (!of || !l->n || (of->k != T_INT && of->k != T_FLOAT && of->k != T_CHAR && of->k != T_BOOL && of->k != T_TEXT) || limited(of)) return n;
   Buf b = {0};
-  put(&b, fmt("%s [%d] = {", stype(of), n->value->n));
-  for (int i = 0; i < n->value->n; i++) {
-    Node *v = n->value->kids[i], *in = v->k == N_NEG ? v->a : v;
+  put(&b, fmt("%s [%d] = {", stype(of), l->n));
+  for (int i = 0; i < l->n; i++) {
+    Node *v = l->kids[i], *in = v->k == N_NEG ? v->a : v;
     if (in->k != N_INT && in->k != N_FLOAT && in->k != N_CHAR && in->k != N_BOOL && in->k != N_TEXT) return n;
     char *c = huge(of) && v == in ? as(in, of) : gen(in);
     put(&b, fmt("%s%s%s", i ? ", " : "", v->k == N_NEG ? "-" : "", of->k == T_TEXT ? strchr(c, '{') : c));
@@ -272,7 +273,7 @@ static Node *readable(Node *n) { /* n is only read here: a constant list of numb
   if (id == nconstants) {
     ADD(constants, nconstants, b.p);
     char *size = strchr(b.p, '[');
-    put(&types, fmt("static const %.*s k%d_%s;\nstatic rt_list k%d = {.p = (char *)k%d_, .n = (char *)%dull};\n", (int)(size - b.p), b.p, id, size, id, id, n->value->n));
+    put(&types, fmt("static const %.*s k%d_%s;\nstatic rt_list k%d = {.p = (char *)k%d_, .n = (char *)%dull};\n", (int)(size - b.p), b.p, id, size, id, id, l->n));
   }
   Node *k = node(0, N_KNOWN, n->at);
   k->s = fmt("(&k%d)", id);

@@ -4848,3 +4848,45 @@ k=v&long key that is more than sixteen=long value that is more than thirty two b
 690
 6288889 100000
 ann!bbobb!!cid!
+=== lists written in place that are only read
+--- main.fractal
+int main(){
+for(p in["low","high","none"]){
+io.print($"{["low","normal","high"].find(p)} {["low","high"].contains(p)} {['a','b'].contains(p.chars()[0])} {[3,1,2].contains(p.length())}");
+}
+i=1;
+io.print($"{["x","y","z"][i]} {[10,20,30][i]} {[1.5,-2.5][i]}");
+a=["b","a"].concatenate(["c"]);
+a.push("d");
+a.sort();
+io.print(a.join(","));
+b=["q","r"];
+b.push("s");
+io.print($"{b.join("")} {["q","r"].length()} {["q","r"].join("+")}");
+c=[it for it in[3,1,2]];
+c.sort();
+c.push(4);
+io.print($"{c.length()} {c[0]} {[3,1,2][0]}");
+d=["k","l"][0..1];
+d.push("m");
+io.print(d.join(""));
+f="";
+for(w in["one","two"]){
+f=$"{f}{w}";
+}
+io.print(f);
+i8 t=2;
+io.print($"{[1,2].contains(t)}");
+return 0;
+}
+--- ../expected
+0 true false true
+2 true false false
+null false false false
+y 20 -2.5
+a,b,c,d
+qrs 2 q+r
+4 1 3
+km
+onetwo
+true
