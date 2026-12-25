@@ -879,9 +879,29 @@ __attribute__((noinline)) static void *hp_more(int obj, int c) {
   return r;
 }
 #else
+/* What a function made that runs only once, as main does: nothing is given back when it ends, only when more memory would be taken. Most programs print then, and end.
+   block: where it stood. another one stands there by now, but the way back up only compares that place */
+typedef struct { rt_obj *block; u32 child; } rt_later;
+static rt_later rt_waits[16];
+static int rt_nwaits;
+static void rt_end_all(rt_obj *top);
+__attribute__((noinline)) static void rt_end_later(void) {
+  rt_later w = rt_waits[--rt_nwaits];
+  u32 child = w.block->child;
+  w.block->child = w.child;
+  rt_end_all(w.block);
+  w.block->child = child;
+}
 __attribute__((noinline)) static void *hp_more(int obj, int c) {
   char **top = &rt_h.top[obj], **end = &rt_h.end[obj], *base = rt_region[obj];
   u64 n = hp_size(c);
+  while (RARE(rt_nwaits) && (u64)(*end - *top) < n) {
+    rt_end_later();
+    void *r = hp_free[obj][c];
+    if (!r) continue;
+    hp_free[obj][c] = obj ? (((rt_obj *)r)->next ? (void *)AT(((rt_obj *)r)->next) : 0) : *(anyptr *)r;
+    return r;
+  }
   if (!obj && (u64)(*end - *top) < n) { /* a list that grew has left large places behind: small ones go there before more memory is taken */
     int k = 160;
     if (n <= 4096) for (k = RT_LARGE; k < 160 && !hp_free[0][k]; k++);
@@ -1067,6 +1087,15 @@ static inline rt_obj *rt_block(void) {
   return b;
 }
 static inline void rt_block_end(rt_obj *b) { if (b->child) rt_end_all(b); rt_blocks--; }
+#if defined(TASKS) || defined(DIRTY) /* a Task ends with its owner, not later */
+#define rt_block_ends rt_block_end
+#else
+static void rt_block_ends(rt_obj *b) { /* of a function that runs only once */
+  if (b->child && rt_nwaits < 16) rt_waits[rt_nwaits++] = (rt_later){b, b->child};
+  else if (b->child) rt_end_all(b);
+  rt_blocks--;
+}
+#endif
 static inline rt_obj *rt_loop(void) { /* the block of the rounds of a loop that begins */
   if (RARE(rt_age >= AGES)) rt_count_again();
   rt_obj *b = rt_block();

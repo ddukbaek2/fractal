@@ -308,3 +308,29 @@ int main(){n=0;for(i in 0..20000){match(pattern.parse($"^(a+)-{i}(b*)$")){Ok(p){
 int main(){n=0;for(i in 0..3000000){xs=[i,i+1,i+2];n=n+[x for x in xs if x%2==0].length()+[x*2 for x in xs].sum()%3;if(i%1000==0){big=[];for(k in 0..5000){big.push(k);}n=n+big.length();}}io.print($"{n}");return 0;}
 === texts that are joined while they are made, a million times
 int main(){n=0;names=["ann","bob","a longer name than the others"];for(i in 0..1000000){s=[$"{x}{i}" for x in names if x!="bob"].join(", ");n=n+s.length()+[c for c in s if c!='a'].text().length();}io.print($"{n}");return 0;}
+=== what a function made that runs once is used again by the next one
+int main(){
+io.print($"{first()} {second()} {third()}");
+return 0;
+}
+int first(){
+all=[];
+for(i in 0..120000){
+all.push([i,i+1]);
+}
+return all.length();
+}
+int second(){
+all=[];
+for(i in 0..120000){
+all.push([i,i+2]);
+}
+return all[7][1];
+}
+int third(){
+all=[];
+for(i in 0..120000){
+all.push([i,i+3]);
+}
+return all[8][1];
+}

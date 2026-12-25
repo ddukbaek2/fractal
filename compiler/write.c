@@ -2148,7 +2148,21 @@ static void keep_apart(Inst *entry) {
   for (int i = 0; i < nedges; i++) if (edges[i].from->pt && !edges[i].to->often) left[edges[i].to->id]++; /* a test has no pt */
   for (int i = 0; i < ninsts; i++) if (!left[i] && !insts[i]->often) next[n++] = insts[i];
   for (int k = 0; k < n; k++) for (int i = 0; i < nedges; i++) if (edges[i].from == next[k] && !edges[i].to->often && !--left[edges[i].to->id]) next[n++] = edges[i].to;
-  for (int k = 0; k < n; k++) if (next[k]->head) put(&protos, fmt("__attribute__((noinline)) %s;\n", next[k]->head));
+  Buf changed = {0};
+  const char *rest = bodies.p, *old = "rt_block_end(own1);";
+  for (int k = 0; k < n; k++) if (next[k]->head) {
+    put(&protos, fmt("__attribute__((noinline)) %s;\n", next[k]->head));
+    next[k]->once = true;
+  }
+  for (int i = 0; i < ninsts && rest; i++) if (insts[i]->once) { /* they stand in the order of their numbers. what they made is given back when memory is needed, see rt_block_ends */
+    char *from = strstr(rest, fmt("%s {\n", insts[i]->head)), *end = from ? strstr(from, "\n}\n") : 0;
+    if (!end) continue;
+    for (char *p; (p = strstr(rest, old)) && p < end; rest = p + strlen(old)) {
+      put(&changed, slice(rest, 0, (int)(p - rest)));
+      put(&changed, p < from ? old : "rt_block_ends(own1);");
+    }
+  }
+  if (changed.p) { put(&changed, rest); bodies = changed; }
 }
 static char *def_key(Def *d) { return d ? fmt("%s:%s/%s", d->f ? d->f->path : "", d->outer ? def_key(d->outer) : "", d->name) : ""; }
 static Program write_program(bool test) {

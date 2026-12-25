@@ -523,7 +523,7 @@ struct Def {
   bool limits; /* the function that checks a value for a struct with a condition */
   bool flat, changed; /* flat: small, nothing but numbers in it, and never changed. it stands where it is kept and is no object. changed: it cannot be that */
 };
-struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned, often; char *head; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
+struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned, often, once; char *head; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
 static int ndefs;
 
@@ -1592,7 +1592,7 @@ int main(int argc, char **argv) {
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
   char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident%s %s", getenv("FRACTAL_DIRTY") ? " -fsanitize=alignment,shift,signed-integer-overflow,integer-divide-by-zero,bool,return,unreachable,float-cast-overflow -fsanitize-trap=all" : "", system_), *clang = fmt("%sclang", tools);
   bool built = false;
-  char *fast = "-O3 -mllvm -slp-threshold=1 -falign-loops=32 -falign-functions=32"; /* else the speed of a loop depends on what stands before it: up to a quarter */
+  char *fast = fmt("-O3%s -falign-loops=32 -falign-functions=32", mac ? " -mllvm -slp-threshold=1" : ""); /* the alignment: else the speed of a loop depends on what stands before it, up to a quarter. the threshold: with it the clang of a Mac compares letters one by one, which is faster. LLVM 23 does that anyway, and with it calculates floats in pairs, which is slower */
   if (!keep && !getenv("FRACTAL_WHOLE") && (!release || strlen(program.code) > (getenv("FRACTAL_PARTS") ? 0 : 160000))) { /* a small program is ready soon, and in one piece it is faster */
     Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0, "-O0", release};
     if (release) job.level = fmt("%s -ffunction-sections -fdata-sections -fvisibility=hidden", fast);
