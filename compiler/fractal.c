@@ -1570,7 +1570,7 @@ int main(int argc, char **argv) {
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
   char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident%s %s", getenv("FRACTAL_DIRTY") ? " -fsanitize=alignment,shift,signed-integer-overflow,integer-divide-by-zero,bool,return,unreachable,float-cast-overflow -fsanitize-trap=all" : "", system_), *clang = fmt("%sclang", tools);
   bool built = false;
-  char *fast = "-O3 -mllvm -slp-threshold=1";
+  char *fast = "-O3 -mllvm -slp-threshold=1 -falign-loops=32 -falign-functions=32"; /* else the speed of a loop depends on what stands before it: up to a quarter */
   if (!keep && !getenv("FRACTAL_WHOLE") && (!release || strlen(program.code) > (getenv("FRACTAL_PARTS") ? 0 : 160000))) { /* a small program is ready soon, and in one piece it is faster */
     Job job = {fmt(HOST_EXE, clang), options, runtime, fmt("%s.parts", stem), exe, 0, "-O0", release};
     if (release) job.level = fmt("%s -ffunction-sections -fdata-sections -fvisibility=hidden", fast);

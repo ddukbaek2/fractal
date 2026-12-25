@@ -114,8 +114,9 @@ this.fill(text,at);
 this.forget();
 }
 row=inner.popped(states)/plan.width;
-if(this.quick_row[step]==row){
-step=this.quick_step[step];
+quick=step*4+bits.and(row,3);
+if(this.quick_row[quick]==row){
+step=this.quick_step[quick];
 }else{
 step=this.choice(step,row,at,text,slots);
 if(step==0){
@@ -167,8 +168,9 @@ plain=false;
 }
 this.back.empty(stack);
 if(plain&&step!=0){
-this.quick_row[from]=row;
-this.quick_step[from]=step;
+quick=from*4+bits.and(row,3);
+this.quick_row[quick]=row;
+this.quick_step[quick]=step;
 }
 return step;
 }
