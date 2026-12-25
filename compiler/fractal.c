@@ -400,6 +400,7 @@ typedef struct Slot {
   bool looked; /* alone() and deep() are at it: a=b;b=a; */
   Node *turns; bool turns_more; /* the loop, in the block that it begins in, that gives it new values. more: there are several */
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
+  Node *fixed; bool not_fixed; /* steps=[-1,1,-w,w]; and nothing changes it or gets hold of it */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */

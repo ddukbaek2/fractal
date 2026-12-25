@@ -48,6 +48,13 @@ static bool only_counts(Node *n) { /* [x for x in xs if ...].length(), [f(x) for
   TKind of = real(real(c->t)->of)->k;
   return of == T_INT || of == T_FLOAT || (which(n) == B_LENGTH && (of == T_BOOL || of == T_CHAR || c->a->k == N_NAME));
 }
+static bool only_joins(Node *n) { /* [f(x) for x in xs if ...].join(", ") and [c for c in s if ...].text(): the text grows, no list of its parts is made */
+  if (!of_library(n) || !n->n || n->kids[0]->k != N_COMP || n->kids[0]->value || !n->kids[0]->slot) return false;
+  TKind of = real(real(n->kids[0]->t)->of)->k;
+  if (which(n) == B_TEXT) return n->n == 1 && of == T_CHAR && real(n->t)->k == T_TEXT;
+  Node *between = n->n == 2 ? n->kids[1] : 0;
+  return between && of == T_TEXT && eq(library[n->v - 1].name, "list.join") && (between->k == N_TEXT || between->k == N_NAME);
+}
 static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
 static bool is_result(Node *n) { return n->k == N_BUILD && !n->value && real(n->t)->k == T_RESULT; } /* Ok(x) is x, with a word about it: who holds the one holds the other */
 static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it existed before */

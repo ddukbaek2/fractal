@@ -1162,6 +1162,8 @@ static char *next_temp(void);
 static char *gen(Node *n);
 static char *gen_counted(Node *n, bool sum);
 static bool only_counts(Node *n);
+static char *gen_joined(Node *n);
+static bool only_joins(Node *n);
 static char *gen_counted(Node *n, bool sum);
 static char *as(Node *n, Type *want);
 static char *convert(char *v, Type *from, Type *to, Node *n);
@@ -1240,6 +1242,7 @@ static char *gen_built_(Node *n) {
   char *v[MOST] = {0};
   bool later[MOST] = {0};
   for (int i = n->n - 1; i > 0 && i < MOST; i--) later[i - 1] = later[i] || calls(n->kids[i]);
+  if (only_joins(n)) return gen_joined(n);
   if (b == B_SIGN || b == B_ABS || b == B_MIN || b == B_MAX || b == B_CLAMP || b == B_POWER || b == B_BITS2 || b == B_BITSNOT) {
     const char *in = b == B_SIGN ? strchr(library[n->v - 1].sign, ':') + 1 : 0;
     Type *w[MOST];

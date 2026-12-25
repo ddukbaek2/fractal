@@ -1414,8 +1414,10 @@ __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   u64 n = (u64)l->n * elem, need = want * elem;
   int c = hp_class(need + !need);
   char *p = hp_alloc(0, c);
-  rt_copy(p, l->p, (i64)n);
-  if (l->p) hp_raw_free(l->p, l->cls);
+  if (l->p) {
+    rt_copy(p, l->p, (i64)n);
+    hp_raw_free(l->p, l->cls);
+  }
   l->p = p;
   l->cls = c;
   l->cap = (char *)(elem & (elem - 1) ? hp_size(c) / elem : hp_size(c) >> __builtin_ctzll(elem)); /* a division takes long */
@@ -2041,6 +2043,15 @@ static void sb_char(u32 c) {
 }
 static void sb_fill(char c, i64 n) { while (n-- > 0) sb_c(c); }
 static str sb_end(char *s) { return (str){s, rt_top - s}; }
+static inline void sb_part(char *end, str s, const char *at) { /* the text ends at `end`, and s is what comes next. mostly it was written there. whatever else was written behind the end goes */
+  if (!s.p) rt_stop(at, "used null");
+  if (s.p != end) {
+    rt_top = end;
+    rt_need(s.n);
+    rt_copy(end, s.p, s.n);
+  }
+  rt_top = end + s.n;
+}
 static str rt_join(const rt_list *l, str sep, const char *at) {
   for (i64 i = 0; i < (i64)l->n; i++) if (!((str *)l->p)[i].p) rt_stop(at, "used null");
   i64 n = (i64)l->n, all = 0;

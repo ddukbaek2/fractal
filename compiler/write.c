@@ -294,12 +294,49 @@ static char *field_in(char *o, Node *a, Field *f) { /* a field of o, the value o
   if (!t->def->nkept || is_this(a)) return fmt("%s->f_%s", o, f->name);
   return fmt("(*(%s *)((char *)%s + (%s)))", stype(f->t), o, choose(o, t->def, offset_one, f->name));
 }
+/* steps=[-this.width,-1,1,this.width]; for(step in steps){...}: when nothing changes the list or gets hold of it, its numbers stand in an array of C too, and clang writes the loop out */
+static void find_unfixed(Node *n) {
+  if (!n) return;
+  if (n->slot) n->slot->not_fixed = true;
+  for (int i = 0; i < n->n; i++) find_unfixed(n->kids[i]);
+  find_unfixed(n->a);
+  find_unfixed(n->b);
+  find_unfixed(n->c);
+}
+static bool few_numbers(Node *n) {
+  Type *of = !n->value && n->k == N_LIST && n->n > 0 && n->n <= 8 ? real(real(n->t)->of) : 0;
+  return of && (of->k == T_INT || of->k == T_FLOAT || of->k == T_CHAR || of->k == T_BOOL);
+}
+static void find_fixed(Node *n) {
+  if (!n) return;
+  if (n->k == N_FN || n->k == N_SPAWN) { find_unfixed(n); return; }
+  if (n->k == N_NAME && n->slot) { n->slot->not_fixed = true; return; }
+  if (n->slot) n->slot->not_fixed = true; /* the variable of a loop, or of a case */
+  if (of_library(n) && which(n) == B_LENGTH && n->kids[0]->k == N_NAME) return;
+  if (n->k == N_SET && n->a->k == N_NAME && n->a->slot) {
+    Slot *s = n->a->slot;
+    if (s->param || (s->fixed && s->fixed != n) || !few_numbers(n->b) || !equal_type(real(s->type), real(n->b->t))) s->not_fixed = true;
+    s->fixed = n;
+    find_fixed(n->b);
+    return;
+  }
+  bool reads = !(n->k == N_SET && n->a->k == N_INDEX);
+  if (!reads) { find_unfixed(n->a); find_fixed(n->b); return; }
+  Node *l = n->k == N_FOR || n->k == N_INDEX ? n->a : n->k == N_COMP ? n->b : 0;
+  bool plain = l && l->k == N_NAME && l->slot && !l->value;
+  for (int i = 0; i < n->n; i++) find_fixed(n->kids[i]);
+  if (!plain || l != n->a) find_fixed(n->a);
+  if (!plain || l != n->b) find_fixed(n->b);
+  find_fixed(n->c);
+}
+static Node *fixed_list(Node *n) { return n->k == N_NAME && !n->value && n->slot && n->slot->fixed && !n->slot->not_fixed ? n->slot->fixed->b : 0; }
 static char *place(Node *n) { /* a field or element, checked, ready to read or write */
   if (n->k == N_FIELD) return field_in(object(n->a), n->a, n->field);
   char *e = stype(real(n->a->t)->of);
-  if (n->safe) { char *v = gen(n->a); return fmt("((%s *)%s->p)[%s]", e, v, gen(n->b)); }
+  if (n->safe) { char *v = gen(n->a); return fixed_list(n->a) ? fmt("few%s[%s]", v, gen(n->b)) : fmt("((%s *)%s->p)[%s]", e, v, gen(n->b)); }
   char *i = calls(n->b) ? index_of(n->b) : 0, *l = object(readable(n->a));
   if (!i) i = gen(n->b);
+  if (fixed_list(n->a)) { line("if ((u64)%s >= %d) rt_at(%s, %s, %s);", i, fixed_list(n->a)->n, l, i, where(n)); return fmt("few%s[%s]", var(n->a->slot), i); }
   line("rt_at(%s, %s, %s);", l, i, where(n));
   return fmt("((%s *)%s->p)[%s]", e, l, i);
 }
@@ -489,14 +526,27 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     line("%s = rt_next(%s, &at%d);", var(s), v, id);
     return v;
   }
+  if (few_numbers(src)) { /* for(d in [-1,1]){...} */
+    char *of = stype(real(t->of)), *v[8];
+    for (int i = 0; i < src->n; i++) v[i] = temp(real(t->of), as(src->kids[i], real(t->of)));
+    line("%s few%d[%d];", of, id, src->n);
+    for (int i = 0; i < src->n; i++) line("few%d[%d] = %s;", id, i, v[i]);
+    if (rounds) *rounds = open_rounds(at, 0, body);
+    line("for (i64 at%d = 0; at%d < %d; at%d++) {", id, id, src->n, id);
+    level++;
+    line("%s = few%d[at%d];", var(s), id, id);
+    return 0;
+  }
   char *l = temp(src->t, object(readable(src)));
   if (rounds) *rounds = open_rounds(at, 0, body);
   bool list = t->k == T_LIST;
   Type *of = t->k == T_MAP ? t->key : t->of;
-  line("for (i64 at%d = 0; at%d < (i64)%s->%s; at%d++) {", id, id, l, list ? "n" : "e->n", id);
+  Node *few = fixed_list(src);
+  if (few) line("for (i64 at%d = 0; at%d < %d; at%d++) {", id, id, few->n, id);
+  else line("for (i64 at%d = 0; at%d < (i64)%s->%s; at%d++) {", id, id, l, list ? "n" : "e->n", id);
   level++;
   if (careful && mortal(t)) line("rt_alive(%s, %s);", l, where(at));
-  char *e = list ? fmt("((%s *)%s->p)[at%d]", stype(of), l, id) : fmt("((struct M%d *)%s->e->p)[at%d]", place_of(&maps, &nmaps, t), l, id);
+  char *e = few ? fmt("few%s[at%d]", var(src->slot), id) : list ? fmt("((%s *)%s->p)[at%d]", stype(of), l, id) : fmt("((struct M%d *)%s->e->p)[at%d]", place_of(&maps, &nmaps, t), l, id);
   if (!list) line("if (!%s.h) continue;", e);
   line("%s = %s;", var(s), load_in(list ? e : fmt("%s.k", e), of));
   return l;
@@ -1015,6 +1065,36 @@ static char *gen(Node *n) {
   default: fail(F, n->at, "not a value");
   }
 }
+static char *gen_joined(Node *n) {
+  Node *c = n->kids[0];
+  bool chars = n->n == 1;
+  Type *of = real(real(c->t)->of);
+  char *between = chars || (n->kids[1]->k == N_TEXT && !n->kids[1]->v) ? 0 : temp(&t_text, as(n->kids[1], &t_text));
+  int id = temps++;
+  line("char *from%d = rt_top;", id);
+  if (between) line("_Bool more%d = 0;", id);
+  open_for(c->slot, c->b, c, 0, 0);
+  in_comp++;
+  bool in = during(c);
+  line("char *end%d = rt_top;", id);
+  if (c->c) {
+    char *yes = temp(&t_bool, gen(c->c));
+    line("rt_top = end%d;", id);
+    line("if (%s) {", yes);
+    level++;
+  }
+  if (between) line("if (more%d) { sb_put(%s.p, %s.n); end%d = rt_top; }", id, between, between, id);
+  if (between) line("more%d = 1;", id);
+  char *v = temp(of, as(c->a, of));
+  if (chars) line("rt_top = end%d; sb_char(%s);", id, v);
+  else line("sb_part(end%d, %s, %s);", id, v, where(n));
+  in_comp--;
+  nranges -= in;
+  if (c->c) { level--; line("}"); }
+  level--;
+  line("}");
+  return temp(&t_text, fmt("sb_end(from%d)", id));
+}
 static char *gen_counted(Node *n, bool sum) { /* [x for x in xs if ...].length() and [f(x) for x in xs].sum() */
   Node *c = n->kids[0];
   Type *of = real(real(c->t)->of);
@@ -1339,6 +1419,7 @@ static void gen_set(Node *n) {
       if (!holding(s)) { replaces = true; dropping(); line("rt_leave(%s, %s);", var(s), stays(s->type, 0)); } /* what was not taken ends with the old list. something in it may be known elsewhere */
     }
     line("%s = %s;", var(s), v);
+    if (fixed_list(o)) for (int i = 0; i < n->b->n; i++) line("few%s[%d] = ((%s *)%s->p)[%d];", var(s), i, stype(real(s->type)->of), var(s), i);
     return;
   }
   Type *t = o->k == N_FIELD ? o->field->t : real(o->a->t)->of; /* as it is kept there */
@@ -1529,6 +1610,7 @@ static void begin_code(Buf *body, Node *code) {
   careful = I->d->ends;
   nsteady = 0;
   keeps_text = makes(code);
+  find_fixed(code);
 }
 static void finish(const char *head, Buf *body) {
   put(&bodies, head);
@@ -1537,6 +1619,7 @@ static void finish(const char *head, Buf *body) {
     if (!slots[i]->param) put(&bodies, fmt("  %s %s = {0};\n", ctype(slots[i]->type), var(slots[i])));
     if (slots[i]->grows) put(&bodies, fmt("  rt_growing *grow%s = 0;\n", var(slots[i])));
     if (slots[i]->mine) put(&bodies, fmt("  _Bool mine%d = 0;\n", slots[i]->id));
+    if (slots[i]->fixed && !slots[i]->not_fixed) put(&bodies, fmt("  %s few%s[%d];\n", stype(real(slots[i]->type)->of), var(slots[i]), slots[i]->fixed->b->n));
   }
   for (int i = 0; i < nrooms_for; i++) put(&bodies, fmt("  struct V%d rv%d;\n", rooms_for[i], rooms_for[i]));
   for (int i = 0; i < nslots; i++) if (slots[i]->asks) put(&bodies, fmt("  char %s = 0;\n", left_of(slots[i])));

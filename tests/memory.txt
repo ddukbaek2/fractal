@@ -306,3 +306,5 @@ int main(){m=Map();x=1;n=0;for(i in 0..1000000){x=(x*1103515245+12345)%214748364
 int main(){n=0;for(i in 0..20000){match(pattern.parse($"^(a+)-{i}(b*)$")){Ok(p){m=p.find($"aaa-{i}bb");if(m!=null){n=n+m.groups[1].length()+m.groups[2].length();}}Err(e){io.print(e);}}}io.print($"{n}");return 0;}
 === lists that are made only to count them, and that grow and go
 int main(){n=0;for(i in 0..3000000){xs=[i,i+1,i+2];n=n+[x for x in xs if x%2==0].length()+[x*2 for x in xs].sum()%3;if(i%1000==0){big=[];for(k in 0..5000){big.push(k);}n=n+big.length();}}io.print($"{n}");return 0;}
+=== texts that are joined while they are made, a million times
+int main(){n=0;names=["ann","bob","a longer name than the others"];for(i in 0..1000000){s=[$"{x}{i}" for x in names if x!="bob"].join(", ");n=n+s.length()+[c for c in s if c!='a'].text().length();}io.print($"{n}");return 0;}
