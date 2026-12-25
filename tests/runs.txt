@@ -4890,3 +4890,79 @@ qrs 2 q+r
 km
 onetwo
 true
+=== the text that one variable keeps from round to round
+--- main.fractal
+int main(){
+last="start";
+for(i in 0..5){
+made=$"round {i} of five";
+if(i%2==0){
+last=made;
+}
+}
+io.print(last);
+part="";
+for(w in "one two three four".split(" ")){
+if(w.length()>3){
+part=w[1..];
+}
+}
+io.print(part);
+s="abc";
+for(i in 0..4){
+s=$"<{s}>";
+if(i==2){
+continue;
+}
+s=s[0..s.length()-1];
+}
+io.print(s);
+whole="x";
+i=0;
+while(true){
+i=i+1;
+whole=$"{whole}{i}";
+if(i>12){
+break;
+}
+}
+io.print(whole);
+t="é漢😀a�z";
+back="";
+for(c in t){
+back=$"{c}{back}";
+io.print($"{c} {c.is_letter()}");
+}
+io.print(back);
+empty="q";
+for(k in 0..3){
+empty=$"{k}"[0..0];
+}
+io.print($"[{empty}]");
+names=["b","a"];
+best="";
+for(n in names){
+for(m in names){
+j=$"{n}-{m}";
+if(best==""||j<best){
+best=j;
+}
+}
+}
+io.print(best);
+return 0;
+}
+--- ../expected
+round 4 of five
+our
+<<<<abc>
+x12345678910111213
+é true
+漢 true
+😀 false
+a true
+� false
+z true
+z�a😀漢é
+[]
+a-a

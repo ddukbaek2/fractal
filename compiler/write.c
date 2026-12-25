@@ -402,14 +402,17 @@ static void end_block(int id, bool last) { /* last: it is not needed any more, e
 static void end_round(Rounds *r, bool last) { /* last: behind the C loop */
   Buf t = {0}, g = {0};
   int texts = 0, id = r->id;
+  Slot *one = 0;
   for (int i = 0; i < r->n; i++) {
     Slot *s = r->all[i].slot;
     if (core(s->type)->k != T_TEXT) continue;
+    one = s;
     put(&t, fmt("%s&%s", texts ? ", " : "", var(s)));
     put(&g, fmt("%s%s%s", texts ? ", " : "", s->grows ? "&grow" : "0", s->grows ? var(s) : ""));
     if (++texts > 64) fail(F, 0, "this function has a loop that changes more than 64 texts from outside of it");
   }
-  if (texts) line("rt_keep_texts(mark%d, (str *[]){%s}, (rt_growing **[]){%s}, %d);", id, t.p, g.p, texts);
+  if (texts == 1 && !one->grows) line("%s = rt_keep(mark%d, rt_text_out(%s));", var(one), id, var(one));
+  else if (texts) line("rt_keep_texts(mark%d, (str *[]){%s}, (rt_growing **[]){%s}, %d);", id, t.p, g.p, texts);
   else line("rt_top = mark%d;", id);
   if (careful) for (int i = 0; i < r->n; i++) if (is_ref(r->all[i].slot->type) && mortal(r->all[i].slot->type)) line("RT_HERE(%s);", var(r->all[i].slot));
   end_block(id, last);

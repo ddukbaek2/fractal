@@ -92,7 +92,7 @@ static void find_names(Program *p) {
 
 /* ---------- cutting C into cuts ---------- */
 typedef enum { P_OTHER, P_TYPE, P_PROTO, P_FUNCTION, P_VARIABLE } PKind; /* other: directives, and what cannot be named */
-typedef struct { PKind k; const char *p; size_t n; char *name; char *text; int *needs, nneeds; int proto, mark; } Cut;
+typedef struct { PKind k; const char *p; size_t n; char *name; char *text; int *needs, nneeds; int proto, mark; bool inside; } Cut; /* inside: only one part speaks of it */
 static bool in_word(char c) { return isalnum((unsigned char)c) || c == '_'; }
 static const char *over(const char *p) { /* a text, a character or a comment: what stands behind it */
   if (*p == '/' && p[1] == '*') { p = strstr(p + 2, "*/"); return p ? p + 2 : p; }
@@ -460,6 +460,27 @@ static int *shares(int parts) { /* which part gets it. the parts take about the 
   for (int i = 0; i < ncuts; i++) cuts[i].mark = 0;
   return of;
 }
+static char *lent_to(const char *in) { /* small functions of other parts that this one gets a copy of. 1: one that it calls, 2: one that such a copy calls */
+  char *lent = need((size_t)ncuts);
+  for (int deep = 0; deep < 2; deep++) for (int i = 0; i < ncuts; i++) if (deep ? lent[i] == 1 : in[i]) for (int j = 0; j < cuts[i].nneeds; j++) {
+    int k = cuts[i].needs[j];
+    if (!in[k] && !lent[k] && cuts[k].k == P_FUNCTION && can_lend(cuts[k].text, false)) lent[k] = (char)(deep + 1);
+  }
+  return lent;
+}
+static char *own_of(int part, int parts, const int *share) { /* what stands in this part */
+  char *in = need((size_t)ncuts);
+  for (int i = 0; i < ncuts; i++) in[i] = (cuts[i].k == P_FUNCTION || cuts[i].k == P_VARIABLE) && (share && cuts[i].k == P_FUNCTION ? share[i] : (int)(hash_text(cuts[i].name) % (uint64_t)parts)) == part;
+  return in;
+}
+static char *seen_outside(int parts, const int *share) { /* functions that another part speaks of too. the others stay static: then clang knows every call, and puts one that is called once where it is called */
+  char *seen = need((size_t)ncuts);
+  for (int part = 0; part < parts; part++) {
+    char *in = own_of(part, parts, share), *lent = lent_to(in);
+    for (int i = 0; i < ncuts; i++) if (in[i] || lent[i]) for (int j = 0; j < cuts[i].nneeds; j++) if (!in[cuts[i].needs[j]]) seen[cuts[i].needs[j]] = true;
+  }
+  return seen;
+}
 static bool build_parts(Job *job, Program *p, const char *defines) {
   char *folder = job->folder, *cache = cache_folder();
   if (!*cache) return false;
@@ -500,28 +521,26 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
   nkeep_files = 0;
   Buf objects = {0};
   uint64_t all = hash_of(h, job->link, strlen(job->link));
+  char *seen = share ? seen_outside(parts, share) : 0;
+  if (seen) for (int i = 0; i < ncuts; i++) if (cuts[i].k == P_FUNCTION && !seen[i] && !strstr(job->runtime, cuts[i].name)) cuts[i].inside = cuts[cuts[i].proto].inside = true;
   for (int part = 0; part < parts; part++) {
     Buf t = {0};
-    char *in = need((size_t)ncuts);
+    char *in = own_of(part, parts, share);
     for (int i = 0; i < ncuts; i++) {
       Cut *x = &cuts[i];
-      if ((x->k != P_FUNCTION && x->k != P_VARIABLE) || (share && x->k == P_FUNCTION ? share[i] : (int)(hash_text(x->name) % (uint64_t)parts)) != part) continue;
-      in[i] = true;
+      if (!in[i]) continue;
       if (x->k == P_FUNCTION) needed(i, part + 1);
       for (int j = 0; j < x->nneeds; j++) needed(x->needs[j], part + 1);
     }
-    char *lent = share ? need((size_t)ncuts) : 0;
-    for (int deep = 0; share && deep < 2; deep++) for (int i = 0; i < ncuts; i++) if (deep ? lent[i] == 1 : in[i]) for (int j = 0; j < cuts[i].nneeds; j++) {
-      int k = cuts[i].needs[j];
-      if (in[k] || lent[k] || cuts[k].k != P_FUNCTION || !can_lend(cuts[k].text, false)) continue;
-      lent[k] = (char)(deep + 1);
+    char *lent = share ? lent_to(in) : 0;
+    for (int k = 0; lent && k < ncuts; k++) if (lent[k]) {
       needed(k, part + 1);
       for (int l = 0; l < cuts[k].nneeds; l++) needed(cuts[k].needs[l], part + 1);
     }
     for (int i = 0; i < ncuts; i++) if (cuts[i].mark == part + 1 && cuts[i].k == P_TYPE) put(&t, fmt("struct %s;\n", cuts[i].name));
     for (int i = 0; i < ncuts; i++) if (cuts[i].mark == part + 1 && cuts[i].k == P_TYPE) { put(&t, cuts[i].text); put(&t, "\n"); }
     for (int i = 0; i < ncuts; i++) if (cuts[i].mark == part + 1) {
-      if (cuts[i].k == P_PROTO) { put(&t, for_all(cuts[i].text)); put(&t, "\n"); }
+      if (cuts[i].k == P_PROTO) { put(&t, cuts[i].inside ? cuts[i].text : for_all(cuts[i].text)); put(&t, "\n"); }
       else if (cuts[i].k == P_VARIABLE) { put(&t, without_values(cuts[i].text, strlen(cuts[i].text))); put(&t, "\n"); }
     }
     Buf cases = {0};
@@ -534,7 +553,7 @@ static bool build_parts(Job *job, Program *p, const char *defines) {
     if (!part) put(&t, cases.p);
     Buf code = {0};
     for (int i = 0; lent && i < ncuts; i++) if (lent[i]) { put(&code, BORROWED); put(&code, for_all(cuts[i].text)); put(&code, "\n"); }
-    for (int i = 0; i < ncuts; i++) if (in[i]) { put(&code, for_all(cuts[i].text)); put(&code, "\n"); }
+    for (int i = 0; i < ncuts; i++) if (in[i]) { put(&code, cuts[i].inside ? cuts[i].text : for_all(cuts[i].text)); put(&code, "\n"); }
     if (part) for (char *l = cases.p, *e; l && *l; l = e + 1) { /* only those that it uses */
       e = strchr(l, '\n');
       char *name = slice(l, 17, (int)(e - l) - 1);

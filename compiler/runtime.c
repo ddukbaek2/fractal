@@ -593,7 +593,7 @@ static void rt_need(i64 n) {
   rt_end += more;
 }
 /* a string leaving its scope moves down to the start of that scope */
-static str rt_keep(char *mark, str s) {
+static inline str rt_keep(char *mark, str s) {
   if (s.p >= mark && s.p < rt_end) {
     rt_copy(mark, s.p, s.n);
     s.p = mark;
@@ -1348,14 +1348,14 @@ static str rt_keep_copy(char *mark, str s) {
 }
 
 /* text a variable holds must not depend on an object that may end */
-static str rt_text_out(str s) {
-  if (!IN_HEAP(s.p)) return s;
+__attribute__((noinline)) static str rt_text_out_(str s) {
   rt_need(s.n);
   char *p = rt_top;
   rt_copy(p, s.p, s.n);
   rt_top += s.n;
   return (str){p, s.n};
 }
+static inline str rt_text_out(str s) { return IN_HEAP(s.p) ? rt_text_out_(s) : s; }
 /* s=$"{s}...": the new part stands at the end of the text stack, from `from` on. s grows where it stands when nothing is in between.
    else a long one moves to a place of its own with room to grow, so that it is not copied again for every part */
 typedef struct { rt_obj h; i64 n, cap; } rt_growing;
@@ -1384,7 +1384,7 @@ static str rt_append(rt_obj *block, rt_growing **at, str s, char *from) {
   rt_top = from;
   return (str){GROWING(g), n};
 }
-/* the end of a round of a loop: of the text above mark only what these variables hold stays, moved together */
+/* the end of a round of a loop: of the text above mark only what these variables hold stays, moved together. for one variable whose text does not grow: rt_keep(mark, rt_text_out(v)), then the variable can stay in a register */
 static void rt_keep_texts(char *mark, str **t, rt_growing ***own, int n) {
   str *a[64];
   int k = 0;
@@ -1987,18 +1987,23 @@ static int rt_eq(str a, str b) {
   return !a.n || (a.p[0] == b.p[0] && a.p[a.n >> 1] == b.p[a.n >> 1] && a.p[a.n - 1] == b.p[a.n - 1]);
 }
 static int rt_same(str a, str b) { return !a.p || !b.p ? !a.p && !b.p : rt_eq(a, b); } /* either can be null */
-static u32 rt_next(str s, i64 *at) { /* one character. what is not UTF-8 gives U+FFFD */
-  const unsigned char *p = (const unsigned char *)s.p + *at;
-  i64 left = s.n - *at;
+typedef struct { u32 c, size; } rt_one;
+__attribute__((noinline)) static rt_one rt_next_wide(const char *from, i64 left) { /* one character that is not ASCII. what is not UTF-8 gives U+FFFD */
+  const unsigned char *p = (const unsigned char *)from;
   u32 c = *p;
-  int k = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
-  if (k == 1) { ++*at; return c; }
-  if (!k || left < k) { ++*at; return 0xFFFD; }
+  int k = c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+  if (!k || left < k) return (rt_one){0xFFFD, 1};
   c &= 0x7Fu >> k;
-  for (int i = 1; i < k; i++) { if ((p[i] & 0xC0) != 0x80) { ++*at; return 0xFFFD; } c = c << 6 | (p[i] & 63); }
-  if ((k == 3 && (c < 0x800 || (c >= 0xD800 && c < 0xE000))) || (k == 4 && (c < 0x10000 || c > 0x10FFFF))) { ++*at; return 0xFFFD; }
-  *at += k;
-  return c;
+  for (int i = 1; i < k; i++) { if ((p[i] & 0xC0) != 0x80) return (rt_one){0xFFFD, 1}; c = c << 6 | (p[i] & 63); }
+  if ((k == 3 && (c < 0x800 || (c >= 0xD800 && c < 0xE000))) || (k == 4 && (c < 0x10000 || c > 0x10FFFF))) return (rt_one){0xFFFD, 1};
+  return (rt_one){c, (u32)k};
+}
+static inline u32 rt_next(str s, i64 *at) { /* one character. the place is not given to the other function: so it can stay in a register */
+  u32 c = (unsigned char)s.p[*at];
+  if (c < 0x80) { ++*at; return c; }
+  rt_one o = rt_next_wide(s.p + *at, s.n - *at);
+  *at += o.size;
+  return o.c;
 }
 static i64 rt_char_end(str s, i64 i) { /* a part holds whole characters: a place inside of one means its end. so s[..i] and s[i..] together are always s */
   if (i <= 0 || i >= s.n || ((unsigned char)s.p[i] & 0xC0) != 0x80) return i;
