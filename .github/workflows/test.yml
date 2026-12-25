@@ -1,0 +1,57 @@
+# builds fractal and runs every test on the six systems that programs can be made for
+name: test
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux-x64, runner: ubuntu-24.04 }
+          - { system: linux-arm64, runner: ubuntu-24.04-arm }
+          - { system: mac-x64, runner: macos-15-intel }
+          - { system: mac-arm64, runner: macos-26 }
+          - { system: windows-x64, runner: windows-2025 }
+          - { system: windows-arm64, runner: windows-11-arm }
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - name: LLVM on Linux
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          sudo bash "$RUNNER_TEMP/llvm.sh" 20
+          mkdir -p .toolchain && ln -s /usr/lib/llvm-20 .toolchain/llvm
+      - name: LLVM on Mac
+        if: runner.os == 'macOS'
+        run: |
+          newest=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          brew install lld
+      - name: Build
+        run: |
+          clang=.toolchain/llvm/bin/clang; [ -e $clang ] || clang=clang
+          echo "::notice title=clang::$($clang --version | head -1)"
+          sh build.sh > build.log 2>&1 || { echo "::error title=build::$(tail -30 build.log | sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }')"; exit 1; }
+      - name: Test
+        run: |
+          sh tests/run.sh > test.log 2>&1; bad=$?
+          cat test.log
+          [ $bad = 0 ] && { echo "::notice title=tests::every test passed"; exit 0; }
+          # the log is only for those who are signed in, this is for everybody
+          echo "::error title=tests::$(grep -A3 -E 'FAILED|EXPECTED|error|stopped' test.log | cut -c1-300 | head -120 | sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }')"
+          exit 1
