@@ -2,6 +2,7 @@
    parser -> check.c (types, names) -> write.c (C). library.c: the part of the standard library written in C, the rest is in std/.
    Everything it cannot do yet is reported as "not implemented yet", never guessed. */
 #define _CRT_SECURE_NO_WARNINGS
+#define _GNU_SOURCE /* else Linux hides setenv and realpath from C23 */
 #include <ctype.h>
 #include <errno.h>
 #include <setjmp.h>
