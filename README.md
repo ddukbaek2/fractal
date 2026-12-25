@@ -49,7 +49,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/ddukbaek2/fractal/dev/install.ps1 | iex
 ```
 
-On Windows and Linux the clang and the linker that Fractal needs come with it (100 to 165 MB). A Mac needs those of Xcode 26 or its command line tools: `xcode-select --install`.
+On Windows and Linux the clang and the linker that Fractal needs come with it (100 to 170 MB). A Mac needs those of Xcode 26 or its command line tools: `xcode-select --install`.
 
 ## Build
 

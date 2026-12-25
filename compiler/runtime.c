@@ -99,6 +99,7 @@ OS(unsigned short *) GetCommandLineW(void);
 OS(u32) GetEnvironmentVariableW(const unsigned short *, unsigned short *, u32);
 OS(u32) GetCurrentDirectoryW(u32, unsigned short *);
 OS(void *) AddVectoredExceptionHandler(u32, void *);
+OS(int) SetThreadStackGuarantee(u32 *);
 OS(int) VirtualFree(void *, u64, u32);
 OS(int) CreatePipe(void **, void **, void *, u32);
 OS(int) SetHandleInformation(void *, u32, u32);
@@ -152,6 +153,7 @@ static void os_write(int fd, const char *p, i64 n) {
 }
 static int os_tty(int fd) { u32 m; return GetConsoleMode(os_stream(fd), &m) != 0; }
 static void os_exit(int code) { ExitProcess((u32)code); }
+static void os_stack_room(void) { u32 n = 32 << 10; SetThreadStackGuarantee(&n); } /* what stays free of a full stack, for rt_trouble. without it that is one page or two, and with AVX-512 the registers alone take most of one */
 static char *os_block(u64 n) { return VirtualAlloc(0, n, 0x3000, 4); }
 static void os_block_end(char *p, u64 n) { VirtualFree(p, 0, 0x8000); }
 #define OS_PLATFORM 0
@@ -3055,7 +3057,7 @@ static int __stdcall rt_trouble(u32 ***e) {
   ExitProcess(101);
   return 0;
 }
-static void rt_watch(void) { AddVectoredExceptionHandler(1, (void *)rt_trouble); }
+static void rt_watch(void) { os_stack_room(); AddVectoredExceptionHandler(1, (void *)rt_trouble); }
 #else
 static char *os_path(str s) { rt_need(s.n + 1); rt_copy(rt_top, s.p, s.n); rt_top[s.n] = 0; return rt_top; }
 static void rt_entry(rt_list *l, const char *name) { /* one entry of a folder */
@@ -4160,7 +4162,9 @@ static void rt_turn_to(rt_worker *w, void **from, rt_task *t) { /* this thread g
 }
 static void rt_work(void *with) { /* a thread. it does not use anything that is LOCAL: that belongs to tasks */
   rt_worker *w = with;
-#if !defined(_WIN32)
+#if defined(_WIN32)
+  if (w->no) os_stack_room();
+#else
   char *other = w->no ? os_reserve(TROUBLE_STACK) : 0;
   if (other) rt_watch_thread(other);
 #endif
