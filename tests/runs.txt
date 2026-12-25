@@ -4142,3 +4142,313 @@ return a%b;
 }
 --- ../expected
 bad 0
+=== values of an enum that fit into a word, and those that do not
+--- main.fractal
+int main(){
+xs=[Value.Int(3),Value.Int(-5),Value.Int(9223372036854775807),Value.Int(-9223372036854775807-1),Value.Int(576460752303423487),Value.Num(0.0),Value.Num(-0.0),Value.Num(1.5),Value.Num(3.14159),Value.Num(1e300),Value.Num(1e-300),Value.Num(-2.25),Value.Bool(true),Value.Bool(false),Value.Letter('가'),Value.Nothing,Value.Text("ab"),Value.Pair(1,2),Value.Big(5),Value.Small(100),Value.Small(-3)];
+xs.push(Value.List([x for x in xs]));
+for(x in xs){
+io.print($"{x} -> {twice(x)}");
+}
+io.print($"{Value.Int(3)==Value.Int(3)} {Value.Int(3)==Value.Int(4)} {Value.Num(0.0)==Value.Num(-0.0)} {Value.Num(2.0)==Value.Num(2.0)} {Value.Nothing==Value.Nothing} {Value.Int(1)==Value.Bool(true)} {xs[21]==twice(xs[21])} {Value.List([Value.Int(1),Value.Num(-0.0)])==Value.List([Value.Int(1),Value.Num(0.0)])}");
+m=Map();
+for(x in xs){
+m.put(x,m.length());
+}
+io.print($"{m.length()} {m.get(Value.Int(-5))} {m.get(Value.Num(0.0))} {m.get(Value.Num(-0.0))} {m.get(Value.Int(9223372036854775807))} {m.get(Value.Small(-3))}");
+return 0;
+}
+--- Value.fractal
+enum Value{
+Int(int n),Num(float x),Bool(bool b),Letter(char c),Nothing,Text(string s),List(Value[]all),Pair(int a,int b),Big(u64 u),Small(i8 k)
+}
+--- twice.fractal
+Value twice(Value v){
+match(v){
+Int(n){
+return Value.Int(n*2);
+}
+Num(x){
+return Value.Num(x*2);
+}
+Bool(b){
+return Value.Bool(!b);
+}
+Letter(c){
+return Value.Letter(char.from_code(c.code()+1));
+}
+Nothing{
+return Value.Nothing;
+}
+Text(s){
+return Value.Text($"{s}{s}");
+}
+List(all){
+return Value.List([twice(x)for x in all]);
+}
+Pair(a,b){
+return Value.Pair(b,a);
+}
+Big(u){
+return Value.Big(u+u);
+}
+Small(k){
+return Value.Small(k+k);
+}
+}
+}
+--- ../expected
+Int(3) -> Int(6)
+Int(-5) -> Int(-10)
+Int(9223372036854775807) -> Int(-2)
+Int(-9223372036854775808) -> Int(0)
+Int(576460752303423487) -> Int(1152921504606846974)
+Num(0) -> Num(0)
+Num(-0) -> Num(-0)
+Num(1.5) -> Num(3)
+Num(3.14159) -> Num(6.28318)
+Num(1E+300) -> Num(2E+300)
+Num(1E-300) -> Num(2E-300)
+Num(-2.25) -> Num(-4.5)
+Bool(true) -> Bool(false)
+Bool(false) -> Bool(true)
+Letter('가') -> Letter('각')
+Nothing -> Nothing
+Text("ab") -> Text("abab")
+Pair(1,2) -> Pair(2,1)
+Big(5) -> Big(10)
+Small(100) -> Small(-56)
+Small(-3) -> Small(-6)
+List([Int(3),Int(-5),Int(9223372036854775807),Int(-9223372036854775808),Int(576460752303423487),Num(0),Num(-0),Num(1.5),Num(3.14159),Num(1E+300),Num(1E-300),Num(-2.25),Bool(true),Bool(false),Letter('가'),Nothing,Text("ab"),Pair(1,2),Big(5),Small(100),Small(-3)]) -> List([Int(6),Int(-10),Int(-2),Int(0),Int(1152921504606846974),Num(0),Num(-0),Num(3),Num(6.28318),Num(2E+300),Num(2E-300),Num(-4.5),Bool(false),Bool(true),Letter('각'),Nothing,Text("abab"),Pair(2,1),Big(10),Small(-56),Small(-6)])
+true false true true true false false true
+21 1 6 6 2 19
+=== Results of texts, objects, lists and enums, given on, kept, matched and joined
+--- main.fractal
+int main(){
+kept=[];
+last="";
+first=name_of(1);
+results=[];
+for(i in 0..15){
+io.print(line(i));
+match(numbers(i)){
+Ok(x){
+kept.push(x);
+}
+Err(e){
+last=$"{last[0..math.minimum(last.length(),20)]}|{e}";
+}
+}
+match(table(i)){
+Ok(m){
+for(k in m.keys()){
+io.print($"  {k} {m.get(k)}");
+}
+}
+Err(e){
+io.print($"  {e}");
+}
+}
+match(odd(i-3)){
+Ok(b){
+if(b){
+last=$"{last}!";
+}
+}
+Err(n){
+last=$"{last}{n}";
+}
+}
+r=numbers(i);
+if(i%9==4){
+results.push(r);
+}
+match(r){
+Ok(x){
+io.print($"  r {x}");
+}
+Err(e){
+io.print($"  r {e}");
+}
+}
+}
+io.print(last);
+io.print($"{kept}");
+io.print($"{results}");
+match(first){
+Ok(s){
+io.print(s);
+}
+Err(e){
+io.print(e);
+}
+}
+t=spawn name_of(7);
+match(t.join()){
+Ok(s){
+io.print(s);
+}
+Err(e){
+io.print(e);
+}
+}
+u=spawn box_of(14);
+match(u.join()){
+Ok(b){
+io.print(b.name);
+}
+Err(e){
+io.print($"{e}");
+}
+}
+fs=[name_of(i)for i in 3..7];
+io.print($"{fs}");
+return 0;
+}
+--- Box.fractal
+struct Box{
+string name;
+int[]marks;
+}
+--- Trouble.fractal
+enum Trouble{
+Text(string why),Code(int code),Deep(string[]steps),Late
+}
+--- again.fractal
+Result<Box,Trouble>again(int i,int deep){
+if(deep==0){
+return box_of(i);
+}
+return again(i+deep,deep-1);
+}
+--- box_of.fractal
+Result<Box,Trouble>box_of(int i){
+if(i%7==0){
+return Err(Trouble.Code(i*1000000007));
+}
+if(i%11==0){
+return Err(Trouble.Late);
+}
+n=try name_of(i) as Text;
+if(i%13==0){
+return Err(Trouble.Deep([n,$"{i}"]));
+}
+marks=[k*i for k in 0..i%3+1];
+return Ok(Box(name:n,marks:marks));
+}
+--- line.fractal
+string line(int i){
+match(again(i,i%3)){
+Ok(b){
+return $"{b.name} {b.marks}";
+}
+Err(e){
+match(e){
+Text(w){
+return $"text {w}";
+}
+Code(c){
+return $"code {c}";
+}
+Deep(s){
+return $"deep {s}";
+}
+Late{
+return "late";
+}
+}
+}
+}
+}
+--- name_of.fractal
+Result<string,string>name_of(int i){
+if(i%5==0){
+return Err($"no name for {i}");
+}
+s="";
+for(k in 0..i%4+1){
+s=$"{s}{k}-";
+}
+return Ok($"{s}n{i}");
+}
+--- numbers.fractal
+Result<int[],string>numbers(int i){
+out=[];
+for(k in 0..i%6){
+s=try name_of(k+1+i%3);
+out.push(s.length());
+if(k==4&&i%2==0){
+return Err($"stop at {k} {s}");
+}
+}
+return Ok(out);
+}
+--- odd.fractal
+Result<bool,int>odd(int i){
+if(i<0){
+return Err(i);
+}
+return Ok(i%2==1);
+}
+--- table.fractal
+Result<Map<string,int[]>,string>table(int i){
+m=Map();
+for(k in 0..i%4){
+m.put($"k{k}",try numbers(i+k));
+}
+return Ok(m);
+}
+--- ../expected
+code 0
+  r []
+0-1-2-n2 [0,2,4]
+  k0 [8]
+  r [8]
+text no name for 5
+  k0 [10,4]
+  k1 [6,8,10]
+  r [10,4]
+0-1-2-3-n3 [0]
+  no name for 5
+  r [6,8,10]
+text no name for 5
+  r no name for 5
+0-n8 [0,8,16]
+  no name for 5
+  r no name for 5
+0-1-2-n6 [0]
+  k0 []
+  k1 [8]
+  r []
+0-n8 [0,8,16]
+  k0 [8]
+  k1 [10,4]
+  k2 [6,8,10]
+  r [8]
+late
+  r [10,4]
+0-1-n9 [0]
+  k0 [6,8,10]
+  r [6,8,10]
+late
+  no name for 5
+  r no name for 5
+code 14000000098
+  no name for 5
+  r no name for 5
+0-n12 [0]
+  r []
+code 14000000098
+  k0 [8]
+  r [8]
+0-1-n17 [0,17,34]
+  k0 [10,4]
+  k1 [6,8,10]
+  r [10,4]
+-3-2-1|no name for 5|no name for 5!!
+[[],[8],[10,4],[6,8,10],[],[8],[10,4],[6,8,10],[],[8],[10,4]]
+[Err("no name for 5"),Ok([8])]
+0-1-n1
+0-1-2-3-n7
+Code(14000000098)
+[Ok("0-1-2-3-n3"),Ok("0-n4"),Err("no name for 5"),Ok("0-1-2-n6")]

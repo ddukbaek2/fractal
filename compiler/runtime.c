@@ -664,10 +664,27 @@ struct rt_my2 { struct rt_my1 before; OWN(rt_h); OWN(rt_blocks); OWN(rt_forever)
 #ifdef ENDS
 typedef u64 ref; /* what a field or an element holds */
 #define REF(o) ((u64)(o)->gen << 32 | NO(o))
+#elif defined(WORDS)
+typedef u64 ref;
+#define REF(o) ((u64)(o))
 #else
 typedef u32 ref;
 #define REF(o) NO(o)
 #endif
+/* Value.Int(3) of an enum Value{Int(int n),...,List(Value[] all)}: small values need no object. they stand in the reference itself:
+   the lowest bit is 1, then comes the case, then the number. b: how many bits stand before the number. a number that is too large gets an object */
+#ifdef WORDS
+#define IS_WORD(v) ((u64)(v) & 1)
+#else
+#define IS_WORD(v) 0
+#endif
+#define NO_OBJECT(v) (!(v) || IS_WORD(v))
+#define WORD(n, k, b) ((void *)((u64)(n) << (b) | (u64)(k) << 1 | 1))
+#define WORD_CASE(v, b) ((i64)((u64)(v) >> 1 & ((1ull << ((b) - 1)) - 1)))
+#define WORD_INT(v, b) ((i64)(u64)(v) >> (b))
+#define WORD_UINT(v, b) ((u64)(v) >> (b))
+#define WORD_FITS(n, b) ((i64)((u64)(n) << (b)) >> (b) == (i64)(n))
+#define WORD_UFITS(n, b) (!((u64)(n) >> (64 - (b))))
 
 /* sizes: steps of 8 bytes up to 1024, then powers of two */
 static inline int hp_class(u64 n) { return n <= 1024 ? (int)((n + 7) / 8) - 1 : 64 - __builtin_clzll(n - 1) - 11 + 128; }
@@ -892,6 +909,29 @@ __attribute__((returns_nonnull)) static inline void *rt_new(rt_obj *to, u64 size
   rt_attach(to, o);
   return o;
 }
+__attribute__((noinline, cold)) static void *rt_large_word(rt_obj *to, u64 n, i64 k, u64 size) { /* it does not fit: the case and the number stand in an object, as those of the other cases do */
+  rt_obj *o = rt_new(to, size, 0);
+  any64 *w = (any64 *)(o + 1);
+  w[0] = (u64)k;
+  w[1] = n;
+  return o;
+}
+/* a float: 11 - b of the 11 bits of the exponent are enough for what is not very large or very small. the sign goes to the end. 0.0 stands where the smallest one would */
+#define WORD_FLOAT_FROM(b) ((u64)(1024 - (1 << (10 - (b)))) << 53)
+static inline void *rt_word_float(rt_obj *to, double x, i64 k, int b, u64 size) {
+  union { double x; u64 u; } v = {x};
+  u64 r = (v.u << 1 | v.u >> 63) - WORD_FLOAT_FROM(b);
+  if (!v.u) r = 0; else if (RARE(r >> (64 - b) || !r)) return rt_large_word(to, v.u, k, size);
+  return WORD(r, k, b);
+}
+static inline double rt_float_word(const void *w, int b) {
+  u64 r = (u64)w >> b;
+  union { u64 u; double x; } v = {r ? r + WORD_FLOAT_FROM(b) : 0};
+  v.u = v.u >> 1 | v.u << 63;
+  return v.x;
+}
+static inline float rt_float32_word(const void *w, int b) { union { u32 u; float x; } v = {(u32)((u64)w >> b)}; return v.x; }
+static inline u32 rt_float_bits(float x) { union { float x; u32 u; } v = {x}; return v.u; }
 /* the next object of a tree, the object first, then what is in it */
 static rt_obj *rt_step(rt_obj *o, rt_obj *top) {
   if (o->child) return AT(o->child);
@@ -910,7 +950,7 @@ static void rt_lift(rt_obj *to, void *v, rt_lifter *f);
 static inline rt_obj *rt_home(const void *h) { u32 d = ((const rt_obj *)h)->depth; return d ? AT(d) : rt_forever; } /* the block that it ends with */
 static inline ref rt_store(const void *h, void *v, rt_lifter *f) {
   rt_obj *o = v;
-  if (!o) return 0;
+  if (NO_OBJECT(o)) return (ref)(u64)o;
   if (RARE(o->depth > ((const rt_obj *)h)->depth)) rt_lift(rt_home(h), v, f);
   return REF((rt_obj *)o);
 }
@@ -949,6 +989,7 @@ __attribute__((noinline)) static void rt_end_all(rt_obj *top) { /* every child, 
 }
 static void rt_gone(void *v) { /* this one, before its owner ends: nothing refers to it any more */
   rt_obj *o = v;
+  if (IS_WORD(o)) return;
   rt_detach(o);
   if (o->child) rt_end_all(o);
   if (o->kind == LIST && ((rt_list *)o)->p) hp_raw_free(((rt_list *)o)->p, ((rt_list *)o)->cls);
@@ -956,7 +997,7 @@ static void rt_gone(void *v) { /* this one, before its owner ends: nothing refer
   rt_give_back(o);
 }
 static void rt_leaves(void *whole, void *v, rt_obj *to) { /* an error that was made in something that will never be complete */
-  if (whole && v) for (rt_obj *o = v; o->parent; o = AT(o->parent)) if (o == whole) { rt_put(to, v); return; }
+  if (whole && !NO_OBJECT(v)) for (rt_obj *o = v; o->parent; o = AT(o->parent)) if (o == whole) { rt_put(to, v); return; }
 }
 /* the last number for a loop was given out: count again from the loops that run now. every text counts as old as the round it lives in */
 __attribute__((noinline)) static void rt_count_again(void) {
@@ -1000,12 +1041,12 @@ static inline rt_obj *rt_hold(rt_obj *keep) { rt_obj *b = rt_block(); b->depth =
 static inline void rt_renew(rt_obj *keep, rt_obj *hold, _Bool *mine, void *was, void *v) { /* mine: the loop made what the variable holds */
   rt_obj *old = was, *o = v;
   if (old == o) return;
-  if (*mine && old && old->parent == NO(keep)) rt_put(hold, old);
-  *mine = o && o->parent == NO(hold);
+  if (*mine && !NO_OBJECT(old) && old->parent == NO(keep)) rt_put(hold, old);
+  *mine = !NO_OBJECT(o) && o->parent == NO(hold);
   if (*mine) rt_put(keep, o);
 }
 
-static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { if (v && ((rt_obj *)v)->parent == NO(hold)) rt_put(to, v); } /* return v; in a loop: only this one of all that it made goes to the caller */
+static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { if (!NO_OBJECT(v) && ((rt_obj *)v)->parent == NO(hold)) rt_put(to, v); } /* return v; in a loop: only this one of all that it made goes to the caller */
 
 static LOCAL int rt_stay_deep; /* see rt_stayer */
 /* text of an object */
@@ -1067,7 +1108,7 @@ static void rt_all_stay(rt_obj *to, void *v) {
 }
 static void rt_part_stays(rt_obj *to, rt_obj *in, rt_obj *aside, ref r, rt_stayer *f) { /* an element: it ends with what it is in, but not all that it has */
   rt_obj *x = rt_load(r);
-  if (!x || x->parent != NO(in)) return;
+  if (NO_OBJECT(x) || x->parent != NO(in)) return;
   if (f) f(to, x);
   rt_put(aside, x);
 }
@@ -1098,12 +1139,16 @@ static void rt_destroy(void *v, rt_stayer *f) {
 static inline void *rt_load(ref r) { rt_obj *o = AT((u32)r); return RARE(o->gen != (u32)(r >> 32)) ? 0 : o; }
 static void rt_destroy_in(ref *p, rt_stayer *f) { ref r = *p; *p = 0; rt_destroy(rt_load(r), f); } /* what a field or an element holds */
 #else
+#ifdef WORDS
+static inline void *rt_load(ref r) { return (void *)r; }
+#else
 static inline void *rt_load(ref r) { return r ? AT(r) : 0; }
+#endif
 #endif
 #if defined(ENDS) || defined(BORN)
 static _Bool rt_drop(void *h, ref r, rt_stayer *f) { /* a field of h that nothing else refers to got another value. f: something in it may be known elsewhere */
   rt_obj *o = rt_load(r);
-  if (!o || o->parent != NO((rt_obj *)h)) return 0;
+  if (NO_OBJECT(o) || o->parent != NO((rt_obj *)h)) return 0;
   if (f) f(rt_home(o), o);
   rt_way(o, o->born);
   return 1;
@@ -1120,11 +1165,11 @@ static _Bool rt_all_belong(int deep, void *h) { /* h is in a list, and so on: so
 }
 static _Bool rt_drop_deep(int deep, void *h, ref r, rt_stayer *f) { return rt_all_belong(deep, h) && rt_drop(h, r, f); }
 /* c=undo.pop(); redo.push(c); nothing but variables knows it in between. it belongs to redo then, when it did to undo */
-static _Bool rt_leaves_it(int deep, void *h, ref r) { rt_obj *o = rt_load(r); return o && o->parent == NO((rt_obj *)h) && rt_all_belong(deep, h); }
+static _Bool rt_leaves_it(int deep, void *h, ref r) { rt_obj *o = rt_load(r); return !NO_OBJECT(o) && o->parent == NO((rt_obj *)h) && rt_all_belong(deep, h); }
 static ref rt_take_over(char *left, void *h, void *v, rt_lifter *f) {
   rt_obj *o = v;
   ref r = rt_store(h, v, f);
-  if (!*left || !o) return r;
+  if (!*left || NO_OBJECT(o)) return r;
   *left = 0;
   int far = 0;
   for (rt_obj *x = h; x->parent && x->kind != BLOCK; x = AT(x->parent)) if (x == o || ++far > 32) return r; /* redo is in it, or that would take long to find out */
@@ -1135,27 +1180,33 @@ static ref rt_take_over(char *left, void *h, void *v, rt_lifter *f) {
 /* while(c!=null){...c=undo.pop();} it lasts for the next round, and ends with the round that gives c another value, if nothing took it */
 static void rt_outlive(void *v, rt_obj *to) {
   rt_obj *o = v;
-  if (!o || AT(o->parent)->kind != BLOCK || AT(o->parent) <= to) return;
+  if (NO_OBJECT(o) || AT(o->parent)->kind != BLOCK || AT(o->parent) <= to) return;
   rt_counts_as(o, to->depth);
   rt_put(to, o);
 }
 static void rt_release(void *v, rt_stayer *f) {
   rt_obj *o = v;
-  if (!o || AT(o->parent)->kind != BLOCK) return;
+  if (NO_OBJECT(o) || AT(o->parent)->kind != BLOCK) return;
   if (f) f(rt_home(o), o);
   rt_way(o, o->born);
 }
-static void rt_leave(void *v, rt_stayer *f) { rt_obj *o = v; if (o && AT(o->parent)->kind == BLOCK) { if (f) f(rt_home(o), o); rt_way(o, o->born); } } /* a list that only one variable had, and that has another one now */
+static void rt_leave(void *v, rt_stayer *f) { rt_obj *o = v; if (!NO_OBJECT(o) && AT(o->parent)->kind == BLOCK) { if (f) f(rt_home(o), o); rt_way(o, o->born); } } /* a list that only one variable had, and that has another one now */
 static void rt_moves(void *v, void *old) { /* this list took elements over from the old one, whose place it gets: those that belonged to that belong to it now */
   rt_list *l = v;
   if (l) for (i64 i = 0; i < (i64)l->n; i++) {
     rt_obj *o = rt_load(((ref *)l->p)[i]);
-    if (o && old && o->parent == NO((rt_obj *)old)) rt_put(&l->h, o);
+    if (!NO_OBJECT(o) && old && o->parent == NO((rt_obj *)old)) rt_put(&l->h, o);
   }
 }
 #endif
 
+#if defined(WORDS) && !defined(ENDS)
+#define rt_get rt_load
+#define AT_REF(r) ((void *)(r))
+#else
+#define AT_REF(r) AT((u32)(r))
 static inline void *rt_get(ref r) { return r ? AT((u32)r) : 0; } /* an object of a type that no destroy of the program ends */
+#endif
 
 /* something that lasts longer refers to v now: v moves to the block `to`, with everything that can be reached from it and would end before that */
 typedef struct { void *o; rt_lifter *f; } rt_rising;
@@ -1185,7 +1236,7 @@ static void rt_rise(rt_obj *o, rt_lifter *f) {
   }
   rt_risen[rt_nrisen++] = (rt_rising){o, f};
 }
-static void rt_rises(ref r, rt_lifter *f) { rt_obj *o = rt_load(r); if (o && o->depth > rt_rise_to->depth) rt_rise(o, f); }
+static void rt_rises(ref r, rt_lifter *f) { rt_obj *o = rt_load(r); if (!NO_OBJECT(o) && o->depth > rt_rise_to->depth) rt_rise(o, f); }
 __attribute__((noinline)) static void rt_lift(rt_obj *to, void *v, rt_lifter *f) {
   rt_rising few[64];
   rt_rise_to = to;
@@ -1199,11 +1250,12 @@ __attribute__((noinline)) static void rt_lift(rt_obj *to, void *v, rt_lifter *f)
 static inline ref rt_take(void *h, void *v, rt_lifter *f) { /* nothing but h refers to v, and variables: it ends with h */
   rt_obj *o = v;
   ref r = rt_store(h, v, f);
-  if (o && AT(o->parent)->kind == BLOCK && !o->known) rt_put(h, o);
+  if (!NO_OBJECT(o) && AT(o->parent)->kind == BLOCK && !o->known) rt_put(h, o);
   return r;
 }
 static inline ref rt_take_near(void *h, void *v, rt_lifter *f) { /* the same for something that h could be in: then it stays where it is */
   int far = 0;
+  if (NO_OBJECT(v)) return (ref)(u64)v;
   for (rt_obj *o = h; o != v; o = AT(o->parent)) if (!o->parent || o->kind == BLOCK) return rt_take(h, v, f); else if (++far > 32) break;
   return rt_store(h, v, f);
 }
@@ -1213,10 +1265,10 @@ static inline void rt_alive(const void *v, const char *w) { if (RARE(v && ((cons
 #define RT_HERE(v) do { if (RARE(v && ((rt_obj *)v)->kind == ENDED)) v = 0; } while (0)
 __attribute__((noreturn, cold, noinline)) static void rt_bad_ref(ref r, const char *w) { for (;;) rt_stop(w, r ? "used an object that has ended" : "used null"); }
 __attribute__((returns_nonnull)) static inline void *rt_load_some(ref r, const char *w) { void *o = rt_load(r); if (RARE(!o)) rt_bad_ref(r, w); return o; }
-__attribute__((returns_nonnull)) static inline void *rt_get_some(ref r, const char *w) { if (RARE(!r)) rt_stop(w, "used null"); return AT((u32)r); }
+__attribute__((returns_nonnull)) static inline void *rt_get_some(ref r, const char *w) { if (RARE(!r)) rt_stop(w, "used null"); return AT_REF(r); }
 static inline void rt_some(const void *p, const char *w) { if (RARE(!p)) rt_stop(w, "used null"); }
 static inline void rt_stays(rt_obj *to, void *v, const rt_obj *own, rt_lifter *f) { /* v leaves the function whose first block is own */
-  if (v && ((const rt_obj *)v)->depth >= NO(own)) rt_lift(to, v, f);
+  if (!NO_OBJECT(v) && ((const rt_obj *)v)->depth >= NO(own)) rt_lift(to, v, f);
 }
 
 /* text leaving a function whose objects are about to end */
@@ -1472,7 +1524,7 @@ static void rt_copied(rt_copies *c, void *from, void *to) {
 }
 static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* from holds r, to is the copy of from */
   rt_obj *o = rt_load(r), *me = to, *k;
-  if (!o) return 0;
+  if (NO_OBJECT(o)) return r;
   int own = o->parent == NO(from);
   if (!(k = rt_copy_of(c, o))) k = f(own ? me : c->made ? c->made : c->to, o, c, 0);
   else if (own && k->parent != NO(me)) rt_put(me, k); /* something else in there referred to it first */
@@ -1481,13 +1533,13 @@ static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f)
 static ref rt_clone_held(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* the value of a Result stands beside it */
   rt_obj *o = rt_load(r), *k;
   (void)from;
-  if (!o) return 0;
+  if (NO_OBJECT(o)) return r;
   k = rt_copy_of(c, o);
   return rt_ref(k ? k : f(AT(((rt_obj *)to)->parent), o, c, 0));
 }
 static void *rt_clone(void *to, void *o, rt_cloner *f, u64 skip) {
   rt_copies c = {.top = o, .to = to};
-  if (!o) return 0;
+  if (NO_OBJECT(o)) return o;
   rt_obj *r = f(to, o, &c, skip);
   if (c.more) rt_raw_end(c.more);
   return r;
@@ -4378,6 +4430,7 @@ static rt_heap rt_pack_end(rt_pack *p) { /* a table for many copies stays in the
 }
 static rt_kept rt_kept_of(rt_heap h) { return (rt_kept){h.pieces, h.handles}; }
 static void *rt_along(rt_copies *c, void *o, rt_cloner *f) {
+  if (IS_WORD(o)) return o;
   if (!o || ((rt_obj *)o)->kind == ENDED) return 0;
   rt_obj *r = rt_copy_of(c, o);
   return r ? r : f(c->to, o, c, 0);
@@ -5229,7 +5282,7 @@ static rt_list *rt_net_ready(const rt_list *all, i64 ms) { /* sends what is left
   rt_eye **w = (rt_eye **)(a + (i64)all->n);
   i64 *place = (i64 *)(w + (i64)all->n);
   rt_list *l = rt_list_new(rt_to);
-#define SOCKET(i) ((rt_socket *)((rt_handle *)AT((u32)((ref *)all->p)[i]))->what)
+#define SOCKET(i) ((rt_socket *)((rt_handle *)AT_REF(((ref *)all->p)[i]))->what)
   rt_may_stop();
   for (i64 i = 0; i < (i64)all->n; i++) {
     rt_socket *s = SOCKET(i);

@@ -247,12 +247,12 @@ int main(){pieces=[];n=0;for(i in 0..500000){feed(pieces,"some bytes that are no
 struct Reader{u8[][] pieces;int size;void feed(u8[] piece){this.pieces.push(piece);this.size=this.size+piece.length();}void clear(){this.pieces=[];this.size=0;}}
 int main(){r=Reader(pieces:[],size:0);n=0;for(i in 0..500000){r.feed("some bytes that are not tiny, really".bytes());n=n+r.size;r.clear();}io.print($"{n}");return 0;}
 === a Channel gives lists, a function may keep them
-void send_all(Channel<string[]> c){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);}c.close();}
+void send_all(Channel<string[]> c,Channel<int> back){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);if(i%1000==999){back.receive();}}c.close();}
 void keep(string[] a,string[][] saved){if(a.length()>5){saved.push(a);}}
-int main(){c=Channel();spawn send_all(c);saved=[];n=0;for(a in c){keep(a,saved);n=n+a.length();}io.print($"{n}");return 0;}
+int main(){c=Channel();back=Channel();spawn send_all(c,back);saved=[];n=0;for(a in c){keep(a,saved);n=n+a.length();if(n%3000==0){back.send(n);}}io.print($"{n}");return 0;}
 === a Channel gives lists that a map keeps for a while
-void send_all(Channel<string[]> c){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);}c.close();}
-int main(){c=Channel();spawn send_all(c);m=Map();n=0;for(a in c){m.put("k",a);n=n+m.get("k").length();}io.print($"{n}");return 0;}
+void send_all(Channel<string[]> c,Channel<int> back){for(i in 0..500000){c.send(["SET",$"key {i} that is long enough to be seen","v"]);if(i%1000==999){back.receive();}}c.close();}
+int main(){c=Channel();back=Channel();spawn send_all(c,back);m=Map();n=0;for(a in c){m.put("k",a);n=n+m.get("k").length();if(n%3000==0){back.send(n);}}io.print($"{n}");return 0;}
 === an entry that is replaced, made in a function that gives it
 struct Entry{string key;string value;int at;}
 struct Store{Map<string,Entry> all;Entry set(string k,string v){e=Entry(key:k,value:v,at:1);this.all.put(k,e);return e;}}
@@ -293,3 +293,8 @@ int main(){stack=[V.Many([V.Int(1),V.Int(2)])];names=Map();names.put("l",add(sta
 === places of a list that two values know
 enum V{Int(int n),Many(V[] items)}
 int main(){l=[V.Int(1),V.Int(2)];both=[V.Many(l),V.Many(l)];n=0;for(i in 0..500000){match(both[i%2]){Many(items){items[1]=V.Int(i);n=n+items.length();}_{}}}io.print($"{n}");return 0;}
+=== numbers in an enum and in a Result, a million of them in a list for a short while
+enum Value{Int(int n),Num(float x),Text(string text)}
+Result<Value,string> add(Value a,int i){match(a){Int(n){if(n<0){return Err($"negative at {i}");}return Ok(Value.Int(n+i));}Num(x){return Ok(Value.Num(x+0.5));}Text(t){return Err(t);}}}
+Result<Value,string> twice(Value a,int i){b=try add(a,i);return add(b,1);}
+int main(){v=Value.Int(0);w=Value.Num(1.0);few=[];bad=0;for(i in 0..1000000){match(twice(v,i)){Ok(x){v=x;}Err(e){bad=bad+e.length();}}match(twice(w,i)){Ok(x){w=x;}Err(e){bad=bad+1;}}few.push(v);if(few.length()>100){few=[];}if(i%3==0){match(add(Value.Text($"text {i}"),i)){Ok(x){bad=0;}Err(e){bad=bad+e.length()%2;}}}}io.print($"{v} {w} {bad}");return 0;}

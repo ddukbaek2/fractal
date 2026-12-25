@@ -384,7 +384,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_LIFT, H_OWN, H_STAY, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_LIFT, H_OWN, H_STAY, H_OPEN, H_PACK, H_BOX, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -434,6 +434,46 @@ static bool mortal(Type *t) { /* only such objects have to be looked at before t
   all_kept(t->def, &all, &n);
   for (int i = 0; i < n; i++) if (all[i]->mortal) return true;
   return false;
+}
+/* enum Value{Int(int n),Bool(bool b),Nothing,List(Value[] all)}: values like Value.Int(3) and Value.Nothing are no objects. they stand in the reference itself, see WORD in the runtime */
+static bool anywhere_ends;
+static bool words; /* the program has such an enum */
+static bool in_a_word(Type *t) { /* a number that can stand there */
+  t = real(t);
+  return (t->k == T_INT && t->w != 128) || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_CHAR || (t->k == T_ENUM && !t->def->data);
+}
+static int word_bits(Type *t) { /* how many bits stand before the number. 0: every value is an object */
+  t = core(t);
+  if (t->k != T_ENUM || !t->def->data || t->def->flat || t->def->f->lib || anywhere_ends || t->def->nfields > 32) return 0;
+  bool any = false;
+  for (int i = 0; i < t->def->nfields; i++) { Field *f = &t->def->fields[i]; any |= f->nsub == 1 && in_a_word(f->sub[0].t); }
+  if (!any) return 0;
+  int b = 1;
+  while (1 << (b - 1) < t->def->nfields) b++;
+  words = true;
+  return b;
+}
+static bool word_case(Field *c) { return !c->nsub || (c->nsub == 1 && in_a_word(c->sub[0].t)); }
+static bool always_fits(Type *t) { t = real(t); return t->k == T_BOOL || t->k == T_CHAR || (t->k == T_INT && t->w && abs(t->w) < 64) || (t->k == T_FLOAT && t->w == 32); }
+static char *word_of(Type *t, int k, char *v, char *to) { /* C: the value of case k with v in it. to: where it goes if it gets an object */
+  t = core(t);
+  int b = word_bits(t);
+  Field *c = &t->def->fields[k];
+  char *name = struct_name(t->def);
+  if (!c->nsub) return fmt("((%s *)WORD(0, %d, %d))", name, k, b);
+  Type *of = real(c->sub[0].t);
+  if (of->k == T_FLOAT && of->w) return fmt("((%s *)WORD(rt_float_bits((float)%s), %d, %d))", name, v, k, b);
+  if (of->k == T_FLOAT) return fmt("((%s *)rt_word_float(%s, %s, %d, %d, sizeof(%s)))", name, to, v, k, b, name);
+  if (always_fits(of)) return fmt("((%s *)WORD((i64)(%s)%s, %d, %d))", name, stype(of), v, k, b);
+  return fmt("(WORD_%sFITS(%s, %d) ? (%s *)WORD(%s, %d, %d) : (%s *)rt_large_word(%s, (u64)%s, %d, sizeof(%s)))", of->w == -64 ? "U" : "", v, b, name, v, k, b, name, to, v, k, name);
+}
+static char *from_word(Type *t, int k, char *v) { /* C: the number in the word v, which is of case k */
+  t = core(t);
+  int b = word_bits(t);
+  Type *of = real(t->def->fields[k].sub[0].t);
+  if (of->k == T_FLOAT) return fmt("rt_float%s_word(%s, %d)", of->w ? "32" : "", v, b);
+  if (of->k == T_BOOL || of->k == T_CHAR || (of->k == T_INT && of->w < 0)) return fmt("((%s)WORD_UINT(%s, %d))", ctype(of), v, b);
+  return fmt("WORD_INT(%s, %d)", v, b);
 }
 static char *load_in(char *place, Type *t) { return is_ref(t) ? fmt(mortal(t) ? "rt_load(%s)" : "rt_get(%s)", place) : place; }
 static char *equal(Type *t, char *a, char *b, char *at) { /* a C expression: are two values of type t the same? */
@@ -708,6 +748,7 @@ static void read_parts(Buf *b, Field *f, int n, char *prefix) { /* an object: it
   put(b, "  rt_top = top;\n  j->spot = spot.up;\n  }\n  if (more) return 0;\n");
 }
 static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the function that makes a list, Map, Set, struct or enum, as a child of in */
+  char *made_word = t->k == T_ENUM && word_bits(t) ? fmt("%s(o)", helper(H_PACK, t, 0)) : "o";
   char *made_ = in_place(t) ? fmt("*o = (%s){0}", c) : fmt("%s o = rt_new(in, sizeof *o, W%d)", c, walked(t));
   if (is_date(t)) {
     Inst *in = by_itself(date_json(t, 0, true));
@@ -763,18 +804,18 @@ static void read_json(Buf *b, Type *t, int m, char *c, char *E) { /* the functio
     for (int i = 0; i < t->def->nfields; i++) {
       Field *f = &t->def->fields[i];
       put(b, fmt("  if (rt_eq(name, (str){\"%s\", %d})) {\n  o->tag = %d;\n", f->name, (int)strlen(f->name), i));
-      if (!f->nsub) put(b, "  if (whole) return o;\n  if (!rt_json_skip(j)) return 0;\n");
+      if (!f->nsub) put(b, fmt("  if (whole) return %s;\n  if (!rt_json_skip(j)) return 0;\n", made_word));
       else {
         put(b, fmt("  if (whole) { rt_json_fail(j, was, \"{\\\"%s\\\":{...}}\"); return 0; }\n  if (!rt_json_open(j, '{', \"%s in { }\")) return 0;\n  {\n", f->name, f->name));
         read_parts(b, f->sub, f->nsub, fmt("u.c%d.", i));
         put(b, "  }\n");
       }
-      put(b, "  return rt_json_more(j, '}', 0) ? j->bad.p ? 0 : (void *)(u64)rt_json_fail(j, j->p, \"}\") : o;\n  }\n");
+      put(b, fmt("  return rt_json_more(j, '}', 0) ? j->bad.p ? 0 : (void *)(u64)rt_json_fail(j, j->p, \"}\") : %s;\n  }\n", made_word));
     }
     put(b, fmt("  return (void *)(u64)rt_json_fail(j, was, \"%s\");\n", cases_of(t->def)));
   }
 }
-static const char *const helpers_are[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", "join", "send", "receive", "json", "read", "case", "from", "lift", "own_value", "stay", [H_ONLY + H_LIFT] = "lift_only", [H_ONLY + H_STAY] = "stay_only", [H_ONLY + H_JSON] = "json_only", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
+static const char *const helpers_are[] = {"name", "equal", "hash", "clone", "order", "sort", "rank", "find", "put", "sum", "show", "join", "send", "receive", "json", "read", "case", "from", "lift", "own_value", "stay", "open", "pack", "box", [H_ONLY + H_LIFT] = "lift_only", [H_ONLY + H_STAY] = "stay_only", [H_ONLY + H_JSON] = "json_only", [H_ONLY + H_EQUAL] = "equal_only", [H_ONLY + H_HASH] = "hash_only", [H_ONLY + H_CLONE] = "clone_only", [H_ONLY + H_SHOW] = "show_only"};
 static char *helper(HKind k, Type *t, Inst *order) {
   t = real(t);
   if (k == H_CLONE && (t->k == T_TASK || t->k == T_CHANNEL)) return "rt_handle_copy";
@@ -794,8 +835,31 @@ static char *helper(HKind k, Type *t, Inst *order) {
   if (k > H_ONLY) k = (HKind)(k - H_ONLY);
   bool flat = in_place(t); /* it comes as itself: a_ */
   if (flat && (k == H_SHOW || k == H_EQUAL || k == H_HASH || k == H_JSON)) put(&b, fmt("  %s *a = &a_%s;\n", c, k == H_EQUAL ? ", *b = &b_" : ""));
-  char *_ = flat ? "_" : "";
+  char *_ = flat ? "_" : "", *open = "";
+  if (word_bits(t)) {
+    if (k == H_SHOW || k == H_JSON || k == H_HASH) open = fmt("  %s w_;\n  if (IS_WORD(a)) a = %s(&w_, a);\n", struct_name(t->def), helper(H_OPEN, t, 0));
+    if (k == H_EQUAL) open = fmt("  %s w_;\n  if (IS_WORD(a)) { if (IS_WORD(b)) return 0; a = %s(&w_, a); }\n  if (IS_WORD(b)) b = %s(&w_, b);\n", struct_name(t->def), helper(H_OPEN, t, 0), helper(H_OPEN, t, 0));
+  }
   switch (k) {
+  case H_BOX: { /* a Result that stands beside its function, as an object: see direct_result */
+    int r = place_of(&results, &nresults, t);
+    head = fmt("static %s %s(rt_obj *to, struct V%d *r)", c, name, r);
+    put(&b, fmt("  %s o = rt_new(to, sizeof *o, 0);\n  o->ok = r->ok;\n", c));
+    for (int ok = 1; ok >= 0; ok--) { char *f = ok ? "v" : "e"; put(&b, fmt(core(ok ? t->of : t->key)->k == T_TEXT ? "  %so->%s = rt_store_text(o, r->%s);\n" : "  %so->%s = r->%s;\n", ok ? "if (r->ok) " : "else ", f, f)); }
+    put(&b, "  return o;\n");
+    break;
+  }
+  case H_OPEN: case H_PACK: /* a word as an object that nobody keeps, and an object that somebody filled as a word */
+    head = k == H_OPEN ? fmt("static %s %s(%s o, void *w)", c, name, c) : fmt("static %s %s(%s o)", c, name, c);
+    if (k == H_OPEN) put(&b, fmt("  o->tag = WORD_CASE(w, %d);\n", word_bits(t)));
+    put(&b, "  switch (o->tag) {\n");
+    for (int i = 0; i < t->def->nfields; i++) if (word_case(&t->def->fields[i])) {
+      Field *f = &t->def->fields[i];
+      if (k == H_OPEN) { if (f->nsub) put(&b, fmt("  case %d: o->u.c%d.f_%s = %s; break;\n", i, i, f->sub[0].name, from_word(t, i, "w"))); }
+      else put(&b, fmt("  case %d: { %s w = %s; if (IS_WORD(w)) { rt_gone(o); return w; } rt_gone(w); break; }\n", i, c, word_of(t, i, f->nsub ? fmt("o->u.c%d.f_%s", i, f->sub[0].name) : 0, "rt_home(o)")));
+    }
+    put(&b, "  }\n  return o;\n");
+    break;
   case H_NAME: /* the case an enum is in, as text */
     head = fmt("static void %s(i64 a)", name);
     put(&b, "  switch (a) {\n");
@@ -805,7 +869,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
   case H_SHOW: { /* an object that can go around in circles is written out once */
     head = fmt("static void %s(%s a%s)", name, c, _);
     char *type = t->def ? t->def->name : "";
-    put(&b, fmt("  if (!a) { %s; return; }\n", put_word("null")));
+    put(&b, fmt("  if (!a) { %s; return; }\n%s", put_word("null"), open));
     if (mixed) { put(&b, fmt("  %s;\n", choose("a", t->def, show_one, 0))); break; }
     if (is_date(t)) { /* 2026-12-31T23:59:59Z */
       Buf whole = {0};
@@ -842,10 +906,10 @@ static char *helper(HKind k, Type *t, Inst *order) {
     head = fmt("static _Bool %s(%s a%s, %s b%s, const char *at)", name, c, _, c, _);
     if (around) {
       put(&protos, fmt("%s;\n", head));
-      put(&helpers, fmt("%s {\n  if (a == b) return 1;\n  if (!a || !b) return 0;\n  if (RARE(++rt_steps > 4096) && rt_met((rt_obj *)a, (rt_obj *)b)) return 1;\n  rt_deep++;\n  _Bool r = %s_in(a, b, at);\n  if (!--rt_deep) { rt_steps = 0; if (RARE(rt_pairs.n)) rt_forget_pairs(); }\n  return r;\n}\n", head, name));
+      put(&helpers, fmt("%s {\n  if (a == b) return 1;\n  if (!a || !b) return 0;\n%s  if (RARE(++rt_steps > 4096) && rt_met((rt_obj *)a, (rt_obj *)b)) return 1;\n  rt_deep++;\n  _Bool r = %s_in(a, b, at);\n  if (!--rt_deep) { rt_steps = 0; if (RARE(rt_pairs.n)) rt_forget_pairs(); }\n  return r;\n}\n", head, word_bits(t) ? fmt("  if (IS_WORD(a) || IS_WORD(b)) return %s_in(a, b, at);\n", name) : "", name));
       head = fmt("static _Bool %s_in(%s a, %s b, const char *at)", name, c, c);
     }
-    put(&b, "  if (a == b) return 1;\n  if (!a || !b) return 0;\n");
+    put(&b, fmt("  if (a == b) return 1;\n  if (!a || !b) return 0;\n%s", open));
     if (t->k == T_TASK || t->k == T_CHANNEL) put(&b, "  return a->what == b->what;\n");
     else if (mixed) put(&b, fmt("  if (((rt_obj *)a)->type != ((rt_obj *)b)->type) return 0;\n  return %s;\n", choose("a", t->def, equal_one, 0)));
     else if (t->k == T_LIST) {
@@ -879,7 +943,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
       put(&helpers, fmt("%s {\n  if (!rt_hash_deep) rt_hash_left = 64;\n  if (!a || !rt_hash_left) return 7;\n  rt_hash_left--;\n  rt_hash_deep++;\n  u64 h = %s_in(a, at);\n  rt_hash_deep--;\n  return h;\n}\n", head, name));
       head = fmt("static u64 %s_in(%s a, const char *at)", name, c);
     }
-    put(&b, "  if (!a) return 7;\n");
+    put(&b, fmt("  if (!a) return 7;\n%s", open));
     if (t->k == T_TASK || t->k == T_CHANNEL) put(&b, "  return rt_mix((u64)((char *)a->what - bf_base));\n");
     else if (mixed) put(&b, fmt("  return %s;\n", choose("a", t->def, hash_one, 0)));
     else if (t->k == T_LIST) put(&b, fmt("  u64 h = (u64)a->n;\n  for (i64 i = 0; i < (i64)a->n; i++) h = rt_mix(h ^ %s);\n  return h;\n", hashed(t->of, load_in(fmt("((%s *)a->p)[i]", E), t->of), "at")));
@@ -951,7 +1015,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
   }
   case H_OWN: /* an enum value for the object h alone. those without values are there once for all */
     head = fmt("static ref %s(void *h, void *v)", name);
-    put(&b, fmt("  %s a = v;\n  if (!a) return 0;\n  if (!((rt_obj *)a)->parent) return REF((rt_obj *)a);\n  %s o = rt_new((rt_obj *)h, sizeof *o, W%d);\n  rt_copy((char *)o + sizeof(rt_obj), (char *)a + sizeof(rt_obj), sizeof *o - sizeof(rt_obj));\n", c, c, walked(t)));
+    put(&b, fmt("  %s a = v;\n  if (NO_OBJECT(a)) return (ref)(u64)a;\n  if (!((rt_obj *)a)->parent) return REF((rt_obj *)a);\n  %s o = rt_new((rt_obj *)h, sizeof *o, W%d);\n  rt_copy((char *)o + sizeof(rt_obj), (char *)a + sizeof(rt_obj), sizeof *o - sizeof(rt_obj));\n", c, c, walked(t)));
     each_part(&b, t, one_own, 0);
     put(&b, "  return REF((rt_obj *)o);\n");
     break;
@@ -1042,7 +1106,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     break;
   case H_JSON:
     head = fmt("static void %s(%s a%s, const char *at)", name, c, _);
-    put(&b, fmt("  if (!a) { %s; return; }\n", put_word("null")));
+    put(&b, fmt("  if (!a) { %s; return; }\n%s", put_word("null"), open));
     if (mixed) put(&b, fmt("  %s;\n", choose("a", t->def, json_one, 0))); else write_json(&b, t, m, key, E);
     break;
   case H_READ:

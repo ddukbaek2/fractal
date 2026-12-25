@@ -1542,7 +1542,7 @@ int main(int argc, char **argv) {
   FILE *f;
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
-  char *defines = fmt("%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "",
+  char *defines = fmt("%s%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "", program.words ? "#define WORDS\n" : "",
                       getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : getenv("FRACTAL_TAKEN") ? "#define TAKEN\n" : release ? "" : "#define WATCHED\n"); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again. what C leaves undefined ends the program */
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);
