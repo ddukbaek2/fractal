@@ -20,14 +20,20 @@ return all;
 }
 string replace(string text,string new){
 engine=inner.engine_of(this.text);
+template=[];
+if(new.contains("$")){
 template=inner.template(new,engine.program.names);
+}
+if(!engine.next(text)){
+return text;
+}
 parts=[];
 last=0;
-while(engine.next(text)){
+while(true){
 parts.push(text[last..engine.start]);
 last=engine.end;
-if(template.length()==1){
-parts.push(template[0].text);
+if(template.length()==0){
+parts.push(new);
 }else{
 groups=engine.groups(text);
 for(piece in template){
@@ -37,6 +43,9 @@ parts.push(piece.text);
 parts.push(groups[piece.group]);
 }
 }
+}
+if(!engine.next(text)){
+break;
 }
 }
 parts.push(text[last..]);

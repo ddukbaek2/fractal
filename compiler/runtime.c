@@ -2502,8 +2502,9 @@ static mi rt_find(str s, str p, i64 from) { /* 16 places at once: where the firs
 static str rt_replace(str s, str from, str to, const char *w) {
   if (!from.n) rt_stop(w, "the text to replace is empty");
   char *p = rt_top;
-  for (i64 i = 0;;) {
-    mi at = rt_find(s, from, i);
+  mi at = rt_find(s, from, 0);
+  if (!at.some) return s;
+  for (i64 i = 0;; at = rt_find(s, from, i)) {
     i64 e = at.some ? at.v : s.n;
     sb_put(s.p + i, e - i);
     if (!at.some) return sb_end(p);

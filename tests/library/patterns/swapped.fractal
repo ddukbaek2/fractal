@@ -3,3 +3,4 @@ return Pattern(text:"(?<name>\\w+)@(\\w+)(\\.\\w+)?").replace(text,"$2: ${name}$
 }
 test swapped("ann@home, bob@work.org!")=="home: ann$, work: bob$.org!"&&swapped("nobody")=="nobody";
 test Pattern(text:"").replace("ab","-")=="-a-b-"&&Pattern(text:"b*").replace("abc","-")=="-a--c-"&&Pattern(text:"가").replace("나가다","")=="나다";
+test Pattern(text:"^[ \\t]+|[ \\t]+$").replace("a b","")=="a b"&&Pattern(text:"^[ \\t]+|[ \\t]+$").replace(" a b\t ","")=="a b";

@@ -1,0 +1,12 @@
+int chosen(int n){
+if(n>2){
+twice=n;
+}else{
+twice=0;
+}
+if(twice==0){
+return -1;
+}
+return twice;
+}
+test chosen(5)==5&&chosen(1)==-1;

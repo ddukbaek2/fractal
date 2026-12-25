@@ -1,0 +1,9 @@
+string item_of(string line){
+m=Pattern(text:"^( *)(-|[0-9]+\\.)[ \\t]+([\\s\\S]*)$").find(line);
+if(m==null){
+return "none";
+}
+return m.groups[1..].join("|");
+}
+test item_of("  - 가 b  c")=="  |-|가 b  c"&&item_of("12.  x")=="|12.|x"&&item_of("- ")=="|-|"&&item_of("-x")=="none"&&item_of("  - 가 b  c")=="  |-|가 b  c";
+test [m.groups[1..].join("|") for m in Pattern(text:"(\\ba|b)+(.*?)(\\b|$)").find_all("ab ba a가 b")].join(" / ")=="b|| / b|a| / a|가| / b||";

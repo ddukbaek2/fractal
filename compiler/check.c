@@ -568,6 +568,16 @@ static bool gives_first(Node *n, const char *name) { /* does this if or match gi
   if (n->k == N_BLOCK || n->k == N_MATCH) for (int i = 0; i < n->n; i++) if (gives_first(n->kids[i], name)) return true;
   return false;
 }
+static bool ends(Node *n);
+static bool gives_always(Node *n, const char *name) { /* has the variable a value after n, whichever way was taken? */
+  if (!n) return false;
+  if (ends(n)) return true;
+  if (n->k == N_SET) return n->a->k == N_NAME && eq(n->a->s, name);
+  if (n->k == N_IF) return gives_always(n->b, name) && gives_always(n->c, name);
+  if (n->k == N_MATCH) { for (int i = 0; i < n->n; i++) if (!gives_always(n->kids[i]->b, name)) return false; return n->n > 0; }
+  if (n->k == N_BLOCK) for (int i = 0; i < n->n; i++) if (gives_always(n->kids[i], name)) return true;
+  return false;
+}
 static Var *find_var(const char *name) { for (int i = nvars - 1; i >= 0; i--) if (eq(vars[i].name, name)) return &vars[i]; return 0; }
 static void add_var(char *name, Slot *s) { Var v = {.name = name, .slot = s}; ADD(vars, nvars, v); }
 static Var *snap(void) { Var *s = need(sizeof *s * (size_t)(nvars + 1)); memcpy(s, vars, sizeof *s * (size_t)nvars); return s; }
@@ -1158,6 +1168,13 @@ static void ended(int at, const char *name) { /* a variable of a block that is o
   }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name)) fail(F, at, "%s has no value here: it was first set inside a {...} and ends there. set it before that, %s=null; if there is nothing better", name, name);
 }
+static bool lives_on(const char *name) { /* every way through an if or match before this place gave the variable a value. it goes before a function with that name */
+  for (Here *h = here; h; h = h->up) for (int i = h->i - 1; i >= 0; i--) {
+    Node *s = h->block->kids[i];
+    if ((s->k == N_IF || s->k == N_MATCH) && gives_first(s, name) && !declares(s, name) && gives_always(s, name)) return true;
+  }
+  return false;
+}
 static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a queue, but the last one of a stack */
   Node *of = n->n ? n->kids[0] : 0;
   static const char *const first_[] = {"remove(0)", "dequeue(", "Dequeue(", "popleft(", "shift(", "poll("}, *const last_[] = {"pop()", "Pop("};
@@ -1647,6 +1664,7 @@ static Type *check_(Node *n) {
     }
     if (eq(n->s, "base")) fail(F, n->at, "a field exists once: write this. in front of it. base.f(...) calls a function");
     if (eq(n->s, "this")) fail(F, n->at, "this is only used inside a struct or enum");
+    if (lives_on(n->s)) ended(n->at, n->s);
     Type *t = written && written->k == D_STRUCT && field_of(written, n->s) ? 0 : function_value(n, n->s);
     if (t && t->def && t->def->outer) fail(F, n->at, "write %s.%s", t->def->outer->name, n->s);
     if (t) return t;
