@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.44. The compiler builds and runs a large part of the language on Windows and Mac: structs with their functions and copies, enums, Result, lists, Map, Set, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. The tests pass on Windows x64, on Macs with Intel and on Linux x64 (in an emulator). Programs for arm64 are built, but have not been run yet. There is no release yet, but you can [build it yourself](#build).
+> **Status: in development.** The specification is at 0.0.44. The compiler builds and runs a large part of the language on Windows, Mac and Linux: structs with their functions and copies, enums, Result, lists, Map, Set, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, tasks and Channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. All tests pass on Windows, Mac and Linux, each on x64 and on arm64, [after every change](https://github.com/ddukbaek2/fractal/actions).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 
@@ -35,6 +35,22 @@ int main() {
 
 Performance on a level with C++ is the design goal. Fractal compiles to C, and clang makes the program.
 
+## Install
+
+Mac and Linux:
+
+```
+curl -fsSL https://raw.githubusercontent.com/ddukbaek2/fractal/dev/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```
+irm https://raw.githubusercontent.com/ddukbaek2/fractal/dev/install.ps1 | iex
+```
+
+On Windows and Linux the clang and the linker that Fractal needs come with it (100 to 165 MB). A Mac needs those of Xcode 26 or its command line tools: `xcode-select --install`.
+
 ## Build
 
 You need [LLVM](https://github.com/llvm/llvm-project/releases) with clang and lld, version 19 or newer (tested with 23.1.7): installed, or put into `.toolchain/llvm` in this folder. On a Mac the clang of Xcode 26 is enough: lld is only needed to build for Windows and Linux.
@@ -47,7 +63,7 @@ bin/fractal run examples/hello
 sh tests/run.sh
 ```
 
-On Windows run the `sh` lines in Git Bash. Windows x64 and Mac x64 are tested, Linux x64 in an emulator.
+On Windows run the `sh` lines in Git Bash.
 
 ## For AI tools
 
