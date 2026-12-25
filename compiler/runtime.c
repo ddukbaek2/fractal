@@ -1108,8 +1108,7 @@ static inline void rt_copy_short(char *to, str s, u64 room) { /* room: so much m
   if (s.n <= 16 && room >= 16 && ((u64)s.p & 4095) <= 4080) *(rt_16 *)to = *(const rt_16 *)BEHIND(s.p); /* the bytes behind it can be read, and nobody looks at the copy of them */
   else rt_copy(to, s.p, s.n);
 }
-static str rt_strip_text(rt_obj *to, str s) {
-  if (STAYS_TEXT(s)) return s;
+static __attribute__((noinline)) str rt_strip_more(rt_obj *to, str s) { /* a long one, or a new strip */
   rt_strip *t = to->child ? (rt_strip *)AT(to->child) : 0;
   u64 n = (u64)s.n + 4;
   if (!t || t->h.kind != TEXT || !t->h.type || n > t->room - t->used) {
@@ -1129,6 +1128,17 @@ static str rt_strip_text(rt_obj *to, str s) {
   t->used += (u32)n;
   return (str){p, s.n};
 }
+static inline str rt_strip_text(rt_obj *to, str s) { /* most texts are short, and there is room for them */
+  if (STAYS_TEXT(s)) return s;
+  rt_strip *t = to->child ? (rt_strip *)AT(to->child) : 0;
+  if (s.n > 16 || !t || t->h.kind != TEXT || !t->h.type || t->room - t->used < 20 || ((u64)s.p & 4095) > 4080) return rt_strip_more(to, s);
+  char *p = (char *)(t + 1) + t->used + 4;
+  ((rt_4 *)(p - 4))->v = (u32)(p - (char *)t) << 12 | IN_STRIP << 8;
+  *(rt_16 *)p = *(const rt_16 *)BEHIND(s.p);
+  t->used += (u32)s.n + 4;
+  return (str){p, s.n};
+}
+static str rt_list_text(rt_list *to, str s) { return rt_strip_text(&to->h, s); }
 static str rt_store_text(void *to, str s) {
   if (((rt_obj *)to)->kind == LIST || ((rt_obj *)to)->kind == MAP) return rt_strip_text(to, s);
   if (STAYS_TEXT(s)) return s;
@@ -1141,6 +1151,7 @@ static str rt_store_text(void *to, str s) {
   else rt_copy((char *)(o + 1), s.p, s.n);
   return (str){(char *)(o + 1), s.n};
 }
+#define rt_store_text(to, s) _Generic((to), rt_list *: rt_list_text, default: rt_store_text)(to, s) /* C knows most lists */
 /* the block where something ends that lost its place in an object, but that a variable may still hold: the one of the running round of a loop,
    if it was made after that loop began. then no variable outside of the loop can hold it, except those the loop itself gives a value, and they are
    looked after when the round ends. if it is older, an outer loop is tried. if there is none, it stays as long as its owner */
@@ -2093,9 +2104,15 @@ static str rt_join(const rt_list *l, str sep, const char *at) {
   i64 n = (i64)l->n, all = 0;
   const str *p = (const str *)l->p;
   for (i64 i = 0; i < n; i++) all += p[i].n + (i ? sep.n : 0);
-  rt_need(all);
-  char *s = rt_top;
-  for (i64 i = 0; i < n; i++) { if (i) sb_put(sep.p, sep.n); sb_put(p[i].p, p[i].n); }
+  rt_need(all + 16); /* 16 bytes are written for a short one */
+  char *s = rt_top, *to = s;
+  for (i64 i = 0; i < n; i++) {
+    if (i) { if (sep.n == 1) *to = *sep.p; else rt_copy(to, sep.p, sep.n); to += sep.n; }
+    if (p[i].n <= 16 && ((u64)p[i].p & 4095) <= 4080) *(rt_16 *)to = *(const rt_16 *)BEHIND(p[i].p);
+    else rt_copy(to, p[i].p, p[i].n);
+    to += p[i].n;
+  }
+  rt_top = to;
   return sb_end(s);
 }
 /* C# alignment: n > 0 right-aligns, n < 0 left-aligns. counts characters, not bytes */
@@ -2405,7 +2422,15 @@ static i64 rt_count_chars(str s) {
 }
 static rt_list *rt_bytes(str s) { return rt_list_from(s.p, 1, s.n); }
 static rt_list *rt_chars(str s) { return rt_chars_in(rt_list_new(rt_to), s); }
-static str rt_from_chars(const rt_list *l) { char *s = rt_top; for (i64 i = 0; i < (i64)l->n; i++) sb_char(((u32 *)l->p)[i]); return sb_end(s); }
+static str rt_from_chars(const rt_list *l) {
+  const u32 *c = (const u32 *)l->p;
+  i64 n = (i64)l->n;
+  rt_need(n);
+  char *s = rt_top, *to = s;
+  for (i64 i = 0; i < n; i++) if (c[i] < 0x80) *to++ = (char)c[i]; else { rt_top = to; sb_char(c[i]); rt_need(n - i - 1); to = rt_top; } /* there is always room for the rest, if it is ASCII */
+  rt_top = to;
+  return sb_end(s);
+}
 static str rt_utf8(const rt_list *l) { /* null when it is not UTF-8 */
   str s = {l->n ? l->p : "", (i64)l->n};
   for (i64 i = 0; i < s.n;) { i64 a = i; if (rt_next(s, &i) == 0xFFFD && !(i - a == 3 && (unsigned char)s.p[a] == 0xEF)) return (str){0}; }
