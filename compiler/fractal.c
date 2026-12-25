@@ -45,6 +45,21 @@ static const char library_text[] = { /* std/, packed by build.sh: \1 path \n tex
 
 /* ---------- small tools ---------- */
 static void *need(size_t n) { void *p = calloc(1, n ? n : 1); if (!p) { fputs("fractal: out of memory\n", stderr); exit(2); } return p; }
+/* qsort leaves what counts as equal in any order, and another one on each system. here it stays as it was: two changes at one place come one after the other */
+static void in_order(void *all, size_t n, size_t size, int (*compare)(const void *, const void *)) {
+  char *from = all, *to = need(n * size + 1), *spare = to;
+  for (size_t run = 1; run < n; run *= 2) {
+    for (size_t at = 0; at < n; at += 2 * run) {
+      size_t a = at, middle = at + run < n ? at + run : n, b = middle, end = middle + run < n ? middle + run : n;
+      for (size_t k = at; k < end; k++) { bool first = a < middle && (b == end || compare(from + a * size, from + b * size) <= 0); memcpy(to + k * size, from + (first ? a++ : b++) * size, size); }
+    }
+    char *other = from;
+    from = to;
+    to = other;
+  }
+  if (from != all) memcpy(all, from, n * size);
+  free(spare);
+}
 static char *fmt(const char *f, ...) {
   va_list a, b;
   va_start(a, f);
@@ -1492,7 +1507,7 @@ int main(int argc, char **argv) {
     if (problems.p) { fputs(problems.p, stdout); fflush(stdout); }
   }
   if (!nfiles && !eq(what, "read")) { fprintf(stderr, "fractal: no .fractal files in %s\n", root); return 2; }
-  qsort(files, (size_t)nfiles, sizeof *files, by_path);
+  in_order(files, (size_t)nfiles, sizeof *files, by_path);
   if (!show && !pack) read_library();
   for (volatile int i = 0; i < nfiles; i++) if (!setjmp(give_up)) parse_file(files[i]);
   if (eq(what, "read")) return answer_read(text, users);
@@ -1571,7 +1586,8 @@ int main(int argc, char **argv) {
       remove(def);
     }
   }
-  char *system_ = win ? fmt("--target=%s-pc-windows-msvc", arm ? "aarch64" : "x86_64") : mac ? fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64") : fmt("--target=%s-linux-gnu%s%s", arm ? "aarch64" : "x86_64", program.foreign ? " -DFOREIGN" : "", arm ? " -mno-outline-atomics" : "");
+  /* objects stand at multiples of 8. on Windows clang would take the i128 in a struct for one at a multiple of 16 */
+  char *system_ = win ? fmt("--target=%s-pc-windows-msvc -fpack-struct=8", arm ? "aarch64" : "x86_64") : mac ? fmt("--target=%s-apple-macos13", arm ? "arm64" : "x86_64") : fmt("--target=%s-linux-gnu%s%s", arm ? "aarch64" : "x86_64", program.foreign ? " -DFOREIGN" : "", arm ? " -mno-outline-atomics" : "");
   char *link = win ? fmt("-fuse-ld=lld -Wl,-entry:rt_start -Wl,-subsystem:%s -Wl,-stack:1073741824 \"%s\"", window ? "windows" : "console", lib)
              : mac ? "" : program.foreign ? "-fuse-ld=lld -lc" : "-fuse-ld=lld -static";
   char *options = fmt("-std=gnu11 -w -ffreestanding -fstrict-aliasing -fno-math-errno -ffp-contract=off -fno-stack-protector -fno-ident%s %s", getenv("FRACTAL_DIRTY") ? " -fsanitize=alignment,shift,signed-integer-overflow,integer-divide-by-zero,bool,return,unreachable,float-cast-overflow -fsanitize-trap=all" : "", system_), *clang = fmt("%sclang", tools);

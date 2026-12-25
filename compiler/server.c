@@ -335,7 +335,7 @@ static int answer_read(char *names, bool users) {
   bool any = false;
   for (int i = 0; i < nfiles; i++) any |= !files[i]->lib;
   if (!any) { fputs("nothing is defined yet", stdout); return 0; }
-  qsort(files, (size_t)nfiles, sizeof *files, by_folder);
+  in_order(files, (size_t)nfiles, sizeof *files, by_folder);
   Buf b = {0};
   put(&b, "");
   const char *folder = "";
@@ -834,7 +834,7 @@ static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces 
 }
 static char *with_habits(char *text) { /* 0: there was nothing to do */
   if (!nhabits) return 0;
-  qsort(habits_, (size_t)nhabits, sizeof *habits_, by_place);
+  in_order(habits_, (size_t)nhabits, sizeof *habits_, by_place);
   Buf b = {0};
   int at = 0;
   for (int i = 0; i < nhabits; i++) if (habits_[i].from >= at) { put_n(&b, text + at, (size_t)(habits_[i].from - at)); put(&b, habits_[i].text); at = habits_[i].to; }
@@ -1162,7 +1162,7 @@ static int answer_rename(char *text) { /* shop.total=shop.sum; Enemy.hit=strike;
     else if (*rest) rename_inside(d, rest, last_part(to.p), from.p);
     else rename_file(f, d, to.p);
   }
-  qsort(spots, (size_t)nspots, sizeof *spots, by_spot);
+  in_order(spots, (size_t)nspots, sizeof *spots, by_spot);
   for (int i = 0; i < nspots; i++) spots[i].f->text = splice(spots[i].f->text, spots[i].from, spots[i].to, spots[i].text);
   for (int i = 0; i < nmoves; i++) {
     File *f = moves_[i].f;

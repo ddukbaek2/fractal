@@ -2739,7 +2739,7 @@ static void mend_sorted(Node *n) { /* cards.sort_by(Card.cost): cards.sort_by([x
 }
 static bool mended(const char *root) { /* writes the new texts. false: there was nothing to do */
   if (!nmends) return false;
-  qsort(mends, (size_t)nmends, sizeof *mends, by_spot); /* the last place of a file first */
+  in_order(mends, (size_t)nmends, sizeof *mends, by_spot); /* the last place of a file first */
   bool done = false;
   for (int i = 0; i < nmends;) {
     File *f = mends[i].f;
