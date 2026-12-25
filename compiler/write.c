@@ -1015,6 +1015,25 @@ static char *gen(Node *n) {
   default: fail(F, n->at, "not a value");
   }
 }
+static char *gen_counted(Node *n, bool sum) { /* [x for x in xs if ...].length() and [f(x) for x in xs].sum() */
+  Node *c = n->kids[0];
+  Type *of = real(real(c->t)->of);
+  char *r = temp(sum ? n->t : &t_int, "0");
+  bool whole = real(n->t)->k == T_INT, big = huge(n->t);
+  open_for(c->slot, c->b, c, 0, 0);
+  in_comp++;
+  bool in = during(c);
+  if (c->c) { line("if (%s) {", gen(c->c)); level++; }
+  char *v = !sum && c->a->k == N_NAME ? 0 : temp(of, as(c->a, of));
+  if (!sum) line("%s++;", r);
+  else line("%s = %s(%s%s + %s%s);", r, whole ? fmt("(%s)", ctype(n->t)) : "", !whole ? "" : big ? "(u128)" : "(u64)", r, !whole ? "" : big ? "(u128)" : "(u64)", v);
+  in_comp--;
+  nranges -= in;
+  if (c->c) { level--; line("}"); }
+  level--;
+  line("}");
+  return r;
+}
 
 /* ---------- statements ---------- */
 static void gen_block(Node *n);
@@ -1043,6 +1062,7 @@ static void gen_body(Node *n, Rounds *r) { /* a loop body, in the block of its r
 }
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
+  if (only_counts(n)) { n = n->kids[0]; return makes(n->a) || makes(n->b) || makes(n->c); }
   if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || (n->k == N_BUILD && is_ref(n->t)) || n->k == N_TRY || n->k == N_SPAWN || n->k == N_SLICE || new_one(n)) return true;
   if (n->k == N_CALL && heavy(n->t)) return true;
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;

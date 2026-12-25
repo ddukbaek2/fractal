@@ -4583,3 +4583,78 @@ k6=0269638365258585
 136 841626
 196 797174
 632852 712702 1570
+=== patterns with only one way, lists that are only counted or added up, and lists that grow
+--- show.fractal
+void show(Match m){
+if(m==null){
+io.print("none");
+}else{
+io.print(m.groups.join("|"));
+}
+}
+--- said.fractal
+int said(int x){
+io.write($"<{x}>");
+return x%7;
+}
+--- main.fractal
+int main(){
+for(text in["2026-12-25","1999-01-02 ","20261225","é026-12-25"]){
+show(Pattern(text:"^([0-9]{4})-([0-9]{2})-([0-9]{2})$").find(text));
+}
+for(text in["key = value","a=b=c","é=값","=x","long_key  =  1 2 3"]){
+show(Pattern(text:"^(\\w+)\\s*=\\s*(.*)$").find(text));
+}
+for(text in["a1b2","cat dog","x","10px -3em +7"]){
+io.print([m.groups.join("/")for m in Pattern(text:"([+-]?)(\\d+)(px|em)?").find_all(text)].join(" "));
+io.print([m.groups.join("/")for m in Pattern(text:"\\b([a-z])([a-z]*)\\b").find_all(text)].join(" "));
+io.print([m.groups.join("/")for m in Pattern(text:"(a|c)?(at|og|1)|(x)").find_all(text)].join(" "));
+}
+io.print(Pattern(text:"(\\d+)-(\\d+)").replace("10-20 30-40","$2..$1"));
+xs=[3,1,4,1,5,9];
+io.print($"{[x for x in xs if x>2].length()} {[x*0.5 for x in xs].sum()} {[i for i in 0..10 if i%3==0].length()} {[i for i in 5..2].length()}");
+io.print($"{[said(x)for x in xs].length()} {[said(x)for x in xs if x>3].sum()}");
+io.print($"{[[y for y in xs if y<x].length()for x in xs].sum()} {[k for k in "a b  c".split(" ")if k!=""].length()}");
+i32 big=2000000000;
+io.print($"{[big for i in 0..3].sum()}");
+sums=[];
+for(size in 0..70){
+row=[0];
+for(i in 1..size){
+row.push(i);
+}
+both=[$"{size}"];
+both.push("x");
+sums.push(row.sum()*100+both.length()+row.length());
+}
+io.print([$"{it}" for it in sums].join(" "));
+return 0;
+}
+--- ../expected
+2026-12-25|2026|12|25
+none
+none
+none
+key = value|key|value
+a=b=c|a|b=c
+é=값|é|값
+none
+long_key  =  1 2 3|long_key|1 2 3
+1//1/ 2//2/
+
+a1/a/1/
+
+cat/c/at dog/d/og
+cat/c/at/ og//og/
+
+x/x/
+x///x
+10px//10/px -3em/-/3/em +7/+/7/
+
+1//1/ x///x
+20..10 40..30
+4 11.5 4 0
+<3><1><4><1><5><9><4><5><9>6 11
+14 3
+6000000000
+3 3 104 305 606 1007 1508 2109 2810 3611 4512 5513 6614 7815 9116 10517 12018 13619 15320 17121 19022 21023 23124 25325 27626 30027 32528 35129 37830 40631 43532 46533 49634 52835 56136 59537 63038 66639 70340 74141 78042 82043 86144 90345 94646 99047 103548 108149 112850 117651 122552 127553 132654 137855 143156 148557 154058 159659 165360 171161 177062 183063 189164 195365 201666 208067 214568 221169 227870 234671

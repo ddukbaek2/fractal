@@ -15,6 +15,9 @@ int[] trace_stack;
 int[] quick_row;
 int[] quick_step;
 int quick_age;
+int single;
+int[] only;
+int[][] only_marks;
 bool next(string text){
 if(this.from>text.length()){
 return false;
@@ -98,9 +101,151 @@ this.mark(at,machine.items[machine.item_at[row]..machine.item_at[row+1]],machine
 states.push(state);
 }
 }
+bool is_single(){
+plan=this.program;
+stack=this.trace_stack;
+origin=plan.start;
+taken=[0 for i in 0..plan.width];
+for(turn in 0..plan.what.length()+1){
+if(turn>0){
+if(plan.what[turn-1]!=1){
+continue;
+}
+origin=plan.two[turn-1];
+}
+this.stamp=this.stamp+1;
+stack.push(origin);
+while(stack.length()>0){
+step=inner.popped(stack);
+if(this.seen[step]==this.stamp){
+continue;
+}
+this.seen[step]=this.stamp;
+what=plan.what[step];
+if(what==1){
+for(kind in 1..plan.width-1){
+if(plan.takes(step,kind)){
+if(taken[kind]==turn+1){
+this.back.empty(stack);
+return false;
+}
+taken[kind]=turn+1;
+}
+}
+}else if(what!=5){
+stack.push(plan.two[step]);
+if(what==2){
+stack.push(plan.one[step]);
+}
+}
+}
+}
+return true;
+}
+void follow(string text,int[] slots){
+plan=this.program;
+width=plan.width;
+at=this.start;
+step=plan.start;
+while(true){
+kind=width-1;
+size=1;
+if(at<this.end){
+kind=0+plan.kinds[inner.byte(text,at)];
+if(kind==0){
+code=inner.code_at(text,at);
+size=inner.code_size(code);
+kind=plan.kind_of(code);
+}
+}
+next=this.only[step*width+kind];
+if(next<0){
+next=this.pass(step,kind,at,text,slots);
+}else if(next>=plan.what.length()){
+group_marks=this.only_marks[next/plan.what.length()-1];
+for(mark in group_marks){
+slots[mark]=at;
+}
+next=next%plan.what.length();
+}
+if(plan.what[next]==5){
+return;
+}
+step=plan.two[next];
+at=at+size;
+}
+}
+int pass(int origin,int kind,int at,string text,int[] slots){
+plan=this.program;
+before=this.came;
+stack=this.trace_stack;
+left=plan.side_before(text,at);
+right=plan.side_after(text,at);
+this.stamp=this.stamp+1;
+stack.push(origin);
+stack.push(origin);
+always=true;
+while(true){
+last=inner.popped(stack);
+step=inner.popped(stack);
+if(this.seen[step]==this.stamp){
+continue;
+}
+this.seen[step]=this.stamp;
+before[step]=last;
+what=plan.what[step];
+if(what==1||what==5){
+if((what==5&&kind+1<plan.width)||(what==1&&(kind+1==plan.width||!plan.takes(step,kind)))){
+continue;
+}
+group_marks=[];
+place=step;
+while(place!=origin){
+place=before[place];
+if(plan.what[place]==3){
+slots[plan.one[place]]=at;
+group_marks.push(plan.one[place]);
+}
+}
+this.back.empty(stack);
+if(always){
+number=step;
+if(group_marks.length()>0){
+this.only_marks.push(group_marks);
+number=number+this.only_marks.length()*plan.what.length();
+}
+this.only[origin*plan.width+kind]=number;
+}
+return step;
+}
+if(what==4){
+always=false;
+if(!inner.holds(plan.one[step],left,right)){
+continue;
+}
+}
+stack.push(plan.two[step]);
+stack.push(step);
+if(what==2){
+stack.push(plan.one[step]);
+stack.push(step);
+}
+}
+}
 int[] places(string text){
 plan=this.program;
 slots=[-1 for i in 0..plan.names.length()*2];
+if(this.single==0){
+this.single=2;
+if(plan.what.length()*plan.width<=4000&&this.is_single()){
+this.single=1;
+this.only=[-1 for i in 0..plan.what.length()*plan.width];
+}
+}
+if(this.single==1){
+this.follow(text,slots);
+return slots;
+}
 states=this.trace;
 at=this.start;
 this.mark(this.end,[0],plan.side_after(text,this.end));
@@ -196,10 +341,14 @@ for(automaton in [this.ahead,this.back]){
 automaton.finish();
 destroy(automaton);
 }
-for(list in [this.trace,this.marks,this.seen,this.came,this.trace_stack,this.quick_row,this.quick_step]){
+for(list in [this.trace,this.marks,this.seen,this.came,this.trace_stack,this.quick_row,this.quick_step,this.only]){
 destroy(list);
 }
 destroy(this.mark_steps);
+for(group in this.only_marks){
+destroy(group);
+}
+destroy(this.only_marks);
 this.program.finish();
 destroy(this.program);
 }

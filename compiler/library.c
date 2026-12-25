@@ -1160,6 +1160,9 @@ static void line(const char *f, ...);
 static char *temp(Type *t, const char *v);
 static char *next_temp(void);
 static char *gen(Node *n);
+static char *gen_counted(Node *n, bool sum);
+static bool only_counts(Node *n);
+static char *gen_counted(Node *n, bool sum);
 static char *as(Node *n, Type *want);
 static char *convert(char *v, Type *from, Type *to, Node *n);
 static char *object(Node *n);
@@ -1337,6 +1340,7 @@ static char *gen_built_(Node *n) {
   if (b == B_TEXT) return temp(n->t, fmt("rt_%s(%s)", real(n->t)->k == T_MAYBE ? "utf8" : "from_chars", object(n->kids[0])));
   if (b == B_LENGTH && n->kids[0]->k == N_CALL && n->kids[0]->v && !n->kids[0]->inst && eq(library[n->kids[0]->v - 1].name, "string.chars")) /* s.chars().length(): nobody needs the list */
     return temp(&t_int, fmt("rt_count_chars(%s)", temp(&t_text, as(n->kids[0]->kids[0], &t_text))));
+  if (only_counts(n)) return gen_counted(n, b == B_SUM);
   if (b == B_LENGTH) return t->k == T_TEXT ? fmt("%s.n", temp(t, gen(n->kids[0]))) : temp(&t_int, fmt(t->k == T_LIST ? "(i64)%s->n" : "(i64)%s->live", object(n->kids[0])));
   char *l = 0, *at = where(n);
   if (t->k == T_LIST) {

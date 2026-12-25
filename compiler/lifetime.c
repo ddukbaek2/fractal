@@ -41,6 +41,13 @@ static Built which(Node *n) { return library[n->v - 1].b; }
 static bool of_library(Node *n) { return n->k == N_CALL && n->v && !n->inst && !n->foreign && !n->te; }
 static bool kept_map(Node *n) { return of_library(n) && which(n) == B_KEPT; } /* it was there before */
 static bool new_one(Node *n) { return n->k == N_FIELD && n->v && !n->value; } /* State.Idle of an enum with cases that hold values: there is one for the whole program */
+static bool only_counts(Node *n) { /* [x for x in xs if ...].length(), [f(x) for x in xs].sum(): nobody needs the list, only how many there are or what they give together */
+  if (!of_library(n) || n->n != 1 || (which(n) != B_LENGTH && which(n) != B_SUM)) return false;
+  Node *c = n->kids[0];
+  if (c->k != N_COMP || c->value || !c->slot) return false;
+  TKind of = real(real(c->t)->of)->k;
+  return of == T_INT || of == T_FLOAT || (which(n) == B_LENGTH && (of == T_BOOL || of == T_CHAR || c->a->k == N_NAME));
+}
 static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
 static bool is_result(Node *n) { return n->k == N_BUILD && !n->value && real(n->t)->k == T_RESULT; } /* Ok(x) is x, with a word about it: who holds the one holds the other */
 static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it existed before */

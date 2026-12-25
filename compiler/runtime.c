@@ -481,7 +481,26 @@ void *memcpy(void *, const void *, __SIZE_TYPE__);
 void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 #endif
-static void rt_copy(char *d, const char *s, i64 n) { for (i64 i = 0; i < n; i++) d[i] = s[i]; }
+/* d may lie before s in the same memory: everything is read before something else is written there */
+__attribute__((noinline)) static void rt_copy_(char *d, const char *s, i64 n) {
+#define PART(T, x) (((T *)(x))->v)
+  if (n < 16) {
+    if (n >= 8) { __typeof__(PART(rt_8, s)) a = PART(rt_8, s), b = PART(rt_8, s + n - 8); PART(rt_8, d) = a; PART(rt_8, d + n - 8) = b; }
+    else if (n >= 4) { __typeof__(PART(rt_4, s)) a = PART(rt_4, s), b = PART(rt_4, s + n - 4); PART(rt_4, d) = a; PART(rt_4, d + n - 4) = b; }
+    else if (n > 0) { char a = s[0], b = s[n >> 1], c = s[n - 1]; d[0] = a; d[n >> 1] = b; d[n - 1] = c; }
+    return;
+  }
+  rt_16 last = *(const rt_16 *)(s + n - 16);
+  if (n > 32) {
+    rt_16 more = *(const rt_16 *)(s + n - 32);
+    i64 i = 0;
+    do { rt_16 a = *(const rt_16 *)(s + i), b = *(const rt_16 *)(s + i + 16); *(rt_16 *)(d + i) = a; *(rt_16 *)(d + i + 16) = b; } while ((i += 32) < n - 32);
+    *(rt_16 *)(d + n - 32) = more;
+  } else { rt_16 a = *(const rt_16 *)s; *(rt_16 *)d = a; }
+  *(rt_16 *)(d + n - 16) = last;
+#undef PART
+}
+static inline void rt_copy(char *d, const char *s, i64 n) { if (__builtin_constant_p(n)) for (i64 i = 0; i < n; i++) d[i] = s[i]; else rt_copy_(d, s, n); }
 
 static char rt_out[1 << 16];
 static i64 rt_outn;
@@ -1393,7 +1412,7 @@ static void rt_keep_texts(char *mark, str **t, rt_growing ***own, int n) {
 static rt_list *rt_list_new(void *to) { rt_list *l = rt_new(to, sizeof(rt_list), 0); l->h.kind = LIST; return l; }
 __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   u64 n = (u64)l->n * elem, need = want * elem;
-  int c = hp_class(need < 64 ? 64 : need);
+  int c = hp_class(need + !need);
   char *p = hp_alloc(0, c);
   rt_copy(p, l->p, (i64)n);
   if (l->p) hp_raw_free(l->p, l->cls);
@@ -1401,9 +1420,9 @@ __attribute__((noinline)) static void rt_grow(rt_list *l, u64 elem, u64 want) {
   l->cls = c;
   l->cap = (char *)(elem & (elem - 1) ? hp_size(c) / elem : hp_size(c) >> __builtin_ctzll(elem)); /* a division takes long */
 }
-/* one more element: twice the room, so that all the copies together are no longer than the list */
-#define RT_MORE(l) ((u64)(l)->n * 2 + 1)
-#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), RT_MORE(l)); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
+/* one more element: twice the room, so that all the copies together are no longer than the list. not one element more: that would be four times the room */
+#define RT_MORE(l, elem) ((u64)(l)->n * (elem) < 32 ? 63 / (elem) + 1 : (u64)(l)->n * 2)
+#define RT_ADD(T, l, v) do { if ((l)->n == (l)->cap) rt_grow(l, sizeof(T), RT_MORE(l, sizeof(T))); ((T *)(l)->p)[(u64)(l)->n] = (v); (l)->n = (char *)((u64)(l)->n + 1); } while (0)
 /* room for a list whose length is known before it is filled */
 static void rt_room(rt_list *l, u64 elem, i64 n, const char *w) {
   if (n <= 0) return;
@@ -1429,7 +1448,7 @@ static rt_list *rt_slice_own(const rt_list *l, i64 a, i64 b, const char *w, ref 
 static void rt_gap(rt_list *l, u64 elem, i64 i, const char *w) { /* one more element at i */
   i64 n = (i64)l->n;
   if (i < 0 || i > n) rt_stop_at(w, "index out of range: ", i, " in a list of ", n);
-  if (l->n == l->cap) rt_grow(l, elem, RT_MORE(l));
+  if (l->n == l->cap) rt_grow(l, elem, RT_MORE(l, elem));
   for (i64 k = n * (i64)elem - 1; k >= i * (i64)elem; k--) l->p[k + (i64)elem] = l->p[k];
   l->n = (char *)(n + 1);
 }
@@ -1527,7 +1546,7 @@ static i64 rt_map_room(rt_map *m, u64 size, u32 h) { /* a new entry at the end, 
     for (u64 i = 0; i < n; i++) t[i] = 0;
     for (u64 i = 0; i < w; i++) { u32 k = *(any32 *)(e->p + i * size); u64 j = k & (n - 1); while (t[j]) j = (j + 1) & (n - 1); t[j] = (u32)((k & ~(n - 1)) | (i + 1)); }
   }
-  if (e->n == e->cap) rt_grow(e, size, RT_MORE(e));
+  if (e->n == e->cap) rt_grow(e, size, RT_MORE(e, size));
   u64 at = (u64)e->n, n = (u64)x->n, j = h & (n - 1);
   any32 *t = (any32 *)x->p;
   while (t[j]) j = (j + 1) & (n - 1);
