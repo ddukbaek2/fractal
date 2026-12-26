@@ -5136,3 +5136,19 @@ started
 behind the branch
 the task is over
 the function is over
+=== values-of-a-map-that-gets-none
+--- main.fractal
+int main(){
+never=Map();
+for(v in never.values()){io.print("not here");}
+m=Map();
+n=Map();
+x=m.values();
+y=n.values();
+x.push(3);
+y.push("a");
+io.print($"{x[0]} {y[0]} {m.length()}");
+return 0;
+}
+--- ../expected
+3 a 0

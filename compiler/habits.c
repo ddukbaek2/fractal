@@ -2361,7 +2361,7 @@ static bool elsewhere(const char *path, const char *hint) { /* what stands in fr
 }
 static void mend_call(Node *n, bool value, const char *hint) { /* the function has another name here, or another form: hint, "write s.starts(part)". only when it means exactly the same */
   static const char *const spaces[] = {"math", "io", "file", "time", "random", "http", "char", "date", "net", "process", "bits", "image", "sound", "window", 0}, *const loop[] = {"for", "it", "in", 0};
-  if (F->lib || strstr(hint, "\"git\"")) return; /* git is only an example */
+  if (F->lib || strstr(hint, "\"git\"") || strstr(hint, "[0-9]") || strstr(hint, "1..3")) return; /* these are only examples */
   char *h = fmt("%s", !strncmp(hint, "write ", 6) ? hint + 6 : hint), *all = strstr(h, " replaces all");
   if (all) *all = 0;
   Words t = words_of(fmt("%s", h)), w = words_at(F, n->at);

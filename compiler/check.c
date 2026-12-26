@@ -133,10 +133,12 @@ static char *tname(Type *t) {
   default: return t->def->outer ? fmt("%s.%s", t->def->outer->name, t->def->name) : t->def->name;
   }
 }
+static bool open_alike; /* see same_values */
 static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
   a = real(a);
   b = real(b);
   if (a == b) return true;
+  if (open_alike && a->k == T_OPEN && b->k == T_OPEN) return true;
   if (a->k != b->k || a->k == T_OPEN || a->w != b->w || a->def != b->def || a->lib != b->lib || a->nin != b->nin) return false;
   if (a->k == T_FN && (a->def || a->lib)) return true;
   if (a->k == T_PTR && !(a->of && b->of)) return !a->of && !b->of;
@@ -176,9 +178,17 @@ static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hol
   }
   return same(a->of, b->of);
 }
+static bool endless(Type *t, Type *open) { /* xs.push(xs): no type can be written for that */
+  t = real(t);
+  if (t == open) return true;
+  if (t->k != T_LIST && t->k != T_MAP && t->k != T_SET && t->k != T_RESULT && t->k != T_MAYBE) return false;
+  return (t->of && endless(t->of, open)) || (t->key && endless(t->key, open));
+}
 static bool same(Type *a, Type *b) { /* binds what is still open */
   Type *x = real(a), *y = real(b);
   if (x == y) return true;
+  if ((x->k == T_OPEN && y->k == T_MAYBE && real(y->of) == x) || (y->k == T_OPEN && x->k == T_MAYBE && real(x->of) == y)) return true; /* V, and V or null: it would hold itself */
+  if ((x->k == T_OPEN && endless(b, x)) || (y->k == T_OPEN && endless(a, y))) return false;
   if (x->k == T_OPEN) { x->of = y->k == T_FN && y->def && function_type(y->def) ? function_type(y->def) : b; return true; }
   if (y->k == T_OPEN) { y->of = x->k == T_FN && x->def && function_type(x->def) ? function_type(x->def) : a; return true; }
   if ((numeric(x) && numeric(y)) || (x->k == y->k && (limited(x) || limited(y)))) return (x->k == y->k && x->w == y->w && x->def == y->def) || loosen(a, y) || loosen(b, x);
@@ -822,7 +832,12 @@ static Gives *gives;
 static int ngives;
 static Inst **met; /* the calls of the function being checked */
 static int nmet;
-static bool same_values(Def *d, Type **a, Type **b) { for (int j = 0; j < d->nfields; j++) if (!equal_type(a[j], b[j])) return false; return true; }
+static bool same_values(Def *d, Type **a, Type **b) { /* the key of a Map() that never gets one is another open type in every pass */
+  bool all_ = open_alike = true;
+  for (int j = 0; j < d->nfields; j++) all_ = all_ && equal_type(a[j], b[j]);
+  open_alike = false;
+  return all_;
+}
 static Inst *instance(Def *d, Type **pt, Type **e, bool chooses) { /* write.c gives it a number when it is really called */
   Inst *n = need(sizeof *n);
   n->d = d;
@@ -1190,8 +1205,8 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
   if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
-  if (space && eq(space, "string") && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
-  if (space && eq(space, "string") && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
+  if (space && eq(space, "string") && n->n == 3 && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
+  if (space && eq(space, "string") && n->n > 1 && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
   if (space && eq(space, "string") && n->n == 2) { /* s.strip(" "), and of Rust trim_matches(' ') */
     static const char *cut_[][3] = {{" strip Trim ", " trim_matches ", "s.trim(part)"}, {" lstrip trimStart TrimStart trimLeft ltrim ", " trim_start_matches trim_left_matches ", "s.trim_start(part)"}, {" rstrip trimEnd TrimEnd trimRight rtrim ", " trim_end_matches trim_right_matches ", "s.trim_end(part)"}};
     for (int i = 0; i < 3; i++) if (one_of(cut_[i][0], n->s) || (one_of(cut_[i][1], n->s) && core(n->kids[1]->t)->k == T_CHAR)) mend_call(n, n->i, cut_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, cut_[i][2]);
@@ -1202,7 +1217,8 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " get at elementAt ElementAt item ", "xs[i]"},
     {"list", " set put ", "xs[i]=x;"},
     {"list", " first front head ", "xs[0]"},
-    {"list", " last back tail ", "xs[xs.length()-1]"},
+    {"list", " last back ", "xs[xs.length()-1]"},
+    {"list", " tail ", "xs[xs.length()-1] for the last one, xs[1..] for all but the first"},
     {"list", " is_empty isEmpty empty ", "xs.length()==0"},
     {"list", " sorted toSorted ", "ys=xs.clone();ys.sort();"},
     {"list", " reversed toReversed ", "ys=xs.clone();ys.reverse();"},
@@ -1218,10 +1234,12 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " skip Skip drop ", "xs[math.minimum(n,xs.length())..]"},
     {"list", " take Take ", "xs[0..math.minimum(n,xs.length())]"},
     {"list", " remove_all RemoveAll removeIf remove_if retain ", "xs=[x for x in xs if !(x.dead)];"},
-    {"list", " unique Distinct dedup uniq ", "xs.distinct()"},
+    {"list", " unique Distinct uniq ", "xs.distinct()"},
+    {"list", " dedup ", "xs=xs.distinct();"}, /* there it changes the list itself */
     {"list", " shift pop_front dequeue popleft ", "xs.remove(0)"},
     {"list", " unshift push_front prepend ", "xs.insert(0,x)"},
-    {"list", " delete remove_at RemoveAt erase splice ", "xs.remove(i)"},
+    {"list", " delete remove_at RemoveAt erase ", "xs.remove(i)"},
+    {"list", " splice ", "xs.remove(i) for one, xs=xs[0..i]; for all from there on"},
     {"list", " Remove remove_value remove_item discard ", "at=xs.find(x);if(at!=null){xs.remove(at);}. remove(i) takes a place"},
     {"list", " clear Clear ", "xs=[];"},
     {"list", " enumerate ", "for(i in 0..xs.length()){...}"},
