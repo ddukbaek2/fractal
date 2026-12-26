@@ -92,10 +92,13 @@ static int nfiles, nerrors;
 static jmp_buf give_up;
 
 static Buf errors; /* of this pass. printed when no further pass is needed */
+static void where_it_came(char **path, char **text, int *pos);
 static void report(File *f, int pos, const char *msg) {
   int line = 1, col = 1;
-  for (int i = 0; i < pos && f->text[i]; i++) if (f->text[i] == '\n') { line++; col = 1; } else col++;
-  char *s = fmt("%s:%d:%d: error: %s\n", f->path, line, col, msg);
+  char *path = f->path, *text = f->text;
+  if (!f->lib) where_it_came(&path, &text, &pos);
+  for (int i = 0; i < pos && text[i]; i++) if (text[i] == '\n') { line++; col = 1; } else col++;
+  char *s = fmt("%s:%d:%d: error: %s\n", path, line, col, msg);
   if (errors.p && strstr(errors.p, s)) return; /* the same line in another copy */
   put(&errors, s);
   nerrors++;
@@ -1426,9 +1429,10 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #include "parts.c"
 #include "server.c"
 
-static int failed(void) { fputs(errors.p, stderr); return 1; }
+static int failed(void) { put_all_back(); fputs(errors.p, stderr); return 1; }
 static int once_more(char **argv) { /* the texts were put right: from the beginning */
   char *n = getenv("FRACTAL_AGAIN"), *next = fmt("%d", (n ? atoi(n) : 0) + 1);
+  hand_on();
 #if defined(_WIN32)
   _putenv(fmt("FRACTAL_AGAIN=%s", next));
   STARTUPINFOW start = {.cb = sizeof start};
@@ -1491,10 +1495,13 @@ int main(int argc, char **argv) {
     root = cut ? path : ".";
     add_file(root, cut ? cut + 1 : path);
   } else walk(root, "");
+  the_root = root;
   if (!single) {
+    from_before();
     take_apart(root);
-    if (nerrors) { fputs(errors.p, stderr); return 1; }
-    if (problems.p) { fputs(problems.p, stderr); return 1; }
+    if (nerrors) return failed();
+    if (problems.p) { put_all_back(); fputs(problems.p, stderr); return 1; }
+    if (show || pack || eq(what, "read") || eq(what, "rename")) accepted();
   }
   char *text = 0;
   if (asked && !eq(what, "run") && !eq(what, "build") && !getenv("FRACTAL_AGAIN")) {
@@ -1535,6 +1542,7 @@ int main(int argc, char **argv) {
   if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);
   if (nerrors || presets_go()) return may_mend && mended(root) ? once_more(argv) : failed();
+  accepted();
   if (again_) {
 #if defined(_WIN32)
     _putenv("FRACTAL_AGAIN=");

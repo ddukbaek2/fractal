@@ -409,6 +409,138 @@ static int answer_read(char *names, bool users) {
   return 0;
 }
 
+/* ---------- what is refused stays as it was written ---------- */
+/* Files are put into the one form, and definitions into files of their own, before it is known whether the program is right. When it is not, every file gets back what stood in it,
+   and a mistake is told at its place in the text that its writer knows. */
+typedef struct { char *path, *of; bool was; Buf text; } Before; /* of: the file in which its definition was written, 0: this one. was: false for a new file */
+static Before *befores;
+static int nbefores;
+static Buf notes; /* what was done to the files. it is said when they stay so */
+static const char *the_root = ".";
+static char *written_in; /* the file that is taken apart now */
+static void put_n(Buf *b, const char *s, size_t n);
+static bool read_whole(const char *path, Buf *b) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return false;
+  char t[4096];
+  put(b, "");
+  for (size_t n; (n = fread(t, 1, sizeof t, f)) > 0;) put_n(b, t, n);
+  fclose(f);
+  return true;
+}
+static void keep_before(const char *root, const char *path, const char *of) { /* before the file changes */
+  if (of && eq(of, path)) of = 0;
+  for (int i = 0; i < nbefores; i++) if (eq(befores[i].path, path)) { if (of) befores[i].of = fmt("%s", of); return; }
+  Before b = {.path = fmt("%s", path), .of = of ? fmt("%s", of) : 0};
+  b.was = read_whole(fmt("%s/%s", root, path), &b.text);
+  ADD(befores, nbefores, b);
+}
+static void put_all_back(void) {
+  for (int i = 0; i < nbefores; i++) if (!befores[i].was) remove(fmt("%s/%s", the_root, befores[i].path)); /* first: calc.fractal and Calc.fractal can be one file */
+  for (int i = 0; i < nbefores; i++) if (befores[i].was) {
+    FILE *f = fopen(fmt("%s/%s", the_root, befores[i].path), "wb");
+    if (f) { fwrite(befores[i].text.p, 1, befores[i].text.n, f); fclose(f); }
+  }
+  nbefores = 0;
+}
+static void accepted(void) { if (notes.p) fputs(notes.p, stderr); notes = (Buf){0}; nbefores = 0; }
+static void put_env(const char *name, const char *value) { /* "": none */
+#if defined(_WIN32)
+  _putenv(fmt("%s=%s", name, value));
+#else
+  if (*value) setenv(name, value, 1); else unsetenv(name);
+#endif
+}
+static void hand_on(void) { /* to the next pass, see once_more */
+  if (!nbefores && !notes.p) return;
+  char *folder = getenv("TEMP");
+  if (!folder) folder = getenv("TMPDIR");
+  if (!folder) folder = "/tmp";
+#if defined(_WIN32)
+  char *path = fmt("%s/fractal-before-%lu", folder, (unsigned long)GetCurrentProcessId());
+#else
+  char *path = fmt("%s/fractal-before-%ld", folder, (long)getpid());
+#endif
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  fprintf(f, "%zu\n", notes.n);
+  fwrite(notes.p, 1, notes.n, f);
+  for (int i = 0; i < nbefores; i++) {
+    Before *b = &befores[i];
+    fprintf(f, "%d %zu\n%s\n%s\n", b->was, b->text.n, b->path, b->of ? b->of : "");
+    fwrite(b->text.p, 1, b->text.n, f);
+  }
+  fclose(f);
+  put_env("FRACTAL_BEFORE", path);
+}
+static char *line_from(Buf *b, size_t *i) { size_t a = *i; while (*i < b->n && b->p[*i] != '\n') ++*i; char *s = slice(b->p, (int)a, (int)*i); ++*i; return s; }
+static void from_before(void) { /* from the pass before */
+  char *path = getenv("FRACTAL_BEFORE");
+  Buf b = {0};
+  if (!path || !*path) return;
+  path = fmt("%s", path);
+  put_env("FRACTAL_BEFORE", "");
+  if (!read_whole(path, &b)) return;
+  remove(path);
+  size_t i = 0, n = strtoull(line_from(&b, &i), 0, 10);
+  if (n) put_n(&notes, b.p + i, n);
+  for (i += n; i < b.n; i += n) {
+    char *how = line_from(&b, &i);
+    Before x = {.was = *how == '1'};
+    n = strtoull(how + 2, 0, 10);
+    x.path = line_from(&b, &i);
+    x.of = line_from(&b, &i);
+    if (!*x.of) x.of = 0;
+    put(&x.text, "");
+    put_n(&x.text, b.p + i, n);
+    ADD(befores, nbefores, x);
+  }
+}
+static int same_words(Words *a, int i, Words *b, int k, int step) { /* how many are the same from here on, up to 60 */
+  int n = 0;
+  for (; n < 60 && i >= 0 && k >= 0 && i < a->n && k < b->n; n++, i += step, k += step) {
+    int len = a->w[i].to - a->w[i].from;
+    if (len != b->w[k].to - b->w[k].from || memcmp(a->s + a->w[i].from, b->s + b->w[k].from, (size_t)len)) break;
+  }
+  return n;
+}
+static void where_it_came(char **path, char **text, int *pos) { /* the place in the text as it came */
+  Before *b = 0, *o = 0;
+  for (int i = 0; i < nbefores; i++) if (eq(befores[i].path, *path)) b = &befores[i];
+  if (!b) return;
+  for (int i = 0; i < nbefores; i++) if (eq(befores[i].path, b->of ? b->of : *path)) o = &befores[i];
+  if (!o || !o->was) return;
+  char *came = fmt("%s", o->text.p), *to = came;
+  for (char *c = came; *c; c++) if (*c != '\r') *to++ = *c;
+  *to = 0;
+  Words now = words_of(fmt("%s", *text)), old = words_of(fmt("%s", came));
+  int k = now.n - 1, best = -1, most = 0, from = 0, end = old.n;
+  while (k > 0 && now.w[k].from > *pos) k--;
+  char *cut = strrchr(*path, '/'), *base = cut ? cut + 1 : *path;
+  base = slice(base, 0, (int)strlen(base) - 8);
+  for (int i = 0; i < old.n;) { /* where its definition stands. nothing else says which of two equal lines it is */
+    Piece p = piece_at(&old, i, old.n, true);
+    i = p.b > i ? p.b : i + 1;
+    if (p.name >= 0 && p.name == p.path && same_word(&old, p.name, base)) { from = p.a; end = p.b; }
+  }
+  int in = k >= 0 ? *pos - now.w[k].from : 0, len = 0, first = k;
+  while (name_sign((*text)[*pos + len])) len++;
+  char *name = slice(*text, *pos, *pos + len);
+  for (; k >= 0 && best < 0; k--, in = 0) for (int i = 0; i < old.n; i++) {
+    int right = same_words(&old, i, &now, k, 1);
+    if (!right) continue;
+    int points = (right + same_words(&old, i, &now, k, -1)) * 4 + (i >= from && i < end ? 100 : 0);
+    if (points > most || (points == most && abs(i - from - k) < abs(best - from - k))) { best = i; most = points; }
+  }
+  if (best < 0) return;
+  int size = old.w[best].to - old.w[best].from;
+  *path = o->path;
+  *text = came;
+  *pos = old.w[best].from + (in < size ? in : size);
+  if (k + 1 < first && len) for (char *c = came + *pos, *stop = c + 400; (c = strstr(c, name)) && c < stop; c++) /* the word itself was changed: "a"+b is $"a{b}" now */
+    if ((c == came || !name_sign(c[-1])) && !name_sign(c[len])) { *pos = (int)(c - came); return; }
+}
+
 /* ---------- write ---------- */
 static char *packed_text(char *text) { /* in the form it is stored in, or as it came when there is a mistake in it */
   static File f = {"", "", "", "", false};
@@ -454,6 +586,7 @@ static bool save_file(File *f) { /* to the disk, never through a link that leads
     *c = '/';
   }
   if (is_link(path)) { problem("%s leads out of the project: nothing is written there", path); return false; }
+  if (written_in) keep_before(".", path, written_in);
   FILE *o = fopen(path, "wb");
   if (!o || fputs(f->text, o) < 0 || fclose(o)) { problem("cannot write %s", path); return false; }
   return true;
@@ -995,7 +1128,7 @@ static char *told_apart(char *text) { /* struct Bill and a function bill would b
         if (in > 0 && !strncmp(w.s + c, name, n) && w.s[c + n] == '(' && !name_sign(w.s[c - 1]) && w.s[c - 1] != '.') { Habit h = {c, c + (int)n, new_}; ADD(habits_, nhabits, h); }
       }
     }
-    fprintf(stderr, "%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name);
+    put(&notes, fmt("%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name));
     break;
   }
   for (int c = 0; c < nconstants; c++) for (int t = 0; t < ntypes; t++) { /* struct Stop and STOP=Pattern("..."); */
@@ -1010,7 +1143,7 @@ static char *told_apart(char *text) { /* struct Bill and a function bill would b
         if (in > 0 && !strncmp(w.s + k, name, n) && !name_sign(w.s[k + n]) && !name_sign(w.s[k - 1]) && w.s[k - 1] != '.') { Habit h = {k, k + (int)n, new_}; ADD(habits_, nhabits, h); }
       }
     }
-    fprintf(stderr, "%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name);
+    put(&notes, fmt("%s is %s now: %s and %s would be one file on Windows and Mac\n", name, new_, types[t], name));
     break;
   }
   return nhabits ? with_habits(text) : 0;
@@ -1021,6 +1154,7 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     char *better = tidy(f->text);
     if (better) {
       f->text = packed_text(better);
+      keep_before(root, f->path, 0);
       FILE *out = fopen(fmt("%s/%s", root, f->path), "wb");
       if (out) { fputs(f->text, out); fclose(out); }
     }
@@ -1054,17 +1188,19 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     char *back = getcwd(0, 0);
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
+    keep_before(".", f->path, 0);
     if (near_) remove(f->path);
     its_folder = f->dir;
+    written_in = f->path;
     change(fmt("%s", f->text));
-    its_folder = 0;
+    its_folder = written_in = 0;
     if ((near_ || parts) && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
     else if (!stays && !near_ && !problems.p) remove(f->path);
     if (chdir(back)) {}
     free(back);
-    if (n == 1 && stays) fprintf(stderr, "%s: a function stands inside of its struct, so it is there now\n", f->path);
-    else if (n == 1) fprintf(stderr, "%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]);
-    else fprintf(stderr, "%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : "");
+    if (n == 1 && stays) put(&notes, fmt("%s: a function stands inside of its struct, so it is there now\n", f->path));
+    else if (n == 1) put(&notes, fmt("%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]));
+    else put(&notes, fmt("%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : ""));
   }
 }
 

@@ -96,7 +96,7 @@ string      int length()  (bytes. in characters it is s.chars().length(), and `$
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 u8[]        string text() or null  (null: it is not UTF-8)  `u8[] data=[]; data.push(65);`
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)
-Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in
+Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in. a field or a parameter says its types: `Map<string,int> counts;`
 Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
 io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
 file        Result<string,IoError> read(path)  (what is not UTF-8 becomes \u{FFFD})  Result<u8[],IoError> read_bytes(path)  Result<bool,IoError> write(path,s) append(path,s) (they make the folders they need) delete(path)

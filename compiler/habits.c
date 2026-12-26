@@ -2433,7 +2433,7 @@ static bool presets_go(void) { /* everybody who makes such an object gives the v
       put(&b, fmt("%s%s:%s", b.n ? "," : "", d->fields[k].name, d->fields[k].preset));
       some = true;
     }
-    if (b.n) fprintf(stderr, "%s: a field has no value in its struct, so every %s(...) gives it now: %s(%s)\n", d->f->path, d->name, d->name, b.p);
+    if (b.n) put(&notes, fmt("%s: a field has no value in its struct, so every %s(...) gives it now: %s(%s)\n", d->f->path, d->name, d->name, b.p));
   }
   return some;
 }
@@ -2749,6 +2749,7 @@ static bool mended(const char *root) { /* writes the new texts. false: there was
       text = fmt("%s%s%s", slice(text, 0, mends[i].from), mends[i].text, text + mends[i].to);
       begins = mends[i].from;
     }
+    keep_before(root, f->path, 0);
     FILE *out = fopen(fmt("%s/%s", root, f->path), "wb");
     if (out) { done = true; fputs(packed_text(text), out); fclose(out); }
   }
