@@ -1323,6 +1323,8 @@ static void rt_moves(void *v, void *old) { /* this list took elements over from 
     if (!NO_OBJECT(o) && old && o->parent == NO((rt_obj *)old)) rt_put(&l->h, o);
   }
 }
+#else
+#define rt_moves(v, old) /* nothing ends before its block: the old list lasts as long as what it was in */
 #endif
 
 #if defined(WORDS) && !defined(ENDS)

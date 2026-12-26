@@ -5312,3 +5312,33 @@ return 0;
 }
 --- ../expected
 0 n 1 n 1 0 0 8 - b 5 1 4 n B n 6
+=== a-list-of-what-is-left-in-a-field-where-nothing-ends-early
+--- main.fractal
+struct Node{
+string key;
+Node[] children;
+}
+int count(Node n){
+total=1;
+for(c in n.children){total+=count(c);}
+return total;
+}
+void prune(Node n,string key){
+kept=[];
+for(c in n.children){
+if(c.key!=key){kept.push(c);}
+}
+n.children=kept;
+end=[kept];
+if(end.length()>5){io.print("many");}
+}
+int main(){
+root=Node(key:"r",children:[]);
+for(i in 0..5){root.children.push(Node(key:$"k{i}",children:[Node(key:"x",children:[])]));}
+prune(root,"k2");
+prune(root,"k4");
+io.print($"{count(root)} {root.children[2].key} {root.children[2].children[0].key}");
+return 0;
+}
+--- ../expected
+7 k3 x
