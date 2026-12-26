@@ -582,6 +582,7 @@ static void close_rooms(Room *r, int n) {
     for (int j = 0; j < r[i].npush; j++) r[i].push[j]->put = 0;
   }
 }
+static void each_is(Slot *s, char *v, Type *t) { line("%s = %s;", var(s), boxed(s->type) && !boxed(t) ? fmt("(%s){%s, 1}", ctype(s->type), v) : v); } /* the variable of a loop or a match. for(i in 0..9){if(...){i=null;}}: it also holds null */
 static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds) { /* opens a C loop that gives the variable each element */
   int id = temps++;
   if (src->k == N_RANGE) {
@@ -590,7 +591,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     if (rounds) *rounds = open_rounds(at, 0, body);
     line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, a, id, b, id);
     level++;
-    line("%s = at%d;", var(s), id);
+    each_is(s, fmt("at%d", id), &t_int);
     return 0;
   }
   while (src->k == N_CALL && src->v && !src->inst && eq(library[src->v - 1].name, "string.chars")) src = src->kids[0];
@@ -620,7 +621,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     Type *of = maybe(wide(t->of));
     char *v = temp(of, fmt("%s(%s%s, -1, %s)", helper(H_RECEIVE, t, 0), is_ref(of) ? fmt("%s, ", rounds && holding(s->feeds) ? hold_of(s->feeds) : block_at(least(rounds ? at->level + 1 : at->level, s->need))) : "", c, where(src)));
     line("if (%s) break;", is_null(v, of));
-    line("%s = %s;", var(s), boxed(of) ? fmt("%s.v", v) : v);
+    each_is(s, boxed(of) ? fmt("%s.v", v) : v, wide(t->of));
     return c;
   }
   if (t->k == T_TEXT) {
@@ -628,7 +629,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     if (rounds) *rounds = open_rounds(at, 0, body);
     line("for (i64 at%d = 0; at%d < %s.n;) {", id, id, v);
     level++;
-    line("%s = rt_next(%s, &at%d);", var(s), v, id);
+    each_is(s, fmt("rt_next(%s, &at%d)", v, id), &t_char);
     return v;
   }
   if (few_numbers(src)) { /* for(d in [-1,1]){...} */
@@ -639,7 +640,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     if (rounds) *rounds = open_rounds(at, 0, body);
     line("for (i64 at%d = 0; at%d < %d; at%d++) {", id, id, src->n, id);
     level++;
-    line("%s = few%d[at%d];", var(s), id, id);
+    each_is(s, fmt("few%d[at%d]", id, id), real(t->of));
     return 0;
   }
   if (readable(src) == src) borrows(src);
@@ -654,7 +655,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
   if (careful && mortal(t)) line("rt_alive(%s, %s);", l, where(at));
   char *e = few ? fmt("few%s[at%d]", var(src->slot), id) : list ? fmt("((%s *)%s->p)[at%d]", stype(of), l, id) : fmt("((struct M%d *)%s->e->p)[at%d]", place_of(&maps, &nmaps, t), l, id);
   if (!list) line("if (!%s.h) continue;", e);
-  line("%s = %s;", var(s), load_in(list ? e : fmt("%s.k", e), of));
+  each_is(s, load_in(list ? e : fmt("%s.k", e), of), of);
   return l;
 }
 
@@ -1149,7 +1150,7 @@ static char *gen(Node *n) {
       int id = temps++;
       line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, va, id, vb, id);
       level++;
-      line("%s = at%d;", var(n->slot), id);
+      each_is(n->slot, fmt("at%d", id), &t_int);
       nth = fmt("(at%d - %s)", id, va);
     } else open_for(n->slot, n->b, n, 0, 0);
     in_comp++;
@@ -1368,12 +1369,12 @@ static void gen_loop(Node *n) {
     return;
   }
   char *va = temp(&t_int, gen(n->a->a)), *vb = temp(&t_int, gen(n->a->b));
-  char *ok = temp(&t_bool, "1"), *name = var(n->slot);
+  char *ok = temp(&t_bool, "1");
   for (int i = 0; i < count; i++) {
     char *l = var(x[i]->a->slot);
-    line("%s = %s;", name, va);
+    each_is(n->slot, va, &t_int);
     char *lo = temp(&t_int, gen(x[i]->b));
-    line("%s = (i64)((u64)%s - 1);", name, vb);
+    each_is(n->slot, fmt("(i64)((u64)%s - 1)", vb), &t_int);
     char *hi = temp(&t_int, gen(x[i]->b));
     line("%s = %s && %s && %s >= 0 && %s >= %s && %s < (i64)%s->n;", ok, ok, l, lo, hi, lo, hi, l);
   }
@@ -1387,7 +1388,7 @@ static void gen_loop(Node *n) {
     int id = temps++;
     line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, va, id, vb, id);
     level++;
-    line("%s = at%d;", name, id);
+    each_is(n->slot, fmt("at%d", id), &t_int);
     bool in = during(n);
     gen_body(n->b, r);
     nranges -= in;
@@ -1532,10 +1533,10 @@ static void gen_match(Node *n) {
       char *from = c->k == T_RESULT ? fmt("%s->%s", v, p->i ? "v" : "e") : fmt("%su.c%d.f_%s", of_it, (int)(p->field - c->def->fields), p->field->sub[j].name);
       if (which && word_case(p->field)) {
         char *w = from_word(c, (int)(p->field - c->def->fields), v);
-        line(always_fits(of) ? "%s = %s;" : "%s = IS_WORD(%s) ? %s : %s;", var(p->kids[j]->slot), always_fits(of) ? w : v, w, from);
+        each_is(p->kids[j]->slot, always_fits(of) ? w : fmt("(IS_WORD(%s) ? %s : %s)", v, w, from), of);
         continue;
       }
-      line("%s = %s;", var(p->kids[j]->slot), load_in(from, of));
+      each_is(p->kids[j]->slot, load_in(from, of), of);
     }
     if (own) open_branch();
     gen_block(arm->b);

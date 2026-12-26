@@ -5284,3 +5284,31 @@ return 0;
 }
 --- ../expected
 2 2
+=== a-variable-of-a-loop-becomes-null
+--- main.fractal
+enum K{A(int v),C(bool b),B}
+Result<int,string> three(){return Ok(3);}
+int main(){
+out=[];
+xs=[1,2];
+for(i in 0..2){out.push($"{i}");i=null;if(i==null){out.push("n");}}
+for(i in xs){if(i==2){i=null;}out.push($"{i??0}");}
+for(i in [7,8]){if(i==7){i=null;}out.push($"{i??0}");}
+for(c in "ab"){if(c=='a'){c=null;}out.push(c==null?"-":"b");}
+for(i in 0..xs.length()){xs[i]=xs[i]*2;if(i==0){i=null;}out.push($"{i??5}");}
+for(k in [K.A(4),K.B,K.C(true)]){
+match(k){
+A(v){out.push($"{v}");v=null;if(v==null){out.push("n");}}
+C(b){if(b){b=null;}out.push(b==null?"n":"y");}
+B{out.push("B");}
+}
+}
+match(three()){
+Ok(v){v=null;out.push($"{v??6}");}
+Err(e){out.push(e);}
+}
+io.print(out.join(" "));
+return 0;
+}
+--- ../expected
+0 n 1 n 1 0 0 8 - b 5 1 4 n B n 6
