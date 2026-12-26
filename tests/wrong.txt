@@ -565,6 +565,15 @@ int main(){
 match(keep()){Ok(b){}Err(e){}}
 return 0;
 }
+=== files is not defined
+Result<bool,IoError> keep(){
+x=try files.put("key","value");
+return Ok(true);
+}
+int main(){
+match(keep()){Ok(b){}Err(e){}}
+return 0;
+}
 === unlink is not a function here: write file.delete(path)
 Result<bool,IoError> drop(){
 try shelf.unlink("a.txt");

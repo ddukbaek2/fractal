@@ -2340,15 +2340,19 @@ static bool has_signs(Words *w, int a, int b) { /* a+b, not a.b(c+d) */
   }
   return false;
 }
-static bool elsewhere(const char *path) { /* what stands in front of a function that other languages have: os.unlink, JSON.stringify, not shelf.unlink. who has another name there means something of their own */
+static bool elsewhere(const char *path, const char *hint) { /* what stands in front of a function that other languages have: os.unlink, JSON.stringify, not shelf.unlink. who has another name there means something of their own */
   static const char *const first_[] = {"os", "sys", "fs", "fsp", "path", "shutil", "pathlib", "tempfile", "subprocess", "child_process", "json", "re", "random", "rand", "rng", "crypto", "secrets", "zlib", "gzip", "zipfile", "urllib", "url", "requests", "httpx", "axios", "fetch", "socket", "datetime", "time", "date", "dt", "string", "text", "str", "list", "array", "map", "set", "dict", "int", "float", "bool", "char", "bits", "math", "cmath", "io", "file", "files", "http", "net", "process", "console", "std", "fmt", "strings", "strconv", "util", "functools", "itertools", "operator", "collections", "heapq", "bisect", "copy", "base64", "hashlib", "struct", "statistics", "np", "numpy", "log", "logging", "threading", "asyncio", 0}, *const before_[] = {"return", "try", "in", "else", "spawn", 0};
+  /* what reaches outside of the program is only put right behind a name that does just that: list.unlink(x) is no file */
+  static const char *const web[] = {"requests", "httpx", "axios", "http", "client", "session", "urllib", "Http", "HttpClient", "WebClient", "Axios", 0};
+  static const char *const disk[] = {"os", "fs", "fsp", "path", "shutil", "pathlib", "tempfile", "file", "glob", "std", "File", "Files", "FileInfo", "Directory", "DirectoryInfo", "Path", "FileUtils", 0};
+  const char *const *only = strstr(hint, "Request(") || strstr(hint, "http.get") ? web : strstr(hint, "file.") ? disk : 0;
   int k = 0;
   while (name_sign(path[k])) k++;
   char *name = slice(path, 0, k);
-  if (!isupper((unsigned char)*name)) {
-    int i = 0;
-    while (first_[i] && !eq(first_[i], name)) i++;
-    if (!first_[i]) return false;
+  if (only || !isupper((unsigned char)*name)) {
+    const char *const *all = only ? only : first_;
+    while (*all && !eq(*all, name)) all++;
+    if (!*all) return false;
   }
   for (int i = 0; i < nslots; i++) if (eq(slots[i]->name, name)) return false;
   Words w = words_of(fmt("%s", F->text));
@@ -2357,7 +2361,7 @@ static bool elsewhere(const char *path) { /* what stands in front of a function 
 }
 static void mend_call(Node *n, bool value, const char *hint) { /* the function has another name here, or another form: hint, "write s.starts(part)". only when it means exactly the same */
   static const char *const spaces[] = {"math", "io", "file", "time", "random", "http", "char", "date", "net", "process", "bits", "image", "sound", "window", 0}, *const loop[] = {"for", "it", "in", 0};
-  if (F->lib) return;
+  if (F->lib || strstr(hint, "\"git\"")) return; /* git is only an example */
   char *h = fmt("%s", !strncmp(hint, "write ", 6) ? hint + 6 : hint), *all = strstr(h, " replaces all");
   if (all) *all = 0;
   Words t = words_of(fmt("%s", h)), w = words_at(F, n->at);
@@ -2374,7 +2378,7 @@ static void mend_call(Node *n, bool value, const char *hint) { /* the function h
     to[count++] = name - 1;
   } else {
     for (start = name; sign(&w, start - 1, '.') && sign(&w, start - 2, 'a');) start -= 2;
-    if (start < name && !elsewhere(word_at(&w, start))) return; /* it would be left out */
+    if (start < name && !elsewhere(word_at(&w, start), h)) return; /* it would be left out */
   }
   for (int k = name + 2; k < c && count < 8;) { from[count] = k; k = find_sign(&w, k, c, ','); to[count++] = k; k++; }
   if (text) { /* n.to_string(). inside of $"{...}" it is n */

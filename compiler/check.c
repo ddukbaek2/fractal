@@ -1337,7 +1337,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
   };
   for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (one_of(fmt(" %s ", known_[i][0]), space) && one_of(known_[i][1], n->s)) mend_call(n, n->i, known_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, known_[i][2]);
 }
-static bool elsewhere(const char *path);
+static bool elsewhere(const char *path, const char *hint);
 static void other_name(Node *n, char *space) { /* functions that other languages have under another name: how the same is written here */
   static const char *known_[][2] = {
     {"stringify", "write x.json()"}, {"dumps", "write x.json()"}, {"to_json", "write x.json()"}, {"toJson", "write x.json()"}, {"toJSON", "write x.json()"}, {"ToJson", "write x.json()"}, {"serialize", "write x.json()"}, {"Serialize", "write x.json()"},
@@ -1357,7 +1357,7 @@ static void other_name(Node *n, char *space) { /* functions that other languages
     {"slice", "write xs[1..3] or xs[1..]"}, {"substring", "write s[1..3] or s[1..]"}, {"substr", "write s[1..3] or s[1..]"}, {"Substring", "write s[1..3] or s[1..]"}, {"subarray", "write xs[1..3]"}, {"to_float", "an int goes where a float is needed: write x*1.0 if it must be one"}, {"toFloat", "an int goes where a float is needed: write x*1.0 if it must be one"},
     {"today", "write date.now()"}, {"utcnow", "write date.now().utc()"}, {"strftime", "write date.text() or $\"{date.year}-{date.month:D2}\""}, {"strptime", "write date.parse(text)"}, {"isoformat", "write date.text()"}, {"toISOString", "write date.text()"}, {"timestamp", "write date.unix()"}, {"getTime", "write date.unix()"}, {"fromtimestamp", "write date.from_unix(seconds)"}};
   char *last = space ? strrchr(space, '.') ? strrchr(space, '.') + 1 : space : "";
-  if (one_of(" put post patch request ", n->s) && !(space && elsewhere(space))) { /* shelf.put(name,book) is nothing about http */
+  if (one_of(" put post patch request ", n->s) && !(space && elsewhere(space, "Request("))) { /* shelf.put(name,book) is nothing about http */
     if (space) fail(F, n->at, "%s is not defined", strchr(space, '.') ? slice(space, 0, (int)(strchr(space, '.') - space)) : space);
     return;
   }
