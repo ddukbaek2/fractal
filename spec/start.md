@@ -1,4 +1,4 @@
-# Fractal 0.0.44
+# Fractal 0.0.45
 
 Fractal is written like C#: structs with their fields and functions, functions outside of them, `$"{x,-10}{y,8:F2}{n:D2}"`, `a ?? b`, `c ? a : b`, `for(x in xs)`, `[x.name for x in xs if x.age>5]`. Write what you would write in C#: the compiler puts most of what is different right by itself (`foreach`, `var`, `List`, `Dictionary`, `Console.WriteLine`), and where it cannot it names the line and says what to write there.
 
