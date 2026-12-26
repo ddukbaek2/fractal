@@ -5432,3 +5432,34 @@ return 0;
 }
 --- ../expected
 59 6 118 59
+=== the variable of a loop gets a new object in a loop inside of it, and the one it had stays in its list
+--- main.fractal
+struct Job{
+int id;
+int n;
+Job next;
+Job[] parts;
+}
+struct Shop{
+Map<int,Job> m;
+}
+Job new_job(int id){return Job(id:id,n:0,next:null,parts:[]);}
+string show(Job x){return $"{x.id}.{x.n}";}
+int main(){
+s=Shop(m:Map());
+xs=[];
+xs.push(new_job(7));
+xs.push(new_job(8));
+for(t in 0..60){
+for(e in [w for w in xs]){
+for(u in 0..1){e=new_job(t);}
+s.m.put(t%3,e);
+}
+}
+io.print([show(x) for x in xs].join(" "));
+io.print([show(x) for x in s.m.values()].join(" "));
+return 0;
+}
+--- ../expected
+7.0 8.0
+57.0 58.0 59.0

@@ -583,7 +583,7 @@ static void close_rooms(Room *r, int n) {
     for (int j = 0; j < r[i].npush; j++) r[i].push[j]->put = 0;
   }
 }
-static void each_is(Slot *s, char *v, Type *t) { if (s->asks) line("%s = 0;", left_of(s)); line("%s = %s;", var(s), boxed(s->type) && !boxed(t) ? fmt("(%s){%s, 1}", ctype(s->type), v) : v); } /* the variable of a loop or a match. for(i in 0..9){if(...){i=null;}}: it also holds null */
+static void each_is(Slot *s, char *v, Type *t) { if (s->asks) line("%s = 0;", left_of(s)); if (s->again) { s->mine = true; line("mine%d = 0;", s->id); } line("%s = %s;", var(s), boxed(s->type) && !boxed(t) ? fmt("(%s){%s, 1}", ctype(s->type), v) : v); } /* the variable of a loop or a match. for(i in 0..9){if(...){i=null;}}: it also holds null */
 static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds) { /* opens a C loop that gives the variable each element */
   int id = temps++;
   if (src->k == N_RANGE) {
