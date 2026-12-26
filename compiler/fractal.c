@@ -107,7 +107,6 @@ static File *lib_file; /* inside a library function a mistake belongs to who cal
 static int lib_at;
 static bool unsure; /* a variable of this function has only been null so far, or a mistake was met before something was put into some []: mistakes wait in doubt */
 static bool still_open(void);
-static char *doubt;
 static File *doubt_f;
 static int doubt_at;
 static int line_of(File *f, int pos) { int n = 1; for (int i = 0; i < pos; i++) n += f->text[i] == '\n'; return n; }
@@ -115,6 +114,29 @@ static void complain(File *f, int pos, char *m) {
   if (f->lib && lib_file && !lib_file->lib) report(lib_file, lib_at, fmt("%s (in %s:%d)", m, f->path, line_of(f, pos)));
   else report(f, pos, m);
 }
+/* xs.append(1); and thirty lines more like it: a statement that is put right is passed over, and the others of the same function are looked at too, so that
+   all of them are put right at once. behind it not everything is known as it will be: only what was already said about another line is put right there */
+typedef struct { File *f; int from, to; char *text; } Spot;
+static Spot *mends, *weak; /* what can only mean one thing, and how it is written: habits.c. weak: only when there is no other one in the whole program */
+static bool in_body, put_off, skipped; /* in_body: the body of a function is checked. put_off: it has a mistake that is put right already, so there is no code for it */
+static bool one_each_; /* nothing is put right any more: say the first mistake of each function */
+static int nmends, nweak, kept; /* kept: the mends that are sure */
+static void make_weak(void) { for (int i = kept; i < nmends; i++) ADD(weak, nweak, mends[i]); nmends = kept; }
+static char **told_;
+static int ntold;
+static void begin_body(void) { in_body = !one_each_; put_off = skipped = false; kept = nmends; ntold = 0; }
+static char *doubt;
+static bool puts_right(const char *m) { /* there was the mistake m. is it put right? */
+  if (nmends == kept) return false;
+  bool before = !skipped && !doubt;
+  for (int i = 0; i < ntold && !before; i++) before = eq(told_[i], m);
+  if (!before) { make_weak(); return false; }
+  char *copy = fmt("%s", m);
+  kept = nmends;
+  ADD(told_, ntold, copy);
+  return true;
+}
+static bool put_now; /* the mistake that was just met is put right */
 _Noreturn static void fail(File *f, int pos, const char *m, ...) {
   va_list a;
   char buf[2048];
@@ -122,6 +144,7 @@ _Noreturn static void fail(File *f, int pos, const char *m, ...) {
   vsnprintf(buf, sizeof buf, m, a);
   va_end(a);
   if (!unsure) unsure = still_open();
+  put_now = in_body && puts_right(buf) && !unsure;
   if (!unsure) complain(f, pos, buf);
   else if (!doubt) { doubt = fmt("%s", buf); doubt_f = f; doubt_at = pos; }
   longjmp(give_up, 1);
@@ -308,6 +331,7 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
     put(b, slice(s, done, ++i));
     int a = i, depth = 0;
     for (; depth || (s[i] != '}' && s[i] != ',' && s[i] != ':'); i++) {
+      if (i >= t->end || depth < 0) { put(b, slice(s, a, t->end)); return; } /* {a)}: the parser says it */
       if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
       if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
@@ -680,10 +704,11 @@ static Node *interp(Lex *L, Tok *t) {
     if (i >= t->end) break;
     int a = ++i, depth = 0, cut = -1, colon = -1;
     for (; s[i] != '}' || depth; i++) {
+      if (i >= t->end) fail(f, a - 1, "a ( or [ in this { } is not closed");
       if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
       if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
-      if (s[i] == ')' || s[i] == ']') depth--;
+      if ((s[i] == ')' || s[i] == ']') && --depth < 0) fail(f, i, "expected } but found %c", s[i]);
       if (!depth && s[i] == ',' && cut < 0 && colon < 0) cut = i;
       if (!depth && s[i] == ':' && colon < 0) colon = i;
     }
@@ -1228,9 +1253,6 @@ static void read_library(void) {
   }
 }
 
-typedef struct { File *f; int from, to; char *text; } Spot;
-static Spot *mends; /* what can only mean one thing, and how it is written: habits.c */
-static int nmends;
 static void mend_call(Node *n, bool value, const char *hint);
 static void mend_name(int at, const char *old, const char *new_);
 static void mend_field(int at, const char *name, const char *new_);
@@ -1539,6 +1561,7 @@ int main(int argc, char **argv) {
   }
   char *again_ = getenv("FRACTAL_AGAIN");
   bool may_mend = !again_ || atoi(again_) < 30;
+  one_each_ = !may_mend;
   if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);
   if (nerrors || presets_go()) return may_mend && mended(root) ? once_more(argv) : failed();

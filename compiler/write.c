@@ -1868,12 +1868,15 @@ static void compile_function(Inst *in) {
       only(*w, &t_bool);
       nvars = keep_vars;
     }
+    begin_body();
     check_block(d->body);
+    in_body = false;
     done = ends(d->body);
     learn();
     if (again) continue;
     nopens = 0;
     no_doubt();
+    if (put_off) longjmp(give_up, 1);
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
     break;
   }
@@ -2048,11 +2051,14 @@ static void compile_test(Def *d, Node *t, int id) {
   for (int round = 0; round < 50; round++) {
     again = false;
     begin();
+    begin_body();
     if (t->b) check_lines(t->b, t->b->n);
+    in_body = false;
     learn();
     if (again) continue;
     nopens = 0;
     no_doubt();
+    if (put_off) longjmp(give_up, 1);
     if (!t->b) { value(last); only(*last, &t_bool); }
     if (!again) break;
   }
@@ -2206,6 +2212,7 @@ static Program write_program(bool test) {
     }
     if (test) put(&start, "static i64 fractal_main(void) {\n  i64 bad = 0;\n");
     for (i = made_functions = made_thunks = made_spawned = 0; ; ) {
+      in_body = put_off = false;
       if (made_functions < ninsts) { nmet = 0; if (!setjmp(give_up)) compile_function(insts[made_functions]); else compile_met(); made_functions++; continue; }
       if (made_thunks < nthunks) { nmet = 0; if (!setjmp(give_up)) compile_thunk(thunks[made_thunks]); else compile_met(); made_thunks++; continue; }
       if (made_spawned < nspawned) { if (!nerrors) compile_spawn(spawned[made_spawned]); made_spawned++; continue; }
@@ -2213,6 +2220,7 @@ static Program write_program(bool test) {
       if (defs[i]->f->lib) { i++; continue; }
       for (j = 0; j < defs[i]->ntests; j++) {
         nmet = 0;
+        in_body = put_off = false;
         if (setjmp(give_up)) { compile_met(); continue; }
         Def *d = defs[i];
         compile_test(d, d->tests[j], p.tests);

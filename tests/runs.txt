@@ -5152,3 +5152,104 @@ return 0;
 }
 --- ../expected
 3 a 0
+=== lists-of-nothing
+--- main.fractal
+int main(){
+xs=[[]];
+xs[0]=[];
+for(i in 0..3){xs.push([]);xs.pop();}
+io.print($"{xs.length()}");
+return 0;
+}
+--- ../expected
+1
+=== one-habit-many-times
+--- main.fractal
+int main(){
+xs=[];
+xs.append(0);
+xs.append(1);
+xs.append(2);
+xs.append(3);
+xs.append(4);
+xs.append(5);
+xs.append(6);
+xs.append(7);
+xs.append(8);
+xs.append(9);
+xs.append(10);
+xs.append(11);
+xs.append(12);
+xs.append(13);
+xs.append(14);
+xs.append(15);
+xs.append(16);
+xs.append(17);
+xs.append(18);
+xs.append(19);
+xs.append(20);
+xs.append(21);
+xs.append(22);
+xs.append(23);
+xs.append(24);
+xs.append(25);
+xs.append(26);
+xs.append(27);
+xs.append(28);
+xs.append(29);
+xs.append(30);
+xs.append(31);
+xs.append(32);
+xs.append(33);
+xs.append(34);
+xs.append(35);
+xs.append(36);
+xs.append(37);
+xs.append(38);
+xs.append(39);
+c=300;
+u8[] out=[];
+out.push(u8(c+0));
+out.push(u8(c+1));
+out.push(u8(c+2));
+out.push(u8(c+3));
+out.push(u8(c+4));
+out.push(u8(c+5));
+out.push(u8(c+6));
+out.push(u8(c+7));
+out.push(u8(c+8));
+out.push(u8(c+9));
+out.push(u8(c+10));
+out.push(u8(c+11));
+out.push(u8(c+12));
+out.push(u8(c+13));
+out.push(u8(c+14));
+out.push(u8(c+15));
+out.push(u8(c+16));
+out.push(u8(c+17));
+out.push(u8(c+18));
+out.push(u8(c+19));
+io.print($"{xs.size()+1} {1+len(xs)} {out[1]} {len(out)}");
+return 0;
+}
+--- ../expected
+41 41 45 20
+=== a-variable-with-the-name-of-a-key
+--- main.fractal
+string field_of(string[] all,int i){return all[i];}
+int main(){
+all=["a","","b"];
+last=null;
+for(i in 0..3){
+V=field_of(all,i);
+if(V==""){continue;}
+if(last==null||V>last){last=V;}
+io.print(V);
+}
+io.print(last??"none");
+return 0;
+}
+--- ../expected
+a
+b
+b

@@ -58,7 +58,7 @@ static Words words_of(char *s) { /* never fails. a comment becomes spaces: there
   return all;
 }
 static bool sign(Words *w, int i, char c) { return i >= 0 && i < w->n && w->w[i].k == c; }
-static bool same_word(Words *w, int i, const char *s) { return i >= 0 && i < w->n && strlen(s) == (size_t)(w->w[i].to - w->w[i].from) && !memcmp(w->s + w->w[i].from, s, strlen(s)); }
+static bool same_word(Words *w, int i, const char *s) { return i >= 0 && i < w->n && w->s[w->w[i].from] == *s && strlen(s) == (size_t)(w->w[i].to - w->w[i].from) && !memcmp(w->s + w->w[i].from, s, strlen(s)); }
 static char *word_at(Words *w, int i) { return slice(w->s, w->w[i].from, w->w[i].to); }
 static int closing(Words *w, int i, int end) { /* the ) ] or } that belongs to the one at i, or end */
   int depth = 0;

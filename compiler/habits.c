@@ -1172,7 +1172,7 @@ static bool filled_map(Words *w, int from, int end) { /* m=new Dictionary<string
   }
   return false;
 }
-static bool is_variable(Words *w, int i) { for (int k = 0; k < w->n; k++) if (same_word(w, k, word_at(w, i)) && !sign(w, k + 1, '(')) return true; return false; } /* sum=0; */
+static bool is_variable(Words *w, int i) { char *x = word_at(w, i); for (int k = 0; k < w->n; k++) if (same_word(w, k, x) && !sign(w, k + 1, '(')) return true; return false; } /* sum=0; */
 static bool own_function(Words *w, const char *name) { /* does this program have a function Match? then x.Match(y) is that */
   for (int f = -1; f < nfiles; f++) {
     if (f >= 0 && !strstr(files[f]->text, name)) continue;
@@ -1606,7 +1606,14 @@ static bool inner_functions(Words *w, Piece *p) { /* int main(){int twice(int x)
       if (held_in && is_field(w, held_in, x)) uses = true;
       if (declared(w, p->name, i, x) || declared(w, e, p->b - 1, x) || given_value(w, p->open, i, x) || given_value(w, e, p->b - 1, x)) uses = true;
     }
-    for (int k = c + 1; k < e && !uses; k++) if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int m = p->name; m < p->b - 1; m++) if (sign(w, m, 'a') && (m < i || m >= e) && !declared(w, t + 1, e, word_at(w, m)) && (declared(w, p->name, i, word_at(w, m)) || given_value(w, p->open, p->b - 1, word_at(w, m))) && word_in(w, k, k + 1, word_at(w, m))) uses = true;
+    Buf texts = {0}; /* the $"{...}" in it */
+    for (int k = c + 1; k < e && !uses; k++) if (sign(w, k, '"') && w->s[w->w[k].from] == '$') put(&texts, word_at(w, k));
+    for (int m = p->name; texts.p && m < p->b - 1 && !uses; m++) if (sign(w, m, 'a') && (m < i || m >= e)) {
+      char *x = word_at(w, m);
+      bool there = false;
+      if (strstr(texts.p, x)) for (int k = c + 1; k < e && !there; k++) there = sign(w, k, '"') && word_in(w, k, k + 1, x);
+      if (there && !declared(w, t + 1, e, x) && (declared(w, p->name, i, x) || given_value(w, p->open, p->b - 1, x))) uses = true;
+    }
     if (uses) continue;
     Habit made = {w->w[top_piece->b - 1].to, w->w[top_piece->b - 1].to, fmt("\n%s\n", part(w, a, e))};
     ADD(habits_, nhabits, made);
@@ -2175,7 +2182,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       else if (!(c == o + 1)) c = end;
       if (c < end && sign(w, c + 1, '{') && closing(w, c + 1, end) < end) { int e = closing(w, c + 1, end); cut_words(w, i, e + 1, fmt("[%s]", part(w, c + 2, e))); i = e; continue; }
     }
-    if (begins && sign(w, i, 'a') && sign(w, i + 1, '(') && !own_file(word_at(w, i)) && !is_variable(w, i)) { /* sum(x.price for x in cards) */
+    if ((begins || (i > from && strchr("+-*/%", w->w[i - 1].k)) || (i > from + 1 && pair(w, i - 2, ".."))) && sign(w, i, 'a') && sign(w, i + 1, '(') && !own_file(word_at(w, i)) && !is_variable(w, i)) { /* sum(x.price for x in cards) */
       static const char *const all[][2] = {{"sum", "sum"}, {"max", "maximum"}, {"min", "minimum"}, {"list", 0}, {"len", "length"}, {"any", ""}};
       int c = closing(w, i + 1, end), f = i + 2, cond = 0;
       for (; f < c && !same_word(w, f, "for"); f++) if (strchr("([{", w->w[f].k)) f = closing(w, f, c);
@@ -2296,6 +2303,7 @@ static void tidy_head(Words *w, Piece *p) { /* what stands in front of the { */
 /* it changes the text and says so, and everything begins again with the new text (main) */
 static void put_right(File *f, int from, int to, char *text) {
   if (f->lib || from < 0 || to < from) return;
+  if ((int)strlen(text) == to - from && !strncmp(f->text + from, text, strlen(text))) return; /* it is there already: nothing would change, for ever */
   Spot s = {f, from, to, text};
   ADD(mends, nmends, s);
 }
@@ -2760,6 +2768,7 @@ static void mend_sorted(Node *n) { /* cards.sort_by(Card.cost): cards.sort_by([x
   put_right(F, w.w[a].from, w.w[c - 1].to, sign(&w, c - 2, '.') ? fmt("[it.%s() for it in %s]", key, of) : fmt("[%s(it) for it in %s]", key, of));
 }
 static bool mended(const char *root) { /* writes the new texts. false: there was nothing to do */
+  if (!nmends) { mends = weak; nmends = nweak; }
   if (!nmends) return false;
   in_order(mends, (size_t)nmends, sizeof *mends, by_spot); /* the last place of a file first */
   bool done = false;

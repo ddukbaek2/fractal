@@ -317,7 +317,7 @@ static void loses_one(Node *at, Type *t) { /* 0: nobody knows what */
   if (t) {
     t = core(t);
     while (i < nlost_types && lost_types[i] != t) i++;
-    if (i == nlost_types) for (i = 0; i < nlost_types && !equal_type(lost_types[i], t); ) i++;
+    if (i == nlost_types) for (i = 0; i < nlost_types && !alike(lost_types[i], t); ) i++;
     if (i == nlost_types && i < 255) lost_types[nlost_types++] = t;
   }
   uint64_t bits[4] = {0};

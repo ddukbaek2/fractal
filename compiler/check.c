@@ -133,7 +133,7 @@ static char *tname(Type *t) {
   default: return t->def->outer ? fmt("%s.%s", t->def->outer->name, t->def->name) : t->def->name;
   }
 }
-static bool open_alike; /* see same_values */
+static bool open_alike; /* see alike */
 static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
   a = real(a);
   b = real(b);
@@ -144,6 +144,12 @@ static bool equal_type(Type *a, Type *b) { /* asks only, binds nothing */
   if (a->k == T_PTR && !(a->of && b->of)) return !a->of && !b->of;
   for (int i = 0; i < a->nin; i++) if (!equal_type(a->in[i], b->in[i])) return false;
   return (!a->of || equal_type(a->of, b->of)) && (!a->key || equal_type(a->key, b->key));
+}
+static bool alike(Type *a, Type *b) { /* for what is kept from one pass to the next: what is in a [] that never gets anything is another open type in every pass */
+  open_alike = true;
+  bool yes = equal_type(a, b);
+  open_alike = false;
+  return yes;
 }
 static void mix(Def *place, Def *d);
 static Def *common(Def *a, Def *b);
@@ -832,12 +838,7 @@ static Gives *gives;
 static int ngives;
 static Inst **met; /* the calls of the function being checked */
 static int nmet;
-static bool same_values(Def *d, Type **a, Type **b) { /* the key of a Map() that never gets one is another open type in every pass */
-  bool all_ = open_alike = true;
-  for (int j = 0; j < d->nfields; j++) all_ = all_ && equal_type(a[j], b[j]);
-  open_alike = false;
-  return all_;
-}
+static bool same_values(Def *d, Type **a, Type **b) { for (int j = 0; j < d->nfields; j++) if (!alike(a[j], b[j])) return false; return true; }
 static Inst *instance(Def *d, Type **pt, Type **e, bool chooses) { /* write.c gives it a number when it is really called */
   Inst *n = need(sizeof *n);
   n->d = d;
@@ -1623,6 +1624,13 @@ static void not_minus_one(Node *n) {
   mend_found(n->at, there);
   fail(F, n->at, "find gives null when there is nothing, not -1: write x%snull", there ? "!=" : "==");
 }
+static Type *cast_right(Node *n, int had) { /* the rest of the function is looked at as if the cast was right already: all of them are put right at once. 0: it was not */
+  if (!in_body || nmends == had || unsure || still_open()) return 0;
+  complain(F, n->at, "no casts");
+  kept = nmends;
+  put_off = true;
+  return strstr(n->s, "128") ? &t_i128 : eq(n->s, "float") || eq(n->s, "double") ? &t_float : eq(n->s, "char") ? &t_char : &t_int;
+}
 static Type *check_(Node *n) {
   switch (n->k) {
   case N_INT: return n->s ? &t_i128 : &t_int;
@@ -1630,14 +1638,17 @@ static Type *check_(Node *n) {
   case N_BOOL: return &t_bool;
   case N_CHAR: return &t_char;
   case N_CAST: {
-    Type *t = core(check(n->a));
+    Type *t = core(check(n->a)), *as;
+    int had = nmends;
     if (n->v) { /* int(x). of a text or a character it is unclear: the number that is written there, or its code? */
       if (t->k == T_INT || t->k == T_FLOAT || (t->k == T_CHAR && *n->s == 'u')) mend_call_cast(n);
+      if ((as = cast_right(n, had))) return as;
       if (eq(n->s, "i128")) fail(F, n->at, "no casts: math.wide(x) is the number x as an i128: math.wide(x)*y%%m");
       if (*n->s == 'u') fail(F, n->at, "no casts: a %s variable or list keeps only what fits. bits.and(x,0xff) is the last byte", n->s);
       fail(F, n->at, eq(n->s, "int") ? "int is not a word of Fractal: no casts: math.floor(x) math.round(x) text.parse_int() c.code()" : "float is not a word of Fractal: no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()");
     }
     mend_cast(n, t);
+    if ((as = cast_right(n, had))) return as;
     if (strstr(n->s, "128")) fail(F, n->at, "no casts: math.wide(x) is the number x as an i128: math.wide(x)*y%%m");
     if (!eq(n->s, "int") && !eq(n->s, "long") && !eq(n->s, "char") && !eq(n->s, "double") && !eq(n->s, "float")) fail(F, n->at, "no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte");
     fail(F, n->at, "no casts: math.truncate(x) c.code() char.from_code(n) text.parse_int(). mixed numbers compute together, x*1.0 is a float");
@@ -2207,9 +2218,14 @@ static void check_statement(Node *n) {
   int keep_vars = nvars, keep_loops = loops, keep_n = broken_n;
   bool keep_raw = in_raw;
   Var *keep_broken = broken;
-  if (!setjmp(give_up)) check_statement_(n);
+  volatile bool inside = false; /* a mistake in the block itself comes back here too: not once more then */
+  if (!setjmp(give_up)) {
+    check_statement_(n);
+    if (in_body && (skipped || doubt)) make_weak();
+  }
   else {
-    if (!unsure) { memcpy(give_up, keep, sizeof keep); longjmp(give_up, 1); }
+    bool on = !unsure && (put_now || skipped) && in_body;
+    if (!unsure && !on) { memcpy(give_up, keep, sizeof keep); longjmp(give_up, 1); }
     in_raw = keep_raw;
     F = keep_f;
     env = keep_env;
@@ -2220,9 +2236,11 @@ static void check_statement(Node *n) {
     loops = keep_loops;
     broken = keep_broken;
     broken_n = keep_n;
-
-    if (n->k == N_IF) { check_block(n->b); if (n->c) check_statement(n->c); }
-    if (n->k == N_WHILE) { loops++; check_block(n->b); loops--; }
+    if (on) put_off = skipped = true;
+    bool more = !inside;
+    inside = true;
+    if (more && n->k == N_IF) { check_block(n->b); if (n->c) check_statement(n->c); }
+    if (more && n->k == N_WHILE) { loops++; check_block(n->b); loops--; }
   }
   memcpy(give_up, keep, sizeof keep);
 }
