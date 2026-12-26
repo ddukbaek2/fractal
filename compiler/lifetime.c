@@ -690,6 +690,7 @@ static void taken_from(Node *at, Node *v, Node *mark) { /* what v gives belongs 
   v->slot->asks = true;
   v->slot->sure = mark;
 }
+static void stays_there(Node *at, Node *v) { v = without_some(v); if (v->k == N_NAME) at->tells = v->slot; }
 static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes into the object h. mark->fits: it is known to live long enough */
   if (mark->k == N_SET) loses_one(mark, mark->a->t);
   if (!is_ref(v->t)) return;
@@ -730,7 +731,8 @@ static void store(Node *h, Life hl, Node *v, Life vl, Node *mark) { /* v goes in
   if (!telling) return;
   mark->fits = !over && longer(vl, hl); /* it does not end with undo any more */
   at->take = own;
-  if (!over || !(mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h))) return;
+  if (!over) return;
+  if (!(mark->k == N_SET && mark->a->k == N_FIELD ? f && !(f->leaks & 5) : alone(mark->k == N_SET ? mark->a->a : h))) { stays_there(at, v); return; }
   taken_from(at, v, mark);
 }
 static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of the new object `whole`. what is made right there belongs to it */
@@ -765,7 +767,8 @@ static void put_in(Node *whole, Life *w, Node *v, Field *f) { /* v is a value of
   if (!telling) return;
   v->fits = l.lo == NEVER || new || (!over && longer(l, *w));
   v->take = own;
-  if (!over || (f && f->leaks & 5)) return;
+  if (!over) return;
+  if (f && f->leaks & 5) { stays_there(v, v); return; }
   taken_from(v, v, v);
 }
 static Life visit_clone(Node *n) { /* everything in it is new too */
@@ -1149,7 +1152,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   n->inner = NEVER;
   n->fits = n->sound = n->inside = n->sole = n->take = n->lent = n->filters = n->copies = n->swaps = false;
   n->over = 0;
-  n->asks = 0;
+  n->asks = n->tells = 0;
   n->lets = 0;
   n->had = false;
   n->round = around ? nest[around] : 0;

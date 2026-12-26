@@ -488,6 +488,7 @@ struct Node {
   Node *copy;   /* best=v; in a loop: stands for the value of an enum that the variable gets for itself */
   Node *over;   /* redo.push(undo.pop()); this pop. nothing but undo refered to it, so it can belong to redo now */
   Slot *asks;   /* redo.push(c); the same for a variable */
+  Slot *tells;  /* the same, but other places may know what is in redo, so it does not belong to that: it stays until the block of c ends, and not until c gets another value */
   char *left;   /* C, of that pop: did it belong to undo? */
   int lets;     /* of that pop. 1: somebody asks `left`. 2: and takes it for sure, so it stays where it is until then */
   bool had;     /* return c; it was put somewhere before */

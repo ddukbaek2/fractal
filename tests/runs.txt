@@ -5356,3 +5356,36 @@ return 0;
 }
 --- ../expected
 2
+=== what a variable took out of a list is still there in the Map that got it
+--- main.fractal
+struct Job{
+int id;
+string text;
+}
+struct Shop{
+Job[] open;
+Job[] done;
+Map<int,Job> late;
+}
+int main(){
+s=Shop(open:[],done:[],late:Map());
+sum=0;
+j=s.open.pop();
+for(i in 0..5000){
+s.open.push(Job(id:i,text:$"job {i}"));
+if(s.open.length()>8){
+j=s.open.remove(0);
+if(j.id%3==0){s.done.push(j);}else{sum=(sum+j.id)%10003;}
+}
+if(i%5==0){
+j=s.open.pop();
+s.late.put(i%7,j);
+}
+if(s.done.length()>10){s.done=[];}
+}
+for(k,j in s.late){sum=(sum+j.id)%10003;}
+io.print($"{sum} {s.open.length()} {s.done.length()}");
+return 0;
+}
+--- ../expected
+1221 8 0
