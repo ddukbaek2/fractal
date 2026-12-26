@@ -171,13 +171,14 @@ static bool same_error(Type *a, Type *b) { /* what two Results have for an Err. 
   Def *c = x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def ? common(x->def, y->def) : 0;
   return c ? (c == x->def || loosen(a, &c->type)) && (c == y->def || loosen(b, &c->type)) : same(a, b);
 }
+static bool endless(Type *t, Type *open);
 static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hold. when one of them holds null, both do */
   Type *x = real(a->of), *y = real(b->of);
   if (x->k == T_MAYBE && y->k == T_MAYBE) return same(x->of, y->of);
   if (x->k == T_MAYBE && y->k != T_OPEN && !is_ref(y)) return same(x->of, b->of) && holds_null(b);
   if (y->k == T_MAYBE && x->k != T_OPEN && !is_ref(x)) return same(a->of, y->of) && holds_null(a);
-  if (x->k == T_MAYBE && is_ref(y) && real(x->of)->k == T_OPEN) { real(x->of)->of = b->of; return true; } /* Ok(null) and Ok([1]) */
-  if (y->k == T_MAYBE && is_ref(x) && real(y->of)->k == T_OPEN) { real(y->of)->of = a->of; return true; }
+  if (x->k == T_MAYBE && is_ref(y) && real(x->of)->k == T_OPEN) { if (endless(y, real(x->of))) return false; real(x->of)->of = b->of; return true; } /* Ok(null) and Ok([1]) */
+  if (y->k == T_MAYBE && is_ref(x) && real(y->of)->k == T_OPEN) { if (endless(x, real(y->of))) return false; real(y->of)->of = a->of; return true; }
   if (x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def) {
     Def *c = common(x->def, y->def);
     return c && (c == x->def || loosen(a->of, &c->type)) && (c == y->def || loosen(b->of, &c->type));
@@ -187,7 +188,8 @@ static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hol
 static bool endless(Type *t, Type *open) { /* xs.push(xs): no type can be written for that */
   t = real(t);
   if (t == open) return true;
-  if (t->k != T_LIST && t->k != T_MAP && t->k != T_SET && t->k != T_RESULT && t->k != T_MAYBE) return false;
+  if (t->k != T_LIST && t->k != T_MAP && t->k != T_SET && t->k != T_RESULT && t->k != T_MAYBE && t->k != T_CHANNEL && t->k != T_TASK && (t->k != T_FN || t->def || t->lib)) return false;
+  for (int i = 0; i < t->nin; i++) if (endless(t->in[i], open)) return true;
   return (t->of && endless(t->of, open)) || (t->key && endless(t->key, open));
 }
 static bool same(Type *a, Type *b) { /* binds what is still open */
@@ -2019,7 +2021,7 @@ static void check_set(Node *n) {
   Type *r = real(t);
   if (v && !v->mixed) {
     Type *o = real(v->slot->type);
-    if (r->k == T_MAYBE && real(r->of)->k == T_OPEN && o->k != T_NULL && core(o)->k != T_OPEN) { real(r->of)->of = core(o); r = real(t); } /* x=channel.receive(); before anything was sent: what comes is what x was */
+    if (r->k == T_MAYBE && real(r->of)->k == T_OPEN && o->k != T_NULL && core(o)->k != T_OPEN && !endless(o, real(r->of))) { real(r->of)->of = core(o); r = real(t); } /* x=channel.receive(); before anything was sent: what comes is what x was */
     if (o->k == T_NULL && r->k != T_NULL) { becomes(name, t); v->slot = slot_for(name, t, v->slot->by); }
     else if (r->k == T_NULL) also_null(name, o);
     else if (r->k == T_MAYBE && plain(o) && equal_type(r->of, o)) also_null(name, o);

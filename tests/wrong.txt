@@ -887,3 +887,15 @@ int main(){ process.exit(2); io.print("x"); return 0; }
 int main(){ return 0; }
 --- f.fractal
 int f(int n){ if(n<0){ process.exit(2); } return n; } test f(-1)==1;
+=== a is ? or null on one path and ?[] on another
+int main(){ a=[]; for(i in 0..3){ a=a.pop(); } return 0; }
+=== a is ? or null on one path and Map<int,?> on another
+int main(){ a=Map(); for(i in 0..3){ a=a.get(1); } a.put(1,2); return 0; }
+=== a is (? or null)[][] on one path
+int main(){ a=null; for(i in 0..3){ a=[a]; } return 0; }
+=== a is Result<Result<? or null,?>,?> on one path
+int main(){ a=null; for(i in 0..3){ a=Ok(a); } return 0; }
+=== this Channel needs ? but this is Channel<?>
+int main(){ c=Channel(); c.send(c); return 0; }
+=== this Channel needs ? but this is Channel<Channel<?>>
+int main(){ c=Channel(); d=Channel(); c.send(d); d.send(c); return 0; }

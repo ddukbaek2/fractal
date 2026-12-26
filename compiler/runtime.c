@@ -194,6 +194,8 @@ static void os_alarm_ring(os_alarm *a) { SetEvent(a->event); }
 static int os_processors(void) { return (int)GetActiveProcessorCount(0xFFFF); }
 static void os_yield(void) { SwitchToThread(); }
 static int os_thread(void (*f)(void *), void *with) { void *h = CreateThread(0, 1 << 20, (void *)f, with, 0x10000, 0); if (h) CloseHandle(h); return h != 0; }
+static char *os_spare; /* the stack of a task grows page by page. when no memory is left, this lets it grow so far that the program can say so and end */
+static void os_spare_free(void) { if (os_spare) VirtualFree(os_spare, 0, 0x8000); }
 static int os_cell_open(char *top, char *lowest) { return VirtualAlloc(top, 4096, 0x1000, 4) && VirtualAlloc(top - 4096, 4096, 0x1000, 0x104); } /* the last page of a stack, and the one that makes it grow */
 static void os_forget(char *p, u64 n) { if (n) VirtualFree(p, n, 0x4000); } /* what is there is not needed any more */
 static void os_stack_shorter(char *top, char *lowest) { /* only its last 64 KB stay, if it was much longer. it is not longer than that now */
@@ -553,6 +555,9 @@ __attribute__((noreturn)) static void rt_exit(int code) {
 static i64 rt_cstr(const char *s) { i64 n = 0; while (s[n]) n++; return n; }
 __attribute__((noreturn, cold, noinline)) static void rt_stop_(const char *where, const char *why, i64 n) {
   OUTPUT_BEGIN; /* for good: the first one that stops is the one that says why */
+#if defined(TASKS) && defined(_WIN32)
+  os_spare_free();
+#endif
   rt_flush_();
   i64 w = 0;
   while (where[w] && where[w] != '\t') w++; /* file.fractal:12, and after a tab what it was */
@@ -3084,6 +3089,9 @@ static int __stdcall rt_trouble(u32 ***e) {
   static const char m[] = "program: stopped: too many nested calls\n";
   u32 done;
   if (**(u32 **)e != 0xC00000FD) return 0;
+#ifdef TASKS
+  os_spare_free();
+#endif
   if (rt_outn && !os_tty(1)) WriteFile(os_stream(1), rt_out, (u32)rt_outn, &done, 0); /* there is little room here for more */
   WriteFile(os_stream(2), m, sizeof m - 1, &done, 0);
   ExitProcess(101);
@@ -4545,6 +4553,9 @@ __attribute__((noreturn)) static void rt_tasks_begin(u64 blocks, void (*f)(rt_ta
   if (os_most < CELL) lowest += CELL - os_most; /* see rt_stack */
 #endif
   if (!os_cell_open(top - 3072, lowest)) rt_stop("program", "out of memory");
+#if defined(_WIN32)
+  os_spare = VirtualAlloc(0, 64 << 10, 0x3000, 4);
+#endif
   rt_me_at(c->cell, c);
   rt_text_at(c->cell, text, text, RT_REGION);
   first.f = f;
