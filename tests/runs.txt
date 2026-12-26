@@ -5253,3 +5253,34 @@ return 0;
 a
 b
 b
+=== names-of-the-c-that-is-made
+--- main.fractal
+int main(){
+b=[];
+for(i in 0..3){b.push(i);}
+i=b.length();
+m0=Map();
+m0.put("a",i);
+m1=Map();
+m1.put("a",i*0.5);
+m2=Map();
+m2.put("a",i>1);
+m3=Map();
+m3.put("a",$"{i}");
+m4=Map();
+m4.put("a",'a');
+m5=Map();
+m5.put("a",[i]);
+m6=Map();
+m6.put("a",[i*0.5]);
+m7=Map();
+m7.put("a",[i>1]);
+m8=Map();
+m8.put("a",[$"{i}"]);
+m9=Map();
+m9.put("a",['a']);
+io.print($"{m0.length()+m9.length()} {b[2]}");
+return 0;
+}
+--- ../expected
+2 2

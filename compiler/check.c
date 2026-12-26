@@ -2254,7 +2254,12 @@ static void check_lines(Node *n, int count) {
       add_var(lifted[j].name, &nothing);
       vars[nvars - 1].unset = vars[nvars - 1].mixed = true;
     }
-    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && n->kids[i - 1]->k != N_RETURN)) fail(F, n->kids[i]->at, "this can never run"); /* a last return after a match or a loop that always returns does no harm */
+    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && n->kids[i - 1]->k != N_RETURN)) { /* whatever is not known yet changes nothing about it: no doubt */
+      complain(F, n->kids[i]->at, "this can never run");
+      unsure = false;
+      doubt = 0;
+      longjmp(give_up, 1);
+    } /* a last return after a match or a loop that always returns does no harm */
     check_statement(n->kids[i]);
   }
   here = now.up;

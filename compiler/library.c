@@ -823,7 +823,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
   if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
   while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
-  char *name = fmt("%s%d", helpers_are[k], id);
+  char *name = fmt("%s_%d", helpers_are[k], id); /* with _: no variable has such a name */
   if (id < nmade) return name;
   Helper h = {k, t};
   ADD(made, nmade, h);

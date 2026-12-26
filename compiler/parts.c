@@ -67,7 +67,7 @@ static void find_names(Program *p) {
   }
   for (int i = 0; i < nmade; i++) {
     char *s = stable(fmt("helper %d %s", made[i].k, type_key(made[i].t)));
-    renamed(fmt("%s%d", helpers_are[made[i].k], i), fmt("%s_%s", helpers_are[made[i].k], s));
+    renamed(fmt("%s_%d", helpers_are[made[i].k], i), fmt("%s_%s", helpers_are[made[i].k], s));
   }
   for (int i = 0; i < nresults; i++) renamed(fmt("R%d", i), fmt("R_%s", stable(fmt("result %s", type_key(results[i])))));
   for (int i = 0; i < nmaps; i++) renamed(fmt("M%d", i), fmt("M_%s", stable(fmt("map %s", type_key(maps[i])))));

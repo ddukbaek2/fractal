@@ -587,6 +587,10 @@ return 0;
 int main(){ best=null; if(io.arguments().length()>0){ return 1; io.print("x"); io.print("y"); } best=1; return best??0; }
 === expected } but found )
 int main(){ a=1; io.print($"{a)}"); return 0; }
+=== this can never run
+int main(){ found=[]; n=io.arguments().length(); if(n>2){ return 2; } return 1; if(n>0){ return found.length(); } }
+=== '$' is not used in Fractal
+int main(){ xs=[]; xs.push($ + ")}"); return 0; }
 === a ( or [ in this { } is not closed
 int main(){ a=1; io.print($"{(a}"); return 0; }
 === dedup is not a function here: write xs=xs.distinct();

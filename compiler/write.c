@@ -2117,6 +2117,9 @@ static bool is_recipe(Type *t) { /* it asks its copies for functions: nothing ca
   return t->k == T_STRUCT ? needs_more(t->def) : (t->of && is_recipe(t->of)) || (t->key && is_recipe(t->key));
 }
 static void compile_met(void) { /* the function has a mistake. it may only be there because the functions it calls were not looked at yet */
+  if (doubt) complain(doubt_f, doubt_at, doubt); /* it would be lost, and the program would be taken */
+  unsure = false;
+  doubt = 0;
   for (int i = 0; i < nmet; i++) {
     bool known = met[i]->d->body != 0 || met[i]->chooses;
     for (int j = 0; j < met[i]->d->nfields; j++) known &= settled(met[i]->pt[j]);

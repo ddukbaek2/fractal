@@ -431,7 +431,7 @@ static int added_up(Words *w, int i, int end) {
   for (int k = 0; k < n; k++) {
     char *x = part(w, from[k], to[k]);
     size_t len = strlen(x);
-    if (to[k] == from[k] + 1 && x[0] == '$') put_n(&b, x + 2, len - 3);
+    if (to[k] == from[k] + 1 && x[0] == '$' && x[1] == '"') put_n(&b, x + 2, len - 3);
     else if (to[k] == from[k] + 1 && (x[0] == '"' || (x[0] == '\'' && len > 2))) {
       if (!strcmp(x, "'\"'")) x = "'\\\"'", len = 4;
       if (!strcmp(x, "'\\''")) x = "'''", len = 3;
