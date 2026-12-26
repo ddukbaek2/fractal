@@ -476,12 +476,14 @@ static void given_up(Node *v, Node *h, Field *f, Node *mark) {
 }
 static int most(int a, int b) { return a > b ? a : b; }
 static bool is_slot(Node *n, Slot *s) { n = n ? without_some(n) : 0; return n && n->k == N_NAME && n->slot == s && !n->value; }
-static bool put_twice; /* found by put_times() */
+static bool put_twice; /* found by put_times(). or the variable is read behind the round of a loop that put its value somewhere: when it was let go there, it ended with that round */
 static int put_broken; /* what it was at the break and continue of the innermost loop */
 static int put_once_more(int had) { if (had > 0) put_twice = true; return 1; }
-static int put_times(Node *n, Slot *s, int had) { /* was the value that s has put somewhere, at the end of n? 1: on some way. -1: nothing comes after n */
+static int round_over(int had, int in) { return had <= 0 && in == 1 ? 2 : in; }
+static int put_times(Node *n, Slot *s, int had) { /* was the value that s has put somewhere, at the end of n? 1: on some way. 2: and the round of the loop where that happened is over. -1: nothing comes after n */
   if (!n || n->value || had < 0) return had;
   switch (n->k) {
+  case N_NAME: if (n->slot == s && had == 2) put_twice = true; return had;
   case N_SET:
     had = put_times(n->b, s, had);
     if (n->a->k == N_NAME) return n->a->slot == s ? 0 : had;
@@ -510,7 +512,7 @@ static int put_times(Node *n, Slot *s, int had) { /* was the value that s has pu
   case N_WHILE: case N_FOR: {
     int outer = put_broken, in = had = put_times(n->a, s, had);
     put_broken = -1;
-    for (int i = 0; i < 2; i++) in = most(most(in, put_times(n->b, s, n->k == N_WHILE && i ? put_times(n->a, s, in) : in)), put_broken);
+    for (int i = 0; i < 2; i++) in = most(most(in, round_over(had, put_times(n->b, s, n->k == N_WHILE && i ? put_times(n->a, s, in) : in))), round_over(had, put_broken));
     put_broken = outer;
     return in;
   }

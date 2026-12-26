@@ -5389,3 +5389,46 @@ return 0;
 }
 --- ../expected
 1221 8 0
+=== a variable that is read behind the round that put its value somewhere and took it out again
+--- main.fractal
+struct Job{
+int id;
+int[] parts;
+}
+struct Shop{
+Job[] a;
+Job two;
+}
+Job make(int i){return Job(id:i,parts:[i]);}
+int main(){
+s=Shop(a:[],two:null);
+out=[];
+k=make(99);
+for(t in 0..60){
+k=make(t);
+s.two=k;
+s.two=null;
+}
+out.push(k.id);
+j=make(98);
+for(t in 0..60){
+if(t==7){out.push(j.id);}
+j=make(t);
+s.a.push(j);
+s.a.remove(0);
+}
+out.push(j.id+j.parts[0]);
+m=Map();
+q=make(97);
+for(t in 0..60){
+s.a.push(make(t));
+q=s.a.pop();
+m.put(1,q);
+m.remove(1);
+}
+out.push(q.id);
+io.print(out.join(" "));
+return 0;
+}
+--- ../expected
+59 6 118 59
