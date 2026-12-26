@@ -277,7 +277,7 @@ left=left-1;
 state=states[left];
 if(state!=same){
 row=state/plan.width;
-quick=step*4+bits.and(row,3);
+quick=step*8+bits.and(row,7);
 before=step;
 same=-1;
 key=this.quick_row[quick]-row*8;
@@ -359,7 +359,7 @@ this.only_marks.push(group_marks);
 }
 number=number+(index+1)*plan.what.length();
 }
-quick=from*4+bits.and(row,3);
+quick=from*8+bits.and(row,7);
 this.quick_row[quick]=row*8+left;
 if(always){
 this.quick_row[quick]=row*8+4;
