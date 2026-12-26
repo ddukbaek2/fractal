@@ -1189,18 +1189,24 @@ static void take_apart(const char *root) { /* a file with several definitions, a
     if (!back || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
     keep_before(".", f->path, 0);
+    Buf was = {0}, is = {0};
+    bool inner_main = false;
+    read_whole(f->path, &was);
     if (near_) remove(f->path);
     its_folder = f->dir;
     written_in = f->path;
     change(fmt("%s", f->text));
     its_folder = written_in = 0;
     if ((near_ || parts) && problems.p) { FILE *out = fopen(f->path, "wb"); if (out) { fputs(f->text, out); fclose(out); } }
-    else if (!stays && !near_ && !problems.p) remove(f->path);
+    else if (!stays && !near_ && !problems.p) { /* main can have stood inside of what the file is named for now: then it was written there a moment ago */
+      read_whole(f->path, &is);
+      if (is.n == was.n && !memcmp(is.p ? is.p : "", was.p ? was.p : "", is.n)) remove(f->path); else inner_main = true;
+    }
     if (chdir(back)) {}
     free(back);
     if (n == 1 && stays) put(&notes, fmt("%s: a function stands inside of its struct, so it is there now\n", f->path));
-    else if (n == 1) put(&notes, fmt("%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]));
-    else put(&notes, fmt("%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : ""));
+    else if (n == 1 && !inner_main) put(&notes, fmt("%s: a file is named like its definition, so it is %s%s%s.fractal now\n", f->path, f->dir, *f->dir ? "/" : "", names[0]));
+    else put(&notes, fmt("%s: one file holds one definition, so each of the %d has its own now%s%s\n", f->path, n + inner_main, again_.n ? ". these took the place of the old ones:" : "", again_.n ? again_.p : ""));
   }
 }
 
