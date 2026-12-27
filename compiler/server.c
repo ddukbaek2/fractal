@@ -817,7 +817,7 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
     }
     if (i != from && !strchr(";{}", w->w[i - 1].k)) continue;
     int t = type_end(w, i, end);
-    if (t > i && sign(w, t, 'a') && sign(w, t + 1, '=') && !sign(w, t + 2, '=') && !is_upper(word_at(w, t))) {
+    if (t > i && sign(w, t, 'a') && sign(w, t + 1, '=') && !sign(w, t + 2, '=')) {
       if (sign(w, t - 1, ']') && sign(w, t + 2, '{')) { /* int[] xs={1,2}; */
         int close_ = closing(w, t + 2, end);
         for (int k = t + 2; k <= close_ && close_ < end; k++) if (sign(w, k, '{') && strchr("={,", w->w[k - 1].k)) { cut_words(w, k, k + 1, "["); cut_words(w, closing(w, k, end), closing(w, k, end) + 1, "]"); }
@@ -900,7 +900,7 @@ static void tidy_inside(Words *w, int from, int end) {
   shape(w, from, end);
   if (nhabits == was && (counted(w, from, end) || orders(w, from, end) || searches(w, from, end) || built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
   if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
-  if (nhabits == was && !range_ends(w, from, end) && !chosen_lists(w, from, end)) choices(w, from, end);
+  if (nhabits == was && !time_since(w, from, end) && !called_asks(w, from, end) && !range_ends(w, from, end) && !chosen_lists(w, from, end)) choices(w, from, end);
 }
 static Piece *top_piece, *held_in; /* the outermost definition, and the struct around the function */
 static void no_type(Words *w, Piece *p) { /* push(int v){...}: void push(int v){...}. one that gives something has to say what */

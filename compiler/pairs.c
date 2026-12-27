@@ -260,6 +260,33 @@ static bool groups(Words *w, int from, int end) { /* words.GroupBy(x=>x.Length).
   }
   return false;
 }
+static bool time_since(Words *w, int from, int end) { /* time.now().since(t) time.now()-t: t.elapsed() */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, time_since)) return true;
+    if (!same_word(w, i, "time") || sign(w, i - 1, '.') || !same_word(w, i + 2, "now") || !sign(w, i + 1, '.') || !sign(w, i + 3, '(') || !sign(w, i + 4, ')')) continue;
+    bool minus = sign(w, i + 5, '-') && sign(w, i + 6, 'a');
+    int a = minus ? i + 6 : i + 8, stop = minus ? path_end(w, a) + 1 : closing(w, i + 7, end);
+    if (!minus && !(sign(w, i + 5, '.') && same_word(w, i + 6, "since") && sign(w, i + 7, '('))) continue;
+    if (stop >= end || !sign(w, a, 'a') || !plain_path(w, a, stop) || (minus && strchr("([", w->w[stop].k))) continue;
+    cut_words(w, i, stop + !minus, fmt("%s.elapsed()", part(w, a, stop)));
+    return true;
+  }
+  return false;
+}
+static bool called_asks(Words *w, int from, int end) { /* q=find(9)?.name;: found=find(9);q=found?.name; */
+  for (int i = from + 1; i < end; i++) {
+    if (in_texts(w, i, from, called_asks)) return true;
+    if (!pair(w, i, "?.") || !strchr(")]", w->w[i - 1].k)) continue;
+    int a = value_start(w, i), start = a < from ? -1 : statement_before(w, from, a);
+    if (start < 0) continue;
+    char *found = free_name(w, "found");
+    Habit first = {before_at, before_at, fmt("%s=%s;", found, part(w, a, i))};
+    ADD(habits_, nhabits, first);
+    cut_words(w, a, i, found);
+    return true;
+  }
+  return false;
+}
 static bool asks_whole(Words *w, int a, int b) { /* a??b or c?a:b, all of it, between a and b. on?0..2:0..3 is not */
   int open = 0, seen = 0;
   for (int i = a; i < b; i++) {

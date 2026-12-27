@@ -309,7 +309,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
     static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", 0};
     int len = 1;
     for (int k = 0; two[k]; k++) if (!strncmp(s + i, two[k], 2)) len = 2;
-    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, c == '?' ? "'%c' does not work at this place%s" : "'%c' is not used in Fractal%s", c, c == '?' ? s[i + 1] == '?' ? ": write x=a??b; in a line of its own before it" : ": write x=c?a:b; in a line of its own before it" : c == '&' ? ": bits.and(a,b)" : c == '^' ? ": math.power(x,n), or bits.xor(a,b)" : c == '~' ? ": bits.not(a)" : c == '@' ? ": there are no decorators" : c == '`' ? ": text is written \"...\"" : "");
+    if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, c == '?' ? "'%c' does not work at this place%s" : "'%c' is not used in Fractal%s", c, c == '?' ? s[i + 1] == '.' ? ": write q=find(x); in a line of its own before it, and then q!=null&&q.name" : s[i + 1] == '?' ? ": write x=a??b; in a line of its own before it" : ": write x=c?a:b; in a line of its own before it" : c == '&' ? ": bits.and(a,b)" : c == '^' ? ": math.power(x,n), or bits.xor(a,b)" : c == '~' ? ": bits.not(a)" : c == '@' ? ": there are no decorators" : c == '`' ? ": text is written \"...\"" : "");
     i += len;
     PUSH(K_SYM, at, i);
     L->t[L->n - 1].s = slice(s, at, i);

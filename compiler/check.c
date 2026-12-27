@@ -1880,6 +1880,8 @@ static Type *check_(Node *n) {
     Type *t = real(value(&n->a));
     if (t->k == T_MAP) mend_key(n->at), fail(F, n->at, "write m.get(key), or m.put(key,value);");
     if (n->k == N_INDEX && (t->k == T_LIST || t->k == T_TEXT) && n->b->k == N_INT && n->b->v < 0) mend_last(n->b->at), fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld]", (long long)-n->b->v);
+    if (n->k == N_SLICE && n->b && n->b->k == N_INT && n->b->v < 0) mend_last(n->b->at), fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld..]", (long long)-n->b->v);
+    if (n->k == N_SLICE && n->c && n->c->k == N_INT && n->c->v < 0) fail(F, n->c->at, "elements are counted from the front: xs[0..xs.length()-%lld] is without the last %lld", (long long)-n->c->v, (long long)-n->c->v);
     value(&n->b);
     only(n->b, &t_int);
     if (n->c) { value(&n->c); only(n->c, &t_int); }

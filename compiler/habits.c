@@ -1439,6 +1439,7 @@ static int statement_before(Words *w, int from, int i) { /* where the statement 
     Words *o = around_w;
     if (calls_in(w, from, i) || in_words(w, from, loops)) return -1;
     for (int k = from; k < i; k++) if (pair(w, k, "&&") || pair(w, k, "||") || sign(w, k, '?') || same_word(w, k, "for")) return -1;
+    for (int k = from; k < i; k++) if (sign(w, k, '[') && closing(w, k, w->n) > i) for (int m = k; m < closing(w, k, w->n); m++) if (same_word(w, m, "for")) return -1; /* $"{[f(x)??0 for x in xs]}" */
     for (int k = o->w[around_at].from; k < w->w[from].from; k++) if (o->s[k] == '(') return -1;
     around_w = 0;
     int out = statement_before(o, around_from, around_at);
@@ -2598,12 +2599,12 @@ static void mend_found(int at, bool there) { /* s.find("x")>=0: s.find("x")!=nul
   while (e < w.n && strchr("=-", w.w[e].k)) e++;
   if (sign(&w, e, '0')) put_right(F, w.w[i].from, w.w[e].to, there ? "!=null" : "==null");
 }
-static void mend_last(int at) { /* xs[-1]: xs[xs.length()-1] */
+static void mend_last(int at) { /* xs[-1]: xs[xs.length()-1]. xs[-2..] too */
   Words w = words_at(F, at);
   int i = word_index(&w, at), a;
   while (i > 0 && !sign(&w, i, '[')) i--;
   a = sign(&w, i, '[') ? value_start(&w, i) : -1;
-  if (a < 0 || !plain_path(&w, a, i) || !sign(&w, i + 1, '-') || !sign(&w, i + 2, '0') || !sign(&w, i + 3, ']')) return;
+  if (a < 0 || !plain_path(&w, a, i) || !sign(&w, i + 1, '-') || !sign(&w, i + 2, '0') || !(sign(&w, i + 3, ']') || pair(&w, i + 3, ".."))) return;
   put_right(F, w.w[i].to, w.w[i + 1].from, fmt("%s.length()", part(&w, a, i)));
 }
 static void mend_text_char(int at) { /* c=="a": c=='a' */

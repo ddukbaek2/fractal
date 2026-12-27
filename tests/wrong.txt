@@ -914,3 +914,5 @@ bool known(int){ return true; }
 int main(){ return 0; }
 --- known.fractal
 known(char c){ return c>'a'; }
+=== xs[0..xs.length()-1] is without the last 1
+int main(){ xs=[1,2]; io.print($"{xs[0..-1]}"); return 0; }

@@ -5742,3 +5742,29 @@ return 0;
 [0,1,5,6] [1,2] [3]
 [3,4] [0,1,2] [0,1,2] [3,1] bc
 0 1 0 1 2 3 4 5 
+=== find(9)?.name of what a call gives, xs[-2..], int MAX=4; and time.now()-t
+--- Card.fractal
+struct Card{ int id; string name; }
+--- find.fractal
+Card find(int id){
+if(id>5){return null;}
+return Card(id:id,name:$"c{id}");
+}
+--- main.fractal
+int main(){
+xs=[3,1,2];
+int MAX=4;
+const string NAME="deck";
+q=find(9)?.name??"none";
+string r=find(1)?.name;
+io.print($"{q} {r} {find(2)?.name??"none"} {find(7)?.name??"none"}");
+io.print($"{[find(x*2)?.id??0 for x in xs]} {xs[-2..]} {xs[-1]} {NAME[-3..]} {MAX}");
+t=time.now();
+d=time.now()-t;
+io.print($"{d.seconds()<60.0} {time.now().since(t).milliseconds()<60000}");
+return 0;
+}
+--- ../expected
+none c1 c2 none
+[0,2,4] [1,2] 2 eck 4
+true true
