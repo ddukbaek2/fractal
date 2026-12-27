@@ -1,4 +1,4 @@
-# Fractal keyword table 0.0.45
+# Fractal keyword table 0.0.46
 
 One situation, one form. Not in this table = not in the language.
 No backward compatibility: this table describes this version only.
