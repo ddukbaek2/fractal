@@ -14,16 +14,20 @@ return result;
 }
 hour=inner.digits(text,11,2);
 minute=inner.digits(text,14,2);
+second=0;
+place=16;
+if(text.length()>16&&text[16..17]==":"){
 second=inner.digits(text,17,2);
-if(hour==null||minute==null||second==null||text[13..14]!=":"||text[16..17]!=":"||hour>23||minute>59||second>59){
+place=19;
+}
+if(hour==null||minute==null||second==null||text[13..14]!=":"||hour>23||minute>59||second>59){
 return null;
 }
 if(text[10..11]!="T"&&text[10..11]!=" "&&text[10..11]!="t"){
 return null;
 }
-place=19;
 nanosecond=0;
-if(place<text.length()&&text[19..20]=="."){
+if(place==19&&place<text.length()&&text[19..20]=="."){
 unit=100000000;
 place=20;
 while(inner.digits(text,place,1)!=null){
