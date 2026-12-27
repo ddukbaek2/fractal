@@ -1688,7 +1688,9 @@ static Type *check_(Node *n) {
         again = true;
         v->slot = slot_for(n->s, v->slot->type, v->slot->by);
         v->mixed = false;
+        v->was = 0;
       }
+      if (v->mixed && v->was && again && equal_type(v->was, v->slot->type)) v->mixed = false; /* read in one branch, where it became the wider one: the next round has it everywhere */
       if (v->mixed) fail(F, n->at, numeric(v->was) && numeric(v->slot->type) && (huge(v->was) || huge(v->slot->type) || real(v->was)->w == -64 || real(v->slot->type)->w == -64) && core(v->was)->k == T_INT && core(v->slot->type)->k == T_INT ? "%s is %s on one path and %s on another: write its type where it begins, %s %s=...;" : "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type), huge(v->was) || huge(v->slot->type) ? "i128" : "u64", n->s);
       n->slot = v->slot;
       n->some = v->some && real(v->slot->type)->k == T_MAYBE;

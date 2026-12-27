@@ -5527,3 +5527,25 @@ Boss(id:1,rage:5) Boss(id:1,rage:6) Boss(id:3,rage:7)
 Third(id:1,rage:null) Third(id:1,rage:null)
 Third(id:1,rage:2) Third(id:1,rage:2) Boss(id:1,rage:8) Boss(id:3,rage:9)
 Third(id:1,rage:null) Third(id:4,rage:5)
+=== a variable that is a Boss on one path and an Enemy on the other is read in a branch first
+--- main.fractal
+struct Job{
+int id;
+}
+struct Boss from Job{
+int rage;
+}
+int main(){
+for(t in 0..3){
+if(t==1){job=Boss(id:t,rage:2);}else{job=Job(id:t);}
+if(t>0){io.print($"first {job}");}
+io.print($"{job}");
+}
+return 0;
+}
+--- ../expected
+Job(id:0)
+first Boss(id:1,rage:2)
+Boss(id:1,rage:2)
+first Job(id:2)
+Job(id:2)
