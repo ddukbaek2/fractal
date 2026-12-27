@@ -271,6 +271,8 @@ static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in
       asks |= sign(w, k, '?');
       if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int m = w->w[k].from + 2, in = 0; m < w->w[k].to; m++) { in += w->s[m] == '{' ? 1 : w->s[m] == '}' ? -1 : 0; asks |= in > 0 && w->s[m] == '?'; } /* [$"{x}: {m.get(x)??0}" for x in xs] */
     }
+    bool value_asks = asks; /* [x for x in xs if (m.get(x)??0)>1] */
+    for (int k = f; k < c; k++) { asks |= sign(w, k, '?'); if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int m = w->w[k].from + 2, in = 0; m < w->w[k].to; m++) { in += w->s[m] == '{' ? 1 : w->s[m] == '}' ? -1 : 0; asks |= in > 0 && w->s[m] == '?'; } }
     if (f >= c || !asks || !sign(w, f + 1, 'a') || !same_word(w, f + 2, "in")) continue;
     for (int k = f + 3; k < c; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } if (same_word(w, k, "if")) { s = k; break; } if (same_word(w, k, "for")) s = -1; }
     if (s < 0) continue;
@@ -280,6 +282,7 @@ static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in
     bool own = sign(w, n, 'a') && sign(w, n + 1, '=') && i == n + 2 && sign(w, c + 1, ';') && !word_in(w, i, c, word_at(w, n));
     char *name = own ? word_at(w, n) : free_name(w, "list"), *item = free_name(w, "chosen");
     char *made = fmt("%s=[];for(%s in %s){%s%s=%s;%s.push(%s);%s}", name, word_at(w, f + 1), part(w, f + 3, s), s < c ? fmt("if(%s){", bare_(w, s + 1, c)) : "", item, bare_(w, i + 1, f), name, item, s < c ? "}" : "");
+    if (!value_asks) made = fmt("%s=[];for(%s in %s){%s%s.push(%s);%s}", name, word_at(w, f + 1), part(w, f + 3, s), s < c ? fmt("if(%s){", bare_(w, s + 1, c)) : "", name, bare_(w, i + 1, f), s < c ? "}" : "");
     if (own) { cut_words(w, start, c + 2, made); return true; }
     Habit before = {before_at, before_at, made};
     ADD(habits_, nhabits, before);

@@ -5650,3 +5650,20 @@ return 0;
 }
 --- ../expected
 1.75 1.25 1.5 3.5 1.5
+=== a list with ?? or c?a:b in its condition, or in what it goes through
+--- main.fractal
+int main(){
+words=["a","b","a","c","b","a"];
+Map<string,int> counts=Map();
+for(w in words){counts.put(w,(counts.get(w)??0)+1);}
+often=[w for w in counts.keys() if (counts.get(w)??0)>1];
+io.print($"{often} {[w for w in counts.keys() if (counts.get(w)??0)<2&&w!="z"]}");
+if([w for w in words if (counts.get(w)??0)>2].length()==3){io.print("three");}
+from=[x*2 for x in (words.length()>9?[1]:[2,3])];
+io.print($"{from}");
+return 0;
+}
+--- ../expected
+["a","b"] ["c"]
+three
+[4,6]
