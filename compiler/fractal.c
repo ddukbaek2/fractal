@@ -1114,6 +1114,7 @@ static void check_name(File *f, Def *d) {
   if (small && d->outer && d->outer->nfrom && !d->body && eq(last_part(d->outer->from[0]), "Library")) return; /* C has its own names */
   if (small ? !islower((unsigned char)d->name[0]) : !isupper((unsigned char)d->name[0])) fail(f, d->at, small ? "functions start with a small letter" : d->k == D_STRUCT || d->k == D_ENUM ? "types start with a capital letter" : "constants start with a capital letter: LIMIT. there are no variables outside of functions: give such a value to the functions that need it, or keep it in an object");
 }
+static bool basic_type(char *s) { return strstr(" void int float bool string char u8 u16 u32 u64 i8 i16 i32 i64 i128 f32 ", fmt(" %s ", s)) != 0; }
 static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) where ... {body} tests */
   File *f = L->f;
   d->k = D_FUNCTION;
@@ -1122,6 +1123,8 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   want(L, "(");
   while (!is(L, ")")) {
     Field p = {0};
+    Tok *t = cur(L);
+    if (t->k == K_ID && islower((unsigned char)*t->s) && (symbol(t + 1, ",") || symbol(t + 1, ")"))) fail(f, t->at, basic_type(t->s) ? "a name stands behind the type: %s x" : "write the type of %s in front of it: int %s", t->s, t->s); /* f(x) f(int) */
     p.te = type_expr(L);
     p.at = cur(L)->at;
     p.name = ident(L, "a parameter");
@@ -1143,6 +1146,7 @@ static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a co
   if (is(L, "static")) habit(f, cur(L)->at, "static");
   if (is(L, "struct") || is(L, "enum")) return parse_type(L, outer);
   if (is(L, "function")) fail(f, cur(L)->at, "write the type of the result first: int name(int x){...}. no result: void");
+  if (cur(L)->k == K_ID && islower((unsigned char)*cur(L)->s) && symbol(cur(L) + 1, "(") && !basic_type(cur(L)->s)) fail(f, cur(L)->at, "write the type of the result first: int %s(int x){...}. no result: void", cur(L)->s); /* area(int x){...} */
   Def *d = need(sizeof *d);
   d->f = f;
   d->outer = outer;

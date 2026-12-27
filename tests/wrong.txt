@@ -902,3 +902,15 @@ int main(){ a=null; for(i in 0..3){ a=Ok(a); } return 0; }
 int main(){ c=Channel(); c.send(c); return 0; }
 === this Channel needs ? but this is Channel<Channel<?>>
 int main(){ c=Channel(); d=Channel(); c.send(d); d.send(c); return 0; }
+=== write the type of c in front of it: int c
+int main(){ return 0; }
+--- known.fractal
+bool known(char a,c){ return a==c; }
+=== a name stands behind the type: int x
+int main(){ return 0; }
+--- known.fractal
+bool known(int){ return true; }
+=== write the type of the result first: int known(int x)
+int main(){ return 0; }
+--- known.fractal
+known(char c){ return c>'a'; }
