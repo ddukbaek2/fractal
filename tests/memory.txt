@@ -334,3 +334,5 @@ all.push([i,i+3]);
 }
 return all[8][1];
 }
+=== a gzip that is cut off does not take what its last four bytes say
+int main(){dice=random.from_seed(4);u8[] d=[dice.below(256) for i in 0..300000];z=d.gzip();bad=0;for(cut in 9..29){match(z[0..z.length()-cut].from_gzip()){Ok(b){io.print("read");}Err(e){bad=bad+1;}}}io.print($"{bad}");return 0;}
