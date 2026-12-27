@@ -360,14 +360,15 @@ static bool nested_lists(Words *w, int from, int end) { /* zs=[y for r in rows f
       fors += same_word(w, k, "for");
       at[n++] = k;
     }
-    if (fors < 2 || at[0] == i + 1) continue;
+    if (!fors || at[0] == i + 1 || (fors < 2 && !sign(w, at[0] + 2, ',') && !sign(w, at[0] + 1, '('))) continue; /* two for, or for k,v in m */
     Buf head = {0};
     put(&head, "");
     for (int m = 0; m < n && fors; m++) {
-      int k = at[m], stop = m + 1 < n ? at[m + 1] : c, in = k + 2 + 2 * sign(w, k + 2, ',');
+      int k = at[m], stop = m + 1 < n ? at[m + 1] : c, round_ = sign(w, k + 1, '('), in = k + 2 + 2 * sign(w, k + 2, ',');
+      if (round_) in = closing(w, k + 1, stop) + 1;
       if (same_word(w, k, "if")) { put(&head, fmt("if(%s){", bare_(w, k + 1, stop))); continue; }
-      if (!sign(w, k + 1, 'a') || !same_word(w, in, "in") || in + 1 >= stop) { fors = 0; break; }
-      put(&head, fmt("for(%s in %s){", part(w, k + 1, in), part(w, in + 1, stop)));
+      if (!sign(w, k + 1 + round_, 'a') || !same_word(w, in, "in") || in + 1 >= stop) { fors = 0; break; }
+      put(&head, fmt("for(%s in %s){", part(w, k + 1 + round_, in - round_), part(w, in + 1, stop)));
     }
     int start = fors ? statement_before(w, from, i) : -1;
     if (start < 0) continue;

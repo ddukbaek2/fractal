@@ -1514,6 +1514,10 @@ static Type *check_from_json(Node *n) {
   return t;
 }
 static Type *check_build(Node *n);
+static void was_static(Node *n, char *of) { /* World.Load(x): static_ones made load_world of it */
+  char *moved = isupper((unsigned char)*last_part(of)) ? static_name(n->s, last_part(of)) : 0;
+  if (moved && !find_def(F, n->at, of, D_ENUM, D_ENUM) && find_def(F, n->at, moved, D_FUNCTION, D_FUNCTION)) mend_static(n, moved), fail(F, n->at, "%s.%s is not defined: write %s(...)", of, n->s, moved);
+}
 static Type *check_call(Node *n) {
   if (n->te) return check_from_json(n);
   char *out = 0, *from = n->a && !n->fmt ? path_text(n->a) : 0;
@@ -1521,6 +1525,7 @@ static Type *check_call(Node *n) {
     Def *c_ = c_function(n, from ? fmt("%s.%s", from, n->s) : 0);
     if (c_) return check_foreign(n, c_);
     if (isupper((unsigned char)n->s[0])) { /* Shape.Circle(5) */
+      if (from && !n->foreign) was_static(n, from);
       n->k = N_BUILD;
       n->s = fmt("%s.%s", from, n->s);
       n->a = 0;
@@ -1642,6 +1647,7 @@ static Type *check_call(Node *n) {
   if (b >= 0 && d && !d->f->lib && !d->outer) b = -1; /* int hash(string s){...}: x.hash() is something else */
   if ((b >= 0 || (d && d->f->lib && !d->outer)) && on_objects(name)) fail(F, n->at, "write x.%s(%s)", n->s, n->n > 1 ? "..." : "");
   if (b >= 0) return check_built(n, b);
+  if ((!d || d->outer) && out) was_static(n, out);
   if (d && d->outer && !out && I && d->outer == I->d->outer) mend_name(n->at, n->s, fmt("this.%s", n->s));
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
@@ -1827,6 +1833,7 @@ static Type *check_(Node *n) {
       if (a->k == T_OPEN && numeric(b)) { a->of = b->k == T_FLOAT ? &t_float : &t_int; a = core(a); } /* the first thing known about the values of a Map */
       if (b->k == T_OPEN && numeric(a)) { b->of = a->k == T_FLOAT ? &t_float : &t_int; b = core(b); }
       if ((a->k == T_CHAR || b->k == T_CHAR) && (a->k == T_CHAR || numeric(a)) && (b->k == T_CHAR || numeric(b))) mend_code(n->at, a->k == T_CHAR, b->k == T_CHAR), fail(F, n->at, "a char is no number: c.code(), and char.from_code(n) back");
+      if (*n->s == '-' && a->k == T_STRUCT && b->k == T_STRUCT && a->def == b->def && a->def->f->lib && eq(a->def->name, "Date")) mend_since(n), fail(F, n->at, "the time between two dates is b.since(a)");
       number(n->a);
       number(n->b);
       return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : huge(a) || huge(b) ? &t_i128 : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
@@ -1863,6 +1870,7 @@ static Type *check_(Node *n) {
     nfilled = 0;
     n->slot = slot_for(n->s, element(n->b), n);
     if (find_var(n->s)) mend_its_name(n);
+    if (written && written->k == D_STRUCT && field_of(written, n->s)) mend_bound(n->at, n->s, true);
     new_var(n->s, n->slot, n->at);
     if (n->c) { value(&n->c); only(n->c, &t_bool); known(n->c, true); }
     if (real(check(n->a))->k == T_NONE) fail(F, n->a->at, "this gives no value");
@@ -2030,7 +2038,7 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
     Var *before = snap();
     broken = continued = 0;
     nfilled = 0;
-    if (name) { n->slot = slot_for(name, of, n); new_var(name, n->slot, n->at); }
+    if (name) { n->slot = slot_for(name, of, n); if (written && written->k == D_STRUCT && field_of(written, name)) mend_bound(n->at, name, false); new_var(name, n->slot, n->at); }
     if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); known(n->a, true); }
     loops++;
     check_block(body);
@@ -2156,6 +2164,7 @@ static void check_pattern(Node *p, Type *t, bool alone) {
     Slot *s = slot_for(p->names[i], wide(sub ? sub[i].t : held), p);
     p->kids[i]->slot = s;
     p->kids[i]->t = s->type;
+    if (written && written->k == D_STRUCT && field_of(written, p->names[i])) mend_bound(p->at, p->names[i], false);
     new_var(p->names[i], s, p->at);
   }
 }

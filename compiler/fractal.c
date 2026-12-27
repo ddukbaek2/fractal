@@ -291,7 +291,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
       i += interp ? 2 : 1;
       int from = i;
       for (;; i++) {
-        if (i >= b || s[i] == '\n') fail(f, at, "text is not closed");
+        if (i >= b || s[i] == '\n') fail(f, at, "text is not closed. a line end in it is written \\n");
         if (s[i] == '\\') { i = escape_end(s, i) - 1; continue; }
         if (!in && s[i] == '"') break;
         if (!interp) continue;
@@ -750,7 +750,7 @@ static Node *primary(Lex *L) {
   if (t->k == K_STR) { L->p++; n = node(L, N_TEXT, t->at); n->s = t->s; n->v = t->i; return n; }
   if (t->k == K_CHAR) { L->p++; n = node(L, N_CHAR, t->at); n->v = t->i; return n; }
   if (t->k == K_INTERP) { L->p++; return interp(L, t); }
-  if (got(L, "(")) { n = expr(L); if (is(L, ",") && t[2].k == K_SYM && t[3].k == K_ID && symbol(t + 4, ")") && symbol(t + 5, "=")) habit(L->f, t->at, "lambda"); /* (a,b)=> */ if (is(L, ",")) fail(L->f, cur(L)->at, "there are no tuples: write a struct for what belongs together: struct Pair{int a;int b;}, Pair(a:1,b:2)"); want(L, ")"); return n; }
+  if (got(L, "(")) { n = expr(L); if (is(L, ",") && t[2].k == K_SYM && t[3].k == K_ID && symbol(t + 4, ")") && symbol(t + 5, "=") && symbol(t + 6, ">")) habit(L->f, t->at, "lambda"); /* (a,b)=> */ if (is(L, ",")) fail(L->f, cur(L)->at, "there are no tuples: write a struct for what belongs together: struct Pair{int a;int b;}, Pair(a:1,b:2)"); want(L, ")"); return n; }
   if (got(L, "[")) {
     n = node(L, N_LIST, t->at);
     if (got(L, "]")) return n;
@@ -1336,6 +1336,10 @@ static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
 static void mend_reversed(Node *n, bool text);
+static void mend_bound(int at, const char *name, bool list);
+static void mend_since(Node *n);
+static void mend_static(Node *n, const char *new_);
+static char *static_name(const char *name, const char *type);
 #include "check.c"
 #include "lifetime.c"
 #include "write.c"

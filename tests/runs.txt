@@ -5860,3 +5860,57 @@ return 0;
 1 [0,2] 2
 2 [0,3]
 3 [4,0,5,0]
+=== static World load(string text) in a struct, (x,y)=match(d){...}, for y,row in rows, c=>c.upper(), if(r is Ok(v))
+--- World.fractal
+struct World{
+char[][] cells;
+int at;
+static World Load(string text){
+cells=[line.chars() for line in text.split("/")];
+return World(cells:cells,at:sized(text));
+}
+static int sized(string text){return text.length();}
+string text(){return [[match(c){'.'=>' ',other=>other} for x,c in row].text() for y,row in this.cells].join("|");}
+}
+--- Turn.fractal
+enum Turn{Left,Right(int at)}
+--- Robot.fractal
+struct Robot{
+int at;
+int turned(Turn t){
+return match(t){Right(at)=>at+this.at,Left=>-this.at};
+}
+}
+--- parse.fractal
+Result<int,string> parse(string s){
+Map<string,int> known=Map();
+known["one"]=1;
+known[s]=known.get(s)??return Err($"no {s}");
+return Ok(known[s]);
+}
+--- main.fractal
+int main(){
+w=World.Load("a.c/d.f");
+io.print($"{w.text()} {w.at} {World.sized("ab")}");
+for(d in 0..3){
+(dx,dy)=match(d){0=>(1,0),1=>(0,-1),_=>(0,0)};
+io.write($"{dx},{dy} ");
+}
+r=Robot(at:3);
+io.print($"{r.turned(Turn.Right(4))} {r.turned(Turn.Left)}");
+if(parse("one") is Ok(v)){io.print($"{v}");}else{io.print("bad");}
+if(parse("two") is Ok(v)){io.print($"{v}");}else if(parse("six") is Err(e)){io.print(e);}
+Map<string,int> m={"b":2,"a":1};
+io.print([$"{k}={v}" for k,v in m].sorted().join(" "));
+a=date.at(2024,2,28);
+b=a.add_days(2);
+io.print($"{(b-a).seconds()/86400}");
+return 0;
+}
+--- ../expected
+a c|d f 7 2
+1,0 0,-1 0,0 7 -3
+1
+no six
+a=1 b=2
+2

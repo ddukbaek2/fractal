@@ -95,6 +95,10 @@ static char *simple_statement(Words *w, int a, int s) { /* a..s, ended by ; */
   }
   for (int i = e + 1; i < s; i++) {
     if (strchr("([{", w->w[i].k)) { i = closing(w, i, s); continue; }
+    if (pair(w, i, "??") && in_words(w, i + 2, leaves_) && !plain_path(w, name, e) && value_end(w, name, e) == e && !calls_in(w, name, e)) { /* m[k]=s.parse_int()??return 1; */
+      char *x = free_name(w, "found");
+      return fmt("%s=%s;if(%s==null)%s%s=%s;", x, part(w, e + 1, i), x, leaving(w, i + 2, s), part(w, name, e), x);
+    }
     if (pair(w, i, "??") && plain_path(w, name, e)) {
       char *x = part(w, name, e);
       if (in_words(w, i + 2, leaves_)) return fmt("%s%s%s=%s;if(%s==null)%s", type, small_ ? " " : "", x, part(w, e + 1, i), x, leaving(w, i + 2, s)); /* n=s.parse_int()??return 1; */
@@ -276,6 +280,20 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
   static const char *const other_if[] = {"elif", "elseif", "elsif", 0};
   int a = *at, i = a, c = sign(w, a + 1, '(') ? closing(w, a + 1, end) : end;
   if (sign(w, a, '{')) return block_of(w, at, end, step);
+  if (same_word(w, a, "if")) { /* if(load(p) is Err(e)){...}else{...}  if let Err(e)=load(p){...}: match(load(p)){Err(e){...}_{...}} */
+    int let_ = same_word(w, a + 1, "let") ? a + 2 : 0, is_ = a + 2, open = c + 1;
+    if (let_) { is_ = find_sign(w, let_, end, '='); open = find_sign(w, is_, end, '{'); }
+    else for (; is_ < c && !same_word(w, is_, "is"); is_++) if (strchr("([{", w->w[is_].k)) is_ = closing(w, is_, c);
+    int p = let_ ? let_ : is_ + 1, stop = let_ ? is_ : c;
+    if ((let_ || c < end) && open < end && sign(w, open, '{') && is_ > a + 2 && p < stop && sign(w, p, 'a') && isupper((unsigned char)*word_at(w, p)) && sign(w, path_end(w, p) + 1, '(') && closing(w, path_end(w, p) + 1, stop) == stop - 1) {
+      char *of = let_ ? part(w, is_ + 1, open) : part(w, a + 2, is_), *when = part(w, p, stop), *other = "{}";
+      *at = open;
+      char *then = block_of(w, at, end, step);
+      if (same_word(w, *at, "else")) { ++*at; other = same_word(w, *at, "if") ? fmt("{%s}", one_statement(w, at, end, step)) : block_of(w, at, end, step); }
+      shaped = true;
+      return fmt("match(%s){%s%s _%s}", of, when, then, other);
+    }
+  }
   if (c < end && (same_word(w, a, "if") || in_words(w, a, other_if))) {
     i = c + 1;
     char *then = block_of(w, &i, end, step);
@@ -378,7 +396,7 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
   if (c < end && same_word(w, a, "match") && sign(w, c + 1, '{')) {
     int e = closing(w, c + 1, end);
     Buf b = {0};
-    char *arms = e < end && other_arms(w, c + 1, e) ? arms_of(w, c + 1, e, 0, step) : 0;
+    char *arms = e < end && other_arms(w, c + 1, e) ? arms_of(w, c + 1, e, 0, step, plain_subject(w, part(w, a + 1, c + 1))) : 0;
     if (arms) { shaped = true; *at = e + 1; return fmt("match%s{%s%s}", part(w, a + 1, c + 1), arms, gap(w, e)); }
     put(&b, fmt("match%s{", part(w, a + 1, c + 1)));
     for (i = c + 2; i < e;) {
@@ -1099,6 +1117,7 @@ static bool with_null(Words *w, int from, int end) { /* a??b: (a!=null?a:b). a?.
     if (sign(w, e + 1, '(') && asks.n) { /* a?.go(); */
       int c = closing(w, e + 1, end);
       if (c < end && sign(w, c + 1, ';') && (i == from || strchr(";{}", w->w[i - 1].k))) { cut_words(w, i, c + 2, fmt("if(%s){%s%s;}", asks.p, path.p, part(w, e + 1, c + 1))); return true; }
+      if (c < end && !(sign(w, c + 1, '.') && !pair(w, c + 1, "..")) && !sign(w, c + 1, '[') && !pair(w, c + 1, "?.")) { cut_words(w, i, c + 1, fmt("(%s?%s%s:null)", asks.p, path.p, part(w, e + 1, c + 1))); return true; } /* a?.text() */
       continue;
     }
     if (sign(w, e + 1, '(') || sign(w, e + 1, '[') || (!asks.n && !other)) { i = e; continue; }
@@ -1165,7 +1184,7 @@ static bool filled_map(Words *w, int from, int end) { /* m=new Dictionary<string
     }
     int n = t > i && sign(w, t, 'a') ? t : (same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "const")) ? i + 1 : i;
     if (t > i && n == t && sign(w, n + 1, ';') && !same_word(w, i, "return") && !same_word(w, i, "destroy")) { cut_words(w, i, n + 2, ""); return true; } /* every way gives it a value before it is read, or the check says so */
-    if (sign(w, n, 'a') && sign(w, n + 1, '=') && sign(w, n + 2, '{') && (sign(w, n + 3, '}') || ((sign(w, n + 3, '"') || sign(w, n + 3, '0')) && sign(w, n + 4, ':'))) && closing(w, n + 2, end) < end) { /* m={"a":1,"b":2}; m={}; */
+    if (sign(w, n, 'a') && sign(w, n + 1, '=') && sign(w, n + 2, '{') && (sign(w, n + 3, '}') || ((sign(w, n + 3, '"') || sign(w, n + 3, '0') || sign(w, n + 3, '\'') || (t > i && same_word(w, i, "Map") && sign(w, n + 3, 'a'))) && sign(w, n + 4, ':'))) && closing(w, n + 2, end) < end) { /* m={"a":1,"b":2}; m={}; */
       int c = closing(w, n + 2, end);
       Buf b = {0};
       put(&b, fmt("%s=Map();", word_at(w, n)));
@@ -1530,7 +1549,11 @@ static int statement_before(Words *w, int from, int i) { /* where the statement 
   if (calls_in(w, start, i)) return -1;
   for (int k = start; k < i; k++) {
     if (pair(w, k, "&&") || pair(w, k, "||") || sign(w, k, '?') || pair(w, k, "=>")) return -1;
-    if (sign(w, k, '[') && closing(w, k, w->n) > i) for (int m = k; m < closing(w, k, w->n); m++) if (same_word(w, m, "for")) return -1;
+    if (sign(w, k, '[') && closing(w, k, w->n) > i) { /* only what the first for goes through is asked for once: [x for x in f()] */
+      int m = k + 1, z = closing(w, k, w->n);
+      while (m < z && !same_word(w, m, "for")) m = strchr("([{", w->w[m].k) ? closing(w, m, z) + 1 : m + 1;
+      if (m < z && !(same_word(w, i - 1, "in") && i - 1 > m && i - 1 < m + 5)) return -1;
+    }
   }
   if (makes_now(w, i) && read_before(w, start, i)) return -1;
   before_at = w->w[start].from;
@@ -2565,6 +2588,12 @@ static void mend_name(int at, const char *old, const char *new_) { /* print(x): 
   if (sign(&w, i, '.')) { if (same_word(&w, i - 1, old) && !sign(&w, i - 2, '.') && !strchr(old, '.')) i--; else i++; }
   if (same_word(&w, i, old)) put_right(F, w.w[i].from, w.w[i].to, fmt("%s", new_));
 }
+static void mend_static(Node *n, const char *new_) { /* World.load(text): load_world(text) */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at);
+  for (int k = 0; k < 6 && i < w.n && !(same_word(&w, i, n->s) && sign(&w, i + 1, '(')); k++) i++;
+  if (same_word(&w, i, n->s) && sign(&w, i - 1, '.') && sign(&w, i - 2, 'a') && !sign(&w, i - 3, '.')) put_right(F, w.w[i - 2].from, w.w[i].to, (char *)new_);
+}
 static void mend_made(Node *n, Def *d) { /* Item("a",5): make_item("a",5), or Item(name:"a",price:5) */
   Words w = words_at(F, n->at);
   int i = word_index(&w, n->at), e = path_end(&w, i), c = sign(&w, e + 1, '(') ? closing(&w, e + 1, w.n) : w.n, k = e + 2;
@@ -2586,6 +2615,7 @@ static void mend_left_out(int at, const char *values) { /* struct Item{int stock
   int i = word_index(&w, at), e = path_end(&w, i), c = sign(&w, e + 1, '(') ? closing(&w, e + 1, w.n) : w.n;
   if (c < w.n) put_right(F, w.w[c].from, w.w[c].from, fmt("%s%s", c == e + 2 ? "" : ",", values));
 }
+static bool from_json_there(void) { for (int i = 0; i < nfiles; i++) if (!files[i]->lib && strstr(files[i]->text, ".from_json(")) return true; return false; }
 static bool presets_go(void) { /* everybody who makes such an object gives the value now */
   bool some = false;
   for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_STRUCT && !defs[i]->f->lib) {
@@ -2596,7 +2626,7 @@ static bool presets_go(void) { /* everybody who makes such an object gives the v
       put(&b, fmt("%s%s:%s", b.n ? "," : "", d->fields[k].name, d->fields[k].preset));
       some = true;
     }
-    if (b.n) put(&notes, fmt("%s: a field has no value in its struct, so every %s(...) gives it now: %s(%s)\n", d->f->path, d->name, d->name, b.p));
+    if (b.n) put(&notes, fmt("%s: a field has no value in its struct, so every %s(...) gives it now: %s(%s)%s\n", d->f->path, d->name, d->name, b.p, from_json_there() ? ". what a JSON text does not have is null: x.count=x.count??1;" : ""));
   }
   return some;
 }
@@ -2739,6 +2769,11 @@ static void mend_reversed(Node *n, bool text) { /* xs.reversed(): [xs[xs.length(
   if (text) put_right(F, w.w[name].from, w.w[name + 2].to, "chars().reversed().text()");
   else if (plain_path(&w, a, name - 1)) put_right(F, w.w[a].from, w.w[name + 2].to, fmt("[%s[%s.length()-1-%s] for %s in 0..%s.length()]", of, of, each, each, of));
 }
+static void mend_since(Node *n) { /* b-a of two dates: b.since(a) */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), a = sign(&w, i, '-') ? value_start(&w, i) : -1, e = value_end(&w, i + 1, w.n);
+  if (a >= 0 && e > i + 1) put_right(F, w.w[a].from, w.w[e - 1].to, fmt("%s.since(%s)", part(&w, a, i), bare_(&w, i + 1, e)));
+}
 static void mend_join(Node *n) { /* [1,2].join(","): [$"{it}" for it in [1,2]].join(",") */
   Words w = words_at(F, n->at);
   int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), start = value_start(&w, name - 1);
@@ -2820,6 +2855,14 @@ static void mend_bytes(int at, const char *name) { /* word=[];word.push(bytes[i]
     put_right(F, w.w[k].from, w.w[k].from, "u8[] ");
     return;
   }
+}
+static void mend_bound(int at, const char *name, bool list) { /* match(e){Turn(code){...code...}}, for(x in xs){...x...}, where the struct has code and x: what the pattern or the loop gives is meant, and it gets another name there */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at), e, deep = 0;
+  if (list) { while (i > 0 && !(sign(&w, i, '[') && !deep)) { deep += strchr(")]}", w.w[i].k) ? 1 : strchr("([{", w.w[i].k) ? -1 : 0; i--; } e = closing(&w, i, w.n); }
+  else e = closing(&w, find_sign(&w, i, w.n, '{'), w.n);
+  if (e >= w.n || i >= e || !word_in(&w, i, e, name)) return;
+  put_right(F, w.w[i].from, w.w[e].to, named_anew(part(&w, i, e + 1), name, free_name(&w, fmt("this_%s", name))));
 }
 static void mend_other_kind(int at, const char *name) { /* renamed=Map(); where the struct has int renamed: a variable of its own. it gets another name in this function, this.renamed stays what it is */
   Words w = words_at(F, at);

@@ -1017,6 +1017,41 @@ static bool stands_alone_(Words *w, int from, int end) { /* a class that only ho
   }
   return any;
 }
+static char *called(const char *text, const char *name, const char *new_, bool bare);
+static char *static_name(const char *name, const char *type) { return fmt("%s_%s", eq(small_name(name), "make") ? "new" : small_name(name), small_name(type)); } /* make_p is what makes an empty P */
+static bool static_ones(Words *w) { /* struct World{... static World load(string text){...}}: World load_world(string text){...} stands behind it. World.load(x) is put right when it is asked for */
+  static const char *const extra[] = {"public", "static", "private", "internal", "protected", 0};
+  bool any = false;
+  for (int i = 0; i < w->n;) {
+    Piece p = piece_at(w, i, w->n, true);
+    i = p.b > i ? p.b : i + 1;
+    if (p.k != 's' || p.open < 0 || p.name < 0 || !sign(w, p.name, 'a')) continue;
+    char *names[16], *new_[16];
+    int n = 0;
+    Buf in_ = {0}, out = {0};
+    put(&in_, part(w, p.a, p.open + 1));
+    put(&out, "");
+    for (int k = p.open + 1; k < p.b - 1;) {
+      Piece f = piece_at(w, k, p.b - 1, false);
+      int a = f.a, next = f.b > k ? f.b : k + 1;
+      bool fixed = false;
+      while (in_words(w, a, extra)) fixed |= same_word(w, a++, "static");
+      if (fixed && f.k == 'f' && f.open >= 0 && f.name > a && f.name == f.path && n < 16 && !same_word(w, f.name - 1, "operator") && !same_word(w, f.name, "Main") && !same_word(w, f.name, "main")) {
+        names[n] = word_at(w, f.name);
+        new_[n] = static_name(names[n], word_at(w, p.name));
+        n++;
+        put(&out, fmt("\n%s", part(w, a, next)));
+      } else put(&in_, fmt("%s%s", gap(w, k), part(w, k, next)));
+      k = next;
+    }
+    if (!n) continue;
+    char *all = fmt("%s%s}%s", in_.p, gap(w, p.b - 1), out.p);
+    for (int k = 0; k < n; k++) { char *with = called(all, names[k], new_[k], true); if (with) all = with; }
+    cut_words(w, p.a, p.b, all);
+    any = true;
+  }
+  return any;
+}
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -1066,6 +1101,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     in += w.s[c] == '{' ? 1 : w.s[c] == '}' ? -1 : 0;
     for (int k = 0; k < n && in > 0; k++) { int m = (int)strlen(names[k]); if (!strncmp(w.s + c, names[k], (size_t)m) && w.s[c + m] == '.' && !name_sign(w.s[c - 1]) && w.s[c - 1] != '.') { Habit h = {c, c + m + 1, ""}; ADD(habits_, nhabits, h); } }
   }
+  if (!nhabits) static_ones(&w); /* first what is around everything */
   return with_habits(text);
 }
 static char *tidy_once(char *text);
