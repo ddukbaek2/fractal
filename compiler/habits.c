@@ -25,6 +25,13 @@ static int find_other(Words *w, int q, int b) { /* its : */
   }
   return b;
 }
+static char *one_more(char *last) { /* i<=last and 0..=last end in front of last+1. (a&b)+1: + is stronger than & and ? */
+  int deep = 0;
+  bool weak_ = false;
+  if (strspn(last, "0123456789") == strlen(last) && strlen(last) < 18) return fmt("%lld", strtoll(last, 0, 10) + 1);
+  for (char *s = last; *s; s++) { deep += strchr("([{", *s) ? 1 : strchr(")]}", *s) ? -1 : 0; weak_ |= !deep && strchr("?&|^<>=!~", *s); }
+  return fmt(weak_ ? "(%s)+1" : "%s+1", last);
+}
 static char *bare_(Words *w, int a, int b) { return sign(w, a, '(') && closing(w, a, b) == b - 1 ? part(w, a + 1, b - 1) : part(w, a, b); }
 static char *if_else(Words *w, int a, int b, const char *head) { /* head c?x:y; */
   int q = find_question(w, a, b);
@@ -198,7 +205,7 @@ static char *counting(Words *w, int c, int *at, int end) { /* for(int i=0;i<n;i+
   *at = i;
   if (once) {
     char *last = part(w, b, s2);
-    if (to) last = b + 1 == s2 && sign(w, b, '0') && strspn(last, "0123456789") == strlen(last) && strlen(last) < 18 ? fmt("%lld", strtoll(last, 0, 10) + 1) : fmt("%s+1", last);
+    if (to) last = one_more(last);
     return fmt("for(%s in %s..%s)%s", name, part(w, n + 2, s1), last, inside);
   }
   char *step = one_each(w, up, c), *inner;
@@ -325,7 +332,7 @@ static char *one_statement(Words *w, int *at, int end, const char *step) {
           if (m == c - 1 && x + 2 < m) { shaped = true; head = fmt("%s in 0..%s", word_at(w, n), part(w, x + 2, m)); }
           else if (m < c - 1 && find_sign(w, m + 1, c - 1, ',') == c - 1) { shaped = true; head = fmt("%s in %s..%s", word_at(w, n), part(w, x + 2, m), part(w, m + 1, c - 1)); }
         }
-        for (int k = x + 1; k < c; k++) if (pair(w, k, "..") && sign(w, k + 2, '=')) { shaped = true; head = fmt("%s in %s..%s+1", word_at(w, n), part(w, x, k), part(w, k + 3, c)); break; }
+        for (int k = x + 1; k < c; k++) if (pair(w, k, "..") && sign(w, k + 2, '=')) { shaped = true; head = fmt("%s in %s..%s", word_at(w, n), part(w, x, k), one_more(part(w, k + 3, c))); break; }
       }
       if (same_word(w, a, "foreach")) shaped = true;
       i = c + 1;

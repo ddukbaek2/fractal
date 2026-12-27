@@ -900,7 +900,7 @@ static void tidy_inside(Words *w, int from, int end) {
   shape(w, from, end);
   if (nhabits == was && (counted(w, from, end) || orders(w, from, end) || searches(w, from, end) || built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
   if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
-  if (nhabits == was && !chosen_lists(w, from, end)) choices(w, from, end);
+  if (nhabits == was && !range_ends(w, from, end) && !chosen_lists(w, from, end)) choices(w, from, end);
 }
 static Piece *top_piece, *held_in; /* the outermost definition, and the struct around the function */
 static void no_type(Words *w, Piece *p) { /* push(int v){...}: void push(int v){...}. one that gives something has to say what */

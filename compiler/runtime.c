@@ -9,6 +9,7 @@ typedef u64 __attribute__((may_alias)) any64; /* memory that changes its type */
 typedef u32 __attribute__((may_alias)) any32;
 typedef struct __attribute__((packed, may_alias)) { u64 v; } rt_8; /* numbers that stand anywhere. every system here has the lowest byte first */
 typedef struct __attribute__((packed, may_alias)) { u32 v; } rt_4;
+typedef struct __attribute__((packed, may_alias)) { unsigned short v; } rt_half;
 typedef unsigned char rt_16 __attribute__((vector_size(16), aligned(1), may_alias));
 typedef void *__attribute__((may_alias)) anyptr;
 typedef struct { const char *p; i64 n; } str;
@@ -2063,8 +2064,9 @@ static int rt_eq(str a, str b) {
     for (i64 i = 0; i + 8 < a.n; i += 8) if (((const rt_8 *)(a.p + i))->v != ((const rt_8 *)(b.p + i))->v) return 0;
     return ((const rt_8 *)(a.p + a.n - 8))->v == ((const rt_8 *)(b.p + b.n - 8))->v;
   }
-  if (a.n >= 4) return ((const rt_4 *)a.p)->v == ((const rt_4 *)b.p)->v && ((const rt_4 *)(a.p + a.n - 4))->v == ((const rt_4 *)(b.p + b.n - 4))->v;
-  return !a.n || (a.p[0] == b.p[0] && a.p[a.n >> 1] == b.p[a.n >> 1] && a.p[a.n - 1] == b.p[a.n - 1]);
+  if (a.n >= 4) return !((((const rt_4 *)a.p)->v ^ ((const rt_4 *)b.p)->v) | (((const rt_4 *)(a.p + a.n - 4))->v ^ ((const rt_4 *)(b.p + b.n - 4))->v)); /* one branch: which of them differs is not known before */
+  if (a.n >= 2) return !((((const rt_half *)a.p)->v ^ ((const rt_half *)b.p)->v) | (((const rt_half *)(a.p + a.n - 2))->v ^ ((const rt_half *)(b.p + b.n - 2))->v));
+  return !a.n || a.p[0] == b.p[0];
 }
 static int rt_same(str a, str b) { return !a.p || !b.p ? !a.p && !b.p : rt_eq(a, b); } /* either can be null */
 typedef struct { u32 c, size; } rt_one;

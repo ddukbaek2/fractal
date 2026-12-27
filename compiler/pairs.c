@@ -260,6 +260,35 @@ static bool groups(Words *w, int from, int end) { /* words.GroupBy(x=>x.Length).
   }
   return false;
 }
+static bool asks_whole(Words *w, int a, int b) { /* a??b or c?a:b, all of it, between a and b. on?0..2:0..3 is not */
+  int open = 0, seen = 0;
+  for (int i = a; i < b; i++) {
+    if (strchr("([{", w->w[i].k)) { i = closing(w, i, b); continue; }
+    if (pair(w, i, "..") || pair(w, i, "?.")) return false;
+    if (pair(w, i, "??")) { seen = 1; i++; continue; }
+    if (sign(w, i, '?')) { seen = 1; open++; }
+    if (sign(w, i, ':') && --open < 0) return false;
+  }
+  return seen && !open;
+}
+static bool range_ends(Words *w, int from, int end) { /* 0..n??5 is 0..(n??5): what a range goes from and to is never null, so it can be read in no other way */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, range_ends)) return true;
+    if (!pair(w, i, "..") || i <= from) continue;
+    int a = i, b = i + 2, deep = 0;
+    for (; b < end && !strchr(",;)]}", w->w[b].k) && !same_word(w, b, "if") && !same_word(w, b, "for") && !pair(w, b, ".."); b++) if (strchr("([{", w->w[b].k)) { if (sign(w, b, '{')) break; b = closing(w, b, end); }
+    for (; a > from; a--) {
+      char k = w->w[a - 1].k;
+      if (strchr(")]}", k)) deep++;
+      else if (strchr("([{", k) && --deep < 0) break;
+      if (!deep && (strchr(",;=", k) || same_word(w, a - 1, "in") || same_word(w, a - 1, "return") || (a > from + 1 && pair(w, a - 2, "..")))) break;
+    }
+    if (sign(w, i + 2, '=') && b > i + 3) { cut_words(w, i + 2, b, one_more(part(w, i + 3, b))); return true; } /* xs[0..=n] [x for x in 0..=n] */
+    if (asks_whole(w, i + 2, b)) { cut_words(w, i + 2, b, fmt("(%s)", part(w, i + 2, b))); return true; }
+    if (a < i && asks_whole(w, a, i)) { cut_words(w, a, i, fmt("(%s)", part(w, a, i))); return true; }
+  }
+  return false;
+}
 static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in xs]: a loop that pushes the one or the other */
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, chosen_lists)) return true;
