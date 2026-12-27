@@ -2215,8 +2215,10 @@ a|a-b|cbc|3
 struct Task{string due;}
 struct Shop{string[] names;}
 int first(string d){return d.replace("-","").parse_int()??0;}
+int place(string s){return $"{s},b".find(",")??-1;}
 int main(){
 xs=[5,6];
+io.print($"{place("xy")} {["a,b".find("z")??8,1]}");
 io.print($"{(xs.pop()??0)} {xs.length()} {first("12-3")} {first("x")} {xs.find(3)??-1}");
 words=["x","4"];
 n=words[0].parse_int()??words[1].parse_int()??9;
@@ -2239,6 +2241,7 @@ io.print($"{tasks[0].due}{tasks[1].due} {tasks[2].due??"never"}");
 return 0;
 }
 --- ../expected
+2 [8,1]
 6 1 123 0 -1
 4 14 [0,4]
 none

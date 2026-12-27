@@ -657,7 +657,7 @@ static bool or_else_at(Words *x, int q, int from, int end, int *a, int *e) { /* 
     if (k > from + 1 && sign(x, k, 'a') && sign(x, k - 1, '.') && !pair(x, k - 2, "..")) { k -= 2; continue; }
     break;
   }
-  if (k < from || k >= q || !strchr("a([", x->w[k].k)) return false;
+  if (k < from || k >= q || !strchr(k == q - 1 ? "a([" : "a([\"", x->w[k].k)) return false; /* "a,b".find(",")??0 too */
   if (k > from && !strchr("([,;{}=:<>", x->w[k - 1].k) && !same_word(x, k - 1, "return") && !same_word(x, k - 1, "in")) return false;
   int v = q + 2, stop = value_end(x, sign(x, v, '-') ? v + 1 : v, end);
   if (stop <= v || same_word(x, v, "throw") || (stop < end && !strchr(")],;}:", x->w[stop].k) && !pair(x, stop, "??"))) return false;
