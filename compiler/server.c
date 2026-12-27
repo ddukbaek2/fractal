@@ -834,6 +834,16 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
       bool real_ = false;
       int stop = find_sign(w, t, end, ';'), at_ = i;
       if (t > i + 1) for (int k = i; k < t; k++) real_ |= same_word(w, k, "float") || same_word(w, k, "double");
+      if (!real_ && t > i + 1 && has_wide(w->s)) { /* int[] xs=[math.wide(a)*b]; */
+        int last = t - 1;
+        while (last > i && !sign(w, last, 'a')) last--;
+        char *type = same_word(w, last, "int") || same_word(w, last, "long") ? type_of_words(w, &at_, t) : 0;
+        if (type && at_ == t) {
+          if (!eq(type, slice(w->s, w->w[i].from, w->w[t - 1].to))) cut_words(w, i, t, fmt("%s ", type));
+          continue;
+        }
+        at_ = i;
+      }
       if (real_) { /* float[] xs=[1,2]; what is in it says float too, or the type stays until all of the program is known: still_whole */
         int first = t + 2;
         while (sign(w, first, '[') || sign(w, first, '-')) first++;

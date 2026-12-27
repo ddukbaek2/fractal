@@ -5682,3 +5682,22 @@ null
 null
 null
 null
+=== int[] and Map<string,int> cut an i128 that goes into them
+--- main.fractal
+int main(){
+i128 w=5000000000;
+w=w*w;
+int[] a=[w,2];
+long[] b=[];
+b.push(w);
+i32[] c=[x*w for x in [1,2]];
+Map<string,int> m=Map();
+m.put("k",w);
+int[] d=[math.wide(x)*3%7 for x in [1,2]];
+i128[] e=[1];
+e.push(w);
+io.print($"{a} {b} {c} {m} {d} {e}");
+return 0;
+}
+--- ../expected
+[6553255926290448384,2] [6553255926290448384] [1489240064,-1316487168] {"k":6553255926290448384} [3,6] [1,25000000000000000000]

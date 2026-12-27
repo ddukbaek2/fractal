@@ -153,12 +153,13 @@ static bool alike(Type *a, Type *b) { /* for what is kept from one pass to the n
 }
 static void mix(Def *place, Def *d);
 static Def *common(Def *a, Def *b);
+static bool cutting; /* i32[] xs=[math.wide(a)*b]; the list is made for this place, so what goes into it is cut */
 static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold int learns that it holds float or u8, one of Boss that it holds Enemy */
   Type *last = 0;
   for (; t->k == T_OPEN && t->of; t = t->of) last = t;
   if (!last || !last->from) return false;
   if (t->k == T_STRUCT) mix(to->def, t->def);
-  else if (t->w || t->def || (t->k == T_FLOAT && real(to)->k == T_INT)) return false;
+  else if ((t->w && !(cutting && t->k == T_INT && real(to)->k == T_INT)) || t->def || (t->k == T_FLOAT && real(to)->k == T_INT)) return false;
   else if (!numeric(t) && !(limited(to) && real(to)->k == t->k)) return false;
   last->of = to;
   if (last->from->hint != to || last->from->epoch != epoch) { if (last->from->epoch != epoch) last->from->hint_key = 0; last->from->hint = to; last->from->epoch = epoch; again = true; }
@@ -764,6 +765,12 @@ static bool error_fits(Type *place, Type *t) { /* the error of a try goes on as 
   mix(w->def, e->def);
   return true;
 }
+static bool made_here(Node *n) { /* [a,b], [[a],[b]], [x*y for x in xs]: nobody else has it */
+  if (n->k == N_COMP) return core(n->a->t)->k == T_INT || made_here(n->a);
+  if (n->k != N_LIST) return false;
+  for (int i = 0; i < n->n; i++) if (core(n->kids[i]->t)->k != T_INT && !made_here(n->kids[i])) return false;
+  return true;
+}
 static void fits(Node *n, Type *want, const char *where) {
   Type *t = real(n->t), *w = real(want), *t0 = n->t;
   if (n->k == N_CHAR && core(w)->k == T_TEXT) mend_char(n->at);
@@ -783,7 +790,10 @@ static void fits(Node *n, Type *want, const char *where) {
     if (c && (c == w->def || loosen(want, &c->type))) { mix(c, t->def); return; }
   }
   if (w->k == T_FN && t->k == T_FN) { if (!fits_function(n, w)) fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t)); return; }
-  if (same(t0, want)) return;
+  cutting = made_here(n);
+  bool same_ = same(t0, want);
+  cutting = false;
+  if (same_) return;
   if (numeric(t) && w->k == T_STRUCT && w->def->f->lib && eq(w->def->name, "Duration")) fail(F, n->at, "%s needs a Duration: write time.seconds(5) or time.milliseconds(500)", where);
   if (adapts(t, w) && t->k != T_ENUM) fail(F, n->at, "%s needs %s but this is %s, and others may use it as that: give a new one, [x for x in xs]", where, tname(w), tname(t));
   fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t));
@@ -844,6 +854,7 @@ static bool still_whole(void) { /* float[] xs=[1,2]; the type goes, and 1.0 says
     Type *t = core(n->b->t);
     for (int deep = 0; (t->k == T_LIST || t->k == T_MAP) && t->of && deep < 8; deep++) t = core(t->of);
     File *f = floats_[i].f;
+    if (mend_int_list(floats_[i].f, n, t)) { any = true; continue; }
     Node *in = t->k == T_INT ? whole_in(n->b, &f, 0) : 0;
     any = true;
     if (t->k == T_INT && !in) { complain(floats_[i].f, n->b->at, fmt("%s is written with float but what it gets has the type %s: [1.0*x for x in xs]", n->a->s, tname(n->b->t))); continue; }

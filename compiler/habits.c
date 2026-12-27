@@ -2742,6 +2742,18 @@ static void mend_no_type(Node *n) { /* float[] xs=...; xs=...; */
   while (e < w.n && !sign(&w, e + 1, '=')) e++;
   if (e > i && e < w.n) put_right(F, w.w[i].from, w.w[e].from, "");
 }
+static bool mend_int_list(File *f, Node *n, Type *t) { /* int[] xs=[math.wide(a)*b]; i64[] xs=...; it cuts what does not fit. any other: xs=...; */
+  int from = (int)n->v, to = from;
+  while (f->text[to] && f->text[to] != '=') to++;
+  char *said = slice(f->text, from, to), *at = strstr(said, "float") ? 0 : strstr(said, "int");
+  for (char *next = at; next && (next = strstr(next + 1, "int"));) at = next; /* Map<int,int[]>: the last one */
+  if (!at) return false;
+  F = f;
+  if (t->k == T_INT && (t->w == 128 || t->w == -64)) put_right(f, from + (int)(at - said), from + (int)(at - said) + 3, "i64");
+  else mend_no_type(n);
+  complain(f, from, fmt("a variable is written without a type: %s=...;", n->a->s));
+  return true;
+}
 static void mend_in_float(Node *n) { /* 5: 5.0. a+b: 1.0*(a+b) */
   Words w = words_at(F, first_at(n, n->at));
   int i = word_index(&w, first_at(n, n->at)), e;

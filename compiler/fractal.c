@@ -474,7 +474,7 @@ struct Node {
   Inst *inst;
   Def *foreign; /* a call of this C function */
   Node *te;     /* Enemy[].from_json(text): the type */
-  bool floats;  /* float[] xs=...; Map<string,float> m=...; there has to be a float in it: see still_whole */
+  bool floats;  /* float[] xs=...; Map<string,float> m=...; there has to be a float in it: see still_whole. int[] xs=...; where the project has an i128: there must be none in it */
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint, *hint_key; int epoch; /* what a later line of the same function told about it */
@@ -958,10 +958,10 @@ static bool declares_small(Tok *t) { /* a type with such a number in it, a name 
   }
   return false;
 }
-static bool declares_floats(Tok *t) { /* float[] xs=  Map<string,float> m=  Map<string,float[]> m= */
+static bool declares_floats(Tok *t, const char *kind) { /* float[] xs=  Map<string,float> m=  Map<string,float[]> m= */
   int last = 0, i = 0;
   for (; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
-    if (i > 1 && t[i].k == K_ID && symbol(t + i + 1, "=")) return eq(t[last].s, "float") && (symbol(t + i - 1, "]") || symbol(t + i - 1, ">"));
+    if (i > 1 && t[i].k == K_ID && symbol(t + i + 1, "=")) return eq(t[last].s, kind) && (symbol(t + i - 1, "]") || symbol(t + i - 1, ">"));
     if (t[i].k == K_ID) last = i;
     if (t[i].k == K_ID && t[i + 1].k == K_ID && !symbol(t + i + 2, "=")) return false;
   }
@@ -1058,7 +1058,7 @@ static Node *statement(Lex *L) {
     n->v = 1; /* it begins here */
     named(name, te);
   }
-  else if (declares_floats(t)) {
+  else if (declares_floats(t, "float") || (has_wide(L->f->text) && declares_floats(t, "int"))) {
     type_expr(L);
     char *name = ident(L, "a name");
     n = node(L, N_SET, cur(L)->at);
@@ -1325,6 +1325,7 @@ static void mend_code(int at, bool left, bool right);
 static void mend_float(Node *n, bool whole);
 static void mend_in_float(Node *n);
 static void mend_no_type(Node *n);
+static bool mend_int_list(File *f, Node *n, Type *t);
 static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
