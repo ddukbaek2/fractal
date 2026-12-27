@@ -832,7 +832,18 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
         continue;
       }
       bool real_ = false;
-      int stop = find_sign(w, t, end, ';');
+      int stop = find_sign(w, t, end, ';'), at_ = i;
+      if (t > i + 1) for (int k = i; k < t; k++) real_ |= same_word(w, k, "float") || same_word(w, k, "double");
+      if (real_) { /* float[] xs=[1,2]; what is in it says float too, or the type stays until all of the program is known: still_whole */
+        int first = t + 2;
+        while (sign(w, first, '[') || sign(w, first, '-')) first++;
+        char *type = type_of_words(w, &at_, t), *n = first > t + 2 && sign(w, first, '0') ? word_at(w, first) : "";
+        if (type && at_ == t && strstr(type, "float") && !strpbrk(n, ".eE") && !(sign(w, first + 1, '.') && sign(w, first + 2, '0'))) {
+          if (!eq(type, slice(w->s, w->w[i].from, w->w[t - 1].to))) cut_words(w, i, t, fmt("%s ", type));
+          continue;
+        }
+        real_ = false;
+      }
       for (int k = t + 2; k < stop; k++) if (sign(w, k, '0')) { char *n = word_at(w, k); real_ |= n[0] == '0' && (n[1] | 32) == 'x' ? false : strpbrk(n, ".eE") != 0; if (sign(w, k + 1, '.') && sign(w, k + 2, '0')) real_ = true; }
       if (t == i + 1 && (same_word(w, i, "int") || same_word(w, i, "long")) && !real_ && has_wide(w->s) && gets_wide(w, t, end)) cut_words(w, i, t, "i64 ");
       else if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || ((same_word(w, i, "int") || same_word(w, i, "long")) && !real_ && !(has_wide(w->s) && reads_any(w, t + 2, stop))) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");

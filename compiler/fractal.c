@@ -446,6 +446,7 @@ typedef struct Slot {
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *fixed; bool not_fixed; /* steps=[-1,1,-w,w]; and nothing changes it or gets hold of it */
   bool lone, not_lone, renewed; /* word=[]; nothing but this variable ever refers to its list: there is one, and it becomes empty. renewed: in a loop */
+  int reads; /* a whole number: how often it is read where a float with the same value could give something else */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
 typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */
@@ -473,6 +474,7 @@ struct Node {
   Inst *inst;
   Def *foreign; /* a call of this C function */
   Node *te;     /* Enemy[].from_json(text): the type */
+  bool floats;  /* float[] xs=...; Map<string,float> m=...; there has to be a float in it: see still_whole */
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint, *hint_key; int epoch; /* what a later line of the same function told about it */
@@ -956,6 +958,15 @@ static bool declares_small(Tok *t) { /* a type with such a number in it, a name 
   }
   return false;
 }
+static bool declares_floats(Tok *t) { /* float[] xs=  Map<string,float> m=  Map<string,float[]> m= */
+  int last = 0, i = 0;
+  for (; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
+    if (i > 1 && t[i].k == K_ID && symbol(t + i + 1, "=")) return eq(t[last].s, "float") && (symbol(t + i - 1, "]") || symbol(t + i - 1, ">"));
+    if (t[i].k == K_ID) last = i;
+    if (t[i].k == K_ID && t[i + 1].k == K_ID && !symbol(t + i + 2, "=")) return false;
+  }
+  return false;
+}
 static void named(char *name, Node *te) { Small s = {name, te}; ADD(smalls, nsmalls, s); }
 static Node *small_of(char *name) { for (int i = nsmalls; i--;) if (eq(smalls[i].name, name)) return smalls[i].te; return 0; }
 static Node *block(Lex *L);
@@ -1046,6 +1057,17 @@ static Node *statement(Lex *L) {
     n->te = te;
     n->v = 1; /* it begins here */
     named(name, te);
+  }
+  else if (declares_floats(t)) {
+    type_expr(L);
+    char *name = ident(L, "a name");
+    n = node(L, N_SET, cur(L)->at);
+    want(L, "=");
+    n->a = node(L, N_NAME, t->at);
+    n->a->s = name;
+    n->b = expr(L);
+    n->floats = true;
+    n->v = t->at;
   }
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
@@ -1301,6 +1323,8 @@ static void mend_zero(Node *n);
 static void mend_order(Node *n);
 static void mend_code(int at, bool left, bool right);
 static void mend_float(Node *n, bool whole);
+static void mend_in_float(Node *n);
+static void mend_no_type(Node *n);
 static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);

@@ -803,10 +803,56 @@ static bool keep_field(Node *n, Field *f) {
   return false;
 }
 /* a value goes into a list, a Map or a Result. null makes it one that holds null */
+typedef struct { Slot *slot; Node *n; } Whole;
+static Whole *wholes; /* x=0; the lines that give a variable a whole number */
+static int nwholes;
+static bool plain_whole(Type *t) { t = real(t); return t->k == T_INT && !t->w; }
+static void mend_both_ways(Var *v) { /* sum=0;for(p in prices){sum+=p;} sum=0.0; a whole number that was read as one before, x/2, stays, and it is a mistake as before */
+  Node *by = v->slot->by;
+  if ((by && by->k != N_SET) || !v->was || (core(v->was)->k == T_FLOAT) == (core(v->slot->type)->k == T_FLOAT)) return;
+  for (int i = 0; i < nslots; i++) {
+    Slot *s = slots[i];
+    if (s->by != by || !eq(s->name, v->name) || !plain_whole(s->type) || s->reads) continue;
+    for (int k = 0; k < nwholes; k++) if (wholes[k].slot == s) mend_in_float(wholes[k].n->b);
+  }
+}
+typedef struct { Type *list; Node *n; File *f; } Entry;
+static Entry *entries, *floats_; /* entries: the first whole number that went into a list or a Map. floats_: float[] xs=...; */
+static int nentries, nfloats;
 static void keep_in(Node *n, Type *list, const char *where) {
   Type *t = real(n->t);
   if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) { if (in_place(core(real(list)->of))) { not_flat(real(list)->of); return; } fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where); }
   fits(n, real(list)->of, where);
+  Entry e = {real(list), n, F};
+  for (int i = nentries; i-- > 0 && i > nentries - 64;) if (entries[i].list == e.list) return;
+  if (!F->lib) ADD(entries, nentries, e);
+}
+static Node *whole_in(Node *n, File **f, int deep) { /* xs=[1,2]; the 1. xs=[];xs.push(n); this n. 0: nobody can say which one */
+  if (!n || !n->t || deep > 8) return 0;
+  Type *t = core(n->t);
+  if (t->k == T_INT) return n;
+  if (t->k != T_LIST && t->k != T_MAP) return 0;
+  if (n->k == N_COMP) return whole_in(n->a, f, deep + 1);
+  if (t->written) return 0;
+  for (int i = 0; i < nentries; i++) if (real(entries[i].list) == t) { *f = entries[i].f; Node *in = whole_in(entries[i].n, f, deep + 1); if (in) return in; }
+  return 0;
+}
+static bool still_whole(void) { /* float[] xs=[1,2]; the type goes, and 1.0 says it as well. all of the program is checked, and it has no other mistake */
+  bool any = false;
+  for (int i = 0; i < nfloats; i++) {
+    Node *n = floats_[i].n;
+    Type *t = core(n->b->t);
+    for (int deep = 0; (t->k == T_LIST || t->k == T_MAP) && t->of && deep < 8; deep++) t = core(t->of);
+    File *f = floats_[i].f;
+    Node *in = t->k == T_INT ? whole_in(n->b, &f, 0) : 0;
+    any = true;
+    if (t->k == T_INT && !in) { complain(floats_[i].f, n->b->at, fmt("%s is written with float but what it gets has the type %s: [1.0*x for x in xs]", n->a->s, tname(n->b->t))); continue; }
+    if (in) { F = f; mend_in_float(in); }
+    F = floats_[i].f;
+    mend_no_type(n);
+    complain(F, (int)n->v, fmt("a variable is written without a type: %s=...;", n->a->s));
+  }
+  return any;
 }
 static Type *element(Node *n) { /* what for gives */
   Type *t = real(n->t);
@@ -1691,8 +1737,10 @@ static Type *check_(Node *n) {
         v->was = 0;
       }
       if (v->mixed && v->was && again && equal_type(v->was, v->slot->type)) v->mixed = false; /* read in one branch, where it became the wider one: the next round has it everywhere */
+      if (v->mixed) mend_both_ways(v);
       if (v->mixed) fail(F, n->at, numeric(v->was) && numeric(v->slot->type) && (huge(v->was) || huge(v->slot->type) || real(v->was)->w == -64 || real(v->slot->type)->w == -64) && core(v->was)->k == T_INT && core(v->slot->type)->k == T_INT ? "%s is %s on one path and %s on another: write its type where it begins, %s %s=...;" : "%s is %s on one path and %s on another: give it a new value first", n->s, tname(v->was), tname(v->slot->type), huge(v->was) || huge(v->slot->type) ? "i128" : "u64", n->s);
       n->slot = v->slot;
+      if (plain_whole(v->slot->type)) v->slot->reads++;
       n->some = v->some && real(v->slot->type)->k == T_MAYBE;
       return n->some ? real(v->slot->type)->of : v->slot->type;
     }
@@ -1758,6 +1806,7 @@ static Type *check_(Node *n) {
     } else check(n->b);
     if (!equal) { used(&n->a); used(&n->b); }
     Type *a = core(n->a->t), *b = core(n->b->t);
+    if (numeric(a) && numeric(b) && (strchr("<>=!", n->s[0]) || a->k == T_FLOAT || b->k == T_FLOAT)) for (int i = 0; i < 2; i++) { Node *x = i ? n->b : n->a; if (x->k == N_NAME && x->slot && plain_whole(x->t)) x->slot->reads--; }
     if (eq(n->s, "&&") || eq(n->s, "||")) { only(n->a, &t_bool); only(n->b, &t_bool); return &t_bool; }
     if (strchr("+-*/%", n->s[0])) {
       if ((a->k == T_TEXT || b->k == T_TEXT) && (*n->s != '*' || b->k == T_INT)) mend_plus(n->at);
@@ -2042,6 +2091,7 @@ static void check_set(Node *n) {
   } else if (v) { v->slot = slot_for(name, t, v->slot->by); v->mixed = v->gone = v->unset = false; v->was = 0; }
   else { new_var(name, slot_for(name, t, n), n->a->at); v = &vars[nvars - 1]; }
   n->outside = (int)(v - vars);
+  if (plain_whole(v->slot->type) && core(t)->k == T_INT) { Whole w = {v->slot, n}; ADD(wholes, nwholes, w); }
   v->some = real(v->slot->type)->k == T_MAYBE && r->k != T_MAYBE && r->k != T_NULL;
   n->a->slot = v->slot;
   n->a->value = 0;
@@ -2154,6 +2204,7 @@ static void check_statement_(Node *n) {
     break;
   case N_SET:
     check_set(n);
+    if (n->floats && n->b->t) { Entry e = {0, n, F}; ADD(floats_, nfloats, e); }
     if (n->fmt && eq(n->fmt, "int")) {
       if (n->b->t && core(n->b->t)->k == T_INT) mend_whole(n);
       if (n->b->t && core(n->b->t)->k != T_OPEN) fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);

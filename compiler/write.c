@@ -2205,6 +2205,7 @@ static Program write_program(bool test) {
     unsure = false;
     doubt = 0;
     nopens = 0;
+    nentries = nfloats = nwholes = 0;
     I = 0;
     for (i = 0; i < ndefs; i++) {
       Def *d = defs[i];
@@ -2244,6 +2245,7 @@ static Program write_program(bool test) {
     if (has_tasks && !knows_tasks) knows_tasks = dirty = true;
   } while (dirty && ++passes < 200);
   if (nerrors) return p;
+  if (!dirty && still_whole()) return p;
   if (dirty) { fputs("fractal: the types of this program never settle (this is a bug in fractal)\n", stderr); exit(2); }
   Buf all = {0};
   keep_apart(entry);

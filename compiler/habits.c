@@ -2736,6 +2736,22 @@ static void mend_float(Node *n, bool whole) { /* float half=n/2;: half=1.0*(n/2)
   if (!whole) put_right(F, w.w[i].from, w.w[i + 1].from, "");
   else put_right(F, w.w[i].from, w.w[e].from, fmt(value_end(&w, i + 3, e) == e || !has_signs(&w, i + 3, e) ? "%s=1.0*%s" : "%s=1.0*(%s)", word_at(&w, i + 1), part(&w, i + 3, e)));
 }
+static void mend_no_type(Node *n) { /* float[] xs=...; xs=...; */
+  Words w = words_at(F, (int)n->v);
+  int i = word_index(&w, (int)n->v), e = i;
+  while (e < w.n && !sign(&w, e + 1, '=')) e++;
+  if (e > i && e < w.n) put_right(F, w.w[i].from, w.w[e].from, "");
+}
+static void mend_in_float(Node *n) { /* 5: 5.0. a+b: 1.0*(a+b) */
+  Words w = words_at(F, first_at(n, n->at));
+  int i = word_index(&w, first_at(n, n->at)), e;
+  while (i > 1 && ((sign(&w, i - 1, '(') && !strchr("a)]", w.w[i - 2].k)) || (sign(&w, i - 1, '-') && strchr("(,[=:", w.w[i - 2].k)))) i--;
+  for (e = i; e < w.n && !strchr("),];:}", w.w[e].k) && !same_word(&w, e, "for"); e++) if (strchr("([{", w.w[e].k)) e = closing(&w, e, w.n);
+  if (e >= w.n || e == i) return;
+  char *last = word_at(&w, e - 1);
+  if (e - i <= 2 && sign(&w, e - 1, '0') && !strpbrk(last, ".xXeE") && (e - i == 1 || sign(&w, i, '-'))) put_right(F, w.w[e - 1].to, w.w[e - 1].to, ".0");
+  else put_right(F, w.w[i].from, w.w[e - 1].to, fmt(value_end(&w, i, e) == e || !has_signs(&w, i, e) ? "1.0*%s" : "1.0*(%s)", part(&w, i, e)));
+}
 static void mend_whole(Node *n) { /* int r=math.wide(a)*b%m;: i64 r=...; it cuts what does not fit. any other: r=...; */
   Words w = words_at(F, (int)n->v);
   int i = word_index(&w, (int)n->v);
