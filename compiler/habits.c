@@ -647,7 +647,7 @@ static int choice_in(Words *x, int a, int b, int *from, int *other, int *to) { /
   return b;
 }
 static const char *const pure_[] = {"length", "parse_int", "parse_float", "contains", "Contains", "ContainsKey", "contains_key", "includes", "has", "get", "find", "starts", "ends", "StartsWith", "EndsWith", "startsWith", "endsWith", "trim", "Trim", "upper", "lower", "ToUpper", "ToLower", "ToString", "is_digit", "is_letter", "is_space", "Abs", "Max", "Min", "absolute", "maximum", "minimum", "join", 0};
-static bool calls_in(Words *w, int a, int b) { for (int i = a; i + 1 < b; i++) if (sign(w, i, 'a') && sign(w, i + 1, '(') && !(in_words(w, i, pure_) && (sign(w, i - 1, '.') || same_word(w, i, "ContainsKey"))) && !same_word(w, i, "if") && !same_word(w, i, "return") && closing(w, i + 1, b) < b) return true; return false; } /* that are over before b */
+static bool calls_in(Words *w, int a, int b) { for (int i = a; i + 1 < b; i++) if (sign(w, i, 'a') && sign(w, i + 1, '(') && !(in_words(w, i, pure_) && (sign(w, i - 1, '.') || same_word(w, i, "ContainsKey"))) && !(sign(w, i - 1, '.') && (same_word(w, i - 2, "math") || same_word(w, i - 2, "Math") || same_word(w, i - 2, "bits"))) && !same_word(w, i, "if") && !same_word(w, i, "return") && closing(w, i + 1, b) < b) return true; return false; } /* that are over before b */
 static bool reads_in(Words *w, int a, int b) { for (int i = a; i < b; i++) if (sign(w, i, '.') || sign(w, i, '[') || (sign(w, i, 'a') && sign(w, i + 1, '('))) return true; return false; }
 static int value_end(Words *w, int i, int end);
 static bool or_else_at(Words *x, int q, int from, int end, int *a, int *e) { /* f().g[1]??b with the ?? at q: where it begins and ends. Only where nothing else can be meant */
@@ -692,6 +692,34 @@ static bool values_first(Words *w, int start, int i) { /* f(g(x),y??1): what sta
     }
   }
   return false;
+}
+static bool sum_first(Words *w, int start, int from, int i) { /* x=g(a)+(c?1:2); with the c at i: shown=g(a);x=shown+(c?1:2); all that stands in front is worked out first, from the left */
+  int s = from;
+  if (same_word(w, s, "return") || same_word(w, s, "if")) s++;
+  for (;;) {
+    int low = -1, rank = 9, k = s; /* the last of the operators that bind least */
+    for (; k < i; k++) {
+      if (strchr("([{", w->w[k].k)) { if (closing(w, k, w->n) >= i) break; k = closing(w, k, w->n); continue; }
+      if (sign(w, k, '?') || pair(w, k, "=>") || pair(w, k, "..") || sign(w, k, '!') || pair(w, k, "&&") || pair(w, k, "||")) { if (pair(w, k, "!=")) { low = k++; rank = 0; continue; } return false; }
+      if (sign(w, k, ',')) { s = k + 1; low = -1; rank = 9; continue; } /* see values_first */
+      if (sign(w, k, ':')) { s = k + 1; low = -1; rank = 9; continue; }
+      if (k == s || strchr("+-*/%<>=(,:", w->w[k - 1].k)) continue; /* -x */
+      if (pair(w, k, "==") || pair(w, k, "<=") || pair(w, k, ">=")) { low = k++; rank = 0; continue; }
+      if (sign(w, k, '=')) return false;
+      int now = strchr("<>", w->w[k].k) ? 0 : strchr("+-", w->w[k].k) ? 1 : strchr("*/%", w->w[k].k) ? 2 : 9;
+      if (now <= rank && now < 9) { low = k; rank = now; }
+    }
+    if (low > s && reads_in(w, s, low)) {
+      char *shown = free_name(w, "shown");
+      Habit first = {w->w[start].from, w->w[start].from, fmt("%s=%s;", shown, part(w, s, low))};
+      ADD(habits_, nhabits, first);
+      cut_words(w, s, low, shown);
+      return true;
+    }
+    if (low >= 0) { s = low + 1 + (pair(w, low, "==") || pair(w, low, "!=") || pair(w, low, "<=") || pair(w, low, ">=")); continue; }
+    if (k >= i || !sign(w, k, '(') || calls_in(w, s, k)) return false;
+    s = k + 1;
+  }
 }
 static bool in_steps(Words *w, int start, int i, int end) { /* return a&&(b??c)==1;: both=a;if(both){both=(b??c)==1;}return both; */
   int p = start, z = 0;
@@ -834,7 +862,7 @@ static bool choices(Words *w, int from, int end) { /* f(c?a:b);: if(c){chosen=a;
       if (z < end && and_ && !or_ && !same_word(w, z + 1, "else")) { cut_words(w, and_, and_ + 2, "){if("); cut_words(w, z, z + 1, "}}"); return true; }
     }
     if (either && in_steps(w, start, i, end)) return true;
-    if (!either && !list && ((before && looks) || reads) && values_first(w, start, upto)) return true;
+    if (!either && !list && ((before && looks) || reads) && (values_first(w, start, upto) || (!inside && sum_first(w, start, lead, upto)))) return true;
     if (either || list || (before && looks) || reads || ahead) continue;
     char *name = "chosen";
     for (int n = 2;; n++) { bool there = false; for (int k = 0; k < w->n; k++) there |= same_word(w, k, name) || (sign(w, k, '"') && strstr(word_at(w, k), name)); if (!there) break; name = fmt("chosen%d", n); }

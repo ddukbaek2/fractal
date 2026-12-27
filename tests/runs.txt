@@ -5581,3 +5581,31 @@ return 0;
 }
 --- ../expected
 136318165 4.5 6553255926290448384 6553255926290448384 25000000000000000000
+=== a call in front of c?a:b is worked out first, from the left
+--- main.fractal
+struct Counter{
+int value;
+int next(){this.value+=1;return this.value;}
+}
+int add(int a,int b){return a*10+b;}
+int first(Counter c){return c.next()*100+(c.value>0?7:8);}
+int main(){
+c=Counter(value:0);
+io.print($"{first(c)}");
+x=c.value+c.next()*10+c.next()*(c.value>2?100:1000);
+io.print($"{x}");
+x=add(c.next(),(c.next()+(c.value>4?5:6))*2);
+io.print($"{x}");
+if(c.next()>(c.value>5?5:9)){io.print("six");}
+xs=[5,6];
+n=xs.length()*(xs.pop()??0);
+y=-2.5;
+io.print($"{n} {math.absolute(y)*(n>0?2:3)}");
+return 0;
+}
+--- ../expected
+107
+321
+60
+six
+12 5
