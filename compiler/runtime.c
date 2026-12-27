@@ -2903,6 +2903,7 @@ static void rt_print(str s) {
 static void rt_eprint(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(2, s.p, s.n); os_write(2, "\n", 1); OUTPUT_END; }
 
 /* ---------- input, files, time ---------- */
+static i64 rt_no_zero(str s) { for (i64 i = 0; i < s.n; i++) if (!s.p[i]) return 0; return s.n; } /* for the system a text ends at a 0: "a.txt\0.png" would be a.txt. it is "" there, which is nowhere */
 static LOCAL i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else */
 #ifdef TASKS
 struct rt_my9 { struct rt_my8 before; OWN(rt_error); OWN(rt_error_code); };
@@ -2918,7 +2919,7 @@ typedef unsigned short wide;
 static wide *os_wide(str s) { /* a text for the system, on the text stack, ends with 0 */
   rt_need(s.n * 2 + 18);
   wide *w = (wide *)(((u64)rt_top + 1) & ~1ull);
-  int n = s.n ? MultiByteToWideChar(65001, 0, s.p, (int)s.n, w, (int)s.n) : 0;
+  int n = rt_no_zero(s) ? MultiByteToWideChar(65001, 0, s.p, (int)s.n, w, (int)s.n) : 0;
   w[n] = 0;
   return w;
 }
@@ -2979,6 +2980,7 @@ static int rt_file_delete(str path) { /* one that may only be read goes too, as 
 }
 static rt_list *rt_file_list(str path) {
   u32 found[160]; /* the name starts after 44 bytes */
+  if (!path.n) { rt_error = 1; rt_error_code = 3; return 0; } /* "" and "/*" would be all of the drive, and delete_all("") would delete it */
   char *mark = rt_top;
   sb_put(path.p, path.n);
   sb_put("/*", 2);
@@ -3099,7 +3101,7 @@ static int __stdcall rt_trouble(u32 ***e) {
 }
 static void rt_watch(void) { os_stack_room(); AddVectoredExceptionHandler(1, (void *)rt_trouble); }
 #else
-static char *os_path(str s) { rt_need(s.n + 1); rt_copy(rt_top, s.p, s.n); rt_top[s.n] = 0; return rt_top; }
+static char *os_path(str s) { rt_need(s.n + 1); i64 n = rt_no_zero(s); rt_copy(rt_top, s.p, n); rt_top[n] = 0; return rt_top; }
 static void rt_entry(rt_list *l, const char *name) { /* one entry of a folder */
   if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))) return;
   char *mark = rt_top;
@@ -3781,7 +3783,7 @@ static rt_list *rt_file_read(str path) {
   rt_back();
   return l;
 }
-static void os_folders(str path) { for (i64 i = 1; i < path.n; i++) if (path.p[i] == '/' && path.p[i - 1] != ':') os_make_folder((str){path.p, i}); }
+static void os_folders(str path) { if (!rt_no_zero(path)) return; for (i64 i = 1; i < path.n; i++) if (path.p[i] == '/' && path.p[i - 1] != ':') os_make_folder((str){path.p, i}); }
 static int os_save(str path, const char *p, i64 n, int how) { /* makes the folders it needs. how: 1 anew, 2 at the end */
   rt_away();
   void *h = os_open(path, how);
@@ -5212,6 +5214,7 @@ static rt_list *rt_net_find(str host) { /* the addresses of a name, as the syste
 #else
   os_net();
   rt_list *l = rt_list_new(rt_to);
+  if (!rt_no_zero(host)) return l; /* "" would be this computer */
   char *mark = rt_top;
   struct { int flags, family, kind, protocol; u64 n; void *name; unsigned char *address; void *next; } want = {.kind = 1}, *found = 0;
 #if defined(_WIN32)

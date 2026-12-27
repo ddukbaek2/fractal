@@ -5701,3 +5701,21 @@ return 0;
 }
 --- ../expected
 [6553255926290448384,2] [6553255926290448384] [1489240064,-1316487168] {"k":6553255926290448384} [3,6] [1,25000000000000000000]
+=== a path that is empty, or has a 0 in it, is nowhere
+--- main.fractal
+int main(){
+for(path in ["","\0","main.fractal\0.png",".\0"]){
+io.print($"{file.exists(path)} {file.size(path)??-1} {file.read(path)} {file.list(path)}");
+}
+match(file.write("\0","a")){
+Ok(done){io.print("written");}
+Err(e){io.print($"{e}");}
+}
+return 0;
+}
+--- ../expected
+false -1 Err(NotFound) Err(NotFound)
+false -1 Err(NotFound) Err(NotFound)
+false -1 Err(NotFound) Err(NotFound)
+false -1 Err(NotFound) Err(NotFound)
+NotFound
