@@ -316,6 +316,73 @@ static bool range_ends(Words *w, int from, int end) { /* 0..n??5 is 0..(n??5): w
   }
   return false;
 }
+static bool inner_match(Words *w, int from, int end) { /* io.print(match(x){...});: chosen=match(x){...};io.print(chosen); */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, inner_match)) return true;
+    int o = same_word(w, i, "match") && sign(w, i + 1, '(') ? closing(w, i + 1, end) + 1 : end;
+    if (o >= end || !sign(w, o, '{') || closing(w, o, end) >= end || (i && strchr("{};=.", w->w[i - 1].k)) || same_word(w, i - 1, "return") || same_word(w, i - 1, "else")) continue;
+    int start = statement_before(w, from, i), c = closing(w, o, end);
+    if (start < 0) continue;
+    char *name = free_name(w, "chosen");
+    Habit first = {before_at, before_at, fmt("%s=%s;", name, part(w, i, c + 1))};
+    ADD(habits_, nhabits, first);
+    cut_words(w, i, c + 1, name);
+    return true;
+  }
+  return false;
+}
+static bool inner_map(Words *w, int from, int end) { /* f({"a":1});: filled={"a":1};f(filled); */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, inner_map)) return true;
+    if (!i) continue;
+    int c = sign(w, i, '{') && (strchr("(,:[", w->w[i - 1].k) || same_word(w, i - 1, "return")) ? closing(w, i, end) : end;
+    if (c >= end || !(c == i + 1 || (strchr("\"0'", w->w[i + 1].k) && sign(w, i + 2, ':')))) continue;
+    if (c == i + 1) { cut_words(w, i, c + 1, "Map()"); return true; }
+    int start = statement_before(w, from, i);
+    if (start < 0) continue;
+    char *name = free_name(w, "filled");
+    Habit first = {before_at, before_at, fmt("%s=%s;", name, part(w, i, c + 1))};
+    ADD(habits_, nhabits, first);
+    cut_words(w, i, c + 1, name);
+    return true;
+  }
+  return false;
+}
+static bool nested_lists(Words *w, int from, int end) { /* zs=[y for r in rows for y in r if y>1];: zs=[];for(r in rows){for(y in r){if(y>1){zs.push(y);}}} */
+  for (int i = from; i < end; i++) {
+    if (in_texts(w, i, from, nested_lists)) return true;
+    int c = sign(w, i, '[') ? closing(w, i, end) : end, fors = 0, n = 0, at[8];
+    if (c >= end) continue;
+    for (int k = i + 1; k < c; k++) {
+      if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; }
+      if (!same_word(w, k, "for") && !(n && same_word(w, k, "if"))) continue;
+      if (n == 8) { fors = 0; break; }
+      fors += same_word(w, k, "for");
+      at[n++] = k;
+    }
+    if (fors < 2 || at[0] == i + 1) continue;
+    Buf head = {0};
+    put(&head, "");
+    for (int m = 0; m < n && fors; m++) {
+      int k = at[m], stop = m + 1 < n ? at[m + 1] : c, in = k + 2 + 2 * sign(w, k + 2, ',');
+      if (same_word(w, k, "if")) { put(&head, fmt("if(%s){", bare_(w, k + 1, stop))); continue; }
+      if (!sign(w, k + 1, 'a') || !same_word(w, in, "in") || in + 1 >= stop) { fors = 0; break; }
+      put(&head, fmt("for(%s in %s){", part(w, k + 1, in), part(w, in + 1, stop)));
+    }
+    int start = fors ? statement_before(w, from, i) : -1;
+    if (start < 0) continue;
+    int v = its_name(w, start);
+    bool own = sign(w, v, 'a') && sign(w, v + 1, '=') && i == v + 2 && sign(w, c + 1, ';') && !word_in(w, i, c, word_at(w, v));
+    char *name = own ? word_at(w, v) : free_name(w, "list");
+    char *made = fmt("%s=[];%s%s.push(%s);%.*s", name, head.p, name, bare_(w, i + 1, at[0]), n, "}}}}}}}}");
+    if (own) { cut_words(w, start, c + 2, made); return true; }
+    Habit before = {before_at, before_at, made};
+    ADD(habits_, nhabits, before);
+    cut_words(w, i, c + 1, name);
+    return true;
+  }
+  return false;
+}
 static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in xs]: a loop that pushes the one or the other */
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, chosen_lists)) return true;

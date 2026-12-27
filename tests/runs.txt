@@ -5768,3 +5768,95 @@ return 0;
 none c1 c2 none
 [0,2,4] [1,2] 2 eck 4
 true true
+=== a match that gives a value: x=match(y){1=>a,_=>b}; return match(...){...}; f(match(...){...}); and arms with a comma
+--- Shape.fractal
+enum Shape{Circle(float radius),Box(float w,float h),Dot}
+--- area.fractal
+float area(Shape s){
+return match(s){
+Circle(r)=>3.0*r*r,
+Box(w,h)=>w*h,
+Dot=>0.0,
+};
+}
+--- main.fractal
+int main(){
+for(k in 0..5){
+string size=match(k){0=>"none",1,2=>"few",_=>"many"};
+n=match(k){0{10}1|2{t=k*2;t+1}else{k}};
+io.print($"{k} {size} {n} {match(k){3=>"three",_=>"-"}}");
+}
+io.print($"{[area(s) for s in [Shape.Circle(1.0),Shape.Box(2.0,3.5),Shape.Dot]]}");
+match("b"){"a","b"=>io.print("ab"),_=>io.print("other")}
+out=[];
+for(int i=0;i<10;i+=2){v=match(i){0=>100,2=>continue,8=>break,_=>i};out.push(v);}
+io.print($"{out}");
+return 0;
+}
+--- ../expected
+0 none 10 -
+1 few 3 -
+2 few 5 -
+3 many 3 three
+4 many 4 -
+[3,7,0]
+ab
+[100,4,6]
+=== n=s.parse_int()??return 1; two for in a list, (a,b)=(b,a); [1,2,] f({"a":1}) xs.reversed()
+--- total.fractal
+int total(Map<string,int> m){
+sum=0;
+for(k in m){sum=sum+m.get(k)!;}
+return sum;
+}
+--- number.fractal
+int number(string s){
+n=s.parse_int()??return -1;
+return n;
+}
+--- main.fractal
+int main(){
+rows=[[1,2],[3],[4,5,],];
+io.print($"{[y for r in rows for y in r if y!=3]} {[x*y for x in 1..=2 for y in 1..=2]}");
+a=1;b=2;
+(a,b)=(b,a);
+a,b=b,a+b;
+xs=[3,1,2];
+xs[0],xs[2]=xs[2],xs[0];
+io.print($"{a} {b} {xs} {xs.reversed()} {"abc".reversed()} {reversed(range(3))}");
+io.print($"{total({"a":1,"b":2})} {total({})} {number("7")} {number("x")}");
+kept=[];
+for(int i=0;i<3;i++){n=["4","x","6"][i].parse_int()??continue;kept.push(n);}
+for(i in (0..3).reversed()){kept.push(i);}
+kept.sort((p,q)=>p<q?1:p>q?-1:0);
+io.print($"{kept}");
+xs.sort((p,q)=>p>q?1:-1);
+io.print($"{xs}");
+return 0;
+}
+--- ../expected
+[1,2,4,5] [1,2,2,4]
+1 3 [2,1,3] [3,1,2] cba [2,1,0]
+3 0 7 -1
+[6,4,2,1,0]
+[1,2,3]
+=== what is read in front of a call is read before it: $"{p.n} {grow(p).sorted()}"
+--- Box.fractal
+struct Box{ int n; }
+--- grow.fractal
+int[] grow(Box b){
+b.n=b.n+1;
+return [b.n,0];
+}
+--- main.fractal
+int main(){
+p=Box(n:1);
+io.print($"{p.n} {grow(p).sorted()} {p.n}");
+io.print($"{p.n} {grow(p).reversed()}");
+io.print($"{p.n} {[x for a in [1,2] for x in grow(p)]}");
+return 0;
+}
+--- ../expected
+1 [0,2] 2
+2 [0,3]
+3 [4,0,5,0]

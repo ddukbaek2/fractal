@@ -644,6 +644,7 @@ static char *ident(Lex *L, const char *what) {
   if (t->k != K_ID) habits(L);
   if (t->k != K_ID) fail(L->f, t->at, "expected %s but found %s", what, seen(L));
   if (L->p > 0 && t[1].k == K_ID && symbol(t + 2, "(") && !symbol(t - 1, ".") && eq(t->s, "void")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
+  if (eq(t->s, "match")) fail(L->f, t->at, "a match gives a value in a line of its own: x=match(y){1=>a,_=>b};");
   if (word(t->s)) fail(L->f, t->at, eq(t->s, "spawn") && L->p && symbol(t - 1, ".") ? "write Command(program:\"git\",arguments:[\"log\"]).start()" : "'%s' is a keyword", t->s);
   if (copying && eq(t->s, "base")) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
   L->p++;
@@ -749,7 +750,7 @@ static Node *primary(Lex *L) {
   if (t->k == K_STR) { L->p++; n = node(L, N_TEXT, t->at); n->s = t->s; n->v = t->i; return n; }
   if (t->k == K_CHAR) { L->p++; n = node(L, N_CHAR, t->at); n->v = t->i; return n; }
   if (t->k == K_INTERP) { L->p++; return interp(L, t); }
-  if (got(L, "(")) { n = expr(L); want(L, ")"); return n; }
+  if (got(L, "(")) { n = expr(L); if (is(L, ",") && t[2].k == K_SYM && t[3].k == K_ID && symbol(t + 4, ")") && symbol(t + 5, "=")) habit(L->f, t->at, "lambda"); /* (a,b)=> */ if (is(L, ",")) fail(L->f, cur(L)->at, "there are no tuples: write a struct for what belongs together: struct Pair{int a;int b;}, Pair(a:1,b:2)"); want(L, ")"); return n; }
   if (got(L, "[")) {
     n = node(L, N_LIST, t->at);
     if (got(L, "]")) return n;
@@ -803,6 +804,7 @@ static Node *primary(Lex *L) {
   if (L->p && t->k == K_SYM && eq(t->s, "+") && L->t[L->p - 1].k == K_SYM && eq(L->t[L->p - 1].s, "+")) fail(L->f, L->t[L->p - 1].at, "write x=x+1;");
   if (t->k == K_SYM && eq(t->s, "..")) fail(L->f, t->at, "write 0 in front of ..");
   habits(L);
+  if (symbol(t, "{") && t[1].k == K_STR && symbol(t + 2, ":")) fail(L->f, t->at, "a Map is filled in lines of its own: m=Map();m.put(key,value);");
   fail(L->f, t->at, "expected a value but found %s", seen(L));
 }
 static char *path_text(Node *n) { return n->k == N_NAME ? n->s : n->k == N_FIELD && path_text(n->a) ? fmt("%s.%s", path_text(n->a), n->s) : 0; }
@@ -1333,6 +1335,7 @@ static bool mend_int_list(File *f, Node *n, Type *t);
 static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
+static void mend_reversed(Node *n, bool text);
 #include "check.c"
 #include "lifetime.c"
 #include "write.c"

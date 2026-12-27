@@ -1273,6 +1273,7 @@ static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a 
 }
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
+  if (n->i && n->n == 1 && n->kids[0]->t && (eq(n->s, "reversed") || eq(n->s, "toReversed"))) { int k = core(n->kids[0]->t)->k; if (k == T_LIST || k == T_TEXT) mend_reversed(n, k == T_TEXT); }
   if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
   if (space && eq(space, "string") && n->n == 3 && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
@@ -1335,7 +1336,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " pad_left padStart PadLeft rjust pad_start zfill ", "$\"{s,10}\". a number with zeros: $\"{n:D5}\""},
     {"string", " pad_right padEnd PadRight ljust pad_end pad ", "$\"{s,-10}\""},
     {"string", " format Format ", "$\"{x} {y:F2}\""},
-    {"string", " reverse reversed ", "cs=s.chars();cs.reverse();cs.text()"},
+    {"string", " reverse reversed ", "s.chars().reversed().text()"},
     {"string", " is_empty isEmpty empty ", "s.length()==0"},
     {"string", " size len ", "s.length()"},
     {"string", " count ", "s.split(part).length()-1"},
