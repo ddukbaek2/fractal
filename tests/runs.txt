@@ -5552,3 +5552,32 @@ first Boss(id:1,rage:2)
 Boss(id:1,rage:2)
 first Job(id:2)
 Job(id:2)
+=== a parameter keeps its type, and int in front of a variable cuts what does not fit
+--- main.fractal
+int power_modulo(int base,int exponent,int m){
+int r=1;
+base=base%m;
+while(exponent>0){
+if(exponent%2==1){r=math.wide(r)*base%m;}
+base=math.wide(base)*base%m;
+exponent=exponent/2;
+}
+return r;
+}
+string half(float x){
+if(x>9.0){x=9;}
+return $"{x/2}";
+}
+string square(int x){
+x=math.wide(x)*x;
+return $"{x}";
+}
+int main(){
+i128 big=5000000000;
+big=big*big;
+int low=big;
+io.print($"{power_modulo(3,200,1000000007)} {half(10.0)} {square(5000000000)} {low} {big}");
+return 0;
+}
+--- ../expected
+136318165 4.5 6553255926290448384 6553255926290448384 25000000000000000000

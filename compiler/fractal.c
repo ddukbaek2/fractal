@@ -946,6 +946,7 @@ static bool small_type(Tok *t) {
   return false;
 }
 static bool has_small(Node *te) { Tok t = {.k = K_ID, .s = te->s}; if (te->k == N_NAME && te->s && small_type(&t)) return true; for (int i = 0; i < te->n; i++) if (has_small(te->kids[i])) return true; return te->a && has_small(te->a); }
+static bool is_number(Node *te) { return te->k == N_NAME && te->s && !te->n && (eq(te->s, "int") || eq(te->s, "float")); }
 static bool declares_small(Tok *t) { /* a type with such a number in it, a name and = */
   bool found = false;
   for (int i = 0; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
@@ -976,6 +977,12 @@ static Node *pattern(Lex *L) { /* a number, a text, null, a case, or Case(names)
   return n;
 }
 static Node *condition(Lex *L) { want(L, "("); Node *n = expr(L); want(L, ")"); return n; }
+static bool has_wide(const char *text) { /* are there numbers that do not fit into an int? then int x=y; is not always x=y; */
+  static int known = -1;
+  static bool found;
+  if (known != nfiles) { found = false; for (int i = 0; i < nfiles; i++) found |= !files[i]->lib && (strstr(files[i]->text, "i128") || strstr(files[i]->text, ".wide(") || strstr(files[i]->text, "u64")); known = nfiles; }
+  return found || strstr(text, "i128") || strstr(text, ".wide(") || strstr(text, "u64");
+}
 static Node *statement(Lex *L) {
   Tok *t = cur(L);
   Node *n;
@@ -1046,7 +1053,9 @@ static Node *statement(Lex *L) {
     if (t->k == K_ID && !word(t->s) && symbol(t + 1, "<") && t[2].k == K_ID && (symbol(t + 3, ",") || symbol(t + 3, ">")) && isupper((unsigned char)*t->s)) fail(L->f, t->at, "a variable is written without a type: x=...;");
     if (t->k == K_ID && (eq(t->s, "print") || eq(t->s, "echo") || eq(t->s, "println")) && (L->t[L->p + 1].k == K_ID || L->t[L->p + 1].k == K_STR)) fail(L->f, t->at, "write io.print($\"{x}\");");
     bool real_ = t->k == K_ID && (eq(t->s, "float") || eq(t->s, "double")) && t[1].k == K_ID && symbol(t + 2, "="); /* float half=n/2;: what is put right depends on the type of n */
-    if (real_) L->p++;
+    bool whole_ = t->k == K_ID && (eq(t->s, "int") || eq(t->s, "long")) && t[1].k == K_ID && symbol(t + 2, "=") && has_wide(L->f->text); /* int r=math.wide(a)*b%m; cuts */
+    if (real_ || whole_) L->p++;
+    real_ |= whole_;
     if (!real_ && t->k == K_ID && !word(t->s) && t[1].k == K_ID && symbol(t + 2, "(")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
     if (!real_ && t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list)) fail(L->f, t->at, "a variable is written without a type: %s=...;", list ? "x" : L->t[L->p + 1].s);
     Node *e = expr(L);
@@ -1059,7 +1068,7 @@ static Node *statement(Lex *L) {
       n->a = e;
       n->b = expr(L);
       if (e->k == N_NAME && !real_) n->te = small_of(e->s);
-      if (real_) { n->fmt = "float"; n->v = t->at; }
+      if (real_) { n->fmt = whole_ ? "int" : "float"; n->v = t->at; }
     } else { n = node(L, N_EXPR, t->at); n->a = e; }
   }
   want(L, ";");
@@ -1102,7 +1111,7 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   if (is(L, "from")) fail(f, cur(L)->at, "a function is not a copy by itself: it comes along with its struct or enum");
   if (got(L, "where")) d->where = expr(L);
   int was = nsmalls;
-  for (int i = 0; i < d->nfields; i++) named(d->fields[i].name, d->fields[i].te && has_small(d->fields[i].te) ? d->fields[i].te : 0);
+  for (int i = 0; i < d->nfields; i++) named(d->fields[i].name, d->fields[i].te && (has_small(d->fields[i].te) || is_number(d->fields[i].te)) ? d->fields[i].te : 0); /* a parameter keeps its type */
   if (is(L, "{")) d->body = block(L); else want(L, ";");
   nsmalls = was;
 }
@@ -1292,6 +1301,7 @@ static void mend_zero(Node *n);
 static void mend_order(Node *n);
 static void mend_code(int at, bool left, bool right);
 static void mend_float(Node *n, bool whole);
+static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
 #include "check.c"

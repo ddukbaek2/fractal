@@ -2154,7 +2154,10 @@ static void check_statement_(Node *n) {
     break;
   case N_SET:
     check_set(n);
-    if (n->fmt && n->b->t) mend_float(n, core(n->b->t)->k == T_INT), fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
+    if (n->fmt && eq(n->fmt, "int")) {
+      if (n->b->t && core(n->b->t)->k == T_INT) mend_whole(n);
+      if (n->b->t && core(n->b->t)->k != T_OPEN) fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
+    } else if (n->fmt && n->b->t) mend_float(n, core(n->b->t)->k == T_INT), fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
     break;
   case N_DESTROY:
     not_flat(check(n->a));

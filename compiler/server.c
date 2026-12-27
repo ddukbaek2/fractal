@@ -775,6 +775,15 @@ static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, 
   for (;;) { if (sign(w, i, '[') && sign(w, i + 1, ']')) i += 2; else if (sign(w, i, '[') && sign(w, i + 1, ',') && sign(w, i + 2, ']')) i += 3; else break; } /* int[,] too */
   return i;
 }
+static bool reads_any(Words *w, int a, int b) { for (int i = a; i < b; i++) if (sign(w, i, 'a')) return true; return false; }
+static bool gets_wide(Words *w, int name, int end) { /* int r=1; ... r=math.wide(r)*b%m; */
+  for (int i = name + 1; i + 1 < end; i++) if (same_word(w, i, word_at(w, name)) && !sign(w, i - 1, '.')) {
+    int k = i + 1 + (strchr("+-*/%", w->w[i + 1].k) != 0);
+    if (!sign(w, k, '=') || sign(w, k + 1, '=')) continue;
+    for (int e = find_sign(w, k, end, ';'); k < e; k++) if (same_word(w, k, "wide") && sign(w, k - 1, '.')) return true;
+  }
+  return false;
+}
 static char *small_word(Words *w, int i) { /* 0: not one of the numbers that keep their type in a variable */
   static const char *const all[][2] = {{"u8", "u8"}, {"u16", "u16"}, {"u32", "u32"}, {"u64", "u64"}, {"i8", "i8"}, {"i16", "i16"}, {"i32", "i32"}, {"i64", "i64"}, {"int64_t", "i64"}, {"f32", "f32"}, {"byte", "u8"}, {"sbyte", "i8"}, {"ushort", "u16"}, {"short", "i16"},
     {"uint", "u32"}, {"ulong", "u64"}, {"uint8_t", "u8"}, {"uint16_t", "u16"}, {"uint32_t", "u32"}, {"uint64_t", "u64"}, {"int8_t", "i8"}, {"int16_t", "i16"}, {"int32_t", "i32"}, {"uint8", "u8"}, {"uint16", "u16"}, {"uint32", "u32"}, {"uint64", "u64"}, {"i128", "i128"}, {"Int128", "i128"}, {"__int128", "i128"}, {"int128_t", "i128"}, {"__int128_t", "i128"}};
@@ -825,7 +834,8 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
       bool real_ = false;
       int stop = find_sign(w, t, end, ';');
       for (int k = t + 2; k < stop; k++) if (sign(w, k, '0')) { char *n = word_at(w, k); real_ |= n[0] == '0' && (n[1] | 32) == 'x' ? false : strpbrk(n, ".eE") != 0; if (sign(w, k + 1, '.') && sign(w, k + 2, '0')) real_ = true; }
-      if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || ((same_word(w, i, "int") || same_word(w, i, "long")) && !real_) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");
+      if (t == i + 1 && (same_word(w, i, "int") || same_word(w, i, "long")) && !real_ && has_wide(w->s) && gets_wide(w, t, end)) cut_words(w, i, t, "i64 ");
+      else if (t > i + 1 || isupper((unsigned char)w->s[w->w[i].from]) || ((same_word(w, i, "int") || same_word(w, i, "long")) && !real_ && !(has_wide(w->s) && reads_any(w, t + 2, stop))) || same_word(w, i, "bool") || same_word(w, i, "char") || same_word(w, i, "string") || same_word(w, i, "var") || same_word(w, i, "let") || same_word(w, i, "auto")) cut_words(w, i, t, "");
       else if (same_word(w, i, "float") || same_word(w, i, "double")) {
         int n = t + 2 + sign(w, t + 2, '-');
         if (real_ && (stop == n + 1 || (stop == n + 3 && sign(w, n + 1, '.')))) cut_words(w, i, t, ""); /* 0.5 */

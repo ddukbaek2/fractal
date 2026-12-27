@@ -2723,6 +2723,12 @@ static void mend_float(Node *n, bool whole) { /* float half=n/2;: half=1.0*(n/2)
   if (!whole) put_right(F, w.w[i].from, w.w[i + 1].from, "");
   else put_right(F, w.w[i].from, w.w[e].from, fmt(value_end(&w, i + 3, e) == e || !has_signs(&w, i + 3, e) ? "%s=1.0*%s" : "%s=1.0*(%s)", word_at(&w, i + 1), part(&w, i + 3, e)));
 }
+static void mend_whole(Node *n) { /* int r=math.wide(a)*b%m;: i64 r=...; it cuts what does not fit. any other: r=...; */
+  Words w = words_at(F, (int)n->v);
+  int i = word_index(&w, (int)n->v);
+  Type *t = core(n->b->t);
+  if (sign(&w, i + 2, '=')) put_right(F, w.w[i].from, w.w[i + 1].from, t->w == 128 || t->w == -64 ? "i64 " : "");
+}
 static void mend_case(Node *n, Field *sub, int count) { /* Wrong.Bad(text:s,at:0): Wrong.Bad(s,0) */
   if (n->n != count) return;
   for (int i = 0; i < count; i++) if (!n->names[i] || !eq(n->names[i], sub[i].name)) return;
