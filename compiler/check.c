@@ -992,12 +992,12 @@ static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or
   mention_field(f, at, hit, false);
   return hit;
 }
-static void give(Node *n, Field *all, int count, const char *what, Type *from) { /* the values of a struct or a case. what is left out is null */
+static void give(Node *n, Field *all, int count, const char *what, Type *from, Def *says) { /* the values of a struct or a case. what is left out is null */
   if (n->v) n->n = n->i; else { n->v = 1; n->i = n->n; }
   int given = n->n;
   for (int i = 0; i < given; i++) check(n->kids[i]);
   if (from) for (int j = 0; j < count; j++) { /* ..x */
-    bool mine = !field_of(from->def, all[j].name);
+    bool mine = !field_of(from->def, all[j].name) || (says && !field_of(says, all[j].name));
     for (int i = 0; i < given; i++) mine |= eq(n->names[i], all[j].name);
     if (mine) continue;
     Node *f = node(0, N_FIELD, n->a->at);
@@ -1055,6 +1055,11 @@ static Def *c_function(Node *n, char *name) {
   Def *d = name && strchr(name, '.') ? find_def(F, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
   return d && d->outer && from_foreign(d->outer, "Library") ? d : 0;
 }
+static Def unknown; /* what is written was not looked at yet */
+static bool narrowed(void) { /* this body is checked for a call with a Boss where it says Enemy: what it says of an Enemy is right for every call, and is checked as written too */
+  for (int i = I && I->d->outer; I && !I->d->f->lib && i < I->d->nfields; i++) if (!equal_type(real(I->pt[i]), real(parameter(I->d, I->d->outer ? core(I->pt[0])->def : 0, i)))) return true;
+  return false;
+}
 static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
@@ -1095,10 +1100,15 @@ static Type *check_build(Node *n) {
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
   if (d && d->limit) fail(F, n->at, "a %s is just its value: write the value where a %s belongs", name, name);
   n->field = c;
+  Def *says = 0;
   if (n->a) {
     Type *t = checked(&n->a);
     if (!d || t->k != T_STRUCT) fail(F, n->a->at, "..x takes fields from a struct but this is %s", tname(t));
-    if (t->def == d) fail(F, n->a->at, "this is a %s already: write x.clone(name:value)", name);
+    bool narrow = narrowed(), copied = home != written; /* a function that came along works on the Boss: ..this takes all that it has */
+    if (t->def == d && !narrow && !copied) fail(F, n->a->at, "this is a %s already: write x.clone(name:value)", name);
+    if (!narrow && !copied) { dirty |= n->says == &unknown; n->says = t->def; } /* Boss(..x) takes what an Enemy x has, also when it is called with a Boss: the same line means the same in every call */
+    else if (!n->says) n->says = &unknown;
+    if (narrow && !is_this(n->a) && n->says != &unknown) says = n->says;
   }
   if (c && !c->nsub) fail(F, n->at, "%s holds no values: write %s.%s", name, owner->name, name);
   if (!n->v) { /* a struct is built with the names of its fields, a case with its values in order */
@@ -1113,7 +1123,7 @@ static Type *check_build(Node *n) {
     for (int i = 0; c && i < count; i++) n->names[i] = all[i].name;
   }
   if (d && needs_more(d)) fail(F, n->at, "%s has functions without a body: make a copy that has them, struct Name from %s{...}", name, name);
-  give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0);
+  give(n, c ? c->sub : d->fields, c ? c->nsub : d->nfields, name, n->a ? real(n->a->t) : 0, says);
   if (d && d->f->lib && !F->lib && eq(name, "Pattern")) {
     Node *text = n->n ? n->kids[0] : 0;
     while (text && text->k != N_TEXT) text = text->k == N_SOME ? text->a : text->value;

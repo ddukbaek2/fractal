@@ -1027,7 +1027,7 @@ static char *gen_build(Node *n) {
   Type *t = real(n->t);
   char *name = last_part(n->s);
   if (in_place(t)) {
-    if (n->a) n->d->s = temp(n->a->t, object(n->a));
+    if (n->a) { char *from = temp(n->a->t, object(n->a)); if (n->d) n->d->s = from; } /* no d: every field is given, or x has none of the others */
     char *o = temp(t, "{0}"), *at = n->field ? fmt("u.c%d.", (int)(n->field - t->def->fields)) : "";
     if (n->field) line("%s.tag = %d;", o, (int)(n->field - t->def->fields));
     Field *all = n->field ? n->field->sub : t->def->fields;
@@ -1057,7 +1057,7 @@ static char *gen_build(Node *n) {
   Def *d = t->def;
   Field *all = n->field ? n->field->sub : d->fields;
   int count = n->field ? n->field->nsub : d->nfields;
-  if (n->a) n->d->s = temp(n->a->t, object(n->a));
+  if (n->a) { char *from = temp(n->a->t, object(n->a)); if (n->d) n->d->s = from; } /* no d: every field is given, or x has none of the others */
   char *o = temp(t, fmt("rt_new(%s, sizeof(%s), W%d)", to, struct_name(d), walked(t))), *at = n->field ? fmt("u.c%d.", (int)(n->field - d->fields)) : "";
   bool more = begins(n, o);
   if (n->field) line("%s->tag = %d;", o, (int)(n->field - d->fields));
@@ -1614,16 +1614,19 @@ static void gen_set(Node *n) {
     line("{ ref *p = &%s, old = *p; *p = %s; %s, old, %s); }", to, v, f ? fmt("rt_drop(%s", owner) : drop_from(owner, o->a), stays(t, f ? f->leaks & 2 : 0));
   } else replace(to, t, owner, v, n->fits, n, 0);
 }
+/* what is in a list or a Map stays when a variable may still have it: only a struct knows that of each of its fields */
+static int parts_out(Node *o) { Type *t = core(o->t); return late || ((t->k == T_LIST || t->k == T_MAP || t->k == T_SET) && !lets_go(o)) ? 2 : 0; }
 static void gen_destroy(Node *n) {
   Node *o = n->a;
   Type *t = real(o->t);
+  int out = parts_out(o);
   if (o->k == N_NAME) {
-    if (is_ref(t)) { ending(); ends_type(t); line("rt_destroy(%s, %s);", var(o->slot), stays(t, 0)); line("%s = 0;", var(o->slot)); }
+    if (is_ref(t)) { ending(); ends_type(t); line("rt_destroy(%s, %s);", var(o->slot), stays(t, out)); line("%s = 0;", var(o->slot)); }
     return;
   }
   char *p = place(o);
   if (o->k == N_FIELD) t = real(o->field->t);
-  if (is_ref(t)) { ending(); ends_type(t); line("rt_destroy_in(&%s, %s);", p, stays(t, 0)); }
+  if (is_ref(t)) { ending(); ends_type(t); line("rt_destroy_in(&%s, %s);", p, stays(t, out)); }
   else if (core(t)->k == T_TEXT) { dropping(); line("{ str *p = &%s, s = *p; *p = (str){0}; rt_drop_text(s); }", p); }
   else line("%s = %s;", p, empty(t));
 }

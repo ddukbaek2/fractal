@@ -5463,3 +5463,67 @@ return 0;
 --- ../expected
 7.0 8.0
 57.0 58.0 59.0
+=== what was in a list stays when a variable has it and the list is destroyed
+--- main.fractal
+struct Job{
+int id;
+string name;
+}
+struct Shop{
+Job[] waiting;
+}
+Job new_job(int id){return Job(id:id,name:$"job number {id} of many");}
+Job[] same(Job[] jobs){return jobs;}
+int main(){
+shop=Shop(waiting:[]);
+Job first=null;
+Job second=null;
+Job third=null;
+for(t in 0..60){
+jobs=[new_job(t),new_job(t+100)];
+if(t%7==5){first=jobs[0];}
+destroy(jobs);
+shop.waiting=same([new_job(t+200)]);
+if(t%7==5){second=shop.waiting.remove(0);}
+destroy(shop.waiting);
+shop.waiting=[];
+by_id=Map();
+by_id.put(1,new_job(t+300));
+if(t%7==5){third=by_id.get(1);}
+destroy(by_id);
+}
+io.print($"{first.name}, {second.name}, {third.name}");
+return 0;
+}
+--- ../expected
+job number 54 of many, job number 254 of many, job number 354 of many
+=== Boss(..x) takes what x has as it is written, whoever calls: only a function that came along works on the Boss
+--- main.fractal
+struct Job{
+int id;
+Third turn(){return Third(..this);}
+Boss up(int rage){return Boss(..this,rage:rage);}
+Third with(Job x){return Third(..x,id:this.id);}
+}
+struct Boss from Job{
+int rage;
+}
+struct Third from Job{
+int rage;
+}
+Boss promote(Job x,int rage){return Boss(..x,rage:rage);}
+Third third(Job x){return Third(..x);}
+int main(){
+boss=Boss(id:1,rage:2);
+Job[] jobs=[Job(id:3),boss];
+io.print($"{promote(boss,5)} {promote(jobs[1],6)} {promote(jobs[0],7)}");
+io.print($"{third(boss)} {third(jobs[1])}");
+io.print($"{boss.turn()} {jobs[1].turn()} {boss.up(8)} {jobs[0].up(9)}");
+io.print($"{boss.with(boss)} {Third(..boss,id:4,rage:5)}");
+return 0;
+}
+--- ../expected
+Boss(id:1,rage:5) Boss(id:1,rage:6) Boss(id:3,rage:7)
+Third(id:1,rage:null) Third(id:1,rage:null)
+Third(id:1,rage:2) Third(id:1,rage:2) Boss(id:1,rage:8) Boss(id:3,rage:9)
+Third(id:1,rage:null) Third(id:4,rage:5)
