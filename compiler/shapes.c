@@ -324,7 +324,7 @@ static char *no_streams(Words *w) { /* using var r=new StreamReader(p);  using(v
       i = z;
     }
     if (sign(w, i, '.') && same_word(w, i + 1, "Dispose") && sign(w, i + 2, '(') && sign(w, i + 3, ')')) { int s = value_start(w, i); char *T = s >= 0 ? guess(w, s, i) : 0; if (T && in_words(w, i + 1, (const char *const[]){"Dispose", 0}) && (eq(T, "StreamWriter") || eq(T, "TextSink"))) cut_words(w, i + 1, i + 2, "Close"); }
-    if (sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Close", "Dispose", 0}) && sign(w, i + 2, '(') && sign(w, i + 4, ';')) { int s = value_start(w, i); char *T = s >= 0 ? guess(w, s, i) : 0; if (T && eq(T, "TextSource") || eq(T, "StreamReader") || eq(T, "StringReader")) cut_words(w, s, i + 5, ""); }
+    if (sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Close", "Dispose", 0}) && sign(w, i + 2, '(') && sign(w, i + 4, ';')) { int s = value_start(w, i); char *T = s >= 0 ? guess(w, s, i) : 0; if (T && (eq(T, "TextSource") || eq(T, "StreamReader") || eq(T, "StringReader"))) cut_words(w, s, i + 5, ""); }
   }
   if (!nhabits) return 0;
   return fmt("%s%s%s", with_habits(w->s), source && class_named(w, "TextSource") < 0 ? text_source : "", sink && class_named(w, "TextSink") < 0 ? text_sink : "");

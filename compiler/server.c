@@ -2435,12 +2435,16 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "sorts.c"
 #include "guess.c"
 #include "shapes.c"
+#include "top.c"
+#include "picks.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
   char *names[16];
   int n = 0;
-  char *without = strstr(text, "class") || strstr(text, "interface") ? properties(&w) : 0;
+  char *without = (strstr(text, "using ") || strstr(text, "Console.")) && !strstr(text, "Main(") && !strstr(text, " main(") ? top_lines(&w) : 0;
+  if (without) return without;
+  without = strstr(text, "class") || strstr(text, "interface") ? properties(&w) : 0;
   if (without && !eq(without, text)) return without;
   if (strstr(text, "System.")) { /* new System.Text.StringBuilder(): new StringBuilder() */
     static const char *const inner[] = {"Text", "Collections", "Generic", "IO", "Linq", "Globalization", "RegularExpressions", "Diagnostics", 0};
@@ -2453,6 +2457,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "switch") && strstr(text, "class ") && (without = no_loose_switch(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
   if (strstr(text, "class ")) {
     if (strstr(text, "Enum.") && (without = no_enum_words(&w))) return without;
@@ -2464,11 +2469,11 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if (strstr(text, "goto ") && (without = no_goto_case(&w))) return without;
     if ((strstr(text, "Stream") || strstr(text, "StringReader") || strstr(text, "TextReader") || strstr(text, "File.OpenText") || strstr(text, "File.CreateText") || strstr(text, "File.AppendText")) && (without = no_streams(&w))) return without;
     if (strstr(text, "StringBuilder") && (without = plain_builder(&w))) return without;
-    if (without = no_bare_blocks(&w)) return without;
+    if ((without = no_bare_blocks(&w))) return without;
     if (((strstr(text, ".OrderBy") && strstr(text, ").First")) || strstr(text, ".Average(") || strstr(text, "xBy(") || strstr(text, "nBy(")) && (without = best_of_all(&w))) return without;
     if (strstr(text, "] ") && (without = lists_apart(&w))) return without;
     if (strstr(text, ".Select(") && (without = no_nested(&w))) return without;
-    if (without = sums_first(&w)) return without;
+    if ((without = sums_first(&w))) return without;
   }
   if ((strstr(text, "Func<") || strstr(text, "Action") || strstr(text, "Predicate<") || strstr(text, "Comparison<") || strstr(text, "delegate ")) && strstr(text, "class ") && (without = no_funcs(&w))) return without;
   if (strstr(text, "throw ") && (without = thrown_later(&w))) return without;

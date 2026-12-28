@@ -9598,3 +9598,156 @@ A
 class Emp { public string Name; public double Pay; } class Program { static double F(double a, string b) => a; static void Main() { var es = new List<Emp> { new Emp { Name = "A", Pay = 10.5 }, new Emp { Name = "B", Pay = 7 } }; Console.WriteLine(F(es.Average(e => e.Pay), es.MaxBy(e => e.Pay).Name)); } }
 --- ../expected
 8.75
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (u)
+--- main.fractal
+enum Dir { N, E, S, W } class Program { static (int, int) Step(Dir d) => d switch { Dir.N => (0, -1), Dir.E => (1, 0), Dir.S => (0, 1), _ => (-1, 0) }; static Dir Turn(Dir d, char c) => (d, c) switch { (Dir.N, 'L') => Dir.W, (Dir.N, 'R') => Dir.E, (Dir.E, 'L') => Dir.N, (Dir.E, 'R') => Dir.S, (Dir.S, 'L') => Dir.E, (Dir.S, 'R') => Dir.W, (Dir.W, 'L') => Dir.S, _ => Dir.N }; static void Main() { var d = Dir.N; int x = 0, y = 0; foreach (var c in "RRLL") { d = Turn(d, c); var (dx, dy) = Step(d); x += dx; y += dy; Console.Write($"{d}{x},{y} "); } Console.WriteLine("."); } }
+--- ../expected
+E1,0 S1,1 E2,1 N2,0 .
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (w2)
+--- main.fractal
+class Program { static string F(bool a, bool b) => (a, b) switch { (true, true) => "both", (true, false) => "a", (false, true) => "b", (false, false) => "none" }; static int G(int x, string s) { return (x, s) switch { ( > 3, "a" or "b") => 1, (var n, "c") when n < 0 => n * 2, (_, null) => 9, _ => 0 }; } static void Main() { Console.WriteLine(F(true, true) + F(true, false) + F(false, true) + F(false, false)); Console.WriteLine($"{G(4, "b")} {G(-3, "c")} {G(1, null)} {G(3, "a")}"); } }
+--- ../expected
+bothabnone
+1 -6 9 0
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (n)
+--- main.fractal
+abstract class Shape { } class Circle : Shape { public double R = 2; } class Box : Shape { public double A = 3, B = 4; } class Program { static void Main() { var xs = new List<Shape> { new Circle(), new Box() }; double sum = 0; foreach (var s in xs) sum += s switch { Circle c => c.R * c.R, Box b => b.A * b.B, _ => 0 }; Console.WriteLine(sum); } }
+--- ../expected
+16
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (k)
+--- main.fractal
+enum Op { Add, Sub } class Program { static void Main() { var st = new Stack<double>(); st.Push(1); st.Push(2); foreach (var op in new[] { Op.Add }) { double b = st.Pop(), a = st.Pop(); st.Push(op switch { Op.Add => a + b, Op.Sub => a - b, _ => throw new InvalidOperationException("op") }); } Console.WriteLine(st.Peek()); } }
+--- ../expected
+3
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (w3)
+--- main.fractal
+enum Dir { N, E, S, W } class Program { static (int, int) Step(Dir d) => d switch { Dir.N => (0, -1), Dir.E => (1, 0), Dir.S => (0, 1), _ => (-1, 0) }; static void Main() { foreach (var d in new[] { Dir.N, Dir.W }) { var (dx, dy) = Step(d); Console.Write($"{dx},{dy} "); } Console.WriteLine("."); } }
+--- ../expected
+0,-1 -1,0 .
+=== of C#: C#: a switch in the middle of a value, over a pair, in a text (r)
+--- main.fractal
+class Program { static void Main() { var xs = new[] { 3, 1, 2 }; var ys = xs.OrderBy(x => x switch { 1 => 9, 2 => 0, _ => 5 }).Select(x => x.ToString()); Console.WriteLine(string.Join(" ", ys)); int t = xs.Sum(x => x switch { > 2 => 10, 2 => 5, _ => 1 }); Console.WriteLine(t); } }
+--- ../expected
+2 3 1
+16
+=== of C#: C#: lines without a Main (t6)
+--- main.fractal
+using System;
+using System.Collections.Generic;
+
+var stack = new Stack<int>();
+bool ok = true;
+foreach (var word in "3 4 + 2 *".Split(' '))
+{
+    if (int.TryParse(word, out var v)) { stack.Push(v); continue; }
+    if (stack.Count < 2) { ok = false; break; }
+    int b = stack.Pop(), a = stack.Pop();
+    stack.Push(word switch { "+" => a + b, "*" => a * b, _ => 0 });
+}
+Console.WriteLine(ok ? stack.Pop().ToString() : "bad");
+(int lo, int hi) = Bounds(new[] { 3, 1, 2 });
+Console.WriteLine($"{lo}..{hi}");
+
+(int, int) Bounds(int[] xs)
+{
+    int lo = xs[0], hi = xs[0];
+    foreach (var x in xs) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    return (lo, hi);
+}
+--- ../expected
+14
+1..3
+=== of C#: C#: lines without a Main (t2)
+--- main.fractal
+using System;
+using System.Collections.Generic;
+const int Size = 3;
+var grid = new int[Size, Size];
+for (int r = 0; r < Size; r++)
+{
+    for (int c = 0; c < Size; c++) grid[r, c] = Cell(r, c);
+}
+Show(grid);
+var names = new List<string> { "x", "yy" };
+names.Sort((a, b) => { if (a.Length != b.Length) return b.Length - a.Length; return string.CompareOrdinal(a, b); });
+Console.WriteLine(string.Join(",", names));
+
+static int Cell(int r, int c) => r * Size + c;
+static void Show(int[,] g)
+{
+    for (int r = 0; r < g.GetLength(0); r++)
+    {
+        for (int c = 0; c < g.GetLength(1); c++) Console.Write(g[r, c] + " ");
+        Console.WriteLine(".");
+    }
+}
+--- ../expected
+0 1 2 .
+3 4 5 .
+6 7 8 .
+yy,x
+=== of C#: C#: lines without a Main (t1)
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+var counts = new Dictionary<string, int>();
+int total = 0;
+void Add(string w) { counts[w] = counts.GetValueOrDefault(w) + 1; total++; }
+foreach (var w in "b,a,b,c".Split(',')) Add(w);
+foreach (var (k, v) in counts.OrderByDescending(p => p.Value).ThenBy(p => p.Key)) Console.WriteLine($"{k} {v}");
+var it = new Item("a", 3);
+Console.WriteLine($"{it.Name} {it.Double()} {total}");
+if (total > 9)
+{
+    Console.WriteLine("many");
+    return 1;
+}
+else Console.WriteLine("few");
+return 0;
+
+record Item(string Name, int N) { public int Double() => N * 2; }
+enum Kind { A, B }
+--- ../expected
+b 2
+a 1
+c 1
+a 6 4
+few
+=== of C#: C#: lines without a Main (t3)
+--- main.fractal
+using System;
+using System.Globalization;
+using System.Text;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+Console.OutputEncoding = Encoding.UTF8;
+try
+{
+    Run(new[] { "3", "x" });
+}
+catch (FormatException)
+{
+    Console.WriteLine("bad number");
+    return;
+}
+Console.WriteLine("never");
+
+static void Run(string[] parts)
+{
+    int sum = 0;
+    foreach (var p in parts) { sum += int.Parse(p); Console.WriteLine(sum / 2.0); }
+}
+--- ../expected
+1.5
+bad number
+=== of C#: C#: lines without a Main (t4)
+--- main.fractal
+Console.WriteLine("no using");
+int n = 3;
+while (n-- > 0) Console.Write(n);
+Console.WriteLine();
+--- ../expected
+no using
+210
