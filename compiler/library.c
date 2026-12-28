@@ -306,7 +306,7 @@ static Type *check_built(Node *n, int at) {
     return maybe(&t_text);
   case B_LENGTH: return &t_int;
   case B_TEXT:
-    if (real(t->of)->k == T_CHAR) return &t_text;
+    if (core(t->of)->k == T_CHAR) return &t_text;
     if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
     if (real(t->of)->k == T_INT && n->kids[0]->k == N_NAME) mend_bytes(n->kids[0]->at, n->kids[0]->s);
     fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));
@@ -1340,6 +1340,15 @@ static char *gen_built_(Node *n) {
     held(x, w0, later[0]);
     char *r = ordered(t, x, y, order, where(n));
     return temp(n->t, order ? convert(r, order->rt, n->t, n) : r);
+  }
+  if (b == B_TEXT && real(t->of)->k == T_MAYBE) { /* one that is null stops it, as in xs.sum() */
+    char *l = object(n->kids[0]), *from = next_temp();
+    line("char *%s = rt_top;", from);
+    line("for (i64 i = 0; i < (i64)%s->n; i++) {", l);
+    line("  if (!((%s *)%s->p)[i].some) rt_stop(%s, \"used null\");", ctype(t->of), l, where(n));
+    line("  sb_char(((%s *)%s->p)[i].v);", ctype(t->of), l);
+    line("}");
+    return temp(n->t, fmt("sb_end(%s)", from));
   }
   if (b == B_TEXT) return temp(n->t, fmt("rt_%s(%s)", real(n->t)->k == T_MAYBE ? "utf8" : "from_chars", object(n->kids[0])));
   if (b == B_LENGTH && n->kids[0]->k == N_CALL && n->kids[0]->v && !n->kids[0]->inst && eq(library[n->kids[0]->v - 1].name, "string.chars")) /* s.chars().length(): nobody needs the list */

@@ -69,6 +69,54 @@ static char *arms_of(Words *w, int o, int e, const char *head, const char *step,
   }
   return b.p;
 }
+static char *arm_asks(Words *w, int a, int b, const char *of, char **bound) { /* >10  >=1 and <5  1 or 2  not null  Kind.Name  var x, from a to b: of>10. "": every value. 0: something else */
+  static const char *const any_[] = {"var", "int", "string", "double", "char", "long", 0};
+  Buf all = {0};
+  if (a >= b) return 0;
+  if (b == a + 1 && (same_word(w, a, "_") || same_word(w, a, "default"))) return "";
+  if ((b == a + 1 && sign(w, a, 'a') && islower((unsigned char)*word_at(w, a)) && !in_words(w, a, plain_)) || (b == a + 2 && in_words(w, a, any_) && sign(w, a + 1, 'a'))) { *bound = word_at(w, b - 1); return ""; }
+  for (int i = a; i < b;) {
+    int e = i, r = i;
+    bool not_ = same_word(w, i, "not");
+    if (not_) e = r = ++i;
+    while (e < b && !same_word(w, e, "or") && !same_word(w, e, "and")) e = strchr("([", w->w[e].k) ? closing(w, e, b) + 1 : e + 1;
+    while (r < e && strchr("<>=", w->w[r].k)) r++;
+    if (r >= e || e > b || e == b - 1 || r - i > 2 || (not_ && r > i)) return 0;
+    for (int j = r; j < e; j++) if (!strchr("a.0\"'-", w->w[j].k) || (sign(w, j, 'a') && sign(w, j + 1, 'a') && j + 1 < e)) return 0;
+    put(&all, fmt("%s%s%s", of, r > i ? part(w, i, r) : not_ ? "!=" : "==", part(w, r, e)));
+    if (e < b) put(&all, same_word(w, e, "or") ? "||" : "&&");
+    i = e + 1;
+  }
+  return all.p;
+}
+static char *asked_arms(Words *w, int o, int e, const char *head, const char *step, char *of) { /* n switch{>10=>"big",_=>"small"}: if(n>10){...}else{...} */
+  Buf b = {0};
+  char *name = "", *subject = plain_subject(w, of);
+  bool every = false;
+  if (!subject) { subject = free_name(w, "chosen"); name = fmt("%s=%s;", subject, of); }
+  put(&b, name);
+  for (int i = o + 1, n = 0; i < e; n++) {
+    if (sign(w, i, ',')) { i++; n--; continue; }
+    int k = arm_end(w, i, e), when = i, z = k + 2;
+    char *bound = 0, *cond, *more = "";
+    if (every || k >= e || sign(w, k, '{') || sign(w, z, '{') || same_word(w, z, "throw")) return 0;
+    while (when < k && !same_word(w, when, "when")) when++;
+    cond = arm_asks(w, i, when, subject, &bound);
+    if (!cond) return 0;
+    if (when < k) more = part(w, when + 1, k);
+    for (; z < e && !sign(w, z, ','); z++) if (strchr("([{", w->w[z].k)) z = closing(w, z, e);
+    if (z > e) return 0;
+    char *does = part(w, k + 2, z);
+    if (bound) does = named_anew(does, bound, subject), more = named_anew(more, bound, subject);
+    if (*more) cond = *cond ? fmt("(%s)&&(%s)", cond, more) : more;
+    every = !*cond;
+    if (every && !n) return 0;
+    put(&b, fmt("%s{%s%s;}", every ? "else" : fmt("%sif(%s)", n ? "else " : "", cond), head, does));
+    i = z + 1;
+  }
+  (void)step;
+  return every ? b.p : 0;
+}
 static char *given_match(Words *w, int *at, int end, const char *step) { /* s=match(x){1=>"a",_=>"b"};  return match(x){...};  s=x switch{...}; */
   int a = *at, s = find_sign(w, a, end, ';'), m = a + 1;
   const char *head = "return ";
@@ -98,6 +146,7 @@ static char *given_match(Words *w, int *at, int end, const char *step) { /* s=ma
   int e = closing(w, o, end);
   if (e >= end || !(sign(w, e + 1, ';') || e + 1 == end)) return 0;
   char *arms = arms_of(w, o, e, head, step, plain_subject(w, of));
+  if (!arms && (arms = asked_arms(w, o, e, head, step, of))) { *at = e + 1 + sign(w, e + 1, ';'); return arms; }
   if (!arms) return 0;
   *at = e + 1 + sign(w, e + 1, ';');
   return fmt("match%s{%s%s}", of, arms, gap(w, e));
@@ -162,10 +211,12 @@ static char *tried(Words *w, int *at, int end, const char *step) { /* try{t=File
   if (!in_words(w, last, ends_)) return 0;
   if (!word_in(w, k, z, name)) name = "_";
   char *head = part(w, a + 2, e + 1), *call = part(w, e + 1, s), *x = free_name(w, "value");
+  bool lines_ = same_word(w, e + 1, "File") && (same_word(w, e + 3, "ReadAllLines") || same_word(w, e + 3, "ReadLines"));
+  if (lines_) call = fmt("File.ReadAllText%s", part(w, e + 4, s));
   *at = k;
   char *does = block_of(w, at, end, step);
   if (*name != '_') does = named_anew(does, fmt("%s.Message", name), name);
-  return fmt("%smatch(%s){Ok(%s)=>%s,Err(%s)=>%s};", head, call, x, x, name, does);
+  return fmt("%smatch(%s){Ok(%s)=>%s%s,Err(%s)=>%s};", head, call, x, x, lines_ ? ".lines()" : "", name, does);
 }
 static char *steps_of(Words *w, int n, int x, int c, int *at, int end) { /* for(i in range(0,9,2))  (0..9).step_by(2)  (0..n).rev(), its ) at c: for(int i=0;i<9;i+=2) */
   int lo, m = x, hi, to, by = 0, z = closing(w, x + 1, c), body = c + 1, i = body;

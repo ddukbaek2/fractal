@@ -6063,3 +6063,1325 @@ middle true false odd
 4 2 2
 0a 1b a|b|c
 true \n
+=== what another language takes for true and false, any and all, s[:5] of a shorter one, {name:5} by what it is
+--- main.fractal
+struct Pet{string name;}
+int main(){
+name="";xs=[1,2];m={"a":"x","b":""};found=m.get("c");pet=[Pet(name:"cat")].find_first(p=>p.name=="dog");n=3;
+if(!name){io.print("no name");}
+if(xs&&n%2&&!found&&!pet){io.print("all of them");}
+if(m.get("b")){io.print("not this");}
+lists={"a":[1]};list=lists.get("c");
+if(list||found||m.get("c")){io.print("not this");}
+io.print(list?"there":"no list");
+io.print([s for s in ["a","","b"] if s].length());
+io.print("none" if not name else name);
+io.print($"{all(x>0 for x in xs)} {any(x>5 for x in xs if x!=1)} {all(not s.startswith("c") for s in ["a","b"])}");
+if(not n==2 and not 5 in xs){io.print("neither");}
+text="abc";
+io.print($"{text[:5]} {text[2:]} {xs[5:].length()} {sum(list(range(4)))}");
+p=Pet(name:"tom");
+print(f"[{p.name:5}][{text.upper():5}][{n:5}][{text:5s}][{text:>5}]");
+io.print($"{string.IsNullOrEmpty(text.Replace("abc",""))} {["a",""].Count(s=>string.IsNullOrEmpty(s.Trim()))}");
+return 0;
+}
+--- ../expected
+no name
+all of them
+no list
+2
+none
+true false true
+neither
+abc c 0 6
+[tom  ][ABC  ][    3][abc  ][  abc]
+true 1
+=== a whole program of C#: classes with private fields, an abstract class, a two-dimensional array, GroupBy
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+abstract class Node
+{
+    public abstract double Eval(Dictionary<string, double> env);
+    public abstract string Show();
+}
+
+class Num : Node
+{
+    private readonly double value;
+    public Num(double value) { this.value = value; }
+    public override double Eval(Dictionary<string, double> env) => value;
+    public override string Show() => value.ToString();
+}
+
+class Var : Node
+{
+    private readonly string name;
+    public Var(string name) { this.name = name; }
+    public override double Eval(Dictionary<string, double> env) => env.ContainsKey(name) ? env[name] : 0;
+    public override string Show() => name;
+}
+
+class Bin : Node
+{
+    private readonly char op;
+    private readonly Node left, right;
+    public Bin(char op, Node left, Node right) { this.op = op; this.left = left; this.right = right; }
+    public override double Eval(Dictionary<string, double> env)
+    {
+        double a = left.Eval(env), b = right.Eval(env);
+        switch (op)
+        {
+            case '+': return a + b;
+            case '-': return a - b;
+            case '*': return a * b;
+            default: return a / b;
+        }
+    }
+    public override string Show() => $"({left.Show()} {op} {right.Show()})";
+}
+
+class Parser
+{
+    private readonly string s;
+    private int i;
+    public Parser(string s) { this.s = s; }
+    private char Peek() => i < s.Length ? s[i] : '\0';
+    private void Skip() { while (i < s.Length && s[i] == ' ') i++; }
+    public Node Sum()
+    {
+        Node left = Product();
+        Skip();
+        while (Peek() == '+' || Peek() == '-')
+        {
+            char op = s[i++];
+            left = new Bin(op, left, Product());
+            Skip();
+        }
+        return left;
+    }
+    private Node Product()
+    {
+        Node left = Atom();
+        Skip();
+        while (Peek() == '*' || Peek() == '/')
+        {
+            char op = s[i++];
+            left = new Bin(op, left, Atom());
+            Skip();
+        }
+        return left;
+    }
+    private Node Atom()
+    {
+        Skip();
+        if (Peek() == '(')
+        {
+            i++;
+            Node inner = Sum();
+            Skip();
+            i++;
+            return inner;
+        }
+        var sb = new StringBuilder();
+        while (char.IsLetterOrDigit(Peek()) || Peek() == '.') sb.Append(s[i++]);
+        string word = sb.ToString();
+        if (double.TryParse(word, out double number)) return new Num(number);
+        return new Var(word);
+    }
+}
+
+class Program
+{
+    static void Main(string[] args)
+    {
+        var env = new Dictionary<string, double> { ["x"] = 2.5, ["y"] = 4 };
+        string[] lines = { "1 + 2 * 3", "(x + y) * 2 - 1", "y / 8", "((x))" };
+        foreach (string line in lines)
+        {
+            Node node = new Parser(line).Sum();
+            Console.WriteLine($"{node.Show()} = {node.Eval(env):F3}");
+        }
+        int[,] grid = new int[3, 4];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 4; c++)
+                grid[r, c] = r * c;
+        Console.WriteLine(string.Join(" ", Enumerable.Range(0, 4).Select(c => grid[2, c])));
+        var words = "the cat and the dog and the bird".Split(' ');
+        var top = words.GroupBy(w => w).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Take(2);
+        foreach (var g in top) Console.WriteLine($"{g.Key}: {g.Count()}");
+    }
+}
+--- ../expected
+(1 + (2 * 3)) = 7.000
+(((x + y) * 2) - 1) = 12.000
+(y / 8) = 0.500
+x = 2.500
+0 2 4 6
+the: 3
+and: 2
+=== a whole program of C#: a namespace, an interface, a Dictionary of Lists, Queue, SelectMany
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Demo
+{
+    public struct Edge
+    {
+        public int To;
+        public int Cost;
+        public Edge(int to, int cost) { To = to; Cost = cost; }
+    }
+
+    public interface IPrinter { void Print(string line); }
+    public class Plain : IPrinter { public void Print(string line) { Console.WriteLine(line); } }
+
+    public class Graph
+    {
+        private readonly Dictionary<int, List<Edge>> edges = new Dictionary<int, List<Edge>>();
+        public void Connect(int a, int b, int cost)
+        {
+            if (!edges.ContainsKey(a)) edges[a] = new List<Edge>();
+            if (!edges.ContainsKey(b)) edges[b] = new List<Edge>();
+            edges[a].Add(new Edge(b, cost));
+            edges[b].Add(new Edge(a, cost));
+        }
+        public Dictionary<int, int> Distances(int start)
+        {
+            var dist = new Dictionary<int, int> { { start, 0 } };
+            var open = new HashSet<int> { start };
+            while (open.Count > 0)
+            {
+                int best = open.OrderBy(n => dist[n]).ThenBy(n => n).First();
+                open.Remove(best);
+                foreach (Edge e in edges[best])
+                {
+                    int d = dist[best] + e.Cost;
+                    if (!dist.TryGetValue(e.To, out int old) || d < old)
+                    {
+                        dist[e.To] = d;
+                        open.Add(e.To);
+                    }
+                }
+            }
+            return dist;
+        }
+    }
+
+    internal class Program
+    {
+        private const int Limit = 3;
+        private static int Fib(int n) { return n < 2 ? n : Fib(n - 1) + Fib(n - 2); }
+        private static void Main(string[] args)
+        {
+            var g = new Graph();
+            g.Connect(1, 2, 7); g.Connect(1, 3, 2); g.Connect(3, 2, 3); g.Connect(2, 4, 1);
+            IPrinter p = new Plain();
+            foreach (var kv in g.Distances(1).OrderBy(kv => kv.Key)) p.Print($"{kv.Key} -> {kv.Value}");
+            Console.WriteLine(string.Join(",", Enumerable.Range(0, 10).Select(Fib)));
+            var queue = new Queue<int>(new[] { 1, 2, 3 });
+            int total = 0;
+            while (queue.Count > 0) { int x = queue.Dequeue(); total += x; if (x == 1) queue.Enqueue(10); }
+            Console.WriteLine(total > Limit ? "big" : "small");
+            long big = 1L << 40;
+            Console.WriteLine(big.ToString("N0"));
+            string s = null;
+            Console.WriteLine(s ?? "nothing");
+            Console.WriteLine($"{"left",-8}|{"right",8}|{12.34:F1}%|{255:X4}");
+            var matrix = new List<List<int>> { new List<int> { 1, 2 }, new List<int> { 3, 4 } };
+            Console.WriteLine(matrix.SelectMany(r => r).Sum());
+            char[] cs = "hello".ToCharArray(); Array.Reverse(cs);
+            Console.WriteLine(new string(cs));
+        }
+    }
+}
+--- ../expected
+1 -> 0
+2 -> 5
+3 -> 2
+4 -> 6
+0,1,1,2,3,5,8,13,21,34
+big
+1,099,511,627,776
+nothing
+left    |   right|12.3%|00FF
+10
+olleh
+=== a whole program of C#: properties, a class with an Add of its own, a sorted IEnumerable
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+public class Item
+{
+    public string Name { get; set; } = "";
+    public int Quantity { get; set; }
+    public double Price { get; set; }
+    public double Total => Quantity * Price;
+    public override string ToString() => $"{Name} x{Quantity}";
+}
+
+public class Store
+{
+    private readonly Dictionary<string, Item> _items = new Dictionary<string, Item>();
+    private readonly List<string> _log = new();
+
+    public int Count => _items.Count;
+
+    public void Add(string name, int quantity, double price)
+    {
+        if (_items.TryGetValue(name, out var item))
+        {
+            item.Quantity += quantity;
+            item.Price = price;
+        }
+        else
+        {
+            _items[name] = new Item { Name = name, Quantity = quantity, Price = price };
+        }
+        _log.Add($"add {name}");
+    }
+
+    public bool Remove(string name, int quantity)
+    {
+        if (!_items.ContainsKey(name) || _items[name].Quantity < quantity)
+        {
+            return false;
+        }
+        _items[name].Quantity -= quantity;
+        if (_items[name].Quantity == 0) _items.Remove(name);
+        _log.Add($"remove {name}");
+        return true;
+    }
+
+    public IEnumerable<Item> Sorted() => _items.Values.OrderBy(i => i.Name, StringComparer.Ordinal);
+    public IReadOnlyList<string> Log => _log;
+}
+
+public static class Program
+{
+    static Result<bool, string> Execute(Store store, string[] parts, int line)
+    {
+        switch (parts[0])
+        {
+            case "add":
+                if (parts.Length != 4) return Err($"line {line}: add NAME COUNT PRICE");
+                store.Add(parts[1], int.Parse(parts[2]), double.Parse(parts[3], CultureInfo.InvariantCulture));
+                break;
+            case "remove":
+                if (!store.Remove(parts[1], int.Parse(parts[2])))
+                    return Err($"line {line}: not enough {parts[1]}");
+                break;
+            default:
+                return Err($"line {line}: unknown command {parts[0]}");
+        }
+        return Ok(true);
+    }
+
+    public static int Main(string[] args)
+    {
+        var store = new Store();
+        string[] lines = { "add tea 3 2.50", "# x", "add milk 1 0.99", "", "remove tea 1" };
+        int line = 0;
+        foreach (var raw in lines)
+        {
+            line++;
+            var text = raw.Trim();
+            if (text.Length == 0 || text.StartsWith("#")) continue;
+            var result = Execute(store, text.Split(' ', StringSplitOptions.RemoveEmptyEntries), line);
+            if (result is Err(e)) { Console.Error.WriteLine(e); return 1; }
+        }
+        foreach (var item in store.Sorted())
+            Console.WriteLine($"{item.Name,-10}{item.Quantity,5}{item.Total,10:F2}");
+        Console.WriteLine($"{store.Count} items, {store.Log.Count} changes");
+        return 0;
+    }
+}
+--- ../expected
+milk          1      0.99
+tea           2      5.00
+2 items, 3 changes
+=== a whole program of C#: a Regex, x switch{...}, a null of an enum, TryGetValue, StringBuilder
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+enum Level { Debug, Info, Warn, Error }
+
+class Entry
+{
+    public Level Level;
+    public string Source = "";
+    public string Message = "";
+    public int Line;
+}
+
+static class Program
+{
+    static readonly Regex Pattern = new Regex(@"^(\d{2}):(\d{2}) \[(\w+)\] (\w+): (.*)$");
+    const int MaxErrors = 3;
+
+    static Level? ParseLevel(string s) => s switch
+    {
+        "DEBUG" => Level.Debug,
+        "INFO" => Level.Info,
+        "WARN" or "WARNING" => Level.Warn,
+        "ERROR" => Level.Error,
+        _ => null
+    };
+
+    static int Minutes(string h, string m) => int.Parse(h) * 60 + int.Parse(m);
+
+    static string Bar(int n, int max)
+    {
+        int width = max == 0 ? 0 : n * 20 / max;
+        return new string('#', width).PadRight(20, '.');
+    }
+
+    static int Main(string[] args)
+    {
+        var text = "09:00 [INFO] db: started\n09:05 [WARN] web: slow request\n\nbroken line\n10:10 [ERROR] db: lost\n10:12 [ERROR] db: lost again\n11:00 [WARNING] web: slow request\n";
+        var counts = new Dictionary<Level, int>();
+        var bySource = new Dictionary<string, List<int>>();
+        var errors = new List<string>();
+        int number = 0, bad = 0;
+        foreach (string raw in text.Split('\n'))
+        {
+            number++;
+            string line = raw.TrimEnd('\r');
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            Match m = Pattern.Match(line);
+            if (!m.Success)
+            {
+                bad++;
+                Console.WriteLine($"line {number}: cannot read '{line}'");
+                continue;
+            }
+            Level? level = ParseLevel(m.Groups[3].Value);
+            if (level == null) { bad++; continue; }
+            counts[level.Value] = counts.GetValueOrDefault(level.Value) + 1;
+            string source = m.Groups[4].Value;
+            if (!bySource.TryGetValue(source, out var times)) bySource[source] = times = new List<int>();
+            times.Add(Minutes(m.Groups[1].Value, m.Groups[2].Value));
+            if (level == Level.Error && errors.Count < MaxErrors) errors.Add(m.Groups[5].Value);
+        }
+        int most = counts.Values.DefaultIfEmpty(0).Max();
+        foreach (Level level in Enum.GetValues(typeof(Level)))
+        {
+            int n = counts.TryGetValue(level, out int c) ? c : 0;
+            Console.WriteLine($"{level,-6} {Bar(n, most)} {n}");
+        }
+        foreach (var (source, times) in bySource.OrderBy(p => p.Key))
+        {
+            int span = times[^1] - times[0];
+            Console.WriteLine($"{source}: {times.Count} entries over {span / 60}h{span % 60:D2}");
+        }
+        var sb = new StringBuilder();
+        for (int i = 0; i < errors.Count; i++)
+        {
+            if (i > 0) sb.Append("; ");
+            sb.Append(i + 1).Append(") ").Append(errors[i]);
+        }
+        Console.WriteLine(sb.ToString());
+        Console.WriteLine("{0} bad of {1}", bad, number);
+        return bad > 5 ? 1 : 0;
+    }
+}
+--- ../expected
+line 4: cannot read 'broken line'
+Debug  .................... 0
+Info   ##########.......... 1
+Warn   #################### 2
+Error  #################### 2
+db: 3 entries over 1h12
+web: 2 entries over 1h55
+1) lost; 2) lost again
+1 bad of 8
+=== of C#: x switch{>=90=>...}, Console.WriteLine("{0}",x), Sort with two keys, Reverse, DefaultIfEmpty, new()
+--- main.fractal
+enum Color { Red, Green }
+class Item { public string Name; public int Count; }
+class Program
+{
+    static string Grade(int n) => n switch { >= 90 => "A", >= 80 and < 90 => "B", int x when x % 2 == 1 => $"{x}", 0 or 2 => "0", _ => "F" };
+    static int Rank(char c) => c switch { '+' or '-' => 1, '*' or '/' => 2, _ => 0 };
+    static string Name(Color c) { return c switch { Color.Red => "red", _ => "other" }; }
+    static void Main()
+    {
+        Console.WriteLine($"{Grade(95)} {Grade(85)} {Grade(7)} {Grade(2)} {Grade(4)}");
+        Console.WriteLine("{0}: {1:F2}|{2,3}", Name(Color.Green), 1.5, Rank('+') + Rank('*'));
+        var items = new List<Item> { new Item { Name = "b", Count = 1 }, new Item { Name = "c", Count = 2 }, new Item { Name = "a", Count = 2 } };
+        items.Sort((x, y) => { int c = y.Count.CompareTo(x.Count); return c != 0 ? c : x.Name.CompareTo(y.Name); });
+        Console.WriteLine(string.Join(",", items.Select(i => i.Name).Reverse()));
+        List<int> none = new();
+        Console.WriteLine($"{none.DefaultIfEmpty(0).Max()} {items.Select(i => i.Count).DefaultIfEmpty(0).Max()}");
+        var sb = new StringBuilder();
+        sb.Append("done").AppendLine("!");
+        Console.Write(sb);
+    }
+}
+--- ../expected
+A B 7 0 F
+other: 1.50|  3
+b,c,a
+0 2
+done!
+=== of C#: : base(...), a field of the original set without this, ToString of what is in a list, int.TryParse anywhere in a condition
+--- main.fractal
+abstract class Shape
+{
+    public string Name { get; }
+    protected int asked;
+    protected Shape(string name) { Name = name; }
+    public abstract double Area();
+    public int Times() { return asked; }
+    public override string ToString() => $"{Name}({Area():F1})";
+}
+class Circle : Shape
+{
+    private readonly double r;
+    public Circle(double r) : base("circle") { this.r = r; }
+    public override double Area() { asked++; return Math.PI * r * r; }
+}
+class Square : Shape
+{
+    public double Side { get; private set; }
+    public int N { get; set; } = 3;
+    public Square(double side) : base("square") { Side = side; }
+    public override double Area() => Side * Side;
+    public void Grow(int asked, double Side) { this.Side += Side; N = asked; }
+}
+class Counter { public int N; public void Up() { N++; } }
+class Twice : Counter { public Twice(int n) { N = n; } public void Both() { Up(); N += 1; } }
+class Program
+{
+    static void Main()
+    {
+        var shapes = new List<Shape> { new Circle(1), new Square(2) };
+        Console.WriteLine($"{shapes[0]} {string.Join(",", shapes)} {shapes[0].Times()}");
+        Console.WriteLine(new Square(3));
+        var s = new Square(1); s.Grow(7, 1);
+        Console.WriteLine($"{s.Side} {s.N}");
+        var t = new Twice(5); t.Both();
+        Console.WriteLine(t.N);
+        foreach (var text in new[] { "", "a,b", "1,x", "1,2", "3,4" })
+        {
+            var parts = text.Split(',');
+            if (parts.Length != 2 || !int.TryParse(parts[0], out int a) || !int.TryParse(parts[1], out var b)) Console.Write("bad ");
+            else if (a > 1 && int.TryParse("5", out int c)) Console.Write($"{a + b + c} ");
+            else Console.Write($"{a + b} ");
+        }
+        if (!int.TryParse("q", out int none)) Console.WriteLine(none);
+        bool ok = int.TryParse("12", out int n);
+        var xs = new List<int> { 1, 2, 3 }; xs.RemoveAll(x => x > 1);
+        Console.WriteLine($"{ok} {n} {xs.Concat(new[] { 9 }).Count()} {xs.Exists(x => x == 1)}");
+    }
+}
+--- ../expected
+circle(3.1) circle(3.1),square(4.0) 2
+square(9.0)
+2 7
+7
+bad bad bad 3 12 0
+true 12 2 true
+=== a whole program of C#: accounts with { get; private set; } that begin at 0, a private function called without this, Split(new[]{...}), switch with blocks
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Bank
+{
+    public enum Kind { Deposit, Withdraw, Transfer }
+
+    public class Transaction
+    {
+        public Kind Kind { get; set; }
+        public string From { get; set; }
+        public string To { get; set; }
+        public int Cents { get; set; }
+    }
+
+    public class Account
+    {
+        public string Id { get; }
+        public int Balance { get; private set; }
+        public List<Transaction> History { get; } = new List<Transaction>();
+
+        public Account(string id)
+        {
+            Id = id;
+        }
+
+        public bool TryTake(int cents)
+        {
+            if (cents > Balance) return false;
+            Balance -= cents;
+            return true;
+        }
+
+        public void Give(int cents) => Balance += cents;
+    }
+
+    public class Ledger
+    {
+        private readonly Dictionary<string, Account> _accounts = new();
+        public int Failed { get; private set; }
+
+        private Account GetOrCreate(string id)
+        {
+            if (!_accounts.TryGetValue(id, out var account))
+            {
+                account = new Account(id);
+                _accounts.Add(id, account);
+            }
+            return account;
+        }
+
+        public void Apply(Transaction t)
+        {
+            switch (t.Kind)
+            {
+                case Kind.Deposit:
+                    {
+                        var to = GetOrCreate(t.To);
+                        to.Give(t.Cents);
+                        to.History.Add(t);
+                        break;
+                    }
+                case Kind.Withdraw:
+                    {
+                        var from = GetOrCreate(t.From);
+                        if (!from.TryTake(t.Cents)) { Failed++; return; }
+                        from.History.Add(t);
+                        break;
+                    }
+                case Kind.Transfer:
+                    var a = GetOrCreate(t.From);
+                    var b = GetOrCreate(t.To);
+                    if (!a.TryTake(t.Cents))
+                    {
+                        Failed++;
+                        return;
+                    }
+                    b.Give(t.Cents);
+                    a.History.Add(t);
+                    b.History.Add(t);
+                    break;
+            }
+        }
+
+        public IEnumerable<Account> Accounts => _accounts.Values.OrderByDescending(a => a.Balance).ThenBy(a => a.Id);
+        public int Total() => _accounts.Values.Sum(a => a.Balance);
+    }
+
+    public static class Program
+    {
+        private static string Money(int cents) => $"{cents / 100}.{cents % 100:D2}";
+
+        private static Transaction ParseLine(string line)
+        {
+            var parts = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 3 && parts[0] == "in" && int.TryParse(parts[2], out var cents) && cents > 0)
+                return new Transaction { Kind = Kind.Deposit, To = parts[1], Cents = cents };
+            if (parts.Length == 3 && parts[0] == "out" && int.TryParse(parts[2], out cents) && cents > 0)
+                return new Transaction { Kind = Kind.Withdraw, From = parts[1], Cents = cents };
+            if (parts.Length == 4 && parts[0] == "move" && int.TryParse(parts[3], out cents) && cents > 0)
+                return new Transaction { Kind = Kind.Transfer, From = parts[1], To = parts[2], Cents = cents };
+            return null;
+        }
+
+        public static int Main(string[] args)
+        {
+            string[] input = { "in ann 1050", "in bob 200", "move ann bob 325", "out bob 9999", "out bob 25", "what", "move ann cid 700" };
+            var ledger = new Ledger();
+            var bad = new List<int>();
+            for (var i = 0; i < input.Length; i++)
+            {
+                var transaction = ParseLine(input[i]);
+                if (transaction == null)
+                {
+                    bad.Add(i + 1);
+                    continue;
+                }
+                ledger.Apply(transaction);
+            }
+            foreach (var account in ledger.Accounts)
+            {
+                var kinds = account.History.GroupBy(t => t.Kind).Select(g => $"{g.Key}={g.Count()}");
+                Console.WriteLine($"{account.Id.PadRight(6)}{Money(account.Balance),8}  {string.Join(" ", kinds)}");
+            }
+            Console.WriteLine($"total {Money(ledger.Total())}, {ledger.Failed} failed, bad lines: {(bad.Any() ? string.Join(", ", bad) : "none")}");
+            return 0;
+        }
+    }
+}
+--- ../expected
+cid       7.00  Transfer=1
+bob       5.00  Deposit=1 Transfer=1 Withdraw=1
+ann       0.25  Deposit=1 Transfer=2
+total 12.25, 1 failed, bad lines: 6
+=== a whole program of C#: commands with an interface that has a property, ToDictionary, Skip, a Dictionary and a property of the same name
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+public interface ICommand
+{
+    string Name { get; }
+    string Execute(Inventory inventory, string[] args);
+}
+
+public class Item
+{
+    public string Name { get; set; } = "";
+    public int Quantity { get; set; }
+    public double Price { get; set; }
+    public double Total => Quantity * Price;
+}
+
+public class Inventory
+{
+    private readonly Dictionary<string, Item> items = new Dictionary<string, Item>();
+
+    public IReadOnlyCollection<Item> Items => items.Values;
+
+    public Item? Find(string name) => items.TryGetValue(name, out var item) ? item : null;
+
+    public void Add(string name, int quantity, double price)
+    {
+        var existing = Find(name);
+        if (existing is null)
+        {
+            items[name] = new Item { Name = name, Quantity = quantity, Price = price };
+        }
+        else
+        {
+            existing.Quantity += quantity;
+            existing.Price = price;
+        }
+    }
+
+    public bool Remove(string name) => items.Remove(name);
+}
+
+public class AddCommand : ICommand
+{
+    public string Name => "add";
+    public string Execute(Inventory inventory, string[] args)
+    {
+        if (args.Length < 3) return "usage: add NAME QUANTITY PRICE";
+        if (!int.TryParse(args[1], out var quantity)) return $"not a number: {args[1]}";
+        if (!double.TryParse(args[2], out var price)) return $"not a price: {args[2]}";
+        inventory.Add(args[0], quantity, price);
+        return $"added {quantity} x {args[0]}";
+    }
+}
+
+public class RemoveCommand : ICommand
+{
+    public string Name => "remove";
+    public string Execute(Inventory inventory, string[] args)
+    {
+        return inventory.Remove(args[0]) ? $"removed {args[0]}" : $"no {args[0]}";
+    }
+}
+
+public class ReportCommand : ICommand
+{
+    public string Name => "report";
+    public string Execute(Inventory inventory, string[] args)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Name        Qty     Total");
+        sb.AppendLine(new string('-', 25));
+        foreach (var item in inventory.Items.OrderByDescending(i => i.Total).ThenBy(i => i.Name))
+            sb.AppendLine($"{item.Name,-10}{item.Quantity,5}{item.Total,10:F2}");
+        sb.Append($"{"sum",-10}{inventory.Items.Sum(i => i.Quantity),5}{inventory.Items.Sum(i => i.Total),10:F2}");
+        return sb.ToString();
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var commands = new List<ICommand> { new AddCommand(), new RemoveCommand(), new ReportCommand() };
+        var lookup = commands.ToDictionary(c => c.Name);
+        var inventory = new Inventory();
+        var script = "add apple 10 0.5\nadd pear 3 1.25\nadd apple 5 0.6\nadd fig x 1\nremove kiwi\nreport\nremove pear\nfly\nreport";
+        foreach (var line in script.Split('\n'))
+        {
+            var words = line.Trim().Split(' ');
+            if (lookup.TryGetValue(words[0], out var command))
+                Console.WriteLine(command.Execute(inventory, words.Skip(1).ToArray()));
+            else
+                Console.WriteLine($"unknown command: {words[0]} (known: {string.Join(", ", lookup.Keys.OrderBy(k => k))})");
+        }
+    }
+}
+--- ../expected
+added 10 x apple
+added 3 x pear
+added 5 x apple
+not a number: x
+no kiwi
+Name        Qty     Total
+-------------------------
+apple        15      9.00
+pear          3      3.75
+sum          18     12.75
+removed pear
+unknown command: fly (known: add, remove, report)
+Name        Qty     Total
+-------------------------
+apple        15      9.00
+sum          15      9.00
+=== of C#: properties with get and set, a field items beside Items, m.Remove(k) as a bool also where the value is 0
+--- main.fractal
+abstract class Cmd { public abstract string Name { get; } public string Twice() { return Name + " 2"; } }
+class AddC : Cmd { public override string Name => "add"; }
+class Tank
+{
+    private int _level;
+    private readonly List<int> items = new();
+    public int Changes { get; private set; }
+    public int Level { get => _level; set { if (value < 0) return; _level = value; Changes++; } }
+    public IEnumerable<int> Items { get { return items.OrderBy(x => x); } }
+    public int Total => items.Sum();
+    public void Put(int x) { items.Add(x); this.items.Add(x); Level += x; }
+}
+class Bag
+{
+    private Dictionary<string, int> all = new();
+    public void Put(string s) { all[s] = 0; }
+    public bool Remove(string s) { if (all.Remove(s)) { return true; } return false; }
+    public bool Drop(string s) => all.Remove(s);
+    public string First => all.Keys.First();
+}
+class Program
+{
+    static void Main()
+    {
+        Cmd c = new AddC();
+        Console.WriteLine(c.Twice());
+        var t = new Tank();
+        t.Level = 5; t.Level = -1; t.Level += 2; t.Put(4); t.Put(1);
+        Console.WriteLine($"{t.Level} {t.Changes} {t.Total} {string.Join(",", t.Items)}");
+        var b = new Bag(); b.Put("a"); b.Put("b"); b.Put("c");
+        Console.WriteLine($"{b.Remove("a")} {b.Remove("a")} {b.Drop("b")} {b.First}");
+        var m = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0, ["c"] = 0 };
+        bool gone = m.Remove("a");
+        if (m.Remove("b")) Console.WriteLine($"{gone} {m.Remove("x")} {!m.Remove("x")}");
+        m.Remove("c");
+        Console.WriteLine(m.Count);
+    }
+}
+--- ../expected
+add 2
+12 4 10 1,1,4,4
+true false true c
+true false true
+0
+=== of C#: xs.Remove(x) takes out a value, not a place, and says whether it was there
+--- main.fractal
+class Bag
+{
+    private readonly List<int> xs = new List<int>();
+    public void Add(int x) { xs.Add(x); }
+    public bool Remove(int x) { return xs.Remove(x); }
+    public string All() => string.Join(",", xs);
+}
+class Program
+{
+    static void Main()
+    {
+        var b = new Bag();
+        for (int i = 5; i < 9; i++) b.Add(i);
+        b.Remove(6);
+        Console.WriteLine($"{b.All()} {b.Remove(5)} {b.Remove(5)}");
+        var names = new List<string> { "ann", "bob", "cid" };
+        bool x = names.Remove("bob"), y = names.Remove("zed");
+        if (names.Remove("ann")) Console.Write("gone ");
+        if (!names.Remove("ann")) names.Remove("cid");
+        Console.WriteLine($"{x} {y} {names.Count}");
+    }
+}
+--- ../expected
+5,7,8 true false
+gone true false 0
+=== a whole program of C#: a property Status of the enum Status, IComparable, foreach(KeyValuePair<Status,int> pair in s.Summary())
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Scheduling
+{
+    public enum Status { Pending, Running, Done, Blocked }
+
+    public class Job : IComparable<Job>
+    {
+        public int Id { get; }
+        public string Name { get; }
+        public int Priority { get; }
+        public int Cost { get; private set; }
+        public Status Status { get; set; } = Status.Pending;
+        public List<string> DependsOn { get; }
+
+        public Job(int id, string name, int priority, int cost, string[] dependsOn)
+        {
+            Id = id;
+            Name = name;
+            Priority = priority;
+            Cost = cost;
+            DependsOn = dependsOn.ToList();
+        }
+
+        public bool Work()
+        {
+            Cost--;
+            if (Cost > 0) return false;
+            Status = Status.Done;
+            return true;
+        }
+
+        public int CompareTo(Job other)
+        {
+            int c = other.Priority.CompareTo(Priority);
+            return c != 0 ? c : Id.CompareTo(other.Id);
+        }
+    }
+
+    public class Scheduler
+    {
+        private readonly List<Job> _jobs = new List<Job>();
+        private readonly Dictionary<string, Job> _byName = new Dictionary<string, Job>();
+        private const int MaxTicks = 100;
+        public int Ticks { get; private set; }
+
+        public void Add(Job job)
+        {
+            _jobs.Add(job);
+            _byName[job.Name] = job;
+        }
+
+        private bool IsReady(Job job)
+        {
+            return job.Status == Status.Pending && job.DependsOn.All(d => _byName.ContainsKey(d) && _byName[d].Status == Status.Done);
+        }
+
+        private Job Next()
+        {
+            Job best = null;
+            foreach (var job in _jobs)
+            {
+                if (!IsReady(job)) continue;
+                if (best == null || job.CompareTo(best) < 0) best = job;
+            }
+            return best;
+        }
+
+        public List<string> Run()
+        {
+            var log = new List<string>();
+            while (Ticks < MaxTicks)
+            {
+                Job job = Next();
+                if (job == null) break;
+                job.Status = Status.Running;
+                int started = Ticks;
+                do
+                {
+                    Ticks++;
+                } while (!job.Work());
+                log.Add($"{started,3}-{Ticks,-3} {job.Name}");
+            }
+            foreach (var job in _jobs.Where(j => j.Status == Status.Pending))
+                job.Status = Status.Blocked;
+            return log;
+        }
+
+        public Dictionary<Status, int> Summary()
+        {
+            var counts = new Dictionary<Status, int>();
+            foreach (var job in _jobs)
+            {
+                if (counts.ContainsKey(job.Status)) counts[job.Status]++;
+                else counts[job.Status] = 1;
+            }
+            return counts;
+        }
+    }
+
+    internal class Program
+    {
+        private static void Main(string[] args)
+        {
+            var s = new Scheduler();
+            s.Add(new Job(1, "fetch", 1, 2, new string[0]));
+            s.Add(new Job(2, "build", 5, 4, new[] { "fetch" }));
+            s.Add(new Job(3, "lint", 5, 1, new string[] { }));
+            s.Add(new Job(4, "test", 3, 3, new[] { "build", "lint" }));
+            s.Add(new Job(5, "ship", 9, 1, new[] { "test", "sign" }));
+            foreach (string line in s.Run()) Console.WriteLine(line);
+            Console.WriteLine("ticks: " + s.Ticks);
+            foreach (KeyValuePair<Status, int> pair in s.Summary())
+                Console.WriteLine("{0}: {1}", pair.Key, pair.Value);
+        }
+    }
+}
+--- ../expected
+  0-1   lint
+  1-3   fetch
+  3-7   build
+  7-10  test
+ticks: 10
+Done: 4
+Blocked: 1
+=== of C#: CompareTo as a number, a Dictionary that is returned with its values, foreach over what a function gives
+--- main.fractal
+class V : IComparable<V> { public int N; public V(int n) { N = n; } public int CompareTo(V other) { return N.CompareTo(other.N); } }
+class Program
+{
+    static Dictionary<string, int> Counts() { return new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }; }
+    static void Main()
+    {
+        var x = new V(1); var y = new V(2);
+        Console.WriteLine($"{x.CompareTo(y)} {y.CompareTo(x)} {(x.CompareTo(x) == 0 ? "same" : "other")}");
+        foreach (var pair in Counts()) Console.WriteLine($"{pair.Key} {pair.Value}");
+        var m = new Dictionary<string, Dictionary<string, int>>();
+        m["x"] = new Dictionary<string, int> { ["c"] = 3 };
+        Console.WriteLine(m["x"]["c"]);
+    }
+}
+--- ../expected
+-1 1 same
+a 1
+b 2
+3
+=== a whole program of C#: a table out of csv, with switch over the arguments, args[++i], Select((h,i)=>...)
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+class Table
+{
+    public List<string> Headers = new List<string>();
+    public List<List<string>> Rows = new List<List<string>>();
+
+    public int IndexOfColumn(string name)
+    {
+        for (int i = 0; i < Headers.Count; i++)
+        {
+            if (Headers[i] == name) return i;
+        }
+        return -1;
+    }
+}
+
+class Program
+{
+    const string Usage = "usage: csvq FILE [--where COL=VALUE] [--sort COL] [--desc] [--sum COL]";
+
+    static List<string> SplitLine(string line)
+    {
+        var result = new List<string>();
+        var current = new StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (quoted)
+            {
+                if (c == '"' && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else if (c == '"') quoted = false;
+                else current.Append(c);
+            }
+            else if (c == '"') quoted = true;
+            else if (c == ',')
+            {
+                result.Add(current.ToString());
+                current.Clear();
+            }
+            else current.Append(c);
+        }
+        result.Add(current.ToString());
+        return result;
+    }
+
+    static Table Load(string[] lines)
+    {
+        var table = new Table();
+        table.Headers = SplitLine(lines[0]);
+        foreach (var line in lines.Skip(1))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            var cells = SplitLine(line);
+            while (cells.Count < table.Headers.Count) cells.Add("");
+            table.Rows.Add(cells);
+        }
+        return table;
+    }
+
+    static int Compare(string a, string b)
+    {
+        if (double.TryParse(a, out double x) && double.TryParse(b, out double y)) return x.CompareTo(y);
+        return string.CompareOrdinal(a, b);
+    }
+
+    static void Print(Table table)
+    {
+        int[] widths = new int[table.Headers.Count];
+        for (int c = 0; c < widths.Length; c++)
+        {
+            widths[c] = table.Headers[c].Length;
+            foreach (var row in table.Rows) widths[c] = Math.Max(widths[c], row[c].Length);
+        }
+        Console.WriteLine(string.Join("  ", table.Headers.Select((h, i) => h.PadRight(widths[i]))).TrimEnd());
+        Console.WriteLine(string.Join("  ", widths.Select(w => new string('-', w))));
+        foreach (var row in table.Rows)
+        {
+            Console.WriteLine(string.Join("  ", row.Select((cell, i) => cell.PadRight(widths[i]))).TrimEnd());
+        }
+    }
+
+    static int Run(string[] lines, string[] args)
+    {
+        if (args.Length == 0)
+        {
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
+        Table table = Load(lines);
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--where":
+                    if (i + 1 >= args.Length) { Console.WriteLine("error: --where needs COL=VALUE"); return 2; }
+                    string[] parts = args[++i].Split('=');
+                    int col = table.IndexOfColumn(parts[0]);
+                    if (col < 0) { Console.WriteLine($"error: no column '{parts[0]}'"); return 1; }
+                    table.Rows = table.Rows.Where(r => r[col] == parts[1]).ToList();
+                    break;
+                case "--sort":
+                    int by = table.IndexOfColumn(args[++i]);
+                    if (by < 0) { Console.WriteLine($"error: no column '{args[i]}'"); return 1; }
+                    table.Rows = table.Rows.OrderBy(r => r[by].Length).ToList();
+                    break;
+                case "--desc":
+                    table.Rows.Reverse();
+                    break;
+                case "--sum":
+                    int of = table.IndexOfColumn(args[++i]);
+                    double total = 0;
+                    foreach (var row in table.Rows)
+                        if (double.TryParse(row[of], out var v)) total += v;
+                    Console.WriteLine($"sum {args[i]} = {total:F2}");
+                    return 0;
+                default:
+                    Console.WriteLine($"error: unknown option {args[i]}");
+                    return 2;
+            }
+        }
+        Print(table);
+        return 0;
+    }
+
+    static int Main(string[] args)
+    {
+        string[] lines = { "name,city,age", "ann,\"Paris, FR\",31", "bob,Rome,9", "", "cid,\"the \"\"old\"\" town\",120", "dee,Rome,27.5" };
+        foreach (var command in new[] { "--sort age", "--sort age --desc", "--where city=Rome --sum age", "--where town=x", "--fast" })
+        {
+            Console.WriteLine("> " + command);
+            int code = Run(lines, command.Split(' '));
+            if (code != 0) Console.WriteLine($"(exit {code})");
+        }
+        return 0;
+    }
+}
+--- ../expected
+> --sort age
+name  city            age
+----  --------------  ----
+bob   Rome            9
+ann   Paris, FR       31
+cid   the "old" town  120
+dee   Rome            27.5
+> --sort age --desc
+name  city            age
+----  --------------  ----
+dee   Rome            27.5
+cid   the "old" town  120
+ann   Paris, FR       31
+bob   Rome            9
+> --where city=Rome --sum age
+sum age = 36.50
+> --where town=x
+error: no column 'town'
+(exit 1)
+> --fast
+error: unknown option --fast
+(exit 2)
+=== of C#: {n:000}, {n:0.00}, #,##0, Select and Where with the place, string.CompareOrdinal as a number
+--- main.fractal
+class Program
+{
+    static int Order(string a, string b) { return string.CompareOrdinal(a, b); }
+    static void Main()
+    {
+        int n = 7; double x = 3.14159, big = 1234.5;
+        Console.WriteLine($"{n:000} {n:00}:{5:00} {n:0.00} {1234567:#,##0} {n:0}");
+        Console.WriteLine(n.ToString("0000") + " " + big.ToString("N2") + x.ToString("F1"));
+        var xs = new List<string> { "a", "b", "c" };
+        Console.WriteLine(string.Join(" ", xs.Select((s, i) => $"{i}{s}")) + " " + string.Join("", xs.Where((s, i) => i != 1)));
+        Console.WriteLine($"{Order("a", "b")} {Order("b", "a")} {Order("a", "a")}");
+    }
+}
+--- ../expected
+007 07:05 7.00 1,234,567 7
+0007 1,234.503.1
+0a 1b 2c ac
+-1 1 0
+=== of C#: a field Key, c++ of a char, for over letters, m.TryGetValue(k,out var v)?v:-1, string.Concat, double.NaN, and what a large float looks like
+--- main.fractal
+class Tree
+{
+    public int Key; public Tree Left, Right;
+    public Tree(int k) { Key = k; }
+    public void Add(int k) { if (k < Key) { if (Left == null) Left = new Tree(k); else Left.Add(k); } else { if (Right == null) Right = new Tree(k); else Right.Add(k); } }
+    public void Walk(List<int> to) { Left?.Walk(to); to.Add(Key); Right?.Walk(to); }
+}
+class Program
+{
+    static void Main()
+    {
+        var t = new Tree(5); foreach (var k in new[] { 3, 8, 1 }) t.Add(k);
+        var xs = new List<int>(); t.Walk(xs); Console.WriteLine(string.Join(" ", xs));
+        char c = 'x'; c++; Console.Write(c); c--; c--; Console.Write(c); c += (char)3; Console.WriteLine(c);
+        for (char d = 'a'; d <= 'e'; d++) { if (d == 'c') continue; Console.Write(d); }
+        for (char d = 'c'; d >= 'a'; d--) Console.Write(d);
+        Console.WriteLine();
+        var m = new Dictionary<string, int> { ["a"] = 1 };
+        Console.WriteLine($"{(m.TryGetValue("a", out var v) ? v : -1)} {(m.TryGetValue("z", out var w) ? w : -1)}");
+        Console.WriteLine(string.Concat(new[] { "a", "b" }) + string.Concat("c", "d") + string.Concat("xy".Select(q => q)));
+        double best = double.PositiveInfinity; foreach (var x in new[] { 3.5, 1.5 }) if (x < best) best = x;
+        Console.WriteLine($"{best} {double.IsNaN(double.NaN)} {1e15} {1e16} {1e17}");
+    }
+}
+--- ../expected
+1 3 5 8
+ywz
+abdecba
+1 -1
+abcdxy
+1.5 true 1000000000000000 10000000000000000 1E+17
+=== of C#: values that are static readonly, also a Dictionary and a HashSet, a function Sound of its own, char and int compared, SequenceEqual
+--- main.fractal
+abstract class Animal { public abstract string Sound(); public string Say() => $"{Sound()}!"; }
+class Dog : Animal { public override string Sound() => "woof"; }
+class Program
+{
+    static readonly string[] Days = { "mon", "tue" };
+    static readonly int[][] Steps = { new[] { 0, 1 }, new[] { 1, 0 } };
+    private static readonly Dictionary<char, int> Points = new Dictionary<char, int> { ['a'] = 1, ['q'] = 5 };
+    static readonly HashSet<string> Small = new() { "of", "the" };
+    static int Score(string s) { int t = 0; foreach (var c in s) if (Points.TryGetValue(c, out var p)) t += p; return t; }
+    static void Main()
+    {
+        for (int i = 0; i < Days.Length; i++) Console.Write($"{Days[i]} ");
+        Console.WriteLine($"{Array.IndexOf(Days, "tue")} {Days.Contains("sun")} {Days.Length} {Steps[1][0]}");
+        Console.WriteLine($"{Score("aqza")} {Small.Contains("of")} {Small.Count} {new Dog().Say()}");
+        foreach (var p in Points) Console.Write($"{p.Key}{p.Value} ");
+        var sb = new System.Text.StringBuilder(); sb.Append("a b c".Split(' ')[^1]);
+        Console.WriteLine(sb.ToString());
+        var text = "a\tz"; int low = 0, letters = 0;
+        for (int i = 0; i < text.Length; i++) { if (text[i] < 32) low++; else if (text[i] >= 97 && text[i] <= 'z') letters++; }
+        int code = text[0]; var xs = new[] { 1, 2 };
+        Console.WriteLine($"{low} {letters} {code == 'a'} {xs.SequenceEqual(new List<int> { 1, 2 })}");
+    }
+}
+--- ../expected
+mon tue 1 false 2 1
+7 true 2 woof!
+a1 q5 c
+1 2 true true
+=== of C#: default arguments, also of a constructor and a record, and named ones. Length and foreach of int[,]
+--- main.fractal
+record Tok(string Kind, string Text = "x");
+class Tree
+{
+    public Tree Left, Right; public int V;
+    public Tree(int v, Tree left = null, Tree right = null) { V = v; Left = left; Right = right; }
+    public int Depth(int from = 0) { int l = Left == null ? from + 1 : Left.Depth(from + 1); int r = Right == null ? from + 1 : Right.Depth(from + 1); return Math.Max(l, r); }
+}
+class Grid { public int[,] Cells; public Grid(int h, int w = 3) { Cells = new int[h, w]; } public int Size() => Cells.Length; }
+class Program
+{
+    static int F(int a, int b = 2, int c = 4) { return a + b + c; }
+    static int Sum(int[,] a) { int t = 0; foreach (var x in a) t += x; return t; }
+    static int Len(int[] a) { return a.Length; }
+    static void Main()
+    {
+        Console.WriteLine($"{F(1)} {F(1, c: 6)} {F(F(1), b: 1)} {F(1, 1, 1)}");
+        var t = new Tree(1, new Tree(4)); var k = new Tok("a");
+        Console.WriteLine($"{t.Depth()} {t.Left.V} {k.Kind}{k.Text}");
+        var g = new Grid(2); g.Cells[1, 2] = 7; g.Cells[0, 0] = 1;
+        Console.WriteLine($"{g.Size()} {g.Cells.Length} {Sum(g.Cells)} {Len(new[] { 1, 2, 3 })} {g.Cells.GetLength(0)}");
+    }
+}
+--- ../expected
+7 9 12 3
+2 4 ax
+6 6 8 3 2
+=== of C#: RemoveRange, InsertRange, MaxBy of a Dictionary, Math.Sign, a HashSet that is joined
+--- main.fractal
+class Program
+{
+    static void Main()
+    {
+        var a = new List<int> { 1, 2, 3, 4 };
+        a.RemoveRange(a.Count - 2, 2);
+        Console.WriteLine(string.Join(",", a));
+        a.InsertRange(1, new[] { 8, 9 });
+        int from = 1, many = 2;
+        if (many > 1) a.InsertRange(a.Count, new List<int> { 5, 6, 7 });
+        Console.WriteLine(string.Join(",", a));
+        if (many > 1) a.RemoveRange(from, many);
+        Console.WriteLine(string.Join(",", a));
+        var d = new Dictionary<string, int> { ["b"] = 2, ["a"] = 3 };
+        var best = d.MaxBy(p => p.Value);
+        Console.WriteLine($"{best.Key} {d.MinBy(p => p.Value).Key} {Math.Sign(from - many)} {Math.Sign(many)}");
+        var s = new HashSet<int> { 4 }; var t = new HashSet<int> { 4, 5 };
+        Console.WriteLine($"{string.Join(",", s)} {s.Overlaps(t)}");
+    }
+}
+--- ../expected
+1,2
+1,8,9,2,5,6,7
+1,2,5,6,7
+a b -1 1
+4 true

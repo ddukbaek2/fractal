@@ -586,6 +586,11 @@ static const char *seen(Lex *L) {
 }
 /* what other languages have and this one has not: say at once how it is written here */
 static void habit(File *f, int at, const char *w) {
+  if (eq(w, "new")) {
+    const char *next = f->text + at;
+    while (islower((unsigned char)*next) || isspace((unsigned char)*next)) next++;
+    if (!strncmp(next, "SortedDictionary", 16) || !strncmp(next, "SortedList", 10) || !strncmp(next, "SortedSet", 9)) fail(f, at, "nothing here keeps itself sorted: a Map or a Set, and to go over it ks=m.keys();ks.sort();for(k in ks){...}. a Set: ks=[v for v in s]");
+  }
   static const char *known_[][2] = {
     {"u128", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"UInt128", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"BigInteger", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"}, {"BigInt", "the largest whole numbers are in an i128, up to 38 digits: i128 x=...;"},
     {"not", "write !x"}, {"and", "write &&"}, {"or", "write ||"}, {"True", "write true"}, {"False", "write false"},
@@ -602,7 +607,7 @@ static void habit(File *f, int at, const char *w) {
     {"lambda", "no lambdas: write [x.price for x in cards if x.price>5], cards.sort_by([x.price for x in cards]), or a function and give its name"},
     {"is", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"instanceof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"}, {"typeof", "nothing asks for a type here: write a function that every copy has in its own way, or an enum"},
     {"as", "no casts: mixed numbers compute together. from float to int: math.floor(x) math.round(x)"}, {"int", "no casts: math.floor(x) math.round(x) text.parse_int()"}, {"float", "no casts: mixed numbers compute together, x*1.0 is a float. text.parse_float()"}, {"string", "write $\"{x}\""}, {"str", "write $\"{x}\""}, {"bool", "no casts: write x!=0"},
-    {"len", "write x.length()"}, {"range", "write a..b"}, {"static", "there is no static: a function without an object stands on its own, and what everybody changes is in an object that you hand on"},
+    {"len", "write x.length()"}, {"range", "write a..b"}, {"yield", "a function gives its values at once: fill a list, xs.push(x);, and return it"}, {"static", "there is no static: a function without an object stands on its own, and what everybody changes is in an object that you hand on"},
     {"private", "everything in a project can be seen: leave it out"}, {"protected", "everything in a project can be seen: leave it out"}, {"override", "a function with the same name takes the place of the original's: leave it out"}, {"virtual", "a function with the same name takes the place of the original's: leave it out"}, {"abstract", "a function without a body has to be written by every copy: int area();"},
     {"async", "leave it out: task=spawn f(x); runs f at the same time"}, {"await", "write task.join()"}, {"go", "write task=spawn f(x);"}, {"thread", "write task=spawn f(x);"}, {"Thread", "write task=spawn f(x);"}, {"Promise", "write task=spawn f(x);"}, {"Future", "write task=spawn f(x);"},
     {"Mutex", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"lock", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"synchronized", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"atomic", "tasks share nothing, so nothing is locked: join() or a Channel brings results together"}, {"Chan", "write Channel"}, {"assert", "write test f(x)==y; behind the function, or a where"},
@@ -1103,7 +1108,7 @@ static Node *statement(Lex *L) {
     if (is(L, "=")) {
       n = node(L, N_SET, cur(L)->at);
       L->p++;
-      if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, "cannot give this a value");
+      if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, e->k == N_CALL && !e->a && (eq(e->s, "var") || eq(e->s, "let") || eq(e->s, "auto")) ? "there are no tuples: p=two(); gives a struct, and then p.a and p.b" : "cannot give this a value");
       n->a = e;
       n->b = expr(L);
       if (e->k == N_NAME && !real_) n->te = small_of(e->s);
@@ -1160,6 +1165,7 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
 static Def *parse_type(Lex *L, Def *outer);
 static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a constant */
   File *f = L->f;
+  if (is(L, "static") && symbol(L->t + L->p + 1, "(")) fail(f, L->t[L->p + 1].at, "there are no tuples: a function that gives several values gives a struct: struct Pair{int a;int b;} Pair two(){return Pair(a:1,b:2);}");
   if (is(L, "static")) habit(f, cur(L)->at, "static");
   if (is(L, "struct") || is(L, "enum")) return parse_type(L, outer);
   if (is(L, "function")) fail(f, cur(L)->at, "write the type of the result first: int name(int x){...}. no result: void");
@@ -1172,7 +1178,7 @@ static Def *parse_definition(Lex *L, Def *outer) { /* a type, a function or a co
   d->name = ident(L, "a name");
   if (d->ret && got(L, "=")) {
     d->k = D_CONST;
-    bool field = outer && islower((unsigned char)d->name[0]);
+    bool field = outer && (islower((unsigned char)d->name[0]) || *d->name == '_');
     d->preset_from = L->t[L->p - 1].at;
     d->body = expr(L);
     d->preset_to = cur(L)->at;
@@ -1324,6 +1330,8 @@ static void mend_sorted(Node *n);
 static void mend_last(int at);
 static void mend_char(int at);
 static void mend_letter(Node *n);
+static void mend_width(Node *p, bool left);
+static void mend_truth(Node *n);
 static void mend_letter_code(Node *n);
 static void mend_own_text(Node *n);
 static void mend_no_value(int at, const char *name);
@@ -1335,6 +1343,17 @@ static void mend_clear(Node *n, const char *space);
 static void mend_alone(Node *n);
 static void mend_compare(Node *n);
 static void mend_or(Node *n);
+static void mend_this(Node *n);
+static void mend_out(Node *n);
+static void mend_listed(Node *n);
+static bool call_is_asked(Node *n);
+static bool takes_out(Node *n);
+static void mend_taken(Node *n);
+static void mend_front(int at, const char *field);
+static void mend_setter(Node *n);
+static char *zero_format(const char *f, int n);
+static void mend_zeros(Node *p);
+static void mend_or_none(Node *n, Type *of);
 static void mend_pieces(Node *n, bool puts);
 static void mend_text_char(int at);
 static void mend_made(Node *n, Def *d);

@@ -83,6 +83,20 @@ static char *uses_of_pairs(const char *code, const char *name, const char *of, b
   put(&b, w.s + done);
   return b.p;
 }
+static bool made_first(Words *w, int from, int a, int dot) { /* graph.Distances(1).OrderBy(kv=>kv.Key): map=graph.Distances(1); comes before it */
+  int c = dot + 2 < w->n ? closing(w, dot + 2, w->n) : w->n, x, y, body, o = a;
+  if (c >= w->n || !one_value(w, dot + 2, c, &x, &y, &body) || y) return false;
+  char *uses = part(w, body, c), *v = word_at(w, x);
+  if (!strstr(uses, fmt("%s.Key", v)) && !strstr(uses, fmt("%s.Value", v))) return false;
+  while (o < dot && !sign(w, o, '(')) o++;
+  if (o == a || closing(w, o, dot + 1) != dot - 1 || !plain_path(w, a, o) || !own_function(w, word_at(w, o - 1)) || own_field(w, "Key") || own_field(w, "Value")) return false;
+  if (statement_before(w, from, a) < 0) return false;
+  char *name = free_name(w, "map");
+  Habit before = {before_at, before_at, fmt("%s=%s;", name, part(w, a, dot))};
+  ADD(habits_, nhabits, before);
+  cut_words(w, a, dot, name);
+  return true;
+}
 static bool map_pairs(Words *w, int from, int end) {
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, map_pairs)) return true;
@@ -92,9 +106,9 @@ static bool map_pairs(Words *w, int from, int end) {
     if (same_word(w, i, "Object") && sign(w, i + 1, '.') && same_word(w, i + 2, "entries") && sign(w, i + 3, '(')) { int c = closing(w, i + 3, end); if (c >= end || !plain_path(w, i + 4, c)) continue; a = i; dot = c + 1; of = part(w, i + 4, c); places = true; }
     else if (sign(w, i, '[') && sign(w, i + 1, '.') && pair(w, i + 2, "..") && closing(w, i, end) < end && sign(w, i + 4, 'a')) { int c = closing(w, i, end), e = path_end(w, i + 4); if (same_word(w, e, "entries") && sign(w, e + 1, '(') && e + 3 == c) e -= 2; else if (e + 1 != c) continue; a = i; dot = c + 1; of = part(w, i + 4, e + 1); places = true; }
     else if (same_word(w, i, "sorted") && sign(w, i + 1, '(') && !sign(w, i - 1, '.') && sign(w, i + 2, 'a') && same_word(w, path_end(w, i + 2), "items") && !own_file("sorted")) { int e = path_end(w, i + 2); if (!sign(w, e + 1, '(') || !sign(w, e + 2, ')')) continue; a = i; dot = e + 3; of = part(w, i + 2, e - 1); python = places = true; }
-    else if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && (in_words(w, i + 1, chain_) || in_words(w, i + 1, one_of_) || in_words(w, i + 1, ends_chain_)) && isupper((unsigned char)*word_at(w, i + 1)) && value_start(w, i) >= from) { a = value_start(w, i); dot = i; if (!plain_path(w, a, i)) continue; of = part(w, a, i); }
+    else if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && (in_words(w, i + 1, chain_) || in_words(w, i + 1, one_of_) || in_words(w, i + 1, ends_chain_)) && isupper((unsigned char)*word_at(w, i + 1)) && value_start(w, i) >= from) { a = value_start(w, i); dot = i; if (!plain_path(w, a, i)) { if (made_first(w, from, a, i)) return true; continue; } of = part(w, a, i); }
     else continue;
-    if (!places && ((strstr(part(w, i, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, i, end), ".Key") && own_field(w, "Key")))) continue;
+    if (!places && !a_map_here(w, of) && ((strstr(part(w, i, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, i, end), ".Key") && own_field(w, "Key")))) continue;
     Buf b = {0};
     put(&b, of);
     int p = dot, kind = 0; /* 0: pairs. 1: one pair. 2: something else */

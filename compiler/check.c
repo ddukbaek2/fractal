@@ -755,6 +755,7 @@ static void only(Node *n, Type *t) {
   if (n->k == N_TEXT && real(t)->k == T_CHAR) mend_text_char(n->at);
   if (n->k != N_CHAR && core(n->t)->k == T_CHAR && real(t)->k == T_TEXT) mend_letter(n);
   if (n->k != N_CHAR && core(n->t)->k == T_CHAR && real(t)->k == T_INT) mend_letter_code(n);
+  if (real(t)->k == T_BOOL) mend_truth(n);
   if (!same(n->t, t)) fail(F, n->at, real(n->t)->k == T_FLOAT && real(t)->k == T_INT ? "expected %s but this is %s: math.floor(x) or math.round(x)" : "expected %s but this is %s", tname(t), tname(n->t));
 }
 static bool fits_function(Node *n, Type *w);
@@ -796,6 +797,7 @@ static void fits(Node *n, Type *want, const char *where) {
   if (same_) return;
   if (numeric(t) && w->k == T_STRUCT && w->def->f->lib && eq(w->def->name, "Duration")) fail(F, n->at, "%s needs a Duration: write time.seconds(5) or time.milliseconds(500)", where);
   if (adapts(t, w) && t->k != T_ENUM) fail(F, n->at, "%s needs %s but this is %s, and others may use it as that: give a new one, [x for x in xs]", where, tname(w), tname(t));
+  if (w->k == T_BOOL && !F->lib && takes_out(n)) mend_taken(n);
   fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t));
 }
 /* a field, a parameter or a result that is given null holds null from now on */
@@ -1146,12 +1148,16 @@ static Type *check_build(Node *n) {
     return t;
   }
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
+  if (d && d->f->lib && !F->lib && !n->a && written && written->k == D_STRUCT && find_var("this")) { /* class Animal{string Sound();string Say()=>Sound();}: its own function, and not the Sound of the library */
+    Def *own = member_of(written, small_name(n->s));
+    if (own && own->k == D_FUNCTION) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), fail(F, n->at, "%s belongs to %s: write this.%s(...)", small_name(n->s), written->name, small_name(n->s));
+  }
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
   Def *mine = !d && c && !F->lib && owner->f->lib && !n->a && !n->v && !strchr(n->s, '.') ? find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION) : 0;
   if (!mine && c && !F->lib && owner->f->lib) mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
-  if (mine && !mine->f->lib && !mine->outer) { /* int Number(string s){...}: Number("7") is that, and not a case of Json */
-    bool other = n->n != c->nsub;
+  if (mine && !mine->f->lib && (!mine->outer || find_var("this"))) { /* int Number(string s){...}: Number("7") is that, and not a case of Json */
+    bool other = n->n != c->nsub || !c->nsub;
     for (int i = 0; i < n->n && !other; i++) { Type *a = core(check(n->kids[i])), *b = core(real(c->sub[i].t)); other = a->k != b->k && !(numeric(a) && numeric(b)) && a->k != T_NULL && a->k != T_MAYBE; }
     if (other) mend_name(n->at, n->s, small_name(n->s));
   }
@@ -1285,7 +1291,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
   if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
   if (space && eq(space, "string") && n->n == 3 && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
-  if (space && eq(space, "string") && n->n > 1 && (eq(n->s, "remove_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
+  if (space && eq(space, "string") && n->n > 1 && (eq(n->s, "remove_value") || eq(n->s, "removes_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
   if (space && eq(space, "string") && n->n == 2) { /* s.strip(" "), and of Rust trim_matches(' ') */
     static const char *cut_[][3] = {{" strip Trim ", " trim_matches ", "s.trim(part)"}, {" lstrip trimStart TrimStart trimLeft ltrim ", " trim_start_matches trim_left_matches ", "s.trim_start(part)"}, {" rstrip trimEnd TrimEnd trimRight rtrim ", " trim_end_matches trim_right_matches ", "s.trim_end(part)"}};
     for (int i = 0; i < 3; i++) if (one_of(cut_[i][0], n->s) || (one_of(cut_[i][1], n->s) && core(n->kids[1]->t)->k == T_CHAR)) mend_call(n, n->i, cut_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, cut_[i][2]);
@@ -1319,13 +1325,14 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"list", " unshift push_front prepend ", "xs.insert(0,x)"},
     {"list", " delete remove_at RemoveAt erase ", "xs.remove(i)"},
     {"list", " splice ", "xs.remove(i) for one, xs=xs[0..i]; for all from there on"},
-    {"list", " Remove remove_value remove_item discard ", "at=xs.find(x);if(at!=null){xs.remove(at);}. remove(i) takes a place"},
+    {"list", " SequenceEqual sequence_equal ", "xs==ys"},
+    {"list", " Remove remove_value removes_value remove_item discard ", "at=xs.find(x);if(at!=null){xs.remove(at);}. remove(i) takes a place"},
     {"list", " clear Clear ", "xs=[];"},
     {"list", " enumerate ", "for(i in 0..xs.length()){...}"},
     {"list", " copy to_list toList to_array toArray to_vec collect ", "xs.clone()"},
     {"list", " hexdigest digest ", "text.bytes().sha256().hex()"},
     {"string", " insert Insert ", "$\"{s[0..i]}{part}{s[i..]}\""},
-    {"string", " to_char_array ToCharArray ", "s.chars()"},
+    {"string", " to_char_array ToCharArray to_array ToArray ", "s.chars()"},
     {"string", " repeat ", "[s for it in 0..n].join(\"\")"},
     {"string", " starts_with startsWith startswith StartsWith has_prefix HasPrefix ", "s.starts(part)"},
     {"string", " ends_with endsWith endswith EndsWith has_suffix HasSuffix ", "s.ends(part)"},
@@ -1361,6 +1368,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"map", " set insert add Add Set append update ", "m.put(k,v)"},
     {"map", " items entries iter iteritems each ", "for(k in m){v=m.get(k);...}"},
     {"map", " delete erase pop Remove remove_value ", "m.remove(k)"},
+    {"map", " removes_value ", "m.remove(k)!=null"},
     {"map", " size count len Count ", "m.length()"},
     {"map", " is_empty isEmpty empty ", "m.length()==0"},
     {"map", " clear Clear ", "m=Map();"},
@@ -1369,8 +1377,9 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"set", " union_with UnionWith ", "a.union(b)"},
     {"set", " intersect intersect_with IntersectWith Intersect ", "a.intersection(b)"},
     {"set", " except except_with ExceptWith Except minus subtract ", "a.difference(b)"},
-    {"set", " delete discard erase pop Remove remove_value ", "s.remove(x)"},
+    {"set", " delete discard erase pop Remove remove_value removes_value ", "s.remove(x)"},
     {"set", " size count len Count ", "s.length()"},
+    {"set", " Overlaps overlaps ", "a.intersection(b).length()>0"},
     {"set", " is_empty isEmpty empty ", "s.length()==0"},
     {"set", " clear Clear ", "s=Set();"},
     {"set", " union intersection difference union_with ", "a loop: for(x in b){a.add(x);}"},
@@ -1433,6 +1442,9 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"io", " read input readline readLine ReadLine read_input ", "io.read_line()"},
     {"io", " eprint eprintln error ", "io.print_error(s)"},
   };
+  if (eq(space, "map") && eq(n->s, "Remove") && !F->lib && call_is_asked(n)) mend_call(n, n->i, "m.remove(k)!=null"), fail(F, n->at, "%s is not a function here: write m.remove(k)!=null", n->s);
+  if (eq(space, "set") && (eq(n->s, "join") || eq(n->s, "Join")) && !F->lib) mend_listed(n), fail(F, n->at, "a Set has no order of its own to join: [x for x in s].join(\",\")");
+  if (eq(space, "list") && (eq(n->s, "remove_value") || eq(n->s, "removes_value")) && !F->lib) mend_out(n);
   for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (one_of(fmt(" %s ", known_[i][0]), space) && one_of(known_[i][1], n->s)) mend_call(n, n->i, known_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, known_[i][2]);
 }
 static bool elsewhere(const char *path, const char *hint);
@@ -1594,6 +1606,7 @@ static Type *check_call(Node *n) {
       Field *f = t->k == T_STRUCT ? field_of(t->def, n->s) : 0;
       if (m && m->k == D_FUNCTION) return call_def(n, m);
       if (!f && built(F, n->s) >= 0) return check_built(n, built(F, n->s));
+      if (t->k == T_ENUM && !t->def->data && n->n == 1 && one_of(" to_string ToString toString ", n->s)) mend_call(n, true, "$\"{x}\""), fail(F, n->at, "write $\"{x}\"");
       if (t->k == T_ENUM && !t->def->data && eq(n->s, "code") && n->n == 1) return check_built(n, built(F, "enum.code"));
       if (!f || core(f->t)->k != T_FN) {
         Def *alone = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
@@ -1632,10 +1645,12 @@ static Type *check_call(Node *n) {
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+      if (mine && mine->outer) mine = 0; /* log.Add(x) in a struct that has an Add of its own */
       char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space && eq(space, "map") && n->n == 3 && one_of(" get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default ", n->s)) mend_or(n);
+      if (!mine && space && eq(space, "map") && n->n == 2 && one_of(" GetValueOrDefault get_value_or_default ", n->s)) mend_or_none(n, core(real(t)->of));
       if (!mine && n->n == 1 && (t->k == T_CHAR || numeric(t) || t->k == T_BOOL) && one_of(" text string str as_string into_string ", n->s)) mend_call(n, true, "$\"{x}\""), fail(F, n->at, "write $\"{x}\""); /* char.from_code(65).text() */
       if (mine && !mine->outer) mend_alone(n);
       if (!mine && space) other_form(n, space);
@@ -1659,11 +1674,12 @@ static Type *check_call(Node *n) {
   if (b >= 0) return check_built(n, b);
   if ((!d || d->outer) && out) was_static(n, out);
   if (d && d->outer && !out && I && d->outer == I->d->outer) mend_name(n->at, n->s, fmt("this.%s", n->s));
+  else if (d && d->outer && !out && d->k == D_FUNCTION && find_var("this")) mend_this(n);
   if (d && d->outer && !out) fail(F, n->at, "%s belongs to %s: write this.%s(...)", n->s, d->outer->name, n->s);
   if (d && d->outer) fail(F, n->at, "%s works on a %s: write x.%s(...)", n->s, d->outer->name, n->s);
   if (!d && out && F && !F->lib && written && written->k == D_STRUCT) { /* found.add(x) in a function of the struct that has found */
     char *first_ = strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out;
-    if (!find_var(first_) && field_of(written, first_)) mend_name(n->at, first_, fmt("this.%s", first_)), fail(F, n->at, "%s is a field: write this.%s", first_, first_);
+    if (!find_var(first_) && field_of(written, first_)) mend_front(n->at, first_), fail(F, n->at, "%s is a field: write this.%s", first_, first_);
   }
   if (!d && out) ended(n->at, strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out);
   if (!d) other_form(n, out ? last_part(out) : "-");
@@ -1682,6 +1698,7 @@ static Type *check_call(Node *n) {
     char *first_ = slice(name, 0, (int)(strchr(name, '.') - name));
     if (field_of(written, small_name(first_))) mend_name(n->at, first_, fmt("this.%s", small_name(first_)));
   }
+  if (!d && out && islower((unsigned char)*out) && !strchr(out, '.') && !*names_in(out) && library_name(F, n->s) && on_objects(library_name(F, n->s))) habit(F, n->at, out), fail(F, first_at(n, n->at), "%s is not defined", out); /* names.length() where there are no names */
   if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
   if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);
@@ -1774,7 +1791,8 @@ static Type *check_(Node *n) {
     }
     if (isupper((unsigned char)n->s[0])) {
       bool there = false;
-      for (int i = 0; i < ndefs; i++) there |= eq(defs[i]->name, n->s);
+      bool field_ = !F->lib && written && written->k == D_STRUCT && field_of(written, small_name(n->s)); /* and class Tree{int Key;}: not the Key of the library */
+      for (int i = 0; i < ndefs; i++) there |= eq(defs[i]->name, n->s) && !(field_ && defs[i]->f->lib);
       Def *owner = 0;
       Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
       if ((!one || owner->f->lib) && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), one = 0; /* class Point{int X;}: X is its field, not the key X */
@@ -1790,6 +1808,7 @@ static Type *check_(Node *n) {
     if (eq(n->s, "this")) fail(F, n->at, "this is only used inside a struct or enum");
     if (lives_on(n->s)) ended(n->at, n->s);
     Type *t = written && written->k == D_STRUCT && field_of(written, n->s) ? 0 : function_value(n, n->s);
+    if (t && t->def && t->def->outer && t->def->k == D_FUNCTION && t->def->nfields == 1 && find_var("this") && !F->lib) mend_name(n->at, n->s, fmt("this.%s()", n->s));
     if (t && t->def && t->def->outer) fail(F, n->at, "write %s.%s", t->def->outer->name, n->s);
     if (t) return t;
     if (written && written->k == D_STRUCT && field_of(written, n->s)) mend_name(n->at, n->s, fmt("this.%s", n->s)), fail(F, n->at, "%s is a field: write this.%s", n->s, n->s);
@@ -1807,12 +1826,17 @@ static Type *check_(Node *n) {
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
-      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && p->a->k == N_NAME && !eq(p->a->s, "this")) mend_own_text(p->a);
+      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL) && real(t)->k != T_MAYBE)) mend_own_text(p->a);
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;
         long d = p->fmt[1] ? strtol(p->fmt + 1, &e, 10) : -1;
+        char *zeros_ = zero_format(p->fmt, (int)strlen(p->fmt));
+        if (zeros_ && k == T_INT) mend_zeros(p);
+        if (zeros_ && k == T_FLOAT) fail(F, p->at, "write the format %s and not %s. the last digit can be another one: here 0.125 with two digits is 0.12, not 0.13", zeros_, p->fmt);
         if (p->fmt[1] && (*e || d < 0 || d > 99)) fail(F, p->at, "unknown format %s", p->fmt);
+        if (isdigit((unsigned char)c) && c != '0' && strlen(p->fmt) < 3 && !p->b) mend_width(p, core(t)->k == T_TEXT || core(t)->k == T_CHAR);
+        if (c == 'P') fail(F, p->at, "there is no format P: write {%s:F1}%%", p->a->k == N_NAME ? fmt("100*%s", p->a->s) : "100*x");
         if (!c || !strchr("FNXxDE", c)) fail(F, p->at, "unknown format %s", p->fmt);
         if (strchr("XxD", c) && k != T_INT) fail(F, p->at, "format %c needs an int but this is %s", c, tname(p->a->t));
         if (strchr("FNE", c) && k != T_INT && k != T_FLOAT) fail(F, p->at, "format %c needs a number but this is %s", c, tname(p->a->t));
@@ -1858,6 +1882,7 @@ static Type *check_(Node *n) {
     }
     for (int i = 0; i < 2; i++) { Node *x = i ? n->b : n->a, *y = i ? n->a : n->b; if (x->k == N_CHAR && core(y->t)->k == T_TEXT) mend_char(x->at); if (x->k == N_TEXT && core(y->t)->k == T_CHAR) mend_text_char(x->at); }
     if (core(a)->k == T_ENUM && eq(core(a)->def->name, "Comparison") && core(b)->k == T_INT) mend_zero(n);
+    if (!F->lib && ((core(a)->k == T_CHAR && core(b)->k == T_INT) || (core(a)->k == T_INT && core(b)->k == T_CHAR))) mend_code(n->at, core(a)->k == T_CHAR, core(b)->k == T_CHAR); /* s[i]==97 */
     if (!same(a, b)) fail(F, n->at, "cannot compare %s with %s", tname(n->a->t), tname(n->b->t));
     if (!equal && (a = core(a))->k == T_STRUCT) mend_order(n);
     if (!equal && a->k != T_TEXT && a->k != T_CHAR && !numeric(a)) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
@@ -1932,7 +1957,7 @@ static Type *check_(Node *n) {
     if (path && isupper((unsigned char)n->s[0])) return constant(n, path);
     if (path) { Type *t = function_value(n, path); if (t) return t; }
     Type *t = checked(&n->a);
-    if ((eq(n->s, "value") || eq(n->s, "Value")) && one_of(" string char math ", space_of(t) ? space_of(t) : "-")) mend_no_value(n->at, n->s); /* maybe.Value */
+    if ((eq(n->s, "value") || eq(n->s, "Value")) && (core(t)->k == T_ENUM || core(t)->k == T_BOOL || one_of(" string char math ", space_of(t) ? space_of(t) : "-"))) mend_no_value(n->at, n->s); /* maybe.Value */
     char *space = (char *)space_of(t), *whole = space ? fmt("%s.%s", space, n->s) : 0;
     if (t->k != T_STRUCT && whole && !eq(space, "math") && (built(F, whole) >= 0 || find_def(&library_file, n->at, whole, D_FUNCTION, D_FUNCTION))) mend_field(n->at, n->s, fmt("%s()", n->s));
     if (one_of(" list string map set ", space ? space : "-") && one_of(" Length Count size Size len count ", n->s)) mend_field(n->at, n->s, "length()");
@@ -2079,6 +2104,11 @@ static void check_set(Node *n) {
   Type *t = check(n->b);
   if (real(t)->k == T_NONE) fail(F, n->b->at, "this gives no value");
   if (n->a->k == N_FIELD) {
+    if (!F->lib && strstr(F->text, n->a->s) && !eq(n->a->s, "this")) {
+      Type *of = check(n->a->a);
+      Def *sets = of && core(of)->k == T_STRUCT && !field_of(core(of)->def, small_name(n->a->s)) ? member_of(core(of)->def, fmt("set_%s", small_name(n->a->s))) : 0;
+      if (sets && sets->k == D_FUNCTION && sets->nfields == 2) mend_setter(n), fail(F, n->a->at, "%s is a function: write .set_%s(...)", n->a->s, small_name(n->a->s));
+    }
     check(n->a);
     not_constant(n->a);
     if (n->a->field && !n->a->v) not_flat(n->a->a->t);
