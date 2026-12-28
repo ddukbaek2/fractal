@@ -4,9 +4,23 @@
      void Count(int n){total+=n;}                  Count(2);       static int Count(int total,int n){total+=n;return total;}      total=Count(total,2);
    The names are taken as they are when it is called, as in C#. What sets two of them, or gives a value and sets one: these stand in an object then, class Kept{int i;}, and all of the function says kept.i */
 typedef struct { int at, end, body, stop; char *name, *gives, *params; bool arrow; } Inner; /* from at to end. body to stop is what it does */
+static int path_start(Words *w, int dot);
 static char *type_said(Words *w, Thrower *f, int n, int d, int g) { /* type_known, and var parts=s.Split(',') */
   char *type = type_known(w, d, g);
   if (type || !same_word(w, d - 1, "var")) return type;
+  if (same_word(w, d + 1, "in") && same_word(w, d + 2, "new") && sign(w, d + 3, '[') && sign(w, d + 5, '{')) return sign(w, d + 6, '"') ? "string" : sign(w, d + 6, '0') && !strpbrk(word_at(w, d + 6), ".eEfFdDmMlLuUxX") ? "int" : sign(w, d + 6, '\'') ? "char" : 0; /* foreach(var s in new[]{"a","b"}) */
+  if (same_word(w, d + 1, "in") && same_word(w, d + 2, "new") && sign(w, d + 3, 'a') && sign(w, d + 4, '[') && sign(w, d + 5, ']')) return word_at(w, d + 3);
+  if (same_word(w, d + 1, "in") && !sign(w, d + 3, ')')) {
+    int o = d - 1;
+    while (o > g && !sign(w, o, '(')) o--;
+    int c = closing(w, o, w->n), k = c - 1;
+    if (!sign(w, k, ')')) return 0;
+    for (int q = 0; k > d; k--) { if (sign(w, k, ')')) q++; if (sign(w, k, '(') && --q == 0) break; }
+    if (same_word(w, k - 1, "Split") && path_start(w, k - 2) == d + 2) return "string";
+    if (same_word(w, k - 1, "Range") && same_word(w, k - 3, "Enumerable")) return "int";
+    if (k - 1 == d + 2) for (int q = 0; q < n; q++) if (f[q].type < f[q].name && same_word(w, f[q].name, word_at(w, k - 1))) { char *of = part(w, f[q].type, f[q].name); size_t m = strlen(of); while (m && of[m - 1] == ' ') m--; if (m > 2 && !strncmp(of + m - 2, "[]", 2)) return slice(of, 0, (int)m - 2); if (!strncmp(of, "List<", 5)) return slice(of, 5, (int)m - 1); }
+    return 0;
+  }
   if (same_word(w, d + 1, "in") && sign(w, d + 2, 'a') && sign(w, d + 3, ')')) {
     for (int k = 0; k < n; k++) if (d > f[k].open && d < f[k].end) {
       int l = declared_near(w, &f[k], d - 3, word_at(w, d + 2));

@@ -43,6 +43,18 @@ static const char library_text[] = { /* std/, packed by build.sh: \1 path \n tex
 #embed "library.txt"
     , 0};
 
+#if defined(_WIN32)
+/* what is put right is read again by a new process, and this one waits for it: there can be 80 of them. so all its memory is in one heap, that goes before it waits */
+static HANDLE heap_;
+static void *heap_calloc(size_t n, size_t size) { if (!heap_) heap_ = HeapCreate(0, 0, 0); return HeapAlloc(heap_, HEAP_ZERO_MEMORY, n * size ? n * size : 1); }
+static void *heap_realloc(void *p, size_t n) { return p ? HeapReAlloc(heap_, 0, p, n ? n : 1) : heap_calloc(1, n); }
+static void heap_free(void *p) { if (p) HeapFree(heap_, 0, p); }
+#define malloc(n) heap_calloc(1, n)
+#define calloc heap_calloc
+#define realloc heap_realloc
+#define free heap_free
+#endif
+
 /* ---------- small tools ---------- */
 static void *need(size_t n) { void *p = calloc(1, n ? n : 1); if (!p) { fputs("fractal: out of memory\n", stderr); exit(2); } return p; }
 /* qsort leaves what counts as equal in any order, and another one on each system. here it stays as it was: two changes at one place come one after the other */
@@ -91,17 +103,25 @@ static File **files;
 static int nfiles, nerrors;
 static jmp_buf give_up;
 
-static Buf errors; /* of this pass. printed when no further pass is needed */
+typedef struct { char *path, *text, *msg; int pos, nbefores; bool lib; } Mistake;
+static Mistake *errors; /* of this pass, nerrors of them. most are put right and never printed: where they stand in the text as it came is only looked for when they are */
+static int nbefores;
 static void where_it_came(char **path, char **text, int *pos);
-static void report(File *f, int pos, const char *msg) {
-  int line = 1, col = 1;
-  char *path = f->path, *text = f->text;
-  if (!f->lib) where_it_came(&path, &text, &pos);
-  for (int i = 0; i < pos && text[i]; i++) if (text[i] == '\n') { line++; col = 1; } else col++;
-  char *s = fmt("%s:%d:%d: error: %s\n", path, line, col, msg);
-  if (errors.p && strstr(errors.p, s)) return; /* the same line in another copy */
-  put(&errors, s);
-  nerrors++;
+static void report(File *f, int pos, const char *msg) { ADD(errors, nerrors, ((Mistake){f->path, f->text, fmt("%s", msg), pos, nbefores, f->lib})); }
+static char *all_errors(void) {
+  Buf b = {0};
+  put(&b, "");
+  for (int k = 0; k < nerrors; k++) {
+    int line = 1, col = 1, pos = errors[k].pos, all = nbefores;
+    char *path = errors[k].path, *text = errors[k].text;
+    nbefores = errors[k].nbefores; /* as it was then */
+    if (!errors[k].lib) where_it_came(&path, &text, &pos);
+    nbefores = all;
+    for (int i = 0; i < pos && text[i]; i++) if (text[i] == '\n') { line++; col = 1; } else col++;
+    char *s = fmt("%s:%d:%d: error: %s\n", path, line, col, errors[k].msg);
+    if (!strstr(b.p, s)) put(&b, s); /* not the same line in another copy */
+  }
+  return b.p;
 }
 static File *lib_file; /* inside a library function a mistake belongs to who called it */
 static int lib_at;
@@ -1375,6 +1395,8 @@ static void mend_order(Node *n);
 static void mend_code(int at, bool left, bool right);
 static void mend_float(Node *n, bool whole);
 static void mend_in_float(Node *n);
+static void mend_operator(Node *n, Type *a, Type *b);
+static void mend_minus(Node *n, Type *t);
 static void mend_no_type(Node *n);
 static bool mend_int_list(File *f, Node *n, Type *t);
 static void mend_whole(Node *n);
@@ -1548,9 +1570,10 @@ static char *tool_dir(void) { /* .toolchain/llvm beside or above fractal itself,
 #include "parts.c"
 #include "server.c"
 
-static int failed(void) { put_all_back(); fputs(errors.p, stderr); return 1; }
+static int failed(void) { char *s = all_errors(); put_all_back(); fputs(s, stderr); return 1; }
 static int once_more(char **argv) { /* the texts were put right: from the beginning */
   char *n = getenv("FRACTAL_AGAIN"), *next = fmt("%d", (n ? atoi(n) : 0) + 1);
+  if (getenv("FRACTAL_WORDS")) words_whole();
   hand_on();
 #if defined(_WIN32)
   _putenv(fmt("FRACTAL_AGAIN=%s", next));
@@ -1559,6 +1582,7 @@ static int once_more(char **argv) { /* the texts were put right: from the beginn
   DWORD code = 2;
   (void)argv;
   if (!CreateProcessW(0, GetCommandLineW(), 0, 0, TRUE, 0, 0, 0, &start, &made)) return failed();
+  HeapDestroy(heap_);
   WaitForSingleObject(made.hProcess, INFINITE);
   GetExitCodeProcess(made.hProcess, &code);
   return (int)code;
@@ -1657,7 +1681,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   char *again_ = getenv("FRACTAL_AGAIN");
-  bool may_mend = !again_ || atoi(again_) < 30;
+  bool may_mend = !again_ || atoi(again_) < 80; /* a+b of its own type takes a round for each step into it */
   one_each_ = !may_mend;
   if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);

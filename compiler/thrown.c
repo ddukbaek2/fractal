@@ -107,7 +107,7 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
   int last = he - 1;
   while (last > h && !strchr(";{}", w->w[last - 1].k)) last--;
   bool falls = last <= h + 0 || !same_word(w, last, "return");
-  if (falls && !(main_ && sign(w, he + 1, '}'))) return 0;
+  if (falls && !(main_ && sign(w, he + 1, '}') && opening(w, he + 1) == closing(w, g + 1, w->n) + 1)) return 0; /* behind it Main ends, and not a loop in it */
   static const char *const fine[] = {"return", "if", "else", "true", "false", "null", "int", "string", "var", "is", "not", "new", "foreach", "for", "in", 0};
   Buf does = {0};
   put(&does, "");
@@ -132,7 +132,7 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
     done = e + 1;
     i = e;
   }
-  if (falls) put(&does, "Environment.Exit(0);");
+  if (falls && !same_word(w, last, "Environment")) put(&does, "Environment.Exit(0);");
   char *body = does.p, *before = "";
   if (f) {
     Words m = words_of(fmt("%s", message)), all = words_of(fmt("%s", params));

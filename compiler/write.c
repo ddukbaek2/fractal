@@ -2200,7 +2200,7 @@ static Program write_program(bool test) {
   do {
     dirty = false;
     nerrors = 0;
-    errors = types = protos = helpers = bodies = start = (Buf){0};
+    types = protos = helpers = bodies = start = (Buf){0};
     nconstants = 0;
     nempty = 0;
     nedges = in_comp = 0;

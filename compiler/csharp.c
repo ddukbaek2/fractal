@@ -390,7 +390,7 @@ static char *in_state(Words *w) {
   put(&fields, "");
   char *called[64]; /* TO: to. a field that changes is no constant */
   for (int q = 0; q < n; q++) {
-    called[q] = word_at(w, name[q]);
+    called[q] = fmt("%s", word_at(w, name[q]));
     if (is_upper(called[q])) for (char *p = called[q]; *p; p++) *p = (char)tolower((unsigned char)*p);
   }
   for (int q = 0; q < n; q++) {

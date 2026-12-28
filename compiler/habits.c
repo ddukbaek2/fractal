@@ -2413,7 +2413,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         static const char *const all[][2] = {{"IsMatch", "is_in"}, {"Match", "find"}, {"Matches", "find_all"}, {"Split", "split"}, {"Replace", "replace"}};
         int c = closing(w, e + 1, end), z = find_sign(w, e + 2, c, ','), y = z < c ? find_sign(w, z + 1, c, ',') : c, u = y < c ? find_sign(w, y + 1, c, ',') : c;
         char *new_ = 0;
-        for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (same_word(w, e, all[k][0]) && z < c && sign(w, z + 1, '"') && z + 2 == y && u >= c && (k == 4) == (y < c)) new_ = fmt("Pattern(text:%s).%s(%s%s)", part(w, z + 1, y), all[k][1], part(w, e + 2, z), k == 4 ? part(w, y, c) : "");
+        for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (same_word(w, e, all[k][0]) && z < c && z + 1 < y && !same_word(w, z + 1, "new") && u >= c && (k == 4) == (y < c)) new_ = fmt("Pattern(text:%s).%s(%s%s)", part(w, z + 1, y), all[k][1], part(w, e + 2, z), k == 4 ? part(w, y, c) : "");
         if (new_) { cut_words(w, i, c + 1, new_); i = c; continue; }
       }
       if (same_word(w, i, "Array") && e == i + 2 && sign(w, e + 1, '(') && closing(w, e + 1, end) < end && !own_file("Array")) { /* Array.IndexOf(xs,x): xs.IndexOf(x) */
@@ -3715,7 +3715,7 @@ static void mend_in_float(Node *n) { /* 5: 5.0. a+b: 1.0*(a+b) */
   int i = word_index(&w, first_at(n, n->at)), e;
   while (i > 1 && ((sign(&w, i - 1, '(') && !strchr("a)]", w.w[i - 2].k)) || (sign(&w, i - 1, '-') && strchr("(,[=:", w.w[i - 2].k)))) i--;
   for (e = i; e < w.n && !strchr("),];:}", w.w[e].k) && !same_word(&w, e, "for"); e++) if (strchr("([{", w.w[e].k)) e = closing(&w, e, w.n);
-  if (e >= w.n || e == i) return;
+  if (e >= w.n || e == i || (sign(&w, e - 1, ')') && same_word(&w, e - 3, "parse_float"))) return; /* it can be null, and is a float already */
   char *last = word_at(&w, e - 1);
   if (e - i <= 2 && sign(&w, e - 1, '0') && !strpbrk(last, ".xXeE") && (e - i == 1 || sign(&w, i, '-'))) put_right(F, w.w[e - 1].to, w.w[e - 1].to, ".0");
   else put_right(F, w.w[i].from, w.w[e - 1].to, fmt(value_end(&w, i, e) == e || !has_signs(&w, i, e) ? "1.0*%s" : "1.0*(%s)", part(&w, i, e)));

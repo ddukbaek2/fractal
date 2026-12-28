@@ -1924,7 +1924,7 @@ static Type *check_(Node *n) {
       }
     }
     return &t_text;
-  case N_NEG: value(&n->a); number(n->a); return n->a->t;
+  case N_NEG: value(&n->a); mend_minus(n, core(n->a->t)); number(n->a); return n->a->t;
   case N_NOT: value(&n->a); only(n->a, &t_bool); return &t_bool;
   case N_BIN: {
     bool equal = eq(n->s, "==") || eq(n->s, "!=");
@@ -1939,6 +1939,7 @@ static Type *check_(Node *n) {
     } else check(n->b);
     if (!equal) { used(&n->a); used(&n->b); }
     Type *a = core(n->a->t), *b = core(n->b->t);
+    if (a->k == T_STRUCT || b->k == T_STRUCT) mend_operator(n, a, b);
     if (numeric(a) && numeric(b) && (strchr("<>=!", n->s[0]) || a->k == T_FLOAT || b->k == T_FLOAT)) for (int i = 0; i < 2; i++) { Node *x = i ? n->b : n->a; if (x->k == N_NAME && x->slot && plain_whole(x->t)) x->slot->reads--; }
     if (eq(n->s, "&&") || eq(n->s, "||")) { only(n->a, &t_bool); only(n->b, &t_bool); return &t_bool; }
     if (strchr("+-*/%", n->s[0])) {

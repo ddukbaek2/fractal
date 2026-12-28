@@ -64,7 +64,37 @@ static Words words_within(char *s, int a, int b) { /* only those from a to b, wi
 }
 static bool sign(Words *w, int i, char c) { return i >= 0 && i < w->n && w->w[i].k == c; }
 static bool same_word(Words *w, int i, const char *s) { return i >= 0 && i < w->n && w->s[w->w[i].from] == *s && strlen(s) == (size_t)(w->w[i].to - w->w[i].from) && !memcmp(w->s + w->w[i].from, s, strlen(s)); }
-static char *word_at(Words *w, int i) { return slice(w->s, w->w[i].from, w->w[i].to); }
+typedef struct Seen_ Seen_;
+struct Seen_ { Seen_ *next; unsigned hash; int n; char s[]; };
+static Seen_ **seen_words; /* every word once: a program is read hundreds of times while it is put right, and each time asks for all of them */
+static int nseen, sseen;
+static char *word_at(Words *w, int i) { /* nobody writes into it */
+  if (i < 0 || i >= w->n) return fmt("%s", "");
+  const char *from = w->s + w->w[i].from;
+  int n = w->w[i].to - w->w[i].from;
+  if (n > 200) return slice(w->s, w->w[i].from, w->w[i].to);
+  unsigned h = 2166136261u;
+  for (int k = 0; k < n; k++) h = (h ^ (unsigned char)from[k]) * 16777619u;
+  if (nseen >= sseen) {
+    int size = sseen ? sseen * 2 : 1024;
+    Seen_ **all = need(sizeof *all * (size_t)size);
+    for (int k = 0; k < sseen; k++) for (Seen_ *x = seen_words[k], *next; x; x = next) { next = x->next; x->next = all[x->hash & (unsigned)(size - 1)]; all[x->hash & (unsigned)(size - 1)] = x; }
+    free(seen_words);
+    seen_words = all;
+    sseen = size;
+  }
+  Seen_ **at = &seen_words[h & (unsigned)(sseen - 1)];
+  for (Seen_ *x = *at; x; x = x->next) if (x->hash == h && x->n == n && !memcmp(x->s, from, (size_t)n)) return x->s;
+  Seen_ *x = need(sizeof *x + (size_t)n + 1);
+  *x = (Seen_){*at, h, n};
+  memcpy(x->s, from, (size_t)n);
+  *at = x;
+  nseen++;
+  return x->s;
+}
+static void words_whole(void) { /* FRACTAL_WORDS=1: did somebody write into one? */
+  for (int k = 0; k < sseen; k++) for (Seen_ *x = seen_words[k]; x; x = x->next) { unsigned h = 2166136261u; for (int q = 0; q < x->n; q++) h = (h ^ (unsigned char)x->s[q]) * 16777619u; if (h != x->hash || x->s[x->n]) fprintf(stderr, "SPOILED WORD %s\n", x->s); }
+}
 static int closing(Words *w, int i, int end) { /* the ) ] or } that belongs to the one at i, or end */
   int depth = 0;
   for (; i < end; i++) switch (w->w[i].k) {
@@ -371,7 +401,7 @@ static int answer_read(char *names, bool users) {
   if (!wanted) return !found;
   int known_ = find_mentions();
   bool complete = known_ == 2;
-  if (!known_) { printf("what uses this is not known, there are mistakes:\n%s", errors.p); return 0; }
+  if (!known_) { printf("what uses this is not known, there are mistakes:\n%s", all_errors()); return 0; }
   b = (Buf){0};
   Words w;
   Piece p;
@@ -426,7 +456,6 @@ static int answer_read(char *names, bool users) {
    and a mistake is told at its place in the text that its writer knows. */
 typedef struct { char *path, *of; bool was; Buf text; } Before; /* of: the file in which its definition was written, 0: this one. was: false for a new file */
 static Before *befores;
-static int nbefores;
 static Buf notes; /* what was done to the files. it is said when they stay so */
 static const char *the_root = ".";
 static char *written_in; /* the file that is taken apart now */
@@ -596,7 +625,6 @@ static char *packed_text(char *text) { /* in the form it is stored in, or as it 
   static File f = {"", "", "", "", false};
   f.text = text;
   if (!setjmp(give_up)) { Buf b = {0}; look(&b, &f, 0, (int)strlen(text), false, false); return b.p; }
-  errors = (Buf){0};
   nerrors = 0;
   size_t n = strlen(text);
   while (n && strchr(" \n\t", text[n - 1])) n--;
@@ -1233,7 +1261,6 @@ static bool defined_at(Words *w, int i, bool *maker) { /* is the name at i where
     if (in_words(w, i, (const char *const[]){"if", "while", "for", "foreach", "switch", "catch", "using", "lock", 0})) return false;
     char *name = word_at(w, i);
     for (int k = 0; k < i; k++) if (same_word(w, k + 1, name) && in_words(w, k, kinds)) *maker = true;
-    free(name);
     return *maker;
   }
   return (sign(w, i - 1, 'a') || sign(w, i - 1, ']') || sign(w, i - 1, '>') || sign(w, i - 1, '?')) && !in_words(w, i - 1, no) && !pair(w, i - 2, "=>");
@@ -1363,7 +1390,7 @@ static bool says_real(Words *w, int a, int b) { /* 0.5*n, Math.Sqrt(n), 1.0*n: i
   return false;
 }
 static void as_real(Words *w, int a, int b) { /* 1: 1.0  n: 1.0*n  a+b: 1.0*(a+b) */
-  if (a >= b || says_real(w, a, b) || (same_word(w, a, "1") && sign(w, a + 1, '.') && same_word(w, a + 2, "0") && sign(w, a + 3, '*'))) return;
+  if (a >= b || says_real(w, a, b) || (b - a > 3 && sign(w, b - 1, ')') && same_word(w, b - 3, "parse_float")) || (same_word(w, a, "1") && sign(w, a + 1, '.') && same_word(w, a + 2, "0") && sign(w, a + 3, '*'))) return;
   if (b == a + 1 + sign(w, a, '-') && whole_number(w, b - 1)) { cut_words(w, b - 1, b, fmt("%s.0", word_at(w, b - 1))); return; }
   if (sign(w, a, '"') || sign(w, a, '{') || same_word(w, a, "new") || same_word(w, a, "null") || same_word(w, a, "default") || (same_word(w, a, "double") && sign(w, a + 1, '.')) || (sign(w, a, '(') && real_word(w, a + 1) && sign(w, a + 2, ')'))) return;
   cut_words(w, a, b, fmt(has_signs(w, a, b) ? "1.0*(%s)" : "1.0*%s", part(w, a, b)));
@@ -2352,6 +2379,13 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "tuples.c"
 #include "queue.c"
 #include "ways.c"
+#include "throws.c"
+#include "more.c"
+#include "kinds.c"
+#include "files.c"
+#include "ops.c"
+#include "big.c"
+#include "bigs.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2370,8 +2404,22 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
   if (strstr(text, "throw ") && (without = thrown_later(&w))) return without;
+  if (strstr(text, "GetHashCode") && strstr(text, "quals(") && (without = no_equals(&w))) return without;
+  if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
+  if (strstr(text, "implicit") && strstr(text, "operator") && (without = conversions(&w))) return without;
+  if (strstr(text, "Regex") && strstr(text, "static ") && (without = made_patterns(&w))) return without;
+  if (strstr(text, "static ") && (without = set_in_if(&w))) return without;
+  if (strstr(text, "static readonly") && (without = shared_ones(&w))) return without;
+  if (strstr(text, "DateTime.") && strstr(text, "static ") && (without = no_calendar(&w))) return without;
+  if (strstr(text, "operator") && strstr(text, "static ") && (without = no_operators(&w))) return without;
+  if ((strstr(text, "File.") || strstr(text, "Path.") || strstr(text, "Directory.")) && strstr(text, "static ") && (without = with_files(&w))) return without;
+  if (strstr(text, "try") && strstr(text, "catch") && strstr(text, ".Parse(") && (without = parse_throws(&w))) return without;
+  if (strstr(text, "throw new ") && (without = throw_first(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "Exception") && (without = own_throws(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = no_throw(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "Exception") && (without = main_throws(&w))) return without;
   if (strstr(text, "StringComparer") && (without = no_comparer(&w))) return without;
   if ((strstr(text, "Console.") || strstr(text, "Invariant") || strstr(text, "Environment.NewLine") || strstr(text, "RegexOptions") || strstr(text, "Trim")) && (without = no_console(&w))) return without;
   if (strstr(text, "TryGetValue") && (without = got_value(&w))) return without;
@@ -2382,6 +2430,9 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "switch") && strstr(text, "enum ") && (without = not_all(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && (strstr(text, "<(") || strstr(text, ",(") || strstr(text, ", (") || strstr(text, " (")) && (without = no_tuples(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && (without = other_ways(&w))) return without;
+  if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && (without = no_yield(&w))) return without;
+  if (strstr(text, "record ") && (strstr(text, " with {") || strstr(text, " with{")) && (without = no_with(&w))) return without;
+  if ((strstr(text, "static ") || strstr(text, "class ")) && strchr(text, ':') && (without = no_names(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && (strstr(text, "Array.Fill(") || strstr(text, "default(") || strstr(text, "default;")) && (without = filled_all(&w))) return without;
   if (strstr(text, "PriorityQueue<") && (without = no_queue(&w))) return without;
   if (strstr(text, "static readonly") && strstr(text, "record ") && (without = records_kept(&w))) return without;
@@ -2673,8 +2724,8 @@ static void take_apart(const char *root) { /* a file with several definitions, a
       ADD(names, n, name);
     }
     if (!clear || !n || (n == 1 && !parts && (stays || again_.n))) continue; /* one that is named like something else: the file gets the name of what it holds */
-    char *back = getcwd(0, 0);
-    if (!back || chdir(root)) { free(back); continue; }
+    char *back = need(4096);
+    if (!getcwd(back, 4096) || chdir(root)) { free(back); continue; }
     files[i--] = files[--nfiles];
     keep_before(".", f->path, 0);
     Buf was = {0}, is = {0};

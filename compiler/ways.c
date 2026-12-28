@@ -33,6 +33,139 @@ static bool only_ways(Words *w, const char *name, const char *const *ways) { /* 
   for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, name) && !sign(w, i - 1, '.') && sign(w, i + 1, '.') && !in_words(w, i + 2, ways)) return false;
   return true;
 }
+static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern is made while the program runs: Patterns.Of("^"+name).IsMatch(s) */
+  static const char *const its[] = {"IsMatch", "Match", "Matches", "Replace", "Split", 0};
+  if (anywhere(w, 0, w->n, "Patterns")) return 0;
+  nhabits = 0;
+#define WRITTEN(a, b) ((b) == (a) + 1 && sign(w, a, '"') && !(w->s[w->w[a].from] == '$' && strchr(word_at(w, a), '{')))
+  for (int i = 0; i + 4 < w->n; i++) {
+    if (same_word(w, i, "new") && same_word(w, i + 1, "Regex") && sign(w, i + 2, '(')) {
+      int c = closing(w, i + 2, w->n), y = next_comma(w, i + 3, c);
+      if (c >= w->n || WRITTEN(i + 3, y) || (sign(w, i + 3, '@') && y == i + 5) || y < c) continue;
+      cut_words(w, i, i + 2, "Patterns.Of");
+      continue;
+    }
+    if (!same_word(w, i, "Regex") || !sign(w, i + 1, '.') || !in_words(w, i + 2, its) || !sign(w, i + 3, '(')) continue;
+    int c = closing(w, i + 3, w->n), z = next_comma(w, i + 4, c), y = z < c ? next_comma(w, z + 1, c) : c, u = y < c ? next_comma(w, y + 1, c) : c;
+    bool new_ = same_word(w, i + 2, "Replace");
+    if (z >= c || WRITTEN(z + 1, y) || sign(w, z + 1, '@') || (sign(w, z + 1, 'a') && y == z + 2) || u < c || (new_ ? y >= c : y < c)) continue; /* a constant with the text of it is known */
+    cut_words(w, i, c + 1, fmt("Patterns.Of(%s).%s(%s%s)", part(w, z + 1, y), word_at(w, i + 2), part(w, i + 4, z), new_ ? part(w, y, c) : ""));
+    i = c;
+  }
+  if (!nhabits) return 0;
+  int top = 0;
+  for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
+  cut_words(w, top, top, "static class Patterns{public static Regex Of(string text){match(pattern.parse(text)){Ok(made){return made;}Err(problem){Console.Error.WriteLine($\"Unhandled exception. System.Text.RegularExpressions.RegexParseException: {problem}\");Environment.Exit(134);}}}}\n");
+  return with_habits(w->s);
+}
+static bool has_type(Words *w, int from, int to, const char *T);
+static char *class_around(Words *w, int i);
+static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else{m=R.Match(s);if(m.Success){...}}   c?(int?)null:f(x): c?null:f(x) */
+  nhabits = 0;
+  for (int i = 0; i + 4 < w->n; i++) if (sign(w, i, '(') && sign(w, i + 1, 'a') && sign(w, i + 2, '?') && sign(w, i + 3, ')') && same_word(w, i + 4, "null")) cut_words(w, i, i + 4, "");
+  if (nhabits) return with_habits(w->s);
+  for (int i = 1; i + 3 < w->n; i++) { /* ns.Add(c?null:f(x)); */
+    if (!sign(w, i, '(') || !sign(w, i - 1, 'a') || !sign(w, i - 2, '.')) continue;
+    int c = closing(w, i, w->n), s = path_start(w, i - 2), q = -1, m = -1;
+    if (c >= w->n || !sign(w, c + 1, ';') || !strchr(";{})", w->w[s - 1].k) || next_comma(w, i + 1, c) < c) continue;
+    for (int k = i + 1; k < c; k++) {
+      if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; }
+      if (sign(w, k, '?') && !sign(w, k + 1, '.') && !sign(w, k + 1, '?') && !sign(w, k - 1, '?')) { if (q >= 0) { q = -2; break; } q = k; }
+      else if (sign(w, k, ':') && q >= 0 && m < 0) m = k;
+      if (pair(w, k, "=>")) { q = -2; break; }
+    }
+    if (q < 0 || m < 0 || !((m == q + 2 && same_word(w, q + 1, "null")) || (c == m + 2 && same_word(w, m + 1, "null")))) continue;
+    char *call = part(w, s, i + 1);
+    cut_words(w, s, c + 2, fmt("if(%s){%s%s);}else{%s%s);}", part(w, i + 1, q), call, part(w, q + 1, m), call, part(w, m + 1, c)));
+    return with_habits(w->s);
+  }
+  for (int i = 2; i + 3 < w->n; i++) { /* m[a].TryGetValue(k,out x): var inner=m[a];inner.TryGetValue(k,out x) */
+    if (!same_word(w, i, "TryGetValue") || !sign(w, i - 1, '.') || !sign(w, i - 2, ']') || !sign(w, i + 1, '(')) continue;
+    int a = path_start(w, i - 1), s = its_statement(w, i);
+    if (a >= i - 1 || s < 0 || !plain_before(w, s, a) || bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for")) continue;
+    char *name = free_name(w, "inner");
+    cut_words(w, s, s, fmt("var %s=%s;", name, part(w, a, i - 1)));
+    cut_words(w, a, i - 1, name);
+    return with_habits(w->s);
+  }
+  for (int i = 0; i + 3 < w->n; i++) { /* unchecked(a*b) of long: it goes round here as well. of int it would be another number */
+    if (!same_word(w, i, "unchecked") || !sign(w, i + 1, '(')) continue;
+    int c = closing(w, i + 1, w->n);
+    if (c >= w->n || !has_type(w, i + 2, c, "long")) continue;
+    cut_words(w, i, i + 1, "");
+    return with_habits(w->s);
+  }
+  for (int i = 0; i + 5 < w->n; i++) {
+    if (!same_word(w, i, "if") || !sign(w, i + 1, '(')) continue;
+    int a = i + 2 + sign(w, i + 2, '!');
+    if (!sign(w, a, '(') || !sign(w, a + 1, 'a') || !sign(w, a + 2, '=') || strchr("=>", w->w[a + 3].k)) continue;
+    int c = closing(w, a, w->n), e = statement_end(w, i, w->n);
+    if (c >= w->n || e <= i) continue;
+    while (same_word(w, e, "else")) { int q = statement_end(w, e + 1, w->n); if (q <= e) return 0; e = q; }
+    bool wrap = same_word(w, i - 1, "else") || bare_place(w, i);
+    cut_words(w, i, i, fmt("%s%s;", wrap ? "{" : "", part(w, a + 1, c)));
+    cut_words(w, a, c + 1, word_at(w, a + 1));
+    if (wrap) cut_words(w, e, e, "}");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static bool stays_whole(Words *w, const char *name) { /* a static readonly list that nobody puts anything into */
+  static const char *const change[] = {"Add", "Remove", "Clear", "Insert", "Push", "Pop", "Enqueue", "Dequeue", "Sort", "Reverse", "AddRange", "RemoveAt", "RemoveAll", "UnionWith", "ExceptWith", "TryAdd", 0};
+  for (int i = 0; i + 2 < w->n; i++) {
+    if (!same_word(w, i, name)) continue;
+    if (sign(w, i + 1, '.') && in_words(w, i + 2, change)) return false;
+    if (!sign(w, i + 1, '[')) continue;
+    int c = closing(w, i + 1, w->n);
+    while (sign(w, c + 1, '[')) c = closing(w, c + 1, w->n);
+    if ((sign(w, c + 1, '=') && !sign(w, c + 2, '=')) || (strchr("+-*/", w->w[c + 1].k) && (sign(w, c + 2, '=') || w->w[c + 2].k == w->w[c + 1].k))) return false;
+  }
+  return true;
+}
+static char *shared_ones(Words *w) { /* class Sheet{static readonly Regex Num=...; and fields of its own}: a constant of the program, with those next to Main */
+  int main_ = -1;
+  for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "Main") && sign(w, i + 1, '(')) main_ = i;
+  if (main_ < 0) return 0;
+  int o = main_;
+  for (int d = 0; o >= 0; o--) { if (sign(w, o, '}')) d++; if (sign(w, o, '{') && d-- == 0) break; }
+  if (o < 1 || !eq(class_around(w, main_), word_at(w, o - 1))) return 0;
+  nhabits = 0;
+  for (int i = 0; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "static") || !same_word(w, i + 1, "readonly")) continue;
+    int t = type_end(w, i + 2, w->n), z = find_sign(w, t, w->n, ';'), from = header_start(w, i), many = 0;
+    char *X = word_at(w, t), *in = class_around(w, i);
+    if (t <= i + 2 || !sign(w, t, 'a') || !sign(w, t + 1, '=') || z >= w->n || eq(in, word_at(w, o - 1)) || !*in) continue;
+    if (same_word(w, i + 2, in) || anywhere(w, t + 2, z, in)) continue; /* one of its own kind */
+    for (int k = 1; k + 1 < w->n; k++) many += same_word(w, k, X) && (sign(w, k - 1, 'a') || sign(w, k - 1, '>') || sign(w, k - 1, ']')) && !same_word(w, k - 1, "return") && !same_word(w, k - 1, "in") && strchr("=;,){", w->w[k + 1].k);
+    if (many != 1 || !stays_whole(w, X)) continue;
+    /* does the class have anything that is not static? */
+    int c = i;
+    for (int d = 0; c >= 0; c--) { if (sign(w, c, '}')) d++; if (sign(w, c, '{') && d-- == 0) break; }
+    bool own = false;
+    for (int k = header_start(w, c); k < c; k++) own |= same_word(w, k, "static");
+    if (own) continue;
+    cut_words(w, from, z + 1, "");
+    cut_words(w, o + 1, o + 1, part(w, from, z + 1));
+    for (int k = 2; k < w->n; k++) if (same_word(w, k, X) && sign(w, k - 1, '.') && same_word(w, k - 2, in)) cut_words(w, k - 2, k, "");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *no_calendar(Words *w) { /* DateTime.DaysInMonth(y,m), DateTime.IsLeapYear(y) */
+  bool days = false, leap = false;
+  if (anywhere(w, 0, w->n, "Calendar")) return 0;
+  nhabits = 0;
+  for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "DateTime") && sign(w, i + 1, '.') && sign(w, i + 3, '(')) {
+    if (same_word(w, i + 2, "DaysInMonth")) days = true; else if (same_word(w, i + 2, "IsLeapYear")) leap = true; else continue;
+    cut_words(w, i, i + 1, "Calendar");
+  }
+  if (!nhabits) return 0;
+  int top = 0;
+  for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
+  cut_words(w, top, top, fmt("static class Calendar{public static bool IsLeapYear(int year){return year%%4==0&&(year%%100!=0||year%%400==0);}%s}\n", days ? "public static int DaysInMonth(int year,int month){if(month<1||month>12||year<1||year>9999){Console.Error.WriteLine(\"Unhandled exception. System.ArgumentOutOfRangeException: Month must be between one and twelve.\");Environment.Exit(134);}if(month==2)return IsLeapYear(year)?29:28;return month==4||month==6||month==9||month==11?30:31;}" : ""));
+  (void)leap;
+  return with_habits(w->s);
+}
 static char *other_ways(Words *w) {
   nhabits = 0;
   static const char *const listed[] = {"AddLast", "AddFirst", "RemoveFirst", "RemoveLast", "First", "Last", "Count", "Contains", "Clear", "Select", "Where", "ToList", "ToArray", "Any", "Sum", "Max", "Min", 0};
@@ -80,11 +213,11 @@ static char *other_ways(Words *w) {
       continue;
     }
     if (same_word(w, i, "int") && sign(w, i + 1, '.') && same_word(w, i + 2, "TryParse") && sign(w, i + 3, '(')) { /* x=int.TryParse(s,out int n)?n:-1; */
-      int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c), s = header_start(w, i);
+      int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c), s = its_statement(w, i);
       if (!sign(w, c + 1, '?') || !same_word(w, m + 1, "out") || !(same_word(w, m + 2, "int") || same_word(w, m + 2, "var")) || !sign(w, m + 3, 'a') || m + 4 != c || !same_word(w, c + 2, word_at(w, m + 3)) || !sign(w, c + 3, ':')) continue;
       int e = c + 4;
       if (sign(w, e, '-')) e++;
-      if (!(sign(w, e, '0') || sign(w, e, 'a')) || !strchr(";),", w->w[e + 1].k) || !plain_before(w, s, i) || bare_place(w, s) || ends_label(w, s - 1)) continue;
+      if (!(sign(w, e, '0') || sign(w, e, 'a')) || !strchr(";),", w->w[e + 1].k) || s < 0 || !plain_before(w, s, i) || bare_place(w, s)) continue;
       char *it = word_at(w, m + 3);
       cut_words(w, s, s, fmt("if(!int.TryParse(%s,out int %s)){%s=%s;}", part(w, i + 4, m), it, it, part(w, c + 4, e + 1)));
       cut_words(w, i, e + 1, it);

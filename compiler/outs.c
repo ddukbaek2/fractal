@@ -96,7 +96,7 @@ static char *no_outs(Words *w) {
   /* an own name for the result of each */
   for (int i = 0; i < nf; i++) {
     if (same_word(w, f[i].type, "void") && f[i].nout == 1) continue;
-    char *own = word_at(w, f[i].name);
+    char *own = fmt("%s", word_at(w, f[i].name));
     if (!capital_of(own)) return 0;
     for (int q = 0;; q++) {
       f[i].is = q ? fmt("%sResult%d", own, q + 1) : fmt("%sResult", own);

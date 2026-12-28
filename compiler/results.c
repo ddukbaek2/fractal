@@ -94,6 +94,7 @@ static int last_statement(Words *w, int from, int end) { /* in {...}: from is be
   for (int k = from; k < end;) { last = k; int e = same_word(w, k, "switch") || same_word(w, k, "do") || same_word(w, k, "try") ? 0 : statement_end(w, k, end); if (e == 0) { while (k < end && !sign(w, k, '{')) k++; e = closing(w, k, end) + 1; while (same_word(w, e, "catch") || same_word(w, e, "while") || same_word(w, e, "finally")) { while (e < end && !strchr("{;", w->w[e].k)) e++; e = sign(w, e, '{') ? closing(w, e, end) + 1 : e + 1; } } if (e <= k) return -1; k = e; }
   return last;
 }
+static char *type_said(Words *w, Thrower *f, int n, int d, int g);
 static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch(X e){...}: its own function. 0: there is none */
   Thrower f[256];
   int n = functions_of(w, f, 256);
@@ -116,7 +117,21 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
       k = he + 1;
     }
     if (!mine) continue;
-    if (count != 1 || same_word(w, k, "finally") || he >= w->n) return 0;
+    bool inner = false; /* the one in it first */
+    for (int m = t + 2; m < z && !inner; m++) if (same_word(w, m, "try") && sign(w, m + 1, '{')) { int c = closing(w, m + 1, z); inner = same_word(w, c + 1, "catch") && sign(w, c + 2, '(') && same_word(w, c + 3, X); }
+    if (inner) continue;
+    if (count != 1 || he >= w->n) return 0;
+    if (same_word(w, k, "finally")) { /* nothing goes past it: the statements behind it */
+      if (!sign(w, k + 1, '{')) return 0;
+      for (int m = t; m < he; m++) if (in_words(w, m, (const char *const[]){"return", "break", "continue", "goto", 0}) || (m > z && same_word(w, m, "throw")) || (m > h && ends_all(w, m))) return 0;
+      int f1 = closing(w, k + 1, w->n);
+      if (f1 >= w->n || bare_place(w, t)) return 0;
+      nhabits = 0;
+      cut_words(w, k, k + 2, "");
+      cut_words(w, f1, f1 + 1, "");
+      *bad = false;
+      return with_habits(w->s);
+    }
     int g = around_it(f, n, t);
     if (g < 0 || f[g].type == f[g].name || !sign(w, f[g].open, '{')) return 0;
     if (word_in(w, h, he, "throw") && same_word(w, last_statement(w, h + 1, he), "throw") && sign(w, last_statement(w, h + 1, he) + 1, ';')) return 0;
@@ -158,14 +173,7 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
         int d = declared_near(w, &f[g], t, names[q]);
         if (d < 0) continue;
         bool set = sign(w, i, 'a') && given_there(w, i), known = false;
-        char *type = type_known(w, d, f[g].o);
-        if (!type && same_word(w, d + 1, "in") && sign(w, d + 2, 'a') && sign(w, d + 3, ')')) { /* foreach(var line in lines) */
-          int l = declared_near(w, &f[g], d - 3, word_at(w, d + 2));
-          char *of = l > 0 ? type_known(w, l, f[g].o) : 0;
-          size_t m = of ? strlen(of) : 0;
-          if (m > 2 && !strcmp(of + m - 2, "[]")) type = slice(of, 0, (int)m - 2);
-          else if (of && !strncmp(of, "List<", 5)) type = slice(of, 5, (int)m - 1);
-        }
+        char *type = type_said(w, f, n, d, f[g].o);
         if (!type) return 0;
         if (set) {
           for (int s = 0; s < ns; s++) known |= eq(sets[s], names[q]);
