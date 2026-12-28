@@ -16,21 +16,6 @@ typedef struct { char k; int a, b, open, path, name, second; } Piece;
    k: s struct, e enum, f function, c constant, v field, t test, - to be taken away, = gets another name, { something in it is replaced by what is in the second { }, / a folder, ? unknown */
 
 static bool name_sign(char c) { return isalnum((unsigned char)c) || c == '_'; }
-static int text_end(const char *s, int i) { /* behind the " that closes the text at i */
-  bool filled = s[i] == '$';
-  int in = 0;
-  for (i += filled ? 2 : 1; s[i] && s[i] != '\n'; i++) {
-    if (s[i] == '\\') { if (s[i + 1]) i++; continue; }
-    if (!in && s[i] == '"') return i + 1;
-    if (!filled) continue;
-    if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
-    if (s[i] == '"') { for (i++; s[i] && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\' && s[i + 1]) i++; if (s[i] != '"') return i; continue; }
-    if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
-    if (s[i] == '{') in++;
-    if (s[i] == '}' && in) in--;
-  }
-  return i;
-}
 static Words words_of(char *s) { /* never fails. a comment becomes spaces: there are none in Fractal, and nothing is lost without it */
   Words all = {.s = s};
   for (int i = 0; s[i];) {
@@ -524,6 +509,18 @@ static void where_it_came(char **path, char **text, int *pos) { /* the place in 
     if (p.name >= 0 && p.name == p.path && same_word(&old, p.name, base)) { from = p.a; end = p.b; }
   }
   int in = k >= 0 ? *pos - now.w[k].from : 0, len = 0, first = k;
+  int j = k;
+  if (j >= 0 && end > from && sign(&now, j, '"') && now.w[j].to - now.w[j].from >= 6 && now.w[j].to >= *pos) { /* a long text that stands only once there, maybe in another one: [x for x in $"{y}"] was a loop of its own */
+    int size = now.w[j].to - now.w[j].from, stop = old.w[end - 1].to, hit = -1, times = 0;
+    for (int c = old.w[from].from; c + size <= stop; c++) if (!memcmp(came + c, *text + now.w[j].from, (size_t)size)) { hit = c; times++; }
+    int off = *pos - now.w[j].from;
+    if (times == 1) {
+      *path = o->path;
+      *text = came;
+      *pos = hit + (off < size ? off : size);
+      return;
+    }
+  }
   while (name_sign((*text)[*pos + len])) len++;
   char *name = slice(*text, *pos, *pos + len);
   for (; k >= 0 && best < 0; k--, in = 0) for (int i = 0; i < old.n; i++) {
@@ -896,7 +893,7 @@ static Piece *top_piece, *held_in;
 static void tidy_inside(Words *w, int from, int end) {
   int was = nhabits;
   if (from >= end) return;
-  if (groups(w, from, end) || map_pairs(w, from, end) || pairs_of(w, from, end) || filled_map(w, from, end) || gives_out(w, from, end)) return;
+  if (called_lambdas(w, from, end) || groups(w, from, end) || map_pairs(w, from, end) || pairs_of(w, from, end) || filled_map(w, from, end) || gives_out(w, from, end)) return;
   shape(w, from, end);
   if (nhabits == was && (counted(w, from, end) || orders(w, from, end) || searches(w, from, end) || built_text(w, from, end) || bit_signs(w, from, end) || with_null(w, from, end))) return;
   if (nhabits == was) { small_habits(w, from, end); tidy_code(w, from, end); }
@@ -1072,6 +1069,17 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if (e != c) continue;
     cut_words(&w, i, c + 1, fmt("=>%s;", part(&w, a, s)));
     i = c;
+  }
+  for (int i = 0; i + 3 < w.n; i++) if (same_word(&w, i, "record") && (!i || strchr("a;}", w.w[i - 1].k))) { /* record Point(int X,int Y); */
+    int at = i + 1 + (same_word(&w, i + 1, "struct") || same_word(&w, i + 1, "class")), c = sign(&w, at, 'a') && sign(&w, at + 1, '(') ? closing(&w, at + 1, w.n) : w.n, from = i;
+    static const char *const before_[] = {"public", "internal", "private", "sealed", "readonly", 0};
+    if (c >= w.n || !(sign(&w, c + 1, ';') || sign(&w, c + 1, '{'))) continue;
+    while (from > 0 && in_words(&w, from - 1, before_)) from--;
+    Buf b = {0};
+    put(&b, fmt("struct %s{", word_at(&w, at)));
+    for (int k = at + 2, z; k < c; k = z + 1) { z = find_sign(&w, k, c, ','); put(&b, fmt("%s;", part(&w, k, z))); }
+    cut_words(&w, from, c + 2, sign(&w, c + 1, ';') ? fmt("%s}", b.p) : b.p);
+    i = c + 1;
   }
   if (nhabits) return with_habits(text);
   for (int i = 0; i < w.n;) {

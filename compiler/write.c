@@ -584,12 +584,16 @@ static void close_rooms(Room *r, int n) {
   }
 }
 static void each_is(Slot *s, char *v, Type *t) { if (s->asks) line("%s = 0;", left_of(s)); if (s->again) { s->mine = true; line("mine%d = 0;", s->id); } line("%s = %s;", var(s), boxed(s->type) && !boxed(t) ? fmt("(%s){%s, 1}", ctype(s->type), v) : v); } /* the variable of a loop or a match. for(i in 0..9){if(...){i=null;}}: it also holds null */
+static char *before_for; /* a line for right before the loop, behind all that is worked out for it */
 static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds) { /* opens a C loop that gives the variable each element */
   int id = temps++;
+  char *first_ = before_for;
+  before_for = 0;
   if (src->k == N_RANGE) {
     char *a = temp(&t_int, gen(src->a)), *b = temp(&t_int, gen(src->b));
     if (at->k == N_FOR) open_rooms(rooms, nrooms, a, b, at);
     if (rounds) *rounds = open_rounds(at, 0, body);
+    if (first_) line("%s", first_);
     line("for (i64 at%d = %s; at%d < %s; at%d++) {", id, a, id, b, id);
     level++;
     each_is(s, fmt("at%d", id), &t_int);
@@ -602,6 +606,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     if (split) line("if (%s.n <= 0) rt_stop(%s, \"a where of split is false\");", b, where(src));
     line("%s = rt_store_text(%s, %s);", v, made_in(src), v); /* the parts last as long as the list would */
     if (rounds) *rounds = open_rounds(at, 0, body);
+    if (first_) line("%s", first_);
     line("for (i64 at%d = 0, next%d; at%d %s; at%d = next%d) {", id, id, id, split ? ">= 0" : fmt("< %s.n", v), id, id);
     level++;
     line("mi end%d = rt_find(%s, %s, at%d);", id, v, b, id);
@@ -616,6 +621,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     char *c = temp(src->t, object(src));
     Node receive = {.k = N_CALL, .t = wide(t->of)};
     if (rounds) *rounds = open_rounds(at, &receive, body);
+    if (first_) line("%s", first_);
     line("for (;;) {");
     level++;
     if (careful && mortal(t)) line("rt_alive(%s, %s);", c, where(at));
@@ -628,6 +634,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
   if (t->k == T_TEXT) {
     char *v = temp(t, gen(src));
     if (rounds) *rounds = open_rounds(at, 0, body);
+    if (first_) line("%s", first_);
     line("for (i64 at%d = 0; at%d < %s.n;) {", id, id, v);
     level++;
     each_is(s, fmt("rt_next(%s, &at%d)", v, id), &t_char);
@@ -639,6 +646,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     line("%s few%d[%d];", of, id, src->n);
     for (int i = 0; i < src->n; i++) line("few%d[%d] = %s;", id, i, v[i]);
     if (rounds) *rounds = open_rounds(at, 0, body);
+    if (first_) line("%s", first_);
     line("for (i64 at%d = 0; at%d < %d; at%d++) {", id, id, src->n, id);
     level++;
     each_is(s, fmt("few%d[at%d]", id, id), real(t->of));
@@ -650,6 +658,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
   bool list = t->k == T_LIST;
   Type *of = t->k == T_MAP ? t->key : t->of;
   Node *few = fixed_list(src);
+  if (first_) line("%s", first_);
   if (few) line("for (i64 at%d = 0; at%d < %d; at%d++) {", id, id, few->n, id);
   else line("for (i64 at%d = 0; at%d < (i64)%s->%s; at%d++) {", id, id, l, list ? "n" : "e->n", id);
   level++;
@@ -1182,8 +1191,8 @@ static char *gen_joined(Node *n) {
   Type *of = real(real(c->t)->of);
   char *between = chars || (n->kids[1]->k == N_TEXT && !n->kids[1]->v) ? 0 : temp(&t_text, as(n->kids[1], &t_text));
   int id = temps++;
-  line("char *from%d = rt_top;", id);
   if (between) line("_Bool more%d = 0;", id);
+  before_for = fmt("char *from%d = rt_top;", id); /* what the loop goes through can be a text that was just made: it stands in front */
   open_for(c->slot, c->b, c, 0, 0);
   in_comp++;
   bool in = during(c);

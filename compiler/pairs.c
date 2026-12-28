@@ -384,6 +384,81 @@ static bool nested_lists(Words *w, int from, int end) { /* zs=[y for r in rows f
   }
   return false;
 }
+static bool called_lambdas(Words *w, int from, int end) { /* twice=x=>x*2;y=twice(3);: y=3*2; */
+  static const char *const how_[] = {"var", "let", "const", "final", "auto", 0}, *const kinds_[] = {"Func", "Action", "Predicate", "Comparison", 0};
+  for (int i = from; i < end; i++) {
+    if (i > from && !strchr(";{}", w->w[i - 1].k)) continue;
+    int n = i, np = 0, p, s;
+    char *params[6];
+    if (in_words(w, i, how_)) n++;
+    else if (in_words(w, i, kinds_)) n = type_end(w, i, end);
+    if (!sign(w, n, 'a') || !sign(w, n + 1, '=') || pair(w, n + 1, "==") || pair(w, n + 1, "=>")) continue;
+    char *name = word_at(w, n);
+    p = n + 2;
+    if (same_word(w, p, "lambda")) {
+      for (p++; sign(w, p, 'a') && np < 6; p++) { params[np++] = word_at(w, p); if (!sign(w, p + 1, ',')) { p++; break; } p++; }
+      if (!sign(w, p, ':')) continue;
+      p++;
+    } else {
+      if (sign(w, p, '(')) {
+        int c = closing(w, p, end);
+        for (int k = p + 1; k < c && np < 6;) { int z = find_sign(w, k, c, ','); if (!sign(w, z - 1, 'a')) { c = end; break; } params[np++] = word_at(w, z - 1); k = z + 1; }
+        if (c >= end) continue;
+        p = c + 1;
+      } else if (sign(w, p, 'a')) params[np++] = word_at(w, p++);
+      if (!pair(w, p, "=>") && !pair(w, p, "->")) continue;
+      p += 2;
+    }
+    s = find_sign(w, p, end, ';');
+    if (s >= end || p >= s || sign(w, p, '{') || word_in(w, p, s, name) || word_in(w, from, i, name)) continue;
+    char *body = part(w, p, s), *whole = part(w, n + 2, s);
+    bool alone = !has_signs(w, p, s) && find_question(w, p, s) >= s, waits = find_question(w, p, s) < s || strstr(body, "&&") || strstr(body, "||");
+    int times[6] = {0};
+    for (int k = 0; k < np; k++) {
+      char *t = body = named_anew(body, params[k], fmt("\x02%c", '0' + k));
+      while ((t = strchr(t, 2))) if (t[1] == '0' + k) times[k]++, t += 2; else t++;
+    }
+    const char *rest = named_anew(slice(w->s, w->w[s].to, end < w->n ? w->w[end].from : w->w[end - 1].to), name, "\x01");
+    Buf b = {0};
+    put(&b, "");
+    bool clear = true;
+    for (int k = 0; rest[k] && clear; k++) {
+      if (rest[k] != 1) { put_n(&b, rest + k, 1); continue; }
+      int before = k - 1, at[7], na = 0, z = k + 1, deep = 0;
+      while (before >= 0 && isspace((unsigned char)rest[before])) before--;
+      if (rest[k + 1] == ')' || rest[k + 1] == ',') { clear = before >= 0 && strchr("(,", rest[before]); put(&b, whole); continue; } /* xs.map(twice) */
+      if (rest[k + 1] != '(') { clear = false; break; }
+      at[na++] = k + 2;
+      for (z = k + 2; rest[z] && !(rest[z] == ')' && !deep); z++) {
+        if (rest[z] == '"') { z = text_end(rest, z - (z && rest[z - 1] == '$')) - 1; continue; }
+        if (quoted_end(rest, z) > z) { z = quoted_end(rest, z); continue; }
+        deep += strchr("([{", rest[z]) ? 1 : strchr(")]}", rest[z]) ? -1 : 0;
+        if (rest[z] == ',' && !deep && na < 7) at[na++] = z + 1;
+      }
+      if (!rest[z] || (z == k + 2 ? np != 0 : na != np)) { clear = false; break; }
+      at[na] = z + 1;
+      char *new_ = body;
+      for (int m = 0; m < np && clear; m++) {
+        char *value = slice(rest, at[m], m + 1 < np ? at[m + 1] - 1 : z);
+        bool simple = true;
+        for (int q = 0; value[q]; q++) simple &= name_sign(value[q]) || value[q] == '.';
+        simple |= value[0] == '"' && text_end(value, 0) == (int)strlen(value);
+        if (strchr(value, 1) || (strchr(value, '(') && (times[m] != 1 || waits))) clear = false;
+        Buf in = {0};
+        put(&in, "");
+        for (char *t = new_; *t; t++) if (*t == 2 && t[1] == '0' + m) { put(&in, simple ? value : fmt("(%s)", value)); t++; } else put_n(&in, t, 1);
+        new_ = in.p;
+      }
+      bool stands = (before < 0 || strchr(";{}", rest[before])) && rest[z + 1] == ';';
+      put(&b, alone || stands ? new_ : fmt("(%s)", new_));
+      k = z;
+    }
+    if (!clear || strchr(b.p, 1)) continue;
+    cut_words(w, i, end, b.p);
+    return true;
+  }
+  return false;
+}
 static bool chosen_lists(Words *w, int from, int end) { /* [x>0?"a":"b" for x in xs]: a loop that pushes the one or the other */
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, chosen_lists)) return true;

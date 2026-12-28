@@ -5914,3 +5914,152 @@ a c|d f 7 2
 no six
 a=1 b=2
 2
+=== m.get(k) is int v, if let Some(x), let Ok(t)=... else {}, [a,...rest]=xs, zip, enumerate from 1, max_by, a key of two parts
+--- even.fractal
+bool even(int x){return x%2==0;}
+--- half.fractal
+Result<int,string> half(int x){if(!even(x)){return Err($"{x} is odd");}return Ok(x/2);}
+--- main.fractal
+int main(){
+m={"a":5,"b":1};
+if(m.get("a") is int v&&v>2){io.print($"a {v}");}
+if(m.get("z") is int v){io.print("z");}else if(m.get("b") is {} v){io.print($"b {v}");}
+if("7x".parse_int() is not int n){io.print("no number");}
+if let Some(x)=m.get("a"){io.print($"some {x}");}
+stack=[1,2,3];
+while let Some(x)=stack.pop(){if(x==2){continue;}io.write($"{x} ");}
+io.print("");
+for(text in ["1","x","3"]){let Some(number)=text.parse_int() else {continue;};io.write($"{number} ");}
+let Ok(h)=half(8) else {return 1;};
+io.print($"{h}");
+[first,second,...rest]="a b c d".split(" ");
+io.print($"{first}{second}{rest.length()} {["x",...rest,"y"].join("")} {(rest+["z"]).length()}");
+xs=[4,7,9];
+for((i,x) in xs.enumerate(1)){io.write($"{i}:{x} ");}
+for((x,name) in xs.zip(["p","q"])){io.write($"{x}{name} ");}
+high=xs.max_by(x=>x%5);
+low=xs.min_by(x=>x%5);
+io.print($"{high} {low} {xs.filter(even).length()} {m.get("q").is_none()}");
+names=["c","a","bb"];
+io.print($"{sorted(names,key=lambda s:(-len(s),s)).join(" ")} {names.sorted_by_key(s=>(s.length,s)).join(" ")}");
+missing=file.read("missing.txt")??"nothing";
+other=half(9).unwrap_or(-1);
+found=file.read("missing.txt");
+if(found==null){io.print($"{missing} {other}");return 0;}
+return 1;
+}
+--- ../expected
+a 5
+b 1
+no number
+some 5
+3 1 
+1 3 4
+ab2 xcdy 3
+1:4 2:7 3:9 4p 7q 4 7 1 true
+bb a c a c bb
+nothing -1
+=== C#: records, try around one thing, is "a" or "b", !int.TryParse(...)||...
+--- main.fractal
+using System;
+public record Point(int X,int Y);
+static class Program{
+static string Load(string path){
+string text;
+try{
+text=File.ReadAllText(path);
+}catch(IOException e){
+return $"no {path}: {e.Message}";
+}
+return text;
+}
+static bool Sign(string s)=>s is "or" or "|" or "nor";
+static int Number(string s){
+if(!int.TryParse(s,out int n)||n>1000)return -1;
+return n;
+}
+static int Main(string[] args){
+var p=new Point(3,4);
+Console.WriteLine($"{p.X*p.Y} {Sign("|")} {Sign("and")} {File.Exists("missing.txt")}");
+Console.WriteLine(Load("missing.txt"));
+Console.WriteLine($"{Number("7")} {Number("x")} {Number("2000")}");
+return 0;
+}
+}
+--- ../expected
+12 true false false
+no missing.txt: NotFound
+7 -1 -1
+=== a function of your own named like a habit is called, also between { }
+--- main.fractal
+static class Program{
+static int len(string s){
+return 3;
+}
+static string str(int n){
+return $"<{n}>";
+}
+static int Number(string s){
+return 7;
+}
+static int Main(){
+n=len("a"); x=Number("x");
+io.print($"{n} {len("abcdef")} {str(1)} {x} {Number("y")}");
+Json j=Number(1.5);
+io.print(j.json());
+return 0;
+}
+}
+--- ../expected
+3 3 <1> 7 7
+1.5
+=== texts out of a text that was just made, and texts in texts in texts
+--- main.fractal
+int main(){
+io.print([it for it in "a b".replace("a","c").split(" ")].join("|"));
+io.print([$"{it}." for it in "a b".upper().split(" ")].join("+"));
+io.print([c for c in "a b".replace("a","c").chars() if c!=' '].text());
+x=[it for it in "a b".replace("a","c").lines()].join("|");
+io.print($"<{x}><{[it for it in "d-e".replace("d","f").split("-")].join("/")}>");
+t="c";
+io.print($"[{$"<{$"{t}<{t}".trim()}".replace("-","")}]");
+io.print($"[{$"{[t for y in "b,".split(",")].join(";")}".replace("-","")}]");
+return 0;
+}
+--- ../expected
+c|b
+A.+B.
+cb
+<c b><f/e>
+[<c<c]
+[c;c]
+=== more of other languages: a function kept in a variable, steps, a if c else b, 0<n<10, {k:v for x in xs}, split(), r"..."
+--- main.fractal
+int main(){
+k=5; add=(a,b)=>a+b+k; twice=lambda x:x*2; size=n=>n>3?"big":"small";
+io.print($"{add(1,2)} {twice(1+2)} {size(5)} {[1,2].map(twice).sum()}");
+for(i in range(0,6,2)){if(i==2){continue;}io.write($"{i} ");}
+for(i in range(3,0,-1)){io.write($"{i} ");}
+for(i in (0..=6).step_by(3)){io.write($"{i} ");}
+for(i in (0..3).rev()){io.write($"{i} ");}
+io.print("");
+n=5;
+word="big" if n>8 else "middle" if n>3 else "small";
+io.print($"{word} {0<n<10} {1<=n<5} {"odd" if n%2==1 else "even"}");
+words=["a","bb","cc"];
+sizes={w:len(w) for w in words if len(w)>1};
+kinds={len(w) for w in words};
+sizes={w:v*2 for w,v in sizes.items()};
+io.print($"{sizes["bb"]} {sizes.length()} {kinds.length()}");
+for(i,c in "ab"){io.write($"{i}{c} ");}
+io.print(" a \t b\n c".split().join("|"));
+io.print($"{Pattern(r"^\d+$").is_in("12")} {r"\n"}");
+return 0;
+}
+--- ../expected
+8 6 big 6
+0 4 3 2 1 0 3 6 2 1 0 
+middle true false odd
+4 2 2
+0a 1b a|b|c
+true \n

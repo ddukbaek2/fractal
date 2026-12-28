@@ -929,6 +929,7 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   mention(F, n->at, d->f, d->at, false);
   int hidden_ = d->outer ? 1 : 0;
   Def *copy = hidden_ ? core(n->kids[0]->t)->def : 0;
+  if (d->f->lib && eq(d->f->path, "std/string/split.fractal") && n->n == 3) fail(F, n->at, "split takes only what stands between, and gives all the parts: at=s.find(\"=\"); s[0..at] s[at+1..s.length()]");
   if (n->n != d->nfields) fail(F, n->at, "%s%s takes %d values but got %d", copy && copy->family ? fmt("%s.", copy->name) : "", d->name, d->nfields - (hidden_ | n->i), n->n - (hidden_ | n->i));
   if (!d->body && !chooses) fail(F, n->at, "%s has no body%s", d->name, d->outer ? fmt(": write it in %s", tname(core(n->kids[0]->t))) : "");
   Type **pt = need(sizeof *pt * (size_t)(n->n + 1)), **keep_env = env, **mine = 0;
@@ -1147,6 +1148,13 @@ static Type *check_build(Node *n) {
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
+  Def *mine = !d && c && !F->lib && owner->f->lib && !n->a && !n->v && !strchr(n->s, '.') ? find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION) : 0;
+  if (!mine && c && !F->lib && owner->f->lib) mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
+  if (mine && !mine->f->lib && !mine->outer) { /* int Number(string s){...}: Number("7") is that, and not a case of Json */
+    bool other = n->n != c->nsub;
+    for (int i = 0; i < n->n && !other; i++) { Type *a = core(check(n->kids[i])), *b = core(real(c->sub[i].t)); other = a->k != b->k && !(numeric(a) && numeric(b)) && a->k != T_NULL && a->k != T_MAYBE; }
+    if (other) mend_name(n->at, n->s, small_name(n->s));
+  }
   if (d && c && n->n) { /* Items(values:xs): only a struct is made with names */
     bool named = true;
     for (int i = 0; i < n->n; i++) { bool there = false; for (int k = 0; k < d->nfields; k++) there |= n->names[i] && eq(n->names[i], d->fields[k].name); named &= there; }
@@ -1332,6 +1340,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"string", " to_int toInt parseInt to_integer ", "s.parse_int(): null when it is no number"},
     {"string", " to_float toFloat parseFloat to_double to_number ", "s.parse_float(): null when it is no number"},
     {"string", " isdigit is_digit is_numeric isnumeric is_number ", "s.parse_int()!=null. that is so for -5 too"},
+    {"string", " get ", "xs[i]"},
     {"string", " char_at charAt at CharAt elementAt ElementAt ", "s[i]"}, {"string", " charCodeAt codePointAt char_code_at ", "s[i].code()"}, {"string", " nth ", "cs=s.chars(); and cs[i]. s[i] and s[2..5] count bytes"},
     {"string", " pad_left padStart PadLeft rjust pad_start zfill ", "$\"{s,10}\". a number with zeros: $\"{n:D5}\""},
     {"string", " pad_right padEnd PadRight ljust pad_end pad ", "$\"{s,-10}\""},
@@ -1619,6 +1628,7 @@ static Type *check_call(Node *n) {
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
+      if (t->k == T_RESULT) mend_else(n);
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
@@ -1829,7 +1839,7 @@ static Type *check_(Node *n) {
     if (strchr("+-*/%", n->s[0])) {
       if ((a->k == T_TEXT || b->k == T_TEXT) && (*n->s != '*' || b->k == T_INT)) mend_plus(n->at);
       if (a->k == T_TEXT || b->k == T_TEXT) fail(F, n->at, "build text with $\"{a}{b}\"");
-      if (a->k == T_LIST && b->k == T_LIST && *n->s == '+') fail(F, n->at, "write a.concatenate(b)");
+      if (a->k == T_LIST && b->k == T_LIST && *n->s == '+') mend_two_lists(n->at), fail(F, n->at, "write a.concatenate(b)");
       if (a->k == T_OPEN && numeric(b)) { a->of = b->k == T_FLOAT ? &t_float : &t_int; a = core(a); } /* the first thing known about the values of a Map */
       if (b->k == T_OPEN && numeric(a)) { b->of = a->k == T_FLOAT ? &t_float : &t_int; b = core(b); }
       if ((a->k == T_CHAR || b->k == T_CHAR) && (a->k == T_CHAR || numeric(a)) && (b->k == T_CHAR || numeric(b))) mend_code(n->at, a->k == T_CHAR, b->k == T_CHAR), fail(F, n->at, "a char is no number: c.code(), and char.from_code(n) back");
@@ -1840,6 +1850,7 @@ static Type *check_(Node *n) {
     }
     if (a->k == T_NONE || b->k == T_NONE) fail(F, n->at, "this gives no value");
     if (numeric(a) && numeric(b)) { not_minus_one(n); return &t_bool; }
+    if (equal && (a->k == T_NULL || b->k == T_NULL) && (n->a->t->k == T_RESULT || n->b->t->k == T_RESULT)) mend_no_null(n->at), fail(F, n->at, "a Result is never null: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
     if (equal && (a->k == T_NULL || b->k == T_NULL)) return &t_bool;
     if (equal && a->k == T_STRUCT && b->k == T_STRUCT) {
       Def *c = common(a->def, b->def);
@@ -2038,7 +2049,7 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
     Var *before = snap();
     broken = continued = 0;
     nfilled = 0;
-    if (name) { n->slot = slot_for(name, of, n); if (written && written->k == D_STRUCT && field_of(written, name)) mend_bound(n->at, name, false); new_var(name, n->slot, n->at); }
+    if (name) { n->slot = slot_for(name, of, n); if (written && written->k == D_STRUCT && field_of(written, name)) mend_bound(n->at, name, false); else if (find_var(name) && !read_behind(n->at, name)) mend_bound(n->at, name, false); new_var(name, n->slot, n->at); }
     if (n->k == N_WHILE) { value(&n->a); only(n->a, &t_bool); known(n->a, true); }
     loops++;
     check_block(body);
@@ -2165,6 +2176,7 @@ static void check_pattern(Node *p, Type *t, bool alone) {
     p->kids[i]->slot = s;
     p->kids[i]->t = s->type;
     if (written && written->k == D_STRUCT && field_of(written, p->names[i])) mend_bound(p->at, p->names[i], false);
+    else if (find_var(p->names[i])) mend_bound(p->at, p->names[i], false);
     new_var(p->names[i], s, p->at);
   }
 }

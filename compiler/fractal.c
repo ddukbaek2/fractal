@@ -170,6 +170,21 @@ static int quoted_end(const char *s, int i) { /* the ' that closes '(' or '\n' a
   if (s[k] == '\\') k = escape_end(s, k); else for (k++; (s[k] & 0xC0) == 0x80; k++) {}
   return s[k] == '\'' ? k : i;
 }
+static int text_end(const char *s, int i) { /* behind the " that closes the text at i. between its { } there can be a text with { } again */
+  bool filled = s[i] == '$';
+  int in = 0;
+  for (i += filled ? 2 : 1; s[i] && s[i] != '\n'; i++) {
+    if (s[i] == '\\') { if (s[i + 1]) i++; continue; }
+    if (!in && s[i] == '"') return i + 1;
+    if (!filled) continue;
+    if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
+    if (s[i] == '"') { i = text_end(s, i - (s[i - 1] == '$')) - 1; continue; }
+    if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
+    if (s[i] == '{') in++;
+    if (s[i] == '}' && in) in--;
+  }
+  return i;
+}
 typedef struct { Kind k; int at, end; char *s; int64_t i; double f; } Tok;
 typedef struct { File *f; Tok *t; int n, p; } Lex;
 
@@ -296,7 +311,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
         if (!in && s[i] == '"') break;
         if (!interp) continue;
         if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
-        if (in && s[i] == '"') { for (i++; i < b && s[i] != '"' && s[i] != '\n'; i++) if (s[i] == '\\') i++; continue; }
+        if (in && s[i] == '"') { i = text_end(s, i - (s[i - 1] == '$')) - 1; continue; }
         if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
         if (s[i] == '{') in++;
         if (s[i] == '}' && --in < 0) fail(f, i, "write }} for a brace in text");
@@ -333,7 +348,7 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
     for (; depth || (s[i] != '}' && s[i] != ',' && s[i] != ':'); i++) {
       if (i >= t->end || depth < 0) { put(b, slice(s, a, t->end)); return; } /* {a)}: the parser says it */
       if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
-      if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
+      if (s[i] == '"') { i = text_end(s, i - (s[i - 1] == '$')) - 1; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
       if (s[i] == ')' || s[i] == ']') depth--;
     }
@@ -711,7 +726,7 @@ static Node *interp(Lex *L, Tok *t) {
     for (; s[i] != '}' || depth; i++) {
       if (i >= t->end) fail(f, a - 1, "a ( or [ in this { } is not closed");
       if (quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
-      if (s[i] == '"') { for (i++; s[i] != '"'; i++) if (s[i] == '\\') i++; continue; }
+      if (s[i] == '"') { i = text_end(s, i - (s[i - 1] == '$')) - 1; continue; }
       if (s[i] == '(' || s[i] == '[') depth++;
       if ((s[i] == ')' || s[i] == ']') && --depth < 0) fail(f, i, "expected } but found %c", s[i]);
       if (!depth && s[i] == ',' && cut < 0 && colon < 0) cut = i;
@@ -1337,7 +1352,11 @@ static char *small_name(const char *s);
 static void mend_join(Node *n);
 static void mend_reversed(Node *n, bool text);
 static void mend_bound(int at, const char *name, bool list);
+static bool read_behind(int at, const char *name);
 static void mend_since(Node *n);
+static void mend_no_null(int at);
+static void mend_two_lists(int at);
+static void mend_else(Node *n);
 static void mend_static(Node *n, const char *new_);
 static char *static_name(const char *name, const char *type);
 #include "check.c"

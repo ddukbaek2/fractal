@@ -264,14 +264,14 @@ return 0; }
 === write xs[a..b]
 int main(){
 m=Map(); m.put("a","x");
-x=[1,2,3]; y=x[1:2];
+x=[1,2,3]; y=x[1:2:3];
 return 0; }
 === write math.power(x,n)
 int main(){
 m=Map(); m.put("a","x");
 x=5; x=x**2;
 return 0; }
-=== write [f(x) for x in xs if c]
+=== f is not defined
 int main(){
 m=Map(); m.put("a","x");
 x=[1,2].map(f);
@@ -281,20 +281,20 @@ int main(){
 m=Map(); m.put("a","x");
 x=5; io.print("x is {x}");
 return 0; }
-=== write a.concatenate(b)
+=== expected a number but this is int[]
 int main(){
 m=Map(); m.put("a","x");
-x=[1]+[2];
+x=[1]; x=x-[2];
 return 0; }
 === this is a Result: match(r)
 int main(){
 m=Map(); m.put("a","x");
 x=io.read_line(); y=x.length();
 return 0; }
-=== split takes 1 values but got 0
+=== split takes only what stands between
 int main(){
 m=Map(); m.put("a","x");
-x="a,b".split();
+x="a,b".split(",",1);
 return 0; }
 === nothing says yet what this is
 int main(){
@@ -928,3 +928,7 @@ int main(){ t=(1,"a"); return 0; }
 int main(){ x=1; if(x>0&&match(x){1=>true,_=>false}){ return 1; } return 0; }
 === a Map is filled in lines of its own: m=Map();m.put(key,value);
 int main(){ x=1; if(x>0&&{"a":1}.length()>0){ return 1; } return 0; }
+=== a Result is never null: match(r){Ok(x){...}Err(e){...}}
+int main(){ if(file.read("x")==null){ return 1; } return 0; }
+=== x is already a variable here: give this one another name
+int main(){ x=0; for(x in [1,2]){ io.print($"{x}"); } io.print($"{x}"); return 0; }
