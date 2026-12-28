@@ -342,6 +342,12 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
   }
   return with_habits(w->s);
 }
+static bool library_call(Words *w, int i) { /* the Sqrt of Math.Sqrt(x), where the program has a Sqrt of its own */
+  static const char *const known[] = {"Math", "MathF", "Console", "Convert", "File", "Path", "Array", "Enumerable", "Char", "String", "Int32", "Int64", "Double", "char", "string", "int", "long", "double", "float", "bool", "BigInteger", "Environment", "Regex", 0};
+  if (!of_it(w, i) || !in_words(w, i - 2, known) || of_it(w, i - 2)) return false;
+  for (int k = 0; k + 1 < w->n; k++) if (in_words(w, k, (const char *const[]){"class", "struct", "enum", 0}) && same_word(w, k + 1, word_at(w, i - 2))) return false;
+  return true;
+}
 static char *as_results(Words *all) {
   Words two = *all, *w = &two;
   char *X = 0;
@@ -376,7 +382,7 @@ static char *as_results(Words *all) {
           else { int e = path_end(w, v); for (int k = 0; k < n; k++) it |= f[k].maker && same_word(w, e, word_at(w, f[k].name)); }
           if (it && !(strchr("{};)", w->w[i - 1].k) || same_word(w, i - 1, "else") || (sign(w, i - 1, ':') && ends_label(w, i - 1)))) clear = false; /* x??throw new X() */
         } else if (sign(w, i, 'a') && sign(w, i + 1, '(')) {
-          for (int k = 0; k < n; k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name))) it = true;
+          for (int k = 0; k < n && !library_call(w, i); k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name))) it = true;
           for (int k = 0; k < n; k++) if (f[k].name == i) it = false;
           if (it && sign(w, i - 1, '(') && same_word(w, i - 2, "match")) it = false;
         } else if (sign(w, i, '"') && w->s[w->w[i].from] == '$') {
@@ -394,7 +400,7 @@ static char *as_results(Words *all) {
     }
     for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "try") && sign(w, i + 1, '{')) { /* catch(Exception) would get it */
       int z = closing(w, i + 1, w->n);
-      for (int m = i; m < z; m++) { if (sign(w, m, 'a') && sign(w, m + 1, '(')) for (int k = 0; k < n; k++) if (f[k].gives && same_word(w, m, word_at(w, f[k].name))) clear = false; if (same_word(w, m, "throw") && same_word(w, m + 1, "new") && same_word(w, m + 2, X)) clear = false; }
+      for (int m = i; m < z; m++) { if (sign(w, m, 'a') && sign(w, m + 1, '(') && !library_call(w, m)) for (int k = 0; k < n; k++) if (f[k].gives && same_word(w, m, word_at(w, f[k].name))) clear = false; if (same_word(w, m, "throw") && same_word(w, m + 1, "new") && same_word(w, m + 2, X)) clear = false; }
     }
     if (!clear) { two = was; continue; }
     nhabits = 0;
@@ -424,7 +430,7 @@ static char *as_results(Words *all) {
       }
       if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) continue;
       bool it = false;
-      for (int k = 0; k < n; k++) it |= f[k].gives && same_word(w, i, word_at(w, f[k].name));
+      for (int k = 0; k < n && !library_call(w, i); k++) it |= f[k].gives && same_word(w, i, word_at(w, f[k].name));
       for (int k = 0; k < n; k++) if (f[k].name == i) it = false;
       if (!it || (sign(w, i - 1, '(') && same_word(w, i - 2, "match"))) continue;
       int a = call_start(w, i), z = closing(w, i + 1, w->n);

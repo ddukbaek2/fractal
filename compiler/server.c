@@ -2419,6 +2419,8 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "big.c"
 #include "bigs.c"
 #include "dates.c"
+#include "funcs.c"
+#include "wraps.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2438,10 +2440,12 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if (nhabits) return with_habits(text);
   }
   if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
+  if ((strstr(text, "Func<") || strstr(text, "Action") || strstr(text, "Predicate<") || strstr(text, "Comparison<") || strstr(text, "delegate ")) && strstr(text, "class ") && (without = no_funcs(&w))) return without;
   if (strstr(text, "throw ") && (without = thrown_later(&w))) return without;
   if (strstr(text, "GetHashCode") && strstr(text, "quals(") && (without = no_equals(&w))) return without;
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
   if ((strstr(text, "DateTime") || strstr(text, "DateOnly") || strstr(text, "TimeSpan")) && strstr(text, "class ") && (without = no_dates(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "struct ")) && (without = each_field(&w))) return without;
   if (strstr(text, "implicit") && strstr(text, "operator") && (without = conversions(&w))) return without;
   if (strstr(text, "Regex") && strstr(text, "static ") && (without = made_patterns(&w))) return without;
   if ((strstr(text, "?>") || strstr(text, "?,") || strstr(text, "?[") || strstr(text, "? ")) && strstr(text, "class ") && (without = no_questions(&w))) return without;
@@ -2466,6 +2470,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, ".OrderBy") && (without = one_time_order(&w))) return without;
   if (strstr(text, "switch") && strstr(text, "enum ") && (without = not_all(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && (strstr(text, "<(") || strstr(text, ",(") || strstr(text, ", (") || strstr(text, " (")) && (without = no_tuples(&w))) return without;
+  if (strstr(text, "class ") && (without = no_wraps(&w))) return without;
+  if (strstr(text, "class ") && strchr(text, '\'') && (without = no_char_ints(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && (without = other_ways(&w))) return without;
   if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && (without = no_yield(&w))) return without;
   if (strstr(text, "record ") && (strstr(text, " with {") || strstr(text, " with{")) && (without = no_with(&w))) return without;
@@ -2474,6 +2480,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "PriorityQueue<") && (without = no_queue(&w))) return without;
   if (strstr(text, "static readonly") && strstr(text, "record ") && (without = records_kept(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "static ")) && strchr(text, '(') && (without = no_inner(&w))) return without;
+  if (strstr(text, "static ") && (without = no_keyword(&w))) return without;
   if (strstr(text, "static ") && (strstr(text, " Err(") || strstr(text, " Ok(") || strstr(text, " Some(") || strstr(text, " Set(") || strstr(text, " Map(") || strstr(text, " Try(")) && (without = no_err(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && strstr(text, "catch") && (without = as_results(&w))) return without;
   if (strstr(text, "new ") && strchr(text, '=') && (without = filled_field(&w))) return without;

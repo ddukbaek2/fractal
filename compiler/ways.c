@@ -117,13 +117,6 @@ static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else
     cut_words(w, a, i - 1, name);
     return with_habits(w->s);
   }
-  for (int i = 0; i + 3 < w->n; i++) { /* unchecked(a*b) of long: it goes round here as well. of int it would be another number */
-    if (!same_word(w, i, "unchecked") || !sign(w, i + 1, '(')) continue;
-    int c = closing(w, i + 1, w->n);
-    if (c >= w->n || !has_type(w, i + 2, c, "long")) continue;
-    cut_words(w, i, i + 1, "");
-    return with_habits(w->s);
-  }
   for (int i = 0; i + 5 < w->n; i++) {
     if (!same_word(w, i, "if") || !sign(w, i + 1, '(')) continue;
     int a = i + 2 + sign(w, i + 2, '!');
@@ -195,6 +188,30 @@ static char *no_calendar(Words *w) { /* DateTime.DaysInMonth(y,m), DateTime.IsLe
   (void)leap;
   return with_habits(w->s);
 }
+static char *each_field(Words *w) { /* public string Text="",Account=""; of a class: each of them stands on its own */
+  static const char *const marks[] = {"public", "private", "internal", "protected", "static", "readonly", "volatile", "const", 0};
+  nhabits = 0;
+  for (int i = 0; i + 2 < w->n; i++) {
+    if (!in_words(w, i, (const char *const[]){"class", "struct", 0}) || !sign(w, i + 1, 'a')) continue;
+    int o = find_sign(w, i, w->n, '{'), c = o < w->n ? closing(w, o, w->n) : w->n;
+    if (c >= w->n) continue;
+    for (int k = o + 1; k < c;) {
+      int t = k, e = k;
+      while (in_words(w, t, marks)) t++;
+      for (; e < c && !sign(w, e, ';'); e++) if (strchr("([{", w->w[e].k)) { bool body = sign(w, e, '{') && !anywhere(w, k, e, "new") && !sign(w, e - 1, '='); e = closing(w, e, c); if (body && !sign(w, e + 1, '=')) break; }
+      int n = type_end(w, t, w->n);
+      if (e < c && sign(w, e, ';') && n > t && sign(w, n, 'a') && strchr("=,", w->w[n + 1].k) && !pair(w, n + 1, "=>") && next_comma(w, n, e) < e && find_sign(w, n, e, '=') < e) {
+        Buf b = {0};
+        put(&b, "");
+        bool well = true;
+        for (int a = n; a < e; a = next_comma(w, a, e) + 1) { well &= sign(w, a, 'a') && (sign(w, a + 1, '=') || sign(w, a + 1, ',') || a + 1 == e); put(&b, fmt("%s %s;", part(w, k, n), part(w, a, next_comma(w, a, e)))); }
+        if (well) cut_words(w, k, e + 1, b.p);
+      }
+      k = e + 1;
+    }
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
 static char *other_ways(Words *w) {
   nhabits = 0;
   static const char *const listed[] = {"AddLast", "AddFirst", "RemoveFirst", "RemoveLast", "First", "Last", "Count", "Contains", "Clear", "Select", "Where", "ToList", "ToArray", "Any", "Sum", "Max", "Min", 0};
@@ -225,6 +242,24 @@ static char *other_ways(Words *w) {
   }
   for (int i = 1; i + 2 < w->n; i++) {
     bool begins = strchr("{};)", w->w[i - 1].k) || same_word(w, i - 1, "else");
+    if (same_word(w, i, "new") && same_word(w, i + 1, "StringBuilder") && sign(w, i + 2, '(') && !sign(w, i + 3, ')')) { /* new StringBuilder(s.Length), new StringBuilder("a",16): how long it may get says nothing */
+      int c = closing(w, i + 2, w->n), m = next_comma(w, i + 3, c);
+      bool size = m == c;
+      for (int k = i + 3; k < c; k++) size &= sign(w, k, '0') || strchr("+*.()", w->w[k].k) != 0 || (sign(w, k, 'a') && (sign(w, k + 1, '.') || in_words(w, k, (const char *const[]){"Length", "Count", 0}) || (!of_it(w, k) && has_type(w, k, k + 1, "int"))));
+      if (size && !(c == i + 4 && sign(w, i + 3, '0'))) { cut_words(w, i + 3, c, ""); i = c; continue; }
+      if (m < c) { cut_words(w, m, c, ""); i = c; continue; }
+      int s = i;
+      while (s > 0 && !strchr(";{}", w->w[s - 1].k)) s--;
+      if (!size && !(c == i + 4 && sign(w, i + 3, '"')) && sign(w, c + 1, ';') && sign(w, i - 1, '=') && sign(w, i - 2, 'a') && !sign(w, i - 3, '.') && in_words(w, s, (const char *const[]){"var", "StringBuilder", 0}) && s == i - 3) { cut_words(w, i + 3, c, ""); cut_words(w, c + 2, c + 2, fmt("%s.Append(%s);", word_at(w, i - 2), part(w, i + 3, c))); i = c; continue; }
+    }
+    if (same_word(w, i, "double") && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"IsInfinity", "IsPositiveInfinity", "IsNegativeInfinity", 0}) && sign(w, i + 3, '(')) {
+      int c = closing(w, i + 3, w->n);
+      char *x = part(w, i + 4, c);
+      if (same_word(w, i + 2, "IsInfinity") && !plain_path(w, i + 4, c)) continue;
+      cut_words(w, i, c + 1, same_word(w, i + 2, "IsInfinity") ? fmt("(%s>double.MaxValue||%s<double.MinValue)", x, x) : same_word(w, i + 2, "IsPositiveInfinity") ? fmt("((%s)>double.MaxValue)", x) : fmt("((%s)<double.MinValue)", x));
+      i = c;
+      continue;
+    }
     if (same_word(w, i, "using") && same_word(w, i + 1, "var") && sign(w, i + 2, 'a') && sign(w, i + 3, '=') && 0) continue;
     if (same_word(w, i, "is") && (same_word(w, i + 1, "true") || same_word(w, i + 1, "false"))) { cut_words(w, i, i + 1, "=="); continue; }
     if (sign(w, i, '(') && same_word(w, i + 1, "char") && sign(w, i + 2, ')') && sign(w, i + 3, '0') && !sign(w, i - 1, 'a')) { int n = atoi(word_at(w, i + 3)); if (n > 31 && n < 127 && n != '\'' && n != '\\') cut_words(w, i, i + 4, fmt("'%c'", n)); continue; }

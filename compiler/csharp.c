@@ -82,6 +82,21 @@ static char *all_added(Words *w) { /* line.Items[0].AddRange(Words(s)); */
   }
   return 0;
 }
+static char *class_around(Words *w, int i);
+static char *no_keyword(Words *w) { /* static bool And(bool a,bool b): and is a word of the language. DoAnd */
+  for (int i = 1; i + 1 < w->n; i++) {
+    Named f;
+    if (!sign(w, i, 'a') || !isupper((unsigned char)*word_at(w, i)) || !sign(w, i + 1, '(') || !(word(small_name(word_at(w, i))) || in_words(w, i, (const char *const[]){"And", "Or", "Not", "Is", 0})) || !static_function(w, i, &f)) continue;
+    char *old = fmt("%s", word_at(w, i)), *new_ = free_name(w, fmt("Do%s", old));
+    nhabits = 0;
+    for (int k = 0; k < w->n; k++) {
+      if (same_word(w, k, old) && (!of_it(w, k) || (sign(w, k - 2, 'a') && f.in >= 0 && same_word(w, k - 2, class_around(w, i))))) cut_words(w, k, k + 1, new_);
+      if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, old)) cut_words(w, k, k + 1, named_anew(word_at(w, k), old, new_));
+    }
+    return with_habits(w->s);
+  }
+  return 0;
+}
 static char *no_err(Words *w) { /* static void Err(string s): that word is taken by Result */
   static const char *const names[][2] = {{"Err", "Mistake"}, {"Ok", "Fine"}, {"Some", "Something"}, {"Set", "Put"}, {"Map", "Mapped"}, {"Try", "Tried"}};
   for (int i = 1; i + 1 < w->n; i++) for (int q = 0; q < 6; q++) {

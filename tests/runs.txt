@@ -9217,3 +9217,174 @@ class Program { static int Next = 5; static int Take() { Next++; return Next; } 
 --- ../expected
 6 2 2 2
 7 7
+=== of C#: functions that are kept: Func, Action and delegate of C# (g2)
+--- main.fractal
+class Booking { public string Text = "", Account = ""; public int Amount; }
+class Program { static Func<Booking, bool> Has(string field, string pat) { bool isText = field == "text"; Func<string, bool> test; if (pat.EndsWith("*")) { string p = pat.TrimEnd('*'); test = f => f.StartsWith(p); } else test = f => f == pat; return x => test(isText ? x.Text : x.Account); } static Func<Booking, bool> And(Func<Booking, bool> l, Func<Booking, bool> r) => x => l(x) && r(x); static void Main() { var bs = new List<Booking> { new Booking { Text = "rent", Account = "bank", Amount = 5 }, new Booking { Text = "rest", Account = "cash", Amount = 7 } }; var f = Has("text", "re*"); var g = Has("account", "cash"); Console.WriteLine(bs.Count(f) + " " + bs.Where(And(f, g)).Count()); foreach (var b in bs) if (g(b)) Console.WriteLine(b.Amount); Func<Booking, bool> left = f; for (int i = 0; i < 2; i++) { var a = left; var c = g; left = x => a(x) || c(x); } Console.WriteLine($"{left(bs[0])} {left(new Booking())}"); } }
+--- ../expected
+2 1
+7
+true false
+=== of C#: functions that are kept: Func, Action and delegate of C# (g3)
+--- main.fractal
+class Cmd { public string Name; public Func<string[], int> Run; public Action<string> Log; }
+class Program { static int Add(string[] a) { int s = 0; foreach (var x in a) s += int.Parse(x); Console.WriteLine(s); return 0; } static void Main() { var cmds = new Dictionary<string, Cmd> { ["add"] = new Cmd { Name = "add", Run = Add, Log = Console.WriteLine }, ["none"] = new Cmd { Name = "none", Run = a => { if (a.Length > 0) return 2; return 1; } } }; Console.WriteLine(cmds["add"].Run(new[] { "3", "4" })); Console.WriteLine(cmds["none"].Run(new string[0])); cmds["none"].Log?.Invoke("never"); Console.WriteLine(cmds["none"].Log == null); } }
+--- ../expected
+7
+0
+1
+true
+=== of C#: functions that are kept: Func, Action and delegate of C# (g5)
+--- main.fractal
+class Program { static int Count(int[] xs, Predicate<int> p) { int n = 0; foreach (int x in xs) if (p(x)) n++; return n; } static int[] Sorted(int[] xs, Comparison<int> by) { var ys = xs.ToList(); for (int i = 0; i < ys.Count; i++) for (int j = i + 1; j < ys.Count; j++) if (by(ys[j], ys[i]) < 0) { int t = ys[i]; ys[i] = ys[j]; ys[j] = t; } return ys.ToArray(); } static bool Even(int x) => x % 2 == 0; static void Main() { var xs = new[] { 3, 8, 5, 2 }; Console.WriteLine(Count(xs, Even) + " " + Count(xs, x => x > 2)); Console.WriteLine(string.Join(",", Sorted(xs, (a, b) => b - a))); } }
+--- ../expected
+2 3
+8,5,3,2
+=== of C#: functions that are kept: Func, Action and delegate of C# (g4)
+--- main.fractal
+delegate double Op(double a, double b);
+class Program { static readonly Dictionary<char, Op> Ops = new Dictionary<char, Op> { { '+', (a, b) => a + b }, { '-', (a, b) => a - b }, { '/', (a, b) => { if (b == 0) throw new DivideByZeroException("by zero"); return a / b; } } }; static void Main() { foreach (var c in "+-/") Console.WriteLine(Ops[c](7, 2)); try { Console.WriteLine(Ops['/'](1, 0)); } catch (DivideByZeroException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+9
+5
+3.5
+by zero
+=== of C#: functions that are kept: Func, Action and delegate of C# (g8)
+--- main.fractal
+class Program { static Dictionary<string, Func<int, int>> Make() { int by = 3; return new Dictionary<string, Func<int, int>> { ["add"] = x => x + by, ["mul"] = x => x * by }; } static void Main() { var m = Make(); foreach (var kv in m) Console.WriteLine(kv.Key + " " + kv.Value(5)); if (m.TryGetValue("mul", out Func<int, int> f)) Console.WriteLine(f(7)); if (!m.TryGetValue("x", out f)) Console.WriteLine(f == null); } }
+--- ../expected
+add 8
+mul 15
+21
+true
+=== of C#: functions that are kept: Func, Action and delegate of C# (f4)
+--- main.fractal
+class Program { static void Main() { var ops = new Dictionary<string, Func<int, int, int>> { ["+"] = (a, b) => a + b, ["-"] = (a, b) => a - b }; Console.WriteLine(ops["-"](7, 2)); if (ops.TryGetValue("+", out var f)) Console.WriteLine(f(1, 2)); if (ops.ContainsKey("+")) Console.WriteLine(ops["+"](4, 4)); } }
+--- ../expected
+5
+3
+8
+=== of C#: functions that are kept: Func, Action and delegate of C# (f3)
+--- main.fractal
+class Op { public string Name; public Func<int, int, int> Do; }
+class Program { static void Main() { var ops = new List<Op> { new Op { Name = "+", Do = (a, b) => a + b }, new Op { Name = "*", Do = (a, b) => a * b } }; foreach (var o in ops) Console.WriteLine(o.Name + " " + o.Do(3, 4)); } }
+--- ../expected
++ 7
+* 12
+=== of C#: functions that are kept: Func, Action and delegate of C# (f6)
+--- main.fractal
+class Program { static void Each(List<int> xs, Action<int> what) { foreach (var x in xs) what(x); } static void Main() { int sum = 0; Each(new List<int> { 1, 2, 3 }, x => sum += x); Console.WriteLine(sum); Each(new List<int> { 4 }, x => Console.WriteLine(x * 2)); } }
+--- ../expected
+6
+8
+=== of C#: functions that are kept: Func, Action and delegate of C# (g7)
+--- main.fractal
+class Program { static void Main() { Func<int, int> fact = null; fact = n => n <= 1 ? 1 : n * fact(n - 1); Console.WriteLine(fact(5)); int calls = 0; Func<string> next = () => { calls++; return "n" + calls; }; next(); Console.WriteLine(next() + " " + calls); } }
+--- ../expected
+120
+n2 2
+=== of C#: functions that are kept: Func, Action and delegate of C# (g6)
+--- main.fractal
+class Program { static Func<int, int> Compose(Func<int, int>[] fs) { return x => { foreach (var f in fs) x = f(x); return x; }; } static void Main() { var both = Compose(new Func<int, int>[] { x => x + 1, x => x * 2 }); Console.WriteLine(both(5)); } }
+--- ../expected
+12
+=== of C#: functions that are kept: Func, Action and delegate of C# (f5)
+--- main.fractal
+class Program { static readonly Dictionary<string, Func<double, double>> Table = new() { { "half", x => x / 2 }, { "abs", Math.Abs } }; static void Main() { Console.WriteLine(Table["half"](5)); Console.WriteLine(Table["abs"](-2.5)); } }
+--- ../expected
+2.5
+2.5
+=== of C#: functions that are kept: Func, Action and delegate of C# (f7)
+--- main.fractal
+class Program { static Func<int, bool> Above(int n) { return x => x > n; } static void Main() { var f = Above(3); Console.WriteLine(f(4) + " " + f(2)); Func<int, int> twice = x => x * 2; Console.WriteLine(twice(21)); } }
+--- ../expected
+true false
+42
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (b4)
+--- main.fractal
+class Program { static double Half(string s) { double r = double.Parse(s) / 0.0; if (double.IsNaN(r) || double.IsInfinity(r)) return -1; if (double.IsPositiveInfinity(r) || double.IsNegativeInfinity(r)) return -2; return r; } static bool And(bool a, bool b) => a && b; static bool Or(bool a, bool b) { return a || b; } static bool Not(bool a) => !a; static bool In(int x, int[] xs) => xs.Contains(x); static bool Is(int a) => a > 0; static void Main() { Console.WriteLine(Half("3")); Console.WriteLine(And(true, false) + " " + Or(true, false) + " " + Not(true) + " " + In(2, new[] { 1, 2 }) + " " + Is(4)); } }
+--- ../expected
+-1
+false true false true true
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u4)
+--- main.fractal
+class Program { static int Code(string t) { int code; if (t.Length == 3 && t[1] != '\\') code = t[1]; else if (t.Length == 4 && t[2] == 'n') code = 10; else if (t.Length == 4 && t[2] == '\'') code = '\''; else return -1; return code; } static void Main() { Console.WriteLine(Code("'a'")); Console.WriteLine(Code("'\\n'")); Console.WriteLine(Code("'\\''")); int z = 'z'; z = 'a'; Console.WriteLine(z + 1); int k = 0; k = z > 5 ? 'q' : 3; Console.WriteLine(k); } }
+--- ../expected
+97
+10
+39
+98
+113
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u1)
+--- main.fractal
+class Program { static int Add(int a, int b) { return unchecked(a + b); } static int Mul(int a, int b) => unchecked(a * b); static void Main() { int m = int.MaxValue; Console.WriteLine(Add(m, 1)); Console.WriteLine(Mul(m, m)); Console.WriteLine(unchecked(m * 3 - 7)); Console.WriteLine(unchecked(-m - 2)); int d = 7; Console.WriteLine(unchecked((int)((long)m / d))); Console.WriteLine(unchecked((int)((long)-m % d))); } }
+--- ../expected
+-2147483648
+1
+2147483638
+2147483647
+306783378
+-1
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (b2)
+--- main.fractal
+class Program { static string Fold(string s) { StringBuilder sb = new StringBuilder(s.Length); foreach (char c in s) sb.Append(c); return sb.ToString(); } static void Main() { Console.WriteLine(Fold("AbC")); var x = new StringBuilder(s2(3)); x.Append("q"); Console.WriteLine(x); } static string s2(int n) => new string('a', n); }
+--- ../expected
+AbC
+aaaq
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u5)
+--- main.fractal
+class Reg { public int Val; public int[] Mem = new int[4]; public void Set(char c) { Val = c; Mem[1] = c; Mem[2] = 'b'; } } class Program { static void Main() { var r = new Reg(); r.Set('x'); Console.WriteLine(r.Val + " " + r.Mem[1] + " " + r.Mem[2]); r.Val = 'c'; Console.WriteLine(r.Val); } }
+--- ../expected
+120 120 98
+99
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (b1)
+--- main.fractal
+class Program { static string Fold(string s) { StringBuilder sb = new StringBuilder(s.Length); foreach (char c in s) sb.Append(c >= 'A' && c <= 'Z' ? (char)(c + 32) : c); return sb.ToString(); } static void Main() { Console.WriteLine(Fold("AbC")); } }
+--- ../expected
+abc
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (ub)
+--- main.fractal
+class P { public int X, Y; public override int GetHashCode() { unchecked { int h = 17; h = h * 23 + X; h = h * 23 + Y; return h; } } } class Program { static void Main() { var p = new P { X = 100000000, Y = 7 }; Console.WriteLine(p.GetHashCode()); } }
+--- ../expected
+-1994958296
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u3)
+--- main.fractal
+class Program { static long Mix(long a, long b) { return unchecked(a * 6364136223846793005L + b); } static void Main() { Console.WriteLine(Mix(12345678901L, 77)); long big = 5000000000L; int cut = unchecked((int)big); Console.WriteLine(cut); } }
+--- ../expected
+2700904532275642526
+705032704
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (b3)
+--- main.fractal
+class Program { static string Fold(string s) { StringBuilder sb = new StringBuilder(); foreach (char c in s) sb.Append(c >= 'A' && c <= 'Z' ? (char)(c + 32) : c); return sb.ToString(); } static void Main() { Console.WriteLine(Fold("AbC")); } }
+--- ../expected
+abc
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u2)
+--- main.fractal
+class Program { static int Hash(string s) { unchecked { int h = 17; foreach (char c in s) h = h * 31 + c; return h; } } static void Main() { Console.WriteLine(Hash("ab")); Console.WriteLine(Hash("a longer text that goes round")); } }
+--- ../expected
+19442
+954295697
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u7)
+--- main.fractal
+class Program { static int Next(int seed) { return unchecked(seed * 1103515245 + 12345) & 0x7fffffff; } static void Main() { int s = 42; for (int i = 0; i < 4; i++) { s = Next(s); Console.WriteLine(s % 100); } } }
+--- ../expected
+27
+64
+53
+6
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u8)
+--- main.fractal
+class Program { static void Main() { ulong h = 14695981039346656037UL; foreach (char c in "abc") { h ^= c; h *= 1099511628211UL; } Console.WriteLine(h); Console.WriteLine(h.ToString("x")); } }
+--- ../expected
+16654208175385433931
+e71fa2190541574b
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (ua)
+--- main.fractal
+class Program { static int Hash(string s) { int h = 0; for (int i = 0; i < s.Length; i++) { h = h * 31 + s[i]; } return h; } static void Main() { Console.WriteLine(Hash("abcdefghijkl")); } }
+--- ../expected
+306089158
+=== of C#: numbers of C# that go round, StringBuilder with a size, And and Or as names (u6)
+--- main.fractal
+class Program { static uint Fnv(string s) { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; } static void Main() { Console.WriteLine(Fnv("abc")); } }
+--- ../expected
+440920331
