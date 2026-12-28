@@ -8,7 +8,7 @@ static int top_type(Words *w, int i) { /* behind the type at i, also (int a,stri
   return t;
 }
 static int top_function(Words *w, int i) { /* the end of the function that is defined at i. 0: none is */
-  while (in_words(w, i, (const char *const[]){"static", "unsafe", 0})) i++;
+  while (in_words(w, i, (const char *const[]){"static", "unsafe", "async", 0})) i++;
   int t = top_type(w, i);
   if (t == i || !sign(w, t, 'a')) return 0;
   int o = t + 1;

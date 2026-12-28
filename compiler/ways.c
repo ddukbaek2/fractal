@@ -212,21 +212,27 @@ static char *each_field(Words *w) { /* public string Text="",Account=""; of a cl
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static bool at_its_ends(Words *w, char **names, int *many) { /* LinkedList<int> that is only used at its ends: a List */
+  static const char *const listed[] = {"AddLast", "AddFirst", "RemoveFirst", "RemoveLast", "First", "Last", "Count", "Contains", "Clear", "Select", "Where", "ToList", "ToArray", "Any", "Sum", "Max", "Min", 0};
+  bool all = !anywhere(w, 0, w->n, "LinkedListNode");
+  int n = 0;
+  for (int i = 0; i + 1 < w->n && all; i++) if (same_word(w, i, "LinkedList") && sign(w, i + 1, '<')) {
+    int e = type_end(w, i, w->n), s = header_start(w, i);
+    char *it = sign(w, e, 'a') ? word_at(w, e) : 0;
+    for (int k = s; !it && k < i; k++) if (sign(w, k, 'a') && sign(w, k + 1, '=')) it = word_at(w, k);
+    if (!it || n == 16) return false;
+    names[n++] = it;
+    all &= only_ways(w, it, listed);
+  }
+  *many = n;
+  return all;
+}
 static char *other_ways(Words *w) {
   nhabits = 0;
-  static const char *const listed[] = {"AddLast", "AddFirst", "RemoveFirst", "RemoveLast", "First", "Last", "Count", "Contains", "Clear", "Select", "Where", "ToList", "ToArray", "Any", "Sum", "Max", "Min", 0};
-  if (anywhere(w, 0, w->n, "LinkedList") && !anywhere(w, 0, w->n, "LinkedListNode")) { /* LinkedList<int> that is only used at its ends: a List */
-    bool all = true;
+  if (anywhere(w, 0, w->n, "LinkedList") && !anywhere(w, 0, w->n, "LinkedListNode")) {
     char *names[16];
     int n = 0;
-    for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "LinkedList") && sign(w, i + 1, '<')) {
-      int e = type_end(w, i, w->n), s = header_start(w, i);
-      char *it = sign(w, e, 'a') ? word_at(w, e) : 0;
-      for (int k = s; !it && k < i; k++) if (sign(w, k, 'a') && sign(w, k + 1, '=')) it = word_at(w, k);
-      if (!it || n == 16) { all = false; break; }
-      names[n++] = it;
-      all &= only_ways(w, it, listed);
-    }
+    bool all = at_its_ends(w, names, &n);
     for (int i = 0; i + 4 < w->n && all; i++) {
       if (same_word(w, i, "LinkedList")) { cut_words(w, i, i + 1, "List"); continue; }
       bool mine = false;

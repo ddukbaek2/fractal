@@ -2,7 +2,7 @@
 static char *guess(Words *w, int a, int b);
 static char *of_named(Words *w, int i, char *N);
 static int guess_deep;
-static char *close_up(const char *s) { char *t = fmt("%s", s), *o = t; for (; *s; s++) if (!isspace((unsigned char)*s)) *o++ = *s; *o = 0; return t; } /* List<int>, without spaces */
+static char *close_up(const char *s) { char *t = fmt("%s", s), *o = t; for (; *s; s++) if (!isspace((unsigned char)*s)) *o++ = *s; else if (o > t && name_sign(o[-1]) && name_sign(s[1])) *o++ = ' '; *o = 0; return t; } /* List<int>, without spaces */
 static char *no_ask(char *t) { size_t n = t ? strlen(t) : 0; return n && t[n - 1] == '?' ? slice(t, 0, (int)n - 1) : t; } /* int? is an int */
 static char *type_arg(const char *t, int n) { /* the n. of Dictionary<K,V> */
   const char *s = t ? strchr(t, '<') : 0;
@@ -103,6 +103,15 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   char *own = member_type(w, t, word_at(w, m), call), *e = each_of(t);
   if (own) return own;
   if (class_named(w, t) >= 0) return 0;
+  if (*t == '(' && !call) { /* (string Name,int N): .Name  .Item2 */
+    Words x = words_of(fmt("%s", t));
+    for (int p = 1, k = 1; p < x.n - 1; p = next_comma(&x, p, x.n - 1) + 1, k++) {
+      int q = type_end(&x, p, x.n);
+      q += sign(&x, q, '?');
+      if (q > p && (eq(word_at(w, m), fmt("Item%d", k)) || (q < next_comma(&x, p, x.n - 1) && same_word(&x, q, word_at(w, m))))) return close_up(part(&x, p, q));
+    }
+    return 0;
+  }
   if (eq(t, "string")) {
     if (in_words(w, m, texts)) return "string";
     if (same_word(w, m, "Split")) return "string[]";
@@ -239,7 +248,7 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
       int a = d - 1;
       for (; a > 0 && !strchr("(,;{}:", w->w[a].k); a--) if (sign(w, a, '>')) for (int deep = 0; a > 0; a--) { if (sign(w, a, '>')) deep++; if (sign(w, a, '<') && --deep == 0) break; }
       a++;
-      while (in_words(w, a, (const char *const[]){"out", "ref", "in", "this", "params", "const", "is", 0})) a++;
+      while (in_words(w, a, (const char *const[]){"out", "ref", "in", "this", "params", "const", "is", "private", "public", "internal", "protected", "static", "readonly", "volatile", "required", 0})) a++;
       for (int k = a; k < d; k++) if (same_word(w, k, "is")) a = k + 1;
       int e = whole_type(w, a, w->n);
       return e > a && e + sign(w, e, '?') == d ? close_up(part(w, a, d)) : 0;
@@ -270,6 +279,7 @@ static char *of_chain(Words *w, int a, int b) { /* a.b(c)[d]?.e */
     bool hex = n[0] == '0' && (n[1] == 'x' || n[1] == 'b');
     size_t l = strlen(n);
     t = !hex && strpbrk(n, "mM") ? "decimal" : !hex && strpbrk(n, "fF") ? "float" : !hex && strpbrk(n, ".eEdD") ? "double" : strpbrk(n, "uU") ? strpbrk(n, "lL") ? "ulong" : "uint" : strpbrk(n, "lL") || strtoull(n, 0, 0) > 2147483647 || l > 12 ? "long" : "int";
+    if (sign(w, a + 1, '.') && sign(w, a + 2, '0') && w->w[a + 1].to == w->w[a + 2].from) { t = strpbrk(word_at(w, a + 2), "mM") ? "decimal" : strpbrk(word_at(w, a + 2), "fF") ? "float" : "double"; i = a + 3; }
   } else if (sign(w, a, '(')) { int c = closing(w, a, b); if (c >= b) return 0; t = guess(w, a + 1, c); i = c + 1; }
   else if (same_word(w, a, "new")) {
     if (sign(w, a + 1, '[')) { int c = closing(w, a + 3, b); char *e = sign(w, a + 3, '{') ? guess(w, a + 4, next_comma(w, a + 4, c)) : 0; t = e ? fmt("%s[]", e) : 0; i = c + 1; }
@@ -313,7 +323,9 @@ static char *of_chain(Words *w, int a, int b) { /* a.b(c)[d]?.e */
     if (sign(w, o, '<')) { int z = type_end(w, m, b); if (sign(w, z, '(')) o = z; }
     bool call = sign(w, o, '(');
     int c = call ? closing(w, o, b) : m;
+    char *was = t;
     t = of_member(w, t, m, o + 1, c, call);
+    if (!t && call && class_named(w, was) < 0 && written_here(w, word_at(w, m))) t = type_of_call(w, m, word_at(w, m)); /* static int Twice(this int n) */
     i = c + 1;
   }
   return t && ask && (number_rank(t) || eq(t, "bool")) ? fmt("%s?", t) : t;

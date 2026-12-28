@@ -1797,7 +1797,7 @@ static void begin(void) { /* one round of checking */
   broken = 0;
   unsure = false;
   doubt = 0;
-  nopens = 0;
+  nopens = nasks_text = 0;
   joined = false;
   here = 0;
 }
@@ -1889,6 +1889,7 @@ static void compile_function(Inst *in) {
     learn();
     if (again) continue;
     nopens = 0;
+    if (!doubt) texts_after_all();
     no_doubt();
     if (put_off) longjmp(give_up, 1);
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
@@ -2072,6 +2073,7 @@ static void compile_test(Def *d, Node *t, int id) {
     learn();
     if (again) continue;
     nopens = 0;
+    if (!doubt) texts_after_all();
     no_doubt();
     if (put_off) longjmp(give_up, 1);
     if (!t->b) { value(last); only(*last, &t_bool); }

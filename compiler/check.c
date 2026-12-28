@@ -42,6 +42,8 @@ static Type *open_type(Node *from) { /* known after its first use. from: the [] 
 typedef struct { Node *n; Type *t, *key; bool known, known_key; } Open; /* known: from the start of this round */
 static Open *opens; /* the [] and Map() of this function */
 static int nopens;
+static Node **asks_text; /* l=m.get(k);if(l==null){l=[];...}l.push(1);  m.get(k).join(","): what is in the list is known at the end of the round. nothing else says it: texts */
+static int nasks_text;
 static bool joined; /* some [] met a list of known type where two ways come together */
 static Type *opened(Node *n, Type *t) { /* t is the list or Map that n makes */
   if (n->epoch == epoch && n->hint_key && t->k == T_MAP) t->key->of = n->hint_key;
@@ -70,6 +72,11 @@ static void learn(void) { /* there was a mistake. what the whole function told a
       if (j != i && o->key && opens[j].key && real(o->key)->k == T_OPEN && real(o->key) == real(opens[j].key) && !(o->key->of && o->n->epoch == epoch && o->n->hint_key)) remember(o->n, &o->n->hint_key, real(o->key));
     }
   }
+}
+static bool same(Type *a, Type *b);
+static Type *sign_type(char c, bool null);
+static void texts_after_all(void) { /* the last round is over */
+  for (int i = 0; i < nasks_text; i++) if (!same(asks_text[i]->kids[0]->t, sign_type('S', false))) fail(F, asks_text[i]->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
 }
 static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code makes */
   t->from = n;

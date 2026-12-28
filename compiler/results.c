@@ -127,6 +127,11 @@ static bool handed_back(Words *w, Thrower *g, int d) { /* out int n, ref int n: 
   for (int k = d - 1; k > g->o; k--) { if (in_words(w, k, (const char *const[]){"out", "ref", 0})) return true; if (sign(w, k, ',') && !sign(w, k + 1, '<') && k + 1 < d && find_sign(w, k, d, '>') >= d) break; }
   return false;
 }
+static bool thrown_again(Words *w, int i, const char *X) { /* throw e; of a catch(X e) or, by now, an Err(e) */
+  if (!sign(w, i + 1, 'a') || !sign(w, i + 2, ';')) return false;
+  for (int k = i - 1; k > 1; k--) if (same_word(w, k, word_at(w, i + 1)) && (same_word(w, k - 1, X) || (sign(w, k - 1, '(') && same_word(w, k - 2, "Err")))) return true;
+  return false;
+}
 static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch(X e){...}: its own function. 0: there is none */
   Thrower f[256];
   int n = functions_of(w, f, 256);
@@ -379,7 +384,7 @@ static char *as_results(Words *all) {
         if (same_word(w, i, "throw")) {
           int v = i + 1;
           if (same_word(w, v, "new")) it = same_word(w, v + 1, X);
-          else { int e = path_end(w, v); for (int k = 0; k < n; k++) it |= f[k].maker && same_word(w, e, word_at(w, f[k].name)); }
+          else { int e = path_end(w, v); it = thrown_again(w, i, X); for (int k = 0; k < n; k++) it |= f[k].maker && same_word(w, e, word_at(w, f[k].name)); }
           if (it && !(strchr("{};)", w->w[i - 1].k) || same_word(w, i - 1, "else") || (sign(w, i - 1, ':') && ends_label(w, i - 1)))) clear = false; /* x??throw new X() */
         } else if (sign(w, i, 'a') && sign(w, i + 1, '(')) {
           for (int k = 0; k < n && !library_call(w, i); k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name))) it = true;
@@ -422,7 +427,7 @@ static char *as_results(Words *all) {
     for (int i = w->n - 1; i >= 0; i--) { /* from behind: of two at one place the outer one is written first */
       if (i > at && i < over) continue;
       if (same_word(w, i, "throw")) {
-        bool it = same_word(w, i + 1, "new") && same_word(w, i + 2, X);
+        bool it = (same_word(w, i + 1, "new") && same_word(w, i + 2, X)) || thrown_again(w, i, X);
         int e = path_end(w, i + 1), s = find_sign(w, i, w->n, ';');
         for (int k = 0; k < n; k++) it |= f[k].maker && same_word(w, e, word_at(w, f[k].name)) && !same_word(w, i + 1, "new");
         if (it) { cut_words(w, i, i + 1, "return Err("); cut_words(w, s, s, ")"); }

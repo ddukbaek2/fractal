@@ -1115,6 +1115,7 @@ static bool sets_up(Words *w, Piece *p, int a, int found, int c, int o) { /* a c
   ADD(habits_, nhabits, made);
   return true;
 }
+static char *field_name(const char *s) { return isupper((unsigned char)*s) ? small_name(s) : fmt("%s", s); } /* Name is name, and firstName stays */
 static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(string name){this.name=name;}}: Item make_item(string name){return Item(name:name);} */
   static const char *const extra[] = {"public", "private", "protected", "internal", 0};
   if (p->k != 's' || p->open < 0 || p->name != p->path) return false;
@@ -1140,7 +1141,7 @@ static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(st
       for (int m = found + 2; m < c; m++) given |= same_word(w, m, word_at(w, j)) && strchr(",)=", w->w[m + 1].k);
       if (!given) return sets_up(w, p, a, found, c, o); /* what another field has by now */
     }
-    put(&b, fmt("%s%s:%s", b.n ? "," : "", small_name(word_at(w, k)), part(w, k + 2, s)));
+    put(&b, fmt("%s%s:%s", b.n ? "," : "", field_name(word_at(w, k)), part(w, k + 2, s)));
     i = s + 1;
   }
   for (int i = first_inside(w, p); i < p->b - 1;) { /* int stock=0; */
@@ -1149,7 +1150,7 @@ static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(st
     if (in.k != 'c' || in.name < 0 || !sign(w, in.name + 1, '=') || pair(w, in.name + 1, "=>")) continue;
     for (int k = in.a; k < in.name; k++) if (same_word(w, k, "const") || same_word(w, k, "static")) in.k = '?';
     if (in.k != 'c' || is_upper(word_at(w, in.name))) continue;
-    char *field = small_name(word_at(w, in.name));
+    char *field = field_name(word_at(w, in.name));
     if (!strstr(fmt(",%s", b.p), fmt(",%s:", field))) put(&b, fmt("%s%s:%s", b.n ? "," : "", field, part(w, in.name + 2, in.b - 1)));
     cut_words(w, in.name + 1, in.b - 1, "");
   }
@@ -1988,9 +1989,15 @@ static bool counted(Words *w, int from, int end) { /* items[n++]=x;: items[n]=x;
   }
   return false;
 }
+static bool type_ends(Words *w, int i) { /* the > of List<int>, not the one of x>n */
+  if (!sign(w, i, '>')) return true;
+  int k = i;
+  for (int d = 0; k > 0; k--) { if (strchr("{};", w->w[k].k)) return false; if (sign(w, k, '>')) d++; if (sign(w, k, '<') && --d == 0) break; }
+  return k > 0 && sign(w, k - 1, 'a') && type_end(w, k - 1, w->n) == i + 1;
+}
 static bool declared(Words *w, int a, int b, const char *name) { /* int n=..., var n=..., f(int n) between a and b */
   static const char *const no_type[] = {"return", "in", "else", "new", "await", 0};
-  for (int i = a + 1; i < b; i++) if (same_word(w, i, name) && ((sign(w, i - 1, 'a') && !in_words(w, i - 1, no_type)) || (strchr(">]", w->w[i - 1].k) && strchr("=;,)", i + 1 < b ? w->w[i + 1].k : ';')))) return true;
+  for (int i = a + 1; i < b; i++) if (same_word(w, i, name) && ((sign(w, i - 1, 'a') && !in_words(w, i - 1, no_type)) || (strchr(">]", w->w[i - 1].k) && type_ends(w, i - 1) && strchr("=;,)", i + 1 < b ? w->w[i + 1].k : ';')))) return true;
   return false;
 }
 static bool given_value(Words *w, int a, int b, const char *name) { /* n=...; or for(n in ...) between a and b */
@@ -2819,7 +2826,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       if (fields) {
         Buf b = {0};
         put(&b, fmt("%s(", part(w, i + 1, path_end(w, i + 1) + 1)));
-        for (int k = o + 1; k < c;) { int e = find_sign(w, k, c, ','); put(&b, fmt("%s%s:%s", k > o + 1 ? "," : "", small_name(word_at(w, k)), part(w, k + 2, e))); k = e + 1; }
+        for (int k = o + 1; k < c;) { int e = find_sign(w, k, c, ','); put(&b, fmt("%s%s:%s", k > o + 1 ? "," : "", field_name(word_at(w, k)), part(w, k + 2, e))); k = e + 1; }
         put(&b, ")");
         cut_words(w, i, c + 1, b.p);
         i = c;

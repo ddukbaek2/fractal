@@ -15,7 +15,7 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
       while (same_word(w, k, "catch")) { int o = k + 1; bool any = !sign(w, o, '(') || same_word(w, o + 1, "Exception") || (caught_ && same_word(w, o + 1, caught_)); if (sign(w, o, '(')) o = closing(w, o, w->n) + 1; if (same_word(w, o, "when")) { any = false; o = closing(w, o + 1, w->n) + 1; } all |= any; k = closing(w, o, w->n) + 1; }
       if (all) { i = c; continue; }
     }
-    if (!risky && same_word(w, i, "throw") && (!only_kind_ || (same_word(w, i + 1, "new") && same_word(w, i + 2, only_kind_)))) return true;
+    if (!risky && same_word(w, i, "throw") && (!only_kind_ || !same_word(w, i + 1, "new") || same_word(w, i + 2, only_kind_))) return true;
     if (risky && ((sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Parse", "ToInt32", "ToInt64", "ToDouble", "Single", "ParseExact", 0}) && sign(w, i + 2, '(')) || in_words(w, i, (const char *const[]){"File", "Directory", "JsonDocument", "StreamReader", "FileStream", 0}))) return true;
     if (!sign(w, i, 'a') && !(sign(w, i, '"') && w->s[w->w[i].from] == '$')) continue;
     bool name = sign(w, i, 'a');
@@ -120,6 +120,7 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
     cut_words(w, from, z + 1, "");
   }
   for (int i = 0; i + 1 < w->n; i++) {
+    if (same_word(w, i, "throw") && sign(w, i + 1, 'a') && sign(w, i + 2, ';')) continue; /* throw e; */
     if (same_word(w, i, "throw")) {
       if (!same_word(w, i + 1, "new") || !sign(w, i + 3, '(')) return 0;
       int q = 0, c = closing(w, i + 3, w->n);
@@ -163,7 +164,7 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
         put(&cond, fmt("%s%s.Kind==\"%s\"", hits++ ? "||" : "", e_, types[q]));
       }
       if (hits && open_) {
-        for (int x = o; x < c; x++) if (same_word(w, x, "throw") || (name && same_word(w, x, name) && same_word(w, x + 2, "InnerException"))) return 0;
+        for (int x = o; x < c; x++) if ((same_word(w, x, "throw") && !(name && same_word(w, x + 1, name) && sign(w, x + 2, ';'))) || (name && same_word(w, x, name) && same_word(w, x + 2, "InnerException"))) return 0;
         char *body = part(w, o + 1, c);
         if (name) body = named_anew(body, name, e_);
         if (hits == before) { put(&b, some ? fmt("else{%s}", body) : body); open_ = false; }
@@ -172,6 +173,7 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
       }
       k = c + 1;
     }
+    if (nleft && some) { put(&b, fmt("else{throw %s;}", e_)); open_ = false; nleft = 0; } /* goes on */
     if (nleft || open_) return 0;
     put(&b, "}");
     cut_words(w, first, k, b.p);

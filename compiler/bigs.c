@@ -166,7 +166,7 @@ static char *conversions(Words *w) { /* implicit operator Rat(int n) of the prog
     if (!same_word(w, i, "implicit") || !same_word(w, i + 1, "operator") || !sign(w, i + 3, '(')) continue;
     char *T = word_at(w, i + 2);
     int c = closing(w, i + 3, w->n), many = 0;
-    if (eq(T, "WholeNumber")) continue;
+    if (eq(T, "WholeNumber") || eq(T, "Decimal")) continue;
     for (int k = 0; k + 2 < w->n; k++) many += same_word(w, k, "implicit") && same_word(w, k + 2, T);
     if (many != 1) return 0;
     char *from = op_type(part(w, i + 4, type_end(w, i + 4, c)));

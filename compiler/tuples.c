@@ -81,6 +81,10 @@ static bool against(Words *w, int a, int z, const char *type) { /* 3 is no strin
   if (sign(w, a, '"') && (sign(w, a + 1, '+'))) return !eq(type, "string");
   return false;
 }
+static char *guess(Words *w, int a, int b);
+static int over_fits(Words *w, const char *want, char *has);
+static int number_rank(const char *T);
+static bool not_that(Words *w, const char *want, char *has) { return want && has && !(number_rank(want) && number_rank(has)) && !over_fits(w, want, has); }
 static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
   int c = closing(w, i, w->n), n = 0, at[9], fit = -1, fits = 0;
   for (int a = i + 1; a < c; n++) { int z = next_comma(w, a, c); if (n == 8) return -1; at[n] = a; a = z + 1; }
@@ -88,7 +92,7 @@ static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
   for (int r = 0; r < ntuples; r++) {
     if (tuples_[r].n != n) continue;
     bool bad = false;
-    for (int k = 0; k < n && !bad; k++) { int a = at[k]; if (sign(w, a, 'a') && sign(w, a + 1, ':')) { if (tuples_[r].names[k] && !eq(tuples_[r].names[k], word_at(w, a))) bad = true; a += 2; } bad |= against(w, a, at[k + 1] - 1, tuples_[r].types[k]); }
+    for (int k = 0; k < n && !bad; k++) { int a = at[k]; if (sign(w, a, 'a') && sign(w, a + 1, ':')) { if (tuples_[r].names[k] && !eq(tuples_[r].names[k], word_at(w, a))) bad = true; a += 2; } bad |= against(w, a, at[k + 1] - 1, tuples_[r].types[k]) || not_that(w, tuples_[r].types[k], guess(w, a, at[k + 1] - 1)); }
     if (!bad) { fit = r; fits++; }
   }
   if (fits < 2) return fit;

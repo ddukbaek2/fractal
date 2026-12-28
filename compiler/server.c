@@ -2437,8 +2437,14 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "shapes.c"
 #include "top.c"
 #include "picks.c"
+#include "newer.c"
+#include "generics.c"
+#include "links.c"
+#include "overs.c"
+#include "decs.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
+  if (strstr(text, "\"\"\"") && (strstr(text, "using ") || strstr(text, "class ") || strstr(text, "Console."))) { char *plain = raw_texts(text); if (plain) return plain; }
   Words w = words_of(fmt("%s", text));
   char *names[16];
   int n = 0;
@@ -2457,6 +2463,24 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "LinkedList<") && strstr(text, "class ") && (without = no_links(&w))) return without;
+  if (strchr(text, '<') && strstr(text, "class ") && (without = no_generals(&w))) return without;
+  if (strstr(text, "class ") && strstr(text, "static ") && (without = no_taken_names(&w))) return without;
+  if (strstr(text, "class ") && (without = no_classes_within(&w))) return without;
+  if (strstr(text, "GetType") && strstr(text, "class ") && (without = no_type_names(&w))) return without;
+  if (strstr(text, "class ") && (without = no_same_names(&w))) return without;
+  if (strstr(text, "class ") && (without = no_many_makers(&w))) return without;
+  if (strstr(text, "foreach") && strstr(text, "class ") && (without = counted_each(&w))) return without;
+  if ((strstr(text, "new(") || strstr(text, "new (")) && strstr(text, "class ") && (without = no_bare_new(&w))) return without;
+  if (strstr(text, "ToLookup(") && strstr(text, "class ") && (without = no_lookup(&w))) return without;
+  if (strstr(text, "(this ") && (without = no_this_way(&w))) return without;
+  if (strstr(text, "class ") && strstr(text, "new ") && (without = made_and_filled(&w))) return without;
+  if ((strstr(text, "HashSet<") || strstr(text, "SortedSet<")) && strstr(text, "class ") && (without = sets_as_lists(&w))) return without;
+  if (strstr(text, "class ") && (strstr(text, "required ") || strstr(text, "..") || strstr(text, "when") || strstr(text, "throw;") || strstr(text, "finally") || strstr(text, ".ToList()") || strstr(text, ".ToArray()") || strstr(text, "StringWriter") || strstr(text, "new[]")) && (without = no_newer(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "struct ")) && (without = first_makers(&w))) return without;
+  if (strstr(text, "Convert.To") && strstr(text, "class ") && (without = no_bases(&w))) return without;
+  if ((strstr(text, "is ") || strstr(text, ".OfType<")) && strstr(text, "class ") && (without = no_shapes_asked(&w))) return without;
+  if (strstr(text, "await ") && strstr(text, "class ") && (without = no_async(&w))) return without;
   if (strstr(text, "switch") && strstr(text, "class ") && (without = no_loose_switch(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
   if (strstr(text, "class ")) {
@@ -2480,6 +2504,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "from ") && strstr(text, " in ") && strstr(text, "class ") && (without = no_query(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, "new {") || strstr(text, "new{") || strstr(text, "new\n")) && (without = no_nameless(&w))) return without;
   if (strstr(text, "GetHashCode") && strstr(text, "quals(") && (without = no_equals(&w))) return without;
+  if ((strstr(text, "decimal") || strstr(text, "Decimal") || strstr(text, "5m") || strstr(text, "0m") || strstr(text, "1m") || strstr(text, "9m")) && strstr(text, "class ") && (without = no_decimal(&w))) return without;
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
   if ((strstr(text, "DateTime") || strstr(text, "DateOnly") || strstr(text, "TimeSpan")) && strstr(text, "class ") && (without = no_dates(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "struct ")) && (without = each_field(&w))) return without;
@@ -2691,7 +2716,7 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
   for (int t = 0; taken_[t]; t++) {
     const char *name = taken_[t];
     char *now = better ? better : text, *more;
-    if (!strstr(now, name)) continue;
+    if (!strstr(now, name) || strstr(now, fmt("%s<", name))) continue; /* int IndexOf<T>(...) gets another name first */
     int own = wrote_own(now, name);
     bool big = isupper((unsigned char)*name);
     const char *name_ = big ? small_name(name) : name; /* a file that is there already has it as index_of */
