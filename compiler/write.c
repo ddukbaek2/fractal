@@ -1663,7 +1663,7 @@ static bool picks(Node *n) { /* it only gives one or two variables another numbe
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
-  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else gen(n->a); break;
+  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else { gen(n->a); if (!ends_program(n) && never_back(n, 0)) line("__builtin_unreachable();"); } break;
   case N_SET: gen_set(n); break;
   case N_DESTROY: gen_destroy(n); break;
   case N_IF: {

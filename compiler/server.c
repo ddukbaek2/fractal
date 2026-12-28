@@ -42,14 +42,22 @@ static Words words_of(char *s) { /* never fails. a comment becomes spaces: there
   }
   return all;
 }
+static Words words_within(char *s, int a, int b) { /* only those from a to b, with their places in s: a program has thousands of { } in its texts, and s is all of it */
+  char *part_ = slice(s, a, b);
+  Words w = words_of(part_);
+  for (int i = 0; i < w.n; i++) { w.w[i].from += a; w.w[i].to += a; }
+  free(part_);
+  w.s = s;
+  return w;
+}
 static bool sign(Words *w, int i, char c) { return i >= 0 && i < w->n && w->w[i].k == c; }
 static bool same_word(Words *w, int i, const char *s) { return i >= 0 && i < w->n && w->s[w->w[i].from] == *s && strlen(s) == (size_t)(w->w[i].to - w->w[i].from) && !memcmp(w->s + w->w[i].from, s, strlen(s)); }
 static char *word_at(Words *w, int i) { return slice(w->s, w->w[i].from, w->w[i].to); }
 static int closing(Words *w, int i, int end) { /* the ) ] or } that belongs to the one at i, or end */
   int depth = 0;
-  for (; i < end; i++) {
-    if (strchr("([{", w->w[i].k)) depth++;
-    if (strchr(")]}", w->w[i].k) && !--depth) return i;
+  for (; i < end; i++) switch (w->w[i].k) {
+    case '(': case '[': case '{': depth++; break;
+    case ')': case ']': case '}': if (!--depth) return i;
   }
   return end;
 }
@@ -1210,8 +1218,11 @@ static bool defined_at(Words *w, int i, bool *maker) { /* is the name at i where
   if (*maker) return true;
   if (strchr("{};", w->w[i - 1].k) || in_words(w, i - 1, whose)) { /* public Node(int v): only in class Node */
     if (sign(w, c + 1, ';')) return false;
-    for (int k = 0; k < i; k++) if (in_words(w, k, kinds) && same_word(w, k + 1, word_at(w, i))) return *maker = true;
-    return false;
+    if (in_words(w, i, (const char *const[]){"if", "while", "for", "foreach", "switch", "catch", "using", "lock", 0})) return false;
+    char *name = word_at(w, i);
+    for (int k = 0; k < i; k++) if (same_word(w, k + 1, name) && in_words(w, k, kinds)) *maker = true;
+    free(name);
+    return *maker;
   }
   return (sign(w, i - 1, 'a') || sign(w, i - 1, ']') || sign(w, i - 1, '>') || sign(w, i - 1, '?')) && !in_words(w, i - 1, no) && !pair(w, i - 2, "=>");
 }
@@ -1404,16 +1415,17 @@ static char *said_real(Words *w) { /* var xs=new List<double>(): List<double> xs
       continue;
     }
     bool said = real_word(w, i) && sign(w, name, 'a') && (sign(w, name + 1, '=') || sign(w, name + 1, ';') || sign(w, name + 1, ',')), var = (same_word(w, i, "var") || same_word(w, i, "let")) && sign(w, name, 'a') && sign(w, name + 1, '=') && sign(w, name + 2 + sign(w, name + 2, '-'), '0');
-    int stop = find_sign(w, i, w->n, ';'), o = i - 1, deep = 0;
-    if (var) var = says_real(w, name + 2, stop);
     if (!said && !var) continue;
+    int stop = find_sign(w, i, w->n, ';'), o = i - 1, deep = 0;
+    if (!said && !says_real(w, name + 2, stop)) continue;
     for (; o > 0; o--) { if (sign(w, o, '}')) deep++; if (sign(w, o, '{') && deep-- == 0) break; }
     if (o < 1 || !(sign(w, o - 1, ')') || pair(w, o - 2, "=>") || same_word(w, o - 1, "else"))) continue; /* a field keeps its type */
+    int over = closing(w, o, w->n);
     for (int k = name; k < stop; k = find_sign(w, k, stop, ',') + 1) {
       if (!sign(w, k, 'a') || !(sign(w, k + 1, '=') || sign(w, k + 1, ',') || k + 1 == stop)) break;
       char *x = word_at(w, k);
       if (sign(w, k + 1, '=') && (k != name || (said && find_sign(w, k, stop, '?') < stop))) as_real(w, k + 2, find_sign(w, k, stop, ','));
-      for (int j = stop; j < closing(w, o, w->n); j++) if (same_word(w, j, x) && sign(w, j + 1, '=') && !pair(w, j + 1, "==") && !pair(w, j + 1, "=>") && strchr("{};)", w->w[j - 1].k)) as_real(w, j + 2, find_sign(w, j, w->n, ';'));
+      for (int j = stop; j < over; j++) if (same_word(w, j, x) && sign(w, j + 1, '=') && !pair(w, j + 1, "==") && !pair(w, j + 1, "=>") && strchr("{};)", w->w[j - 1].k)) as_real(w, j + 2, find_sign(w, j, w->n, ';'));
     }
   }
   return nhabits ? with_habits(w->s) : 0;
@@ -1767,6 +1779,26 @@ static char *many_given(Words *w) { /* int total(params int[] xs). 0: there is n
     if (now && !many_bad) return now;
   }
   return 0;
+}
+static char *last_one(char *text) { /* xs.Last(x=>x>3): xs.Where(x=>x>3).Last() */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, last_one); continue; }
+    if (!sign(&w, i, '.') || !(same_word(&w, i + 1, "Last") || same_word(&w, i + 1, "LastOrDefault")) || !sign(&w, i + 2, '(') || !sign(&w, i + 3, 'a') || !pair(&w, i + 4, "=>")) continue;
+    int c = closing(&w, i + 2, w.n);
+    if (c >= w.n) continue;
+    char *in = part(&w, i + 3, c), *more = last_one(fmt("%s", in));
+    put_n(&b, text + done, (size_t)(w.w[i].from - done));
+    put(&b, fmt(".Where(%s).%s()", more ? more : in, word_at(&w, i + 1)));
+    done = w.w[c].to;
+    i = c;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
 }
 static char *no_notes(Words *w) { /* [Flags] enum, [Obsolete("x")], [Serializable]: they say something to other tools and change nothing here. [DllImport] and what is not known stay, and are refused */
   static const char *const known_[] = {"Flags", "FlagsAttribute", "Obsolete", "Serializable", "MethodImpl", "DebuggerDisplay", "SuppressMessage", "Pure", "ExcludeFromCodeCoverage", 0};
@@ -2300,6 +2332,7 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+#include "thrown.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2318,11 +2351,13 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "throw ") && strstr(text, "Exception") && (without = no_throw(&w))) return without;
   if (strchr(text, '=') && strchr(text, '(') && (without = with_defaults(&w))) return without;
   if (strchr(text, '[') && strchr(text, ',') && (without = whole_tables(&w))) return without;
   if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
   if (strstr(text, "Random") && (without = dice_of(&w))) return without;
   if (strstr(text, ".Sort(") && (without = ordered_by_one(&w))) return without;
+  if (strstr(text, ".Last") && (without = last_one(w.s))) return without;
   if (strstr(text, "params ") && (without = many_given(&w))) return without;
   if ((strstr(text, "const ") || strstr(text, "static readonly ")) && (without = named_constants(&w))) return without;
   if ((text[0] == '[' || strstr(text, "\n[") || strstr(text, " [")) && (without = no_notes(&w))) return without;
@@ -2367,7 +2402,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   for (int i = 1; i + 3 < w.n; i++) if (sign(&w, i, '{') && sign(&w, i - 1, 'a') && same_word(&w, i + 1, "get") && sign(&w, i + 2, ';')) { /* string Owner{get;set;} */
     int c = closing(&w, i, w.n);
     bool plain_ = c < w.n;
-    for (int k = i + 1; k < c; k++) plain_ &= sign(&w, k, ';') || same_word(&w, k, "get") || same_word(&w, k, "set") || same_word(&w, k, "init") || same_word(&w, k, "private");
+    for (int k = i + 1; k < c; k++) plain_ &= sign(&w, k, ';') || same_word(&w, k, "get") || same_word(&w, k, "set") || same_word(&w, k, "init") || in_words(&w, k, (const char *const[]){"private", "protected", "internal", 0});
     if (plain_ && sign(&w, c + 1, '=') && isupper((unsigned char)*word_at(&w, i - 1)) && !word_at(&w, i - 1)[1]) { cut_words(&w, i - 1, c + 1, small_name(word_at(&w, i - 1))); i = c; } /* int N{get;}=3; is no constant */
     else if (plain_) { Habit k = {w.w[i - 1].to, w.w[c].to, sign(&w, c + 1, '=') ? "" : ";"}; ADD(habits_, nhabits, k); i = c; }
   }

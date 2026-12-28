@@ -1234,6 +1234,7 @@ static Type *check_build(Node *n) {
     else if (!n->says) n->says = &unknown;
     if (narrow && !is_this(n->a) && n->says != &unknown) says = n->says;
   }
+  if (c && !c->nsub && !F->lib && n->n && !strchr(name, '.')) { Def *own = find_def(F, n->at, small_name(name), D_FUNCTION, D_FUNCTION); if (own && !own->f->lib) mend_name(n->at, name, small_name(name)), fail(F, n->at, "functions start with a small letter: %s(...)", small_name(name)); } /* Low(c), and an enum has a case Low too */
   if (c && !c->nsub) fail(F, n->at, "%s holds no values: write %s.%s", name, owner->name, name);
   if (!n->v) { /* a struct is built with the names of its fields, a case with its values in order */
     Field *all = c ? c->sub : d->fields;
@@ -1678,6 +1679,7 @@ static Type *check_call(Node *n) {
           if (n->n == 2 && one_of(" Matches find_iter finditer findall match_all matchAll ", n->s)) mend_name(n->at, n->s, "find_all");
         }
         other_name(n, 0);
+        if (n->n == 1 && one_of(" GetValueOrDefault get_value_or_default ", n->s)) mend_or_zero(n);
         fail(F, n->at, "%s has no function %s%s", tname(t), n->s, names_of(t->def, true));
       }
       Node *g = node(0, N_FIELD, n->at);
@@ -1707,7 +1709,9 @@ static Type *check_call(Node *n) {
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space && eq(space, "map") && n->n == 3 && one_of(" get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default ", n->s)) mend_or(n);
-      if (!mine && !F->lib && real(n->kids[0]->t)->k == T_MAYBE && one_of(" GetValueOrDefault get_value_or_default get_or_else unwrap_or ", n->s)) { /* int? n: n.GetValueOrDefault() is (n??0), and n.GetValueOrDefault(5) is (n??5) */
+      int had_ = nmends;
+      if (!mine && !F->lib && n->n == 1 && one_of(" GetValueOrDefault get_value_or_default ", n->s)) mend_or_zero(n);
+      if (!mine && !F->lib && nmends == had_ && real(n->kids[0]->t)->k == T_MAYBE && one_of(" GetValueOrDefault get_value_or_default get_or_else unwrap_or ", n->s)) { /* int? n: n.GetValueOrDefault() is (n??0), and n.GetValueOrDefault(5) is (n??5) */
         Type *of = core(real(n->kids[0]->t)->of);
         const char *none = n->n == 2 ? "(x??a)" : of->k == T_INT ? "(x??0)" : of->k == T_FLOAT ? "(x??0.0)" : of->k == T_BOOL ? "(x??false)" : 0;
         if (none) mend_call(n, true, none);
@@ -1804,8 +1808,17 @@ static Type *check_(Node *n) {
   case N_BOOL: return &t_bool;
   case N_CHAR: return &t_char;
   case N_CAST: {
+    int inside = nmends;
     Type *t = core(check(n->a)), *as;
+    if (n->a->k == N_CAST && !n->v && !n->a->v && nmends > inside) { if ((as = cast_right(n, inside))) return as; fail(F, n->at, "no casts"); } /* (char)(int)c: the inner one first */
     int had = nmends;
+    if (isupper((unsigned char)*n->s) && !strstr(n->s, "128")) {
+      Def *d = own_type(F, n->at, n->s);
+      if (d && d->k == D_ENUM && !d->data && t->k == T_INT) mend_to_enum(n, d);
+      else if (d && t->def == d) mend_no_cast(n);
+      if (nmends > had && cast_right(n, had)) return d->k == D_ENUM ? &d->type : t;
+      fail(F, n->at, d && d->k == D_ENUM ? "no casts: %s.values()[n] is the case number n" : "no casts: a value has one type, and a copy of a struct goes where its original is asked for", n->s);
+    }
     if (n->v) { /* int(x). of a text or a character it is unclear: the number that is written there, or its code? */
       if (t->k == T_INT || t->k == T_FLOAT || (t->k == T_CHAR && *n->s == 'u')) mend_call_cast(n);
       if ((as = cast_right(n, had))) return as;
@@ -2111,10 +2124,29 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
     vars[i] = r;
   }
 }
+static bool returns_(Node *n) {
+  if (!n || n->k == N_FN) return false;
+  if (n->k == N_RETURN || n->k == N_TRY || returns_(n->a) || returns_(n->b) || returns_(n->c) || returns_(n->d)) return true;
+  for (int i = 0; n->kids && i < n->n; i++) if (returns_(n->kids[i])) return true;
+  return false;
+}
+static bool never_back(Node *n, int deep) { /* fail(text,2); where its last line is process.exit(code); and no return stands in it */
+  if (!n || deep > 8) return false;
+  if (n->k == N_BLOCK) return n->n && never_back(n->kids[n->n - 1], deep);
+  if (n->k == N_IF) return n->c && never_back(n->b, deep) && never_back(n->c, deep);
+  if (n->k == N_MATCH) { for (int i = 0; i < n->n; i++) if (!never_back(n->kids[i]->b, deep)) return false; return n->n > 0; }
+  if (n->k != N_EXPR) return false;
+  if (ends_program(n)) return true;
+  if (n->a->k != N_CALL || !n->a->s) return false;
+  if (deep && !n->a->v && !n->a->inst && eq(n->a->s, "exit") && n->a->a && n->a->a->k == N_NAME && eq(n->a->a->s, "process")) return true; /* that function was not looked at yet */
+  Def *d = n->a->inst ? n->a->inst->d : deep && !n->a->a && !strchr(n->a->s, '.') ? find_def(F, n->a->at, n->a->s, D_FUNCTION, D_FUNCTION) : 0;
+  return d && d->k == D_FUNCTION && !d->f->lib && !d->outer && d->body && !returns_(d->body) && never_back(d->body, deep + 1);
+}
+static bool plain_end; /* fail(text); return 0; is no mistake: that fail never comes back is not written there */
 static bool ends(Node *n) { /* does control never pass the end of n? */
   switch (n->k) {
   case N_RETURN: case N_BREAK: case N_CONTINUE: return true;
-  case N_EXPR: return ends_program(n);
+  case N_EXPR: return plain_end ? ends_program(n) : never_back(n, 0);
   case N_BLOCK: return n->n && ends(n->kids[n->n - 1]);
   case N_IF: return n->c && ends(n->b) && ends(n->c);
   case N_MATCH: for (int i = 0; i < n->n; i++) if (!ends(n->kids[i]->b)) return false; return n->n > 0;
@@ -2457,7 +2489,10 @@ static void check_lines(Node *n, int count) {
       add_var(lifted[j].name, &nothing);
       vars[nvars - 1].unset = vars[nvars - 1].mixed = true;
     }
-    if (i && ends(n->kids[i - 1]) && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && n->kids[i - 1]->k != N_RETURN)) { /* whatever is not known yet changes nothing about it: no doubt */
+    plain_end = true;
+    bool over = i && ends(n->kids[i - 1]);
+    plain_end = false;
+    if (over && !(i == n->n - 1 && n->kids[i]->k == N_RETURN && n->kids[i - 1]->k != N_RETURN)) { /* whatever is not known yet changes nothing about it: no doubt */
       complain(F, n->kids[i]->at, "this can never run");
       unsure = false;
       doubt = 0;

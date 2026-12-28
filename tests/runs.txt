@@ -7927,3 +7927,139 @@ class Program
 }
 --- ../expected
 6 0 5 3 7 a3 b0 x-y
+=== of C#: while(++i<5&&n<3), do with i-- in its test, a read and more in the head, protected set
+--- main.fractal
+class A { public int N { get; internal set; } public string S { get; protected set; } = "A"; public A(int n) { N = n; } }
+class Program
+{
+    static string Loops()
+    {
+        int i = 0, n = 0; while (++i < 5 && n < 3) n++;
+        int k = 0, m = 0; do { m++; if (m == 2) continue; } while (++k < 2 || m < 3);
+        int d = 4, e = 0; do e++; while (d-- != 1);
+        int q = 0, r = 0; while (q++ < n + 2 && q != 9) r += q;
+        return $"{i} {n} {k} {m} {d} {e} {q} {r}";
+    }
+    static void Main()
+    {
+        var xs = new Queue<string>(new[] { "a", "b", "", "c" }); string line; var o = new List<string>();
+        while ((line = xs.Dequeue()) != null && line != "") o.Add(line);
+        var a = new A(2); Console.WriteLine($"{Loops()} {string.Join("", o)} {a.N} {a.S}");
+    }
+}
+--- ../expected
+4 3 3 3 0 4 6 15 ab 2 A
+=== of C#: casts behind return, one in another, a number to an enum
+--- main.fractal
+enum Level { Low = 1, Mid = 5, High = 10 }
+enum Dir { North, East, South, West }
+class Program
+{
+    static char Low(char c) { if (c >= 'A' && c <= 'Z') return (char)(c + 32); return c; }
+    static int Whole(double d) { return (int)d; }
+    static byte Last(int n) { return (byte)n; }
+    static char Letter(int n) { return (char)(int)(double)n; }
+    static int Code(char c) => (int)(byte)c;
+    static Dir Turn(Dir d) => (Dir)(((int)d + 1) % 4);
+    static void Main()
+    {
+        int n = 5; Level a = (Level)n; var b = (Level)(n * 2);
+        Console.WriteLine($"{Low('B')} {Low('z')} {Whole(3.7)} {Last(456)} {Letter(100)} {Code('d')} {a} {b} {Turn(Dir.West)} {Turn(Dir.East)}");
+    }
+}
+--- ../expected
+b z 3 200 d 100 Mid High North South
+=== of C#: FirstOrDefault, Find and LastOrDefault give 0 of numbers and null of objects
+--- main.fractal
+enum Color { Red, Blue }
+class C { public string N; public int V; public C(string n, int v) { N = n; V = v; } }
+class Program
+{
+    static int F(List<int> xs) { return xs.FirstOrDefault(x => x > 3); }
+    static string G(List<string> s) => s.FirstOrDefault(x => x.Length > 3) ?? "x";
+    static void Main()
+    {
+        var xs = new List<int> { 1, 5, 8 }; var none = new List<int>(); var ks = new List<Color> { Color.Blue }; ks.Clear();
+        Console.WriteLine($"{F(none)} {F(xs)} {xs.Find(x => x == 9)} {xs.LastOrDefault(x => x < 7)} {none.FirstOrDefault()} {ks.FirstOrDefault()} {G(new List<string> { "a" })}");
+        var cs = new List<C> { new C("a", 1), new C("b", 5) }; var c = cs.FirstOrDefault(x => x.V > 2); var d = cs.Find(x => x.V > 9); var e = cs.LastOrDefault(x => x.V > 0);
+        Console.WriteLine($"{c?.N} {(d == null ? "none" : d.N)} {e?.N == "b"} {d?.V > 0} {d?.N != "b"}");
+    }
+}
+--- ../expected
+0 5 0 5 0 Red x
+b none true false true
+=== of C#: a bool of an object that is made empty and filled later: if(r.Allow) asks for it, not whether it is there
+--- main.fractal
+class Rule { public int Line; public bool Allow; public List<string> Actions = new List<string>(); public string Pattern; }
+class Decision { public bool Allowed; public int Line; }
+class Role { public string Name; public List<Rule> Rules = new List<Rule>(); }
+class Program
+{
+    static void Collect(Role role, List<Rule> into) { foreach (var r in role.Rules) into.Add(r); }
+    static Decision Decide(Role role, string action)
+    {
+        var rules = new List<Rule>(); Collect(role, rules); int deny = 0, allow = 0;
+        foreach (var r in rules) { if (!r.Actions.Contains(action)) continue; if (r.Allow) { if (allow == 0) allow = r.Line; } else { if (deny == 0) deny = r.Line; } }
+        var d = new Decision(); if (deny > 0) { d.Allowed = false; d.Line = deny; } else if (allow > 0) { d.Allowed = true; d.Line = allow; }
+        return d;
+    }
+    static Role Parse(string[] lines)
+    {
+        var role = new Role(); role.Name = "x"; Role current = null;
+        for (int i = 0; i < lines.Length; i++) { var words = lines[i].Split(' '); var first = words[0]; if (first == "role") { current = role; continue; } var rule = new Rule(); rule.Line = i + 1; rule.Allow = first == "allow"; foreach (var a in words[1].Split(',')) rule.Actions.Add(a); rule.Pattern = words[2]; if (current != null) current.Rules.Add(rule); }
+        return role;
+    }
+    static void Main() { var role = Parse(new[] { "role x", "deny read,write /a" }); var d = Decide(role, "read"); if (d.Allowed) Console.WriteLine("allowed"); else Console.WriteLine("denied"); }
+}
+--- ../expected
+denied
+=== of C#: throw where the one catch ends the program, with a function that makes the error
+--- main.fractal
+class Fatal : Exception { public readonly int Code; public Fatal(string msg, int code) : base(msg) { Code = code; } }
+class Program
+{
+    static Fatal At(int n, string what) { return new Fatal(what + ": " + n, 2); }
+    static int Number(string s) { if (s == "") throw new Fatal("empty", 2); if (s.Length > 3) throw At(3, "no such file"); return s.Length; }
+    static int Run(string[] args) { Console.WriteLine($"{Number("ab")}"); foreach (var x in new[] { "a", "abcd" }) { int n = Number(x); if (n == 1) Console.WriteLine("one"); } return 0; }
+    static int Main(string[] args) { try { return Run(args); } catch (Fatal f) { Console.WriteLine(f.Message); return f.Code; } }
+}
+--- ../expected
+2
+one
+no such file: 3
+=== of C#: throw in a switch, and Main catches it
+--- main.fractal
+class Oops : Exception { public Oops(string m) : base(m) { } }
+class Program
+{
+    static string Name(int k) { switch (k) { case 1: return "A"; case 2: return "B"; default: throw new Oops($"bad {(k > 5 ? "x" : "y")}"); } }
+    static void Main() { try { Console.Write(Name(2) + " "); Console.WriteLine(Name(9)); } catch (Oops e) { Console.WriteLine(e.Message); } }
+}
+--- ../expected
+B bad x
+=== of C#: throw out of a class, and what the constructor makes of its text
+--- main.fractal
+class RunErr : Exception { public int Line { get; } public RunErr(int line, string msg) : base($"line {line}: {msg}") { Line = line; } }
+class Calc { public int Div(int a, int b, int line) { if (b == 0) { throw new RunErr(line, "zero"); } return a / b; } }
+class Program
+{
+    static int Run() { var c = new Calc(); try { int x = c.Div(4, 2, 1); x = c.Div(x, 0, 4); Console.WriteLine(x); } catch (RunErr e) { Console.WriteLine(e.Message); return 1; } return 0; }
+    static int Main() { return Run(); }
+}
+--- ../expected
+line 4: zero
+=== a function that always ends the program needs no return behind it
+--- main.fractal
+void stop(string m,int code){io.print_error(m);process.exit(code);}
+void at(int line,string m){stop($"{line}: {m}",2);}
+int f(int x){if(x>1){return 1;}at(3,"bad");}
+int g(int x){if(x>9){at(1,"x");}else{return 2;}}
+int main(){io.print($"{f(2)} {g(3)}");return 0;}
+--- ../expected
+1 2
+=== a line behind a function that always ends the program is no mistake
+--- main.fractal
+void stop(string m,int code){io.print(m);process.exit(code);}
+int main(){n=0;x=string[]();stop("bad",0);io.print(x[n]);return 0;}
+--- ../expected
+bad

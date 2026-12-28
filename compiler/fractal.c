@@ -905,7 +905,8 @@ static Node *unary(Lex *L) {
   }
   if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-")) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
     static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", "i128", "Int128", "__int128", "int128_t", "__int128_t", 0};
-    for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") ? unary(L) : postfix(L); return n; }
+    for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") || (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")")) ? unary(L) : postfix(L); return n; }
+    if (isupper((unsigned char)*L->t[L->p + 1].s) && !symbol(&L->t[L->p + 3], "-")) { Node *n = node(L, N_CAST, at); n->s = L->t[L->p + 1].s; L->p += 3; n->a = is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") ? unary(L) : postfix(L); return n; } /* (Level)n */
   }
   if (cur(L)->k == K_ID && symbol(cur(L) + 1, "(") && !symbol(cur(L) + 2, ")") && (eq(cur(L)->s, "int") || eq(cur(L)->s, "float") || eq(cur(L)->s, "u8") || eq(cur(L)->s, "u16") || eq(cur(L)->s, "u32") || eq(cur(L)->s, "i128"))) { /* int(x), u8(x): from number to number it is (int)x. double(x) and long(x) can be functions of the project */
     Node *n = node(L, N_CAST, at);
@@ -1364,6 +1365,9 @@ static void mend_pieces(Node *n, bool puts);
 static void mend_text_char(int at);
 static void mend_made(Node *n, Def *d);
 static void mend_cast(Node *n, Type *t);
+static void mend_to_enum(Node *n, Def *d);
+static void mend_or_zero(Node *n);
+static void mend_no_cast(Node *n);
 static void mend_call_cast(Node *n);
 static void mend_zero(Node *n);
 static void mend_order(Node *n);
