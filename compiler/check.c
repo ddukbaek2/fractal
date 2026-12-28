@@ -1795,6 +1795,11 @@ static Type *check_(Node *n) {
       bool field_ = !F->lib && written && written->k == D_STRUCT && field_of(written, small_name(n->s)); /* and class Tree{int Key;}: not the Key of the library */
       for (int i = 0; i < ndefs; i++) there |= eq(defs[i]->name, n->s) && !(field_ && defs[i]->f->lib);
       Def *owner = 0;
+      if (!there && !F->lib && written && written->k == D_STRUCT && !strchr(n->s, '.') && find_var("this") && field_of(written, small_name(n->s))) { /* return Text; where the struct has a field text: it is no case of an enum of the library */
+        Field *theirs = 0;
+        for (int k = 0; k < ndefs && !theirs; k++) if (defs[k]->k == D_ENUM && !defs[k]->f->lib) for (int j = 0; j < defs[k]->nfields; j++) if (eq(defs[k]->fields[j].name, n->s)) theirs = &defs[k]->fields[j];
+        if (!theirs) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), fail(F, n->at, "%s is a field: write this.%s", small_name(n->s), small_name(n->s));
+      }
       Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
       if ((!one || owner->f->lib) && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), one = 0; /* class Point{int X;}: X is its field, not the key X */
       if (one && one->nsub) fail(F, n->at, "%s holds values: write %s(...)", n->s, n->s);

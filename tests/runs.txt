@@ -7465,3 +7465,210 @@ class Program
 --- ../expected
 b a d c 3 5 4 2
 a0 c2 1 0 5 2
+=== a whole program of C#: a parser of JSON, with a property Text, a StringBuilder that is handed on, if(++n<...), CompareOrdinal of a part
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+public enum JsonKind { Null, Bool, Number, String, Array, Object }
+
+public class JsonValue
+{
+    public JsonKind Kind { get; set; }
+    public bool Flag { get; set; }
+    public double Number { get; set; }
+    public string Text { get; set; } = "";
+    public List<JsonValue> Items { get; } = new List<JsonValue>();
+    public Dictionary<string, JsonValue> Fields { get; } = new Dictionary<string, JsonValue>();
+
+    public void Write(StringBuilder sb, int indent)
+    {
+        switch (Kind)
+        {
+            case JsonKind.Null: sb.Append("null"); break;
+            case JsonKind.Bool: sb.Append(Flag ? "true" : "false"); break;
+            case JsonKind.Number: sb.Append(Number.ToString(CultureInfo.InvariantCulture)); break;
+            case JsonKind.String: sb.Append('"').Append(Text).Append('"'); break;
+            case JsonKind.Array:
+                sb.Append('[');
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    Items[i].Write(sb, indent);
+                }
+                sb.Append(']');
+                break;
+            case JsonKind.Object:
+                sb.Append("{\n");
+                int n = 0;
+                foreach (var kv in Fields)
+                {
+                    sb.Append(new string(' ', indent + 2));
+                    sb.Append($"\"{kv.Key}\": ");
+                    kv.Value.Write(sb, indent + 2);
+                    if (++n < Fields.Count) sb.Append(',');
+                    sb.Append('\n');
+                }
+                sb.Append(new string(' ', indent)).Append('}');
+                break;
+        }
+    }
+}
+
+public class JsonParser
+{
+    private readonly string _text;
+    private int _pos;
+    public string Error { get; private set; }
+
+    public JsonParser(string text) { _text = text; _pos = 0; }
+
+    public JsonValue Parse()
+    {
+        var value = ParseValue();
+        SkipSpace();
+        if (Error == null && _pos != _text.Length) Fail("extra text");
+        return Error == null ? value : null;
+    }
+
+    private JsonValue Fail(string message)
+    {
+        if (Error == null) Error = $"{message} at {_pos}";
+        return new JsonValue { Kind = JsonKind.Null };
+    }
+
+    private void SkipSpace()
+    {
+        while (_pos < _text.Length && char.IsWhiteSpace(_text[_pos])) _pos++;
+    }
+
+    private bool Eat(char c)
+    {
+        SkipSpace();
+        if (_pos < _text.Length && _text[_pos] == c) { _pos++; return true; }
+        return false;
+    }
+
+    private JsonValue ParseValue()
+    {
+        SkipSpace();
+        if (_pos >= _text.Length) return Fail("unexpected end");
+        char c = _text[_pos];
+        if (c == '{') return ParseObject();
+        if (c == '[') return ParseArray();
+        if (c == '"') return new JsonValue { Kind = JsonKind.String, Text = ParseString() };
+        if (c == '-' || char.IsDigit(c)) return ParseNumber();
+        foreach (var word in new[] { "true", "false", "null" })
+        {
+            if (string.CompareOrdinal(_text, _pos, word, 0, word.Length) == 0)
+            {
+                _pos += word.Length;
+                return new JsonValue { Kind = word == "null" ? JsonKind.Null : JsonKind.Bool, Flag = word == "true" };
+            }
+        }
+        return Fail($"unexpected '{c}'");
+    }
+
+    private JsonValue ParseNumber()
+    {
+        int start = _pos;
+        if (_text[_pos] == '-') _pos++;
+        while (_pos < _text.Length && (char.IsDigit(_text[_pos]) || _text[_pos] == '.' || _text[_pos] == 'e')) _pos++;
+        string part = _text.Substring(start, _pos - start);
+        if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)) return Fail("bad number");
+        return new JsonValue { Kind = JsonKind.Number, Number = d };
+    }
+
+    private string ParseString()
+    {
+        _pos++;
+        var sb = new StringBuilder();
+        while (_pos < _text.Length && _text[_pos] != '"')
+        {
+            char c = _text[_pos++];
+            if (c == '\\' && _pos < _text.Length)
+            {
+                char e = _text[_pos++];
+                c = e switch { 'n' => '\n', 't' => '\t', _ => e };
+            }
+            sb.Append(c);
+        }
+        if (_pos >= _text.Length) Fail("open string");
+        _pos++;
+        return sb.ToString();
+    }
+
+    private JsonValue ParseArray()
+    {
+        _pos++;
+        var result = new JsonValue { Kind = JsonKind.Array };
+        if (Eat(']')) return result;
+        while (Error == null)
+        {
+            result.Items.Add(ParseValue());
+            if (Eat(']')) return result;
+            if (!Eat(',')) return Fail("expected , or ]");
+        }
+        return result;
+    }
+
+    private JsonValue ParseObject()
+    {
+        _pos++;
+        var result = new JsonValue { Kind = JsonKind.Object };
+        if (Eat('}')) return result;
+        while (Error == null)
+        {
+            SkipSpace();
+            if (_pos >= _text.Length || _text[_pos] != '"') return Fail("expected a name");
+            string name = ParseString();
+            if (!Eat(':')) return Fail("expected :");
+            result.Fields[name] = ParseValue();
+            if (Eat('}')) return result;
+            if (!Eat(',')) return Fail("expected , or }");
+        }
+        return result;
+    }
+}
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        var inputs = new[] { "{\"a\": [1, 2.5, -3], \"b\": {\"c\": null, \"d\": true}, \"e\": \"x\\ty\"}", "[1, 2", "{\"a\" 1}", "[]", "12x", "" };
+        foreach (var input in inputs)
+        {
+            var parser = new JsonParser(input);
+            var value = parser.Parse();
+            if (value == null) { Console.WriteLine($"error: {parser.Error}"); continue; }
+            var sb = new StringBuilder();
+            value.Write(sb, 0);
+            Console.WriteLine(sb);
+        }
+        return 0;
+    }
+}
+--- ../expected
+{
+  "a": [1, 2.5, -3],
+  "b": {
+    "c": null,
+    "d": true
+  },
+  "e": "x	y"
+}
+error: expected , or ] at 5
+error: expected : at 5
+[]
+error: extra text at 2
+error: unexpected end at 0
+=== of C#: a struct is copied by var q=p;
+--- main.fractal
+struct P { public int X; public P(int x) { X = x; } }
+class Box { public P At; public Box(P p) { At = p; } public void Move() { At.X = 5; } }
+class Program { static void Main() { var p = new P(1); var q = p; q.X = 9; P r; r = q; r.X = 7; var b = new Box(p); b.Move(); Console.WriteLine($"{p.X} {q.X} {r.X} {b.At.X}"); } }
+--- ../expected
+1 9 7 5

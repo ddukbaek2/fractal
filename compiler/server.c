@@ -1554,6 +1554,39 @@ static char *from_the_top(Words *w) { /* foreach(var x in stack), string.Join(",
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static char *copied_structs(Words *w) { /* struct Point{public int X;...} of C# is copied by var b=a;: var b=a.clone(); 0: there is nothing like it */
+  nhabits = 0;
+  for (int i = 0; i + 2 < w->n; i++) if (same_word(w, i, "struct") && sign(w, i + 1, 'a') && !same_word(w, i - 1, "readonly") && !same_word(w, i - 1, "record")) {
+    int o = find_sign(w, i, w->n, '{'), c = o < w->n ? closing(w, o, w->n) : w->n;
+    char *type = word_at(w, i + 1);
+    bool sharp = false;
+    for (int k = o; k < c; k++) sharp |= same_word(w, k, "public");
+    if (!sharp) continue; /* a struct of Fractal is one thing, whoever holds it */
+    char *known_[64], *not_[64];
+    int nk = 0, nn = 0;
+    for (int turn = 0; turn < 4; turn++) for (int j = 1; j + 2 < w->n && nk < 63 && nn < 63; j++) { /* Point a  var a=new Point(...)  var b=a  var b=a.clone() */
+      if (!sign(w, j, 'a') || sign(w, j - 1, '.') || sign(w, j + 1, '(')) continue;
+      char *x = word_at(w, j);
+      bool var = same_word(w, j - 1, "var") && sign(w, j + 1, '='), is = same_word(w, j - 1, type), seen = false, other;
+      if (var && same_word(w, j + 2, "new") && same_word(w, j + 3, type) && (sign(w, j + 4, '(') || sign(w, j + 4, '{'))) is = true;
+      if (var && (sign(w, j + 3, ';') || (sign(w, j + 3, '.') && same_word(w, j + 4, "clone") && sign(w, j + 7, ';')))) for (int q = 0; q < nk; q++) is |= same_word(w, j + 2, known_[q]);
+      other = !is && turn == 3 && (var || sign(w, j - 1, ']') || (sign(w, j - 1, '>') && !pair(w, j - 2, "=>")) || (sign(w, j - 1, 'a') && (isupper((unsigned char)*word_at(w, j - 1)) || in_words(w, j - 1, (const char *const[]){"int", "string", "double", "bool", "char", "long", 0}))));
+      for (int q = 0; q < nk && is; q++) seen |= eq(known_[q], x);
+      if (is && !seen) known_[nk++] = x;
+      if (other) not_[nn++] = x;
+    }
+    for (int k = 1; k + 4 < w->n; k++) { /* var b=a;  Point b=a;  b=a;  this.at=a; */
+      if (!sign(w, k, '=') || pair(w, k, "==") || pair(w, k, "=>") || !sign(w, k - 1, 'a') || !sign(w, k + 1, 'a') || same_word(w, k + 1, "new") || same_word(w, k + 1, "null")) continue;
+      int e = path_end(w, k + 1);
+      bool is = false;
+      if (!sign(w, e + 1, ';')) continue;
+      for (int q = 0; q < nk; q++) is |= same_word(w, e, known_[q]);
+      for (int q = 0; q < nn; q++) is &= !same_word(w, e, not_[q]);
+      if (is) { Habit h = {w->w[e].to, w->w[e].to, ".clone()"}; ADD(habits_, nhabits, h); }
+    }
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
 static int type_before(Words *w, int name) { /* where the type in front of the name begins. -1: there is none */
   static const char *const no[] = {"return", "new", "in", "else", "var", "is", "case", "public", "private", "protected", "internal", "static", "readonly", "const", "await", "out", "ref", "not", 0};
   for (int s = name - 1; s >= 0 && s > name - 24 && !strchr("{};=", w->w[s].k); s--) if (sign(w, s, 'a') && !in_words(w, s, no) && !sign(w, s - 1, '.') && type_end(w, s, w->n) == name && (s == 0 || strchr("{};(", w->w[s - 1].k) || in_words(w, s - 1, no))) return s;
@@ -1653,6 +1686,16 @@ static char *plain_ways(char *text) { /* counts.MaxBy(p=>p.Value): counts.OrderB
         }
       }
     }
+    if (same_word(&w, i, "if") && sign(&w, i + 1, '(') && (pair(&w, i + 2, "++") || pair(&w, i + 2, "--")) && sign(&w, i + 4, 'a') && i && strchr("{};", w.w[i - 1].k)) { /* if(++n<size){...}: n++;if(n<size){...} */
+      int e = path_end(&w, i + 4);
+      if (strchr("<>=!%", w.w[e + 1].k)) {
+        put_n(&b, text + done, (size_t)(w.w[i].from - done));
+        put(&b, fmt("%s%s;if(", part(&w, i + 4, e + 1), sign(&w, i + 2, '+') ? "++" : "--"));
+        done = w.w[i + 4].from;
+        i = e;
+        continue;
+      }
+    }
     if (same_word(&w, i, "if") && sign(&w, i + 1, '(')) { /* if(n>1&&!int.TryParse(s,out arg))arg=0;: if(n>1){if(!int.TryParse(s,out arg))arg=0;} */
       int z = closing(&w, i + 1, w.n), cut = 0, last = 0;
       for (int k = i + 2; k < z; k++) { if (pair(&w, k, "||")) { cut = -1; break; } if (pair(&w, k, "&&")) last = k, k++; else if (strchr("([{", w.w[k].k)) k = closing(&w, k, z); }
@@ -1680,6 +1723,16 @@ static char *plain_ways(char *text) { /* counts.MaxBy(p=>p.Value): counts.OrderB
     }
     if (!sign(&w, i, '.') || !sign(&w, i + 2, '(')) continue;
     c = closing(&w, i + 2, w.n);
+    if (same_word(&w, i + 1, "CompareOrdinal") && c + 3 < w.n && same_word(&w, c + 3, "0") && (pair(&w, c + 1, "==") || pair(&w, c + 1, "!="))) { /* string.CompareOrdinal(text,at,word,0,word.Length)==0: text.Substring(at).StartsWith(word) */
+      int a2 = find_sign(&w, i + 3, c, ',') + 1, a3 = find_sign(&w, a2, c, ',') + 1, a4 = find_sign(&w, a3, c, ',') + 1, a5 = find_sign(&w, a4, c, ',') + 1;
+      if (a5 < c && value_end(&w, i + 3, a2 - 1) == a2 - 1 && a5 == a4 + 2 && same_word(&w, a4, "0") && eq(part(&w, a5, c), fmt("%s.Length", part(&w, a3, a4 - 1)))) {
+        put_n(&b, text + done, (size_t)(w.w[i - 1].from - done));
+        put(&b, fmt("%s%s.Substring(%s).StartsWith(%s)", sign(&w, c + 1, '!') ? "!" : "", part(&w, i + 3, a2 - 1), part(&w, a2, a3 - 1), part(&w, a3, a4 - 1)));
+        done = w.w[c + 3].to;
+        i = c + 3;
+      }
+      continue;
+    }
     if (same_word(&w, i + 1, "Sort") && c == i + 4 && sign(&w, i + 3, 'a')) { /* cards.Sort(Compare); with int Compare(Card a,Card b){...}: cards.Sort((a,b)=>{...}); */
       for (int k = 1; k + 7 < w.n; k++) if (same_word(&w, k, word_at(&w, i + 3)) && same_word(&w, k - 1, "int") && sign(&w, k + 1, '(')) {
         int z = closing(&w, k + 1, w.n), y = find_sign(&w, k + 2, z, ','), body = z + 1, e = sign(&w, body, '{') ? closing(&w, body, w.n) + 1 : pair(&w, body, "=>") ? find_sign(&w, body, w.n, ';') : w.n;
@@ -1901,12 +1954,13 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   }
   if (strchr(text, '=') && strchr(text, '(') && (without = with_defaults(&w))) return without;
   if (strchr(text, '[') && strchr(text, ',') && (without = whole_tables(&w))) return without;
+  if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
   if ((strstr(text, "new()") || strstr(text, "new(")) && (without = new_of_a_type(&w))) return without;
   if (strstr(text, "StringBuilder ") && (without = shared_builders(&w))) return without;
   if ((strstr(text, "Stack<") || strstr(text, "Queue<")) && (without = from_the_top(&w)) && !eq(without, text)) return without;
   if (strstr(text, "class ") && (without = named_like_a_field(&w)) && !eq(without, text)) return without;
   if ((strstr(text, "double") || strstr(text, "float") || strstr(text, "decimal") || strstr(text, "var ") || strstr(text, "<int>()") || strstr(text, "<long>()")) && (without = said_real(&w)) && !eq(without, text)) return without;
-  if ((strstr(text, "MaxBy(") || strstr(text, "MinBy(") || strstr(text, "Math.Sign(") || strstr(text, "Range(") || strstr(text, ")]++") || strstr(text, ")]--") || strstr(text, "new List<") || strstr(text, "FromUtf32(") || strstr(text, ".Sort(") || strstr(text, "out ") || strstr(text, "foreach (var (") || strstr(text, "foreach(var (") || strstr(text, ")] ")) && (without = plain_ways(text)) && !eq(without, text)) return without;
+  if ((strstr(text, "MaxBy(") || strstr(text, "MinBy(") || strstr(text, "Math.Sign(") || strstr(text, "Range(") || strstr(text, ")]++") || strstr(text, ")]--") || strstr(text, "new List<") || strstr(text, "FromUtf32(") || strstr(text, ".Sort(") || strstr(text, "out ") || strstr(text, "(++") || strstr(text, "CompareOrdinal(") || strstr(text, "(--") || strstr(text, "foreach (var (") || strstr(text, "foreach(var (") || strstr(text, ")] ")) && (without = plain_ways(text)) && !eq(without, text)) return without;
   if (strstr(text, ")[^1]")) { /* s.Split(' ')[^1]: s.Split(' ').Last(), also in $"{...}" */
     nhabits = 0;
     for (int i = 0; i < w.n; i++) {
