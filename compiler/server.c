@@ -2410,6 +2410,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
   if (strstr(text, "implicit") && strstr(text, "operator") && (without = conversions(&w))) return without;
   if (strstr(text, "Regex") && strstr(text, "static ") && (without = made_patterns(&w))) return without;
+  if ((strstr(text, "?>") || strstr(text, "?,") || strstr(text, "?[") || strstr(text, "? ")) && strstr(text, "class ") && (without = no_questions(&w))) return without;
   if (strstr(text, "static ") && (without = set_in_if(&w))) return without;
   if (strstr(text, "static readonly") && (without = shared_ones(&w))) return without;
   if (strstr(text, "DateTime.") && strstr(text, "static ") && (without = no_calendar(&w))) return without;

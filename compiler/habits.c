@@ -1428,6 +1428,24 @@ static bool own_field(Words *w, const char *name) { /* does a struct of this pro
   }
   return false;
 }
+static bool a_list_here(Words *w, const char *of, int before) { /* foreach(var x in xs){x.Value} where List<int> xs is what stands nearest in front of it: x is a number that can be null, and no pair */
+  static const char *const lists[] = {"List", "IList", "HashSet", "ISet", "Queue", "Stack", "LinkedList", "IEnumerable", "ICollection", "IReadOnlyList", "IReadOnlyCollection", 0}, *const maps[] = {"Map", "Dictionary", "SortedDictionary", "IDictionary", "IReadOnlyDictionary", "HashMap", 0};
+  const char *name = strrchr(of, '.');
+  name = name ? name + 1 : of;
+  for (Words *x = w; x; x = x == w && text_in != w ? text_in : 0) for (int i = x == w ? before - 1 : x->n - 3; i > 0; i--) if (same_word(x, i, name) && i + 2 < x->n) {
+    int k = i + 2 + same_word(x, i + 2, "new"), deep = 1, o = i - 2;
+    if (sign(x, i + 1, '=') && !sign(x, i + 2, '=')) {
+      if (sign(x, k, '[') || in_words(x, k, lists) || (k > i + 2 && sign(x, k + 1, '['))) return true;
+      if (in_words(x, k, maps)) return false;
+    }
+    if (sign(x, i - 1, ']') && sign(x, i - 2, '[') && sign(x, i - 3, 'a')) return true;
+    if (!sign(x, i - 1, '>')) continue;
+    for (; o > 0 && deep; o--) deep += sign(x, o, '>') ? 1 : sign(x, o, '<') ? -1 : 0;
+    if (!deep && in_words(x, o, lists)) return true;
+    if (!deep && in_words(x, o, maps)) return false;
+  }
+  return false;
+}
 static bool pairs_of(Words *w, int from, int end) { /* for(k,v in ages){...}: for(k in ages){v=ages.get(k);...}. for(var e in ages){e.Key e.Value} */
   static const char *const all[] = {"items", "entries", "iter", "Entries", 0};
   for (int i = from; i < end; i++) {
@@ -1465,6 +1483,7 @@ static bool pairs_of(Words *w, int from, int end) { /* for(k,v in ages){...}: fo
     char *from_ = part(w, x, e), *key = word_at(w, k), *first = "";
     bool no_pair = !v && ((strstr(part(w, open, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, open, end), ".Key") && own_field(w, "Key")));
     if (no_pair && !(plain_path(w, x, e) && a_map_here(w, from_))) continue;
+    if (!v && plain_path(w, x, e) && a_list_here(w, from_, i)) continue;
     if (!plain_path(w, x, e)) {
       int call_ = x;
       while (call_ < e && !(sign(w, call_, '(') && closing(w, call_, e) == e - 1)) call_++;

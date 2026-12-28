@@ -60,14 +60,42 @@ static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern
 }
 static bool has_type(Words *w, int from, int to, const char *T);
 static char *class_around(Words *w, int i);
+static char *no_questions(Words *w) { /* List<int?>: List<int>   new int?[n]: [null for it in 0..n]. anything can be null here */
+  static const char *const plain[] = {"int", "long", "double", "float", "bool", "char", "byte", "short", "uint", "ulong", "decimal", "DateTime", "TimeSpan", "string", 0};
+  nhabits = 0;
+  for (int i = 1; i + 1 < w->n; i++) {
+    if (sign(w, i, '<') && sign(w, i - 1, 'a') && isupper((unsigned char)w->s[w->w[i - 1].from])) { /* a<b?c>d has more than names in it, or no ? in front of the > or the , */
+      int e = i, depth = 0;
+      for (; e < w->n && strchr("a.,[]<>?", w->w[e].k); e++) { if (sign(w, e, '<')) depth++; if (sign(w, e, '>') && !--depth) break; }
+      if (e >= w->n || depth || !sign(w, e, '>')) continue;
+      for (int k = i + 1; k < e; k++) if (sign(w, k, '?') && strchr(">,[", w->w[k + 1].k) && strchr("a>]", w->w[k - 1].k)) cut_words(w, k, k + 1, "");
+      i = e;
+    } else if (sign(w, i, '?') && sign(w, i + 1, '[') && in_words(w, i - 1, plain) && !sign(w, i - 2, '.')) {
+      int c = closing(w, i + 1, w->n);
+      if (same_word(w, i - 2, "new") && c < w->n && c > i + 2 && !sign(w, c + 1, '[') && next_comma(w, i + 2, c) >= c) { cut_words(w, i - 2, c + 1, fmt("[null for it in 0..%s]", value_end(w, i + 2, c) == c && c == i + 3 ? part(w, i + 2, c) : fmt("(%s)", part(w, i + 2, c)))); i = c; }
+      else if (c == i + 2 || sign(w, i + 2, ',')) cut_words(w, i, i + 1, "");
+    } else if (sign(w, i, '?') && sign(w, i + 1, '[') && sign(w, i - 1, 'a')) { /* xs?[i]: (xs!=null?xs[i]:null) */
+      int c = closing(w, i + 1, w->n), s = path_start(w, i);
+      if (c >= w->n || c == i + 2 || sign(w, c + 1, ':') || strchr(".[?", w->w[c + 1].k) || s == i || find_sign(w, s, i, '(') < i || find_sign(w, i + 2, c, '(') < c) continue;
+      cut_words(w, s, c + 1, fmt("(%s!=null?%s%s:null)", part(w, s, i), part(w, s, i), part(w, i + 1, c + 1)));
+      i = c;
+    } else if (sign(w, i, '?') && i > 2 && in_words(w, i - 1, plain) && sign(w, i - 2, '(') && same_word(w, i - 3, "foreach") && sign(w, i + 1, 'a') && same_word(w, i + 2, "in")) cut_words(w, i - 1, i + 1, "var");
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
 static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else{m=R.Match(s);if(m.Success){...}}   c?(int?)null:f(x): c?null:f(x) */
   nhabits = 0;
   for (int i = 0; i + 4 < w->n; i++) if (sign(w, i, '(') && sign(w, i + 1, 'a') && sign(w, i + 2, '?') && sign(w, i + 3, ')') && same_word(w, i + 4, "null")) cut_words(w, i, i + 4, "");
   if (nhabits) return with_habits(w->s);
   for (int i = 1; i + 3 < w->n; i++) { /* ns.Add(c?null:f(x)); */
     if (!sign(w, i, '(') || !sign(w, i - 1, 'a') || !sign(w, i - 2, '.')) continue;
-    int c = closing(w, i, w->n), s = path_start(w, i - 2), q = -1, m = -1;
-    if (c >= w->n || !sign(w, c + 1, ';') || !strchr(";{})", w->w[s - 1].k) || next_comma(w, i + 1, c) < c) continue;
+    int c = closing(w, i, w->n), s = its_statement(w, i), q = -1, m = -1;
+    if (c >= w->n || !sign(w, c + 1, ';') || s < 1 || next_comma(w, i + 1, c) < c) continue;
+    if (s != path_start(w, i - 2)) { /* foreach(var q in p)ns.Add(...): the path begins behind the ) */
+      int k = s;
+      while (k < i && (sign(w, k, 'a') || sign(w, k, '.') || sign(w, k, '['))) k = sign(w, k, '[') ? closing(w, k, i) + 1 : k + 1;
+      if (k != i) continue;
+    }
     for (int k = i + 1; k < c; k++) {
       if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; }
       if (sign(w, k, '?') && !sign(w, k + 1, '.') && !sign(w, k + 1, '?') && !sign(w, k - 1, '?')) { if (q >= 0) { q = -2; break; } q = k; }
@@ -76,7 +104,8 @@ static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else
     }
     if (q < 0 || m < 0 || !((m == q + 2 && same_word(w, q + 1, "null")) || (c == m + 2 && same_word(w, m + 1, "null")))) continue;
     char *call = part(w, s, i + 1);
-    cut_words(w, s, c + 2, fmt("if(%s){%s%s);}else{%s%s);}", part(w, i + 1, q), call, part(w, q + 1, m), call, part(w, m + 1, c)));
+    bool wrap = same_word(w, s - 1, "else") || bare_place(w, s);
+    cut_words(w, s, c + 2, fmt("%sif(%s){%s%s);}else{%s%s);}%s", wrap ? "{" : "", part(w, i + 1, q), call, part(w, q + 1, m), call, part(w, m + 1, c), wrap ? "}" : ""));
     return with_habits(w->s);
   }
   for (int i = 2; i + 3 < w->n; i++) { /* m[a].TryGetValue(k,out x): var inner=m[a];inner.TryGetValue(k,out x) */

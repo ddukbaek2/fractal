@@ -14,14 +14,10 @@ static bool has_tasks; /* the program uses spawn or a Channel */
 static bool knows_tasks; /* a pass found that out: a Task is waited for where its owner ends, so the owner is the function then and no branch of it */
 
 static void line(const char *f, ...) {
-  va_list a, b;
+  va_list a;
   va_start(a, f);
-  va_copy(b, a);
-  int n = vsnprintf(0, 0, f, a);
-  char *s = need((size_t)n + 1);
-  vsnprintf(s, (size_t)n + 1, f, b);
+  char *s = put_together(f, a);
   va_end(a);
-  va_end(b);
   for (int i = 0; i < level; i++) put(O, "  ");
   put(O, s);
   put(O, "\n");
@@ -79,7 +75,11 @@ static char *stype(Type *t) { /* in a field or element */
   }
   return ctype(t);
 }
-static char *where(Node *n) { return F->lib && !getenv("FRACTAL_LIBRARY") ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at)); } /* FRACTAL_LIBRARY: for work on the library itself, and for tests/inside */
+static char *where(Node *n) {
+  static int whole = -1;
+  if (whole < 0) whole = getenv("FRACTAL_LIBRARY") != 0;
+  return F->lib && !whole ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at));
+} /* FRACTAL_LIBRARY: for work on the library itself, and for tests/inside */
 static char *as_written(Node *n) { /* n as it is written, "" when it is long */
   if (n->k == N_SOME) return as_written(n->a);
   if (n->k == N_NAME) return n->s;

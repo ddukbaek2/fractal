@@ -46,9 +46,38 @@ static const char library_text[] = { /* std/, packed by build.sh: \1 path \n tex
 #if defined(_WIN32)
 /* what is put right is read again by a new process, and this one waits for it: there can be 80 of them. so all its memory is in one heap, that goes before it waits */
 static HANDLE heap_;
-static void *heap_calloc(size_t n, size_t size) { if (!heap_) heap_ = HeapCreate(0, 0, 0); return HeapAlloc(heap_, HEAP_ZERO_MEMORY, n * size ? n * size : 1); }
-static void *heap_realloc(void *p, size_t n) { return p ? HeapReAlloc(heap_, 0, p, n ? n : 1) : heap_calloc(1, n); }
-static void heap_free(void *p) { if (p) HeapFree(heap_, 0, p); }
+typedef struct { size_t n, own; } Head; /* in front of each piece. own: it is one of the heap. the small ones are cut from a large one, and stay until all of it goes */
+static char *rest_;
+static size_t nrest_;
+static void *heap_calloc(size_t n, size_t size) {
+  size_t all = (n * size + 15) / 16 * 16;
+  bool own = all > 4096;
+  if (!heap_) heap_ = HeapCreate(0, 0, 0);
+  if (!own && nrest_ < all + sizeof(Head)) {
+    if (!(rest_ = HeapAlloc(heap_, HEAP_ZERO_MEMORY, 1 << 20))) { nrest_ = 0; return 0; }
+    nrest_ = 1 << 20;
+  }
+  Head *h = own ? HeapAlloc(heap_, HEAP_ZERO_MEMORY, all + sizeof *h) : (Head *)rest_;
+  if (!h) return 0;
+  if (!own) { rest_ += all + sizeof *h; nrest_ -= all + sizeof *h; }
+  *h = (Head){all, own};
+  return h + 1;
+}
+static void *heap_realloc(void *p, size_t n) {
+  if (!p) return heap_calloc(1, n);
+  Head *h = (Head *)p - 1;
+  if (n <= h->n) return p;
+  if (h->own) {
+    size_t all = (n + 15) / 16 * 16;
+    if (!(h = HeapReAlloc(heap_, 0, h, all + sizeof *h))) return 0;
+    h->n = all;
+    return h + 1;
+  }
+  void *to = heap_calloc(1, n);
+  if (to) memcpy(to, p, h->n);
+  return to;
+}
+static void heap_free(void *p) { if (p && ((Head *)p - 1)->own) HeapFree(heap_, 0, (Head *)p - 1); }
 #define malloc(n) heap_calloc(1, n)
 #define calloc heap_calloc
 #define realloc heap_realloc
@@ -72,15 +101,53 @@ static void in_order(void *all, size_t n, size_t size, int (*compare)(const void
   if (from != all) memcpy(all, from, n * size);
   free(spare);
 }
-static char *fmt(const char *f, ...) {
-  va_list a, b;
-  va_start(a, f);
+static char *put_together(const char *f, va_list a) { /* most of them only have %s and %d in them, and there are a million of them in a check */
+  static char *to;
+  static size_t cap;
+  size_t n = 0;
+  va_list b;
   va_copy(b, a);
-  int n = vsnprintf(0, 0, f, a);
-  char *s = need((size_t)n + 1);
-  vsnprintf(s, (size_t)n + 1, f, b);
-  va_end(a);
+  for (const char *p = f; ; p++) {
+    char digits[16];
+    const char *s = p;
+    size_t k = 1;
+    if (*p == '%') {
+      if (*++p == 's') { s = va_arg(b, const char *); if (!s) s = "(null)"; k = strlen(s); }
+      else if (*p == 'd') {
+        int v = va_arg(b, int);
+        unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+        char *d = digits + sizeof digits;
+        do *--d = (char)('0' + u % 10); while (u /= 10);
+        if (v < 0) *--d = '-';
+        s = d;
+        k = (size_t)(digits + sizeof digits - d);
+      } else if (*p == '%') s = p;
+      else { /* anything else */
+        va_end(b);
+        va_copy(b, a);
+        int all = vsnprintf(0, 0, f, a);
+        char *r = need((size_t)all + 1);
+        vsnprintf(r, (size_t)all + 1, f, b);
+        va_end(b);
+        return r;
+      }
+    } else if (*p) k = strcspn(p, "%");
+    if (n + k + 1 > cap) { cap = (n + k + 1) * 2; to = realloc(to, cap); if (!to) { fputs("fractal: out of memory\n", stderr); exit(2); } }
+    if (!*p) break;
+    memcpy(to + n, s, k);
+    n += k;
+    if (*s && s == p && *p != '%') p += k - 1;
+  }
   va_end(b);
+  char *r = need(n + 1);
+  memcpy(r, to, n);
+  return r;
+}
+static char *fmt(const char *f, ...) {
+  va_list a;
+  va_start(a, f);
+  char *s = put_together(f, a);
+  va_end(a);
   return s;
 }
 typedef struct { char *p; size_t n, cap; } Buf;
