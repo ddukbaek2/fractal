@@ -121,6 +121,11 @@ static bool several_value(Words *w, int i) { /* is the ( at i the start of (a,b)
   return strchr("=(,{[:?", w->w[p].k) != 0;
 }
 static int path_start(Words *w, int dot);
+static bool of_made(Words *w, int dot) { /* zs[0].Item1 where zs holds a Made1, a record that got its name before */
+  int s = value_start(w, dot);
+  char *T = s < 0 ? 0 : guess(w, s, dot);
+  return T && !strncmp(T, "Made", 4);
+}
 static char *no_tuples(Words *w) {
   ntuples = nplaces = nholding = 0;
   for (int i = 1; i + 3 < w->n; i++) {
@@ -246,6 +251,7 @@ static char *no_tuples(Words *w) {
       int k = word_at(w, i + 1)[4] - '1', b = i, r;
       for (; b > 0; b--) { if (strchr(")]", w->w[b - 1].k)) { int d = 0; for (b--; b > 0; b--) { if (strchr(")]", w->w[b].k)) d++; if (strchr("([", w->w[b].k) && --d == 0) break; } b++; continue; } if (!strchr("a.", w->w[b - 1].k) || in_words(w, b - 1, (const char *const[]){"return", "in", "if", "while", 0})) break; }
       r = rec_of_path(w, b, i);
+      if (r < 0 && of_made(w, i)) continue;
       if (r < 0 && ntuples == 1) r = 0;
       if (r < 0) { bool plain = true; for (int q = 0; q < ntuples; q++) if (tuples_[q].names[0]) plain = false; if (!plain) return 0; continue; }
       if (k < 0 || k >= tuples_[r].n) return 0;

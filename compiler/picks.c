@@ -60,6 +60,41 @@ static bool pick_takes(Words *w, Thrower *g, int a, int o, int k, char *x) { /* 
   taken_types_[ntaken_++] = t;
   return true;
 }
+static bool binding_; /* a pattern may give names: ["add",var x]  {Name:var n} */
+static char *bound_[12], *bound_to_[12];
+static int nbound_;
+static bool binds(Words *w, int a, int b, const char *of) {
+  if (!binding_ || b != a + 2 || !same_word(w, a, "var") || !sign(w, a + 1, 'a') || nbound_ == 12) return false;
+  bound_[nbound_] = word_at(w, a + 1);
+  bound_to_[nbound_++] = fmt("%s", of);
+  return true;
+}
+static char *with_bound(char *code, int from) { for (int k = from; k < nbound_; k++) code = named_anew(code, bound_[k], bound_to_[k]); return code; }
+static char *asked_one(Words *w, int a, int b, const char *of, bool *any);
+static char *asked_list(Words *w, int a, int b, const char *of) { /* args is ["add",_,..]: (args.Length>=2&&args[0]=="add") */
+  char *T = guess_text(w, a, (char *)of), *size;
+  if (!T) return 0;
+  T = no_ask(T);
+  size = fmt("%s.%s", of, T[strlen(T) - 1] == ']' || eq(T, "string") ? "Length" : "Count");
+  int n = 0, rest = -1;
+  for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) { if (pair(w, k, "..")) { if (rest >= 0 || next_comma(w, k, b - 1) != k + 2) return 0; rest = n; } else n++; }
+  Buf q = {0};
+  put(&q, n || rest < 0 ? fmt("%s%s%d", size, rest < 0 ? "==" : ">=", n) : "true");
+  int m = 0;
+  bool behind = false;
+  for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) {
+    int z = next_comma(w, k, b - 1);
+    if (pair(w, k, "..")) { behind = true; continue; }
+    char *one = behind ? fmt("%s[%s-%d]", of, size, n - m) : fmt("%s[%d]", of, m);
+    bool all = false;
+    m++;
+    if (binds(w, k, z, one)) continue;
+    char *x = asked_one(w, k, z, one, &all);
+    if (!x) return 0;
+    if (!all) put(&q, fmt("&&%s", x));
+  }
+  return fmt("(%s)", q.p);
+}
 static char *asked_one(Words *w, int a, int b, const char *of, bool *any) { /* what a pattern asks of of: 0, > 3, "a" or "b", not null. 0: it is something else */
   for (int k = a, or_ = 0, and_ = 0; k <= b; k++) {
     if (k < b) { if (strchr("([{", w->w[k].k)) k = closing(w, k, b); else if (same_word(w, k, "or")) or_ = k; else if (same_word(w, k, "and")) and_ = k; continue; }
@@ -72,6 +107,8 @@ static char *asked_one(Words *w, int a, int b, const char *of, bool *any) { /* w
   *any = b == a + 1 && same_word(w, a, "_");
   if (*any) return "";
   if (same_word(w, a, "not")) { bool n = false; char *x = asked_one(w, a + 1, b, of, &n); return x && !n ? fmt("!(%s)", x) : 0; }
+  if (sign(w, a, '(') && closing(w, a, b) == b - 1) return asked_one(w, a + 1, b - 1, of, any);
+  if (sign(w, a, '[') && closing(w, a, b) == b - 1) return asked_list(w, a, b, of);
   if (strchr("<>", w->w[a].k)) return calls_in(w, a, b) ? 0 : fmt("%s%s", of, part(w, a, b));
   if (sign(w, a, '{') && closing(w, a, b) == b - 1) { /* {Kind:1,Next:not null} */
     Buf q = {0};
@@ -80,6 +117,7 @@ static char *asked_one(Words *w, int a, int b, const char *of, bool *any) { /* w
       int z = next_comma(w, k, b - 1), m = k;
       while (sign(w, m, 'a') && sign(w, m + 1, '.')) m += 2;
       bool all = false;
+      if (sign(w, m, 'a') && sign(w, m + 1, ':') && binds(w, m + 2, z, fmt("%s.%s", of, part(w, k, m + 1)))) continue;
       char *x = sign(w, m, 'a') && sign(w, m + 1, ':') ? asked_one(w, m + 2, z, fmt("%s.%s", of, part(w, k, m + 1)), &all) : 0;
       if (!x) return 0;
       if (!all) put(&q, fmt("&&%s", x));
@@ -124,7 +162,7 @@ static char *no_pair_switch(Words *w) { /* (i%3,i%5) switch{(0,0)=>"both",(0,_)=
     if (!same_word(w, i, "switch") || !sign(w, i + 1, '{')) continue;
     int o = i + 1, c = closing(w, o, w->n), a = i - 1, n = 0, arms = 0;
     bool one = false; /* p switch{{X:0}=>...,_=>...} */
-    for (int k = o + 1; k < c && !one; k = next_comma(w, k, c) + 1) one = sign(w, k, '{');
+    for (int k = o + 1; k < c && !one; k = next_comma(w, k, c) + 1) one = sign(w, k, '{') || sign(w, k, '[');
     if (one) a = value_start(w, i);
     else if (!sign(w, i - 1, ')')) continue;
     else for (int d = 0; a > 0; a--) { if (sign(w, a, ')')) d++; if (sign(w, a, '(') && --d == 0) break; }
@@ -139,6 +177,16 @@ static char *no_pair_switch(Words *w) { /* (i%3,i%5) switch{(0,0)=>"both",(0,_)=
       of[n++] = z == k + 1 || path_end(w, k) == z - 1 ? part(w, k, z) : fmt("(%s)", part(w, k, z));
     }
     if (!well || (!one && n < 2)) continue;
+    int s = its_statement(w, a);
+    if (!one && s >= 0 && !bare_place(w, s) && plain_before(w, s, a)) for (int k = a + 1; k < i - 1; k = next_comma(w, k, i - 1) + 1) { /* (flush,n>1?counts[1]:0) switch{...}: worked out in front, once */
+      int z = next_comma(w, k, i - 1);
+      if (find_question(w, k, z) >= z || find_question(w, k, z) < 0) continue;
+      char *name = free_name(w, "second_");
+      nhabits = 0;
+      cut_words(w, s, s, fmt("var %s=%s;", name, part(w, k, z)));
+      cut_words(w, k, z, name);
+      return with_habits(w->s);
+    }
     Buf b = {0};
     put(&b, "(");
     for (int k = o + 1; k < c && well && !last; arms++) {
@@ -157,7 +205,12 @@ static char *no_pair_switch(Words *w) { /* (i%3,i%5) switch{(0,0)=>"both",(0,_)=
           if (m >= n) { well = false; break; }
           if (same_word(w, p, "var") && t == p + 2 && sign(w, p + 1, 'a')) { if (more) more = named_anew(more, word_at(w, p + 1), of[m]); gives = named_anew(gives, word_at(w, p + 1), of[m]); p = t + 1; bools = false; continue; }
           bool any = false;
+          nbound_ = 0;
+          binding_ = true;
           char *x = asked_one(w, p, t, of[m], &any);
+          binding_ = false;
+          gives = with_bound(gives, 0);
+          if (more) more = with_bound(more, 0);
           well = x != 0;
           bools &= !any && t == p + 1 && (same_word(w, p, "true") || same_word(w, p, "false"));
           if (x && !any) put(&q, fmt("%s%s", q.p && *q.p ? "&&" : "", x));

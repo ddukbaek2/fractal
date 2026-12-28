@@ -38,6 +38,16 @@ static bool ends_label(Words *w, int i) { /* is the : at i the one of case 3: or
   for (int k = i - 1; k >= 0 && !strchr("{};", w->w[k].k); k--) { if (same_word(w, k, "case") || same_word(w, k, "default")) return true; if (sign(w, k, '?')) return false; }
   return false;
 }
+static bool always_leaves(Words *w, int a, int b) { /* ...if(x){return 1;}else{return 2;} */
+  int last = a;
+  for (int k = a; k < b;) { int e = statement_end(w, k, b); if (e <= k) return false; last = k; k = e; }
+  if (last >= b) return false;
+  if (in_words(w, last, (const char *const[]){"return", "throw", 0})) return true;
+  if (sign(w, last, '{')) return always_leaves(w, last + 1, closing(w, last, b));
+  if (!same_word(w, last, "if") || !sign(w, last + 1, '(')) return false;
+  int then = closing(w, last + 1, b) + 1, e = statement_end(w, then, b);
+  return e < b && same_word(w, e, "else") && always_leaves(w, then, e) && always_leaves(w, e + 1, b);
+}
 static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Exception{...}. 0: it stays */
   static const char *const its_kind[] = {"Exception", "ApplicationException", 0};
   char *X = word_at(w, c + 1), *params = 0, *names[8], *types[8], *message = 0, *f = 0;
@@ -121,6 +131,22 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
       if (!known) return 0;
     }
     if (same_word(w, i, "throw") || same_word(w, i, "try")) return 0;
+    if (sign(w, i, '"') && w->s[w->w[i].from] == '$') { /* $"cannot read {path}" */
+      char *t = word_at(w, i);
+      bool in = false;
+      for (int k = 2; t[k]; k++) {
+        if (t[k] == '{') { if (t[k + 1] == '{') k++; else in = true; continue; }
+        if (t[k] == '}') in = false;
+        if (!in || !islower((unsigned char)t[k]) || name_sign(t[k - 1]) || t[k - 1] == '.') continue;
+        int e = k;
+        while (name_sign(t[e])) e++;
+        char *x = slice(t, k, e);
+        bool known = (f && eq(x, f)) || eq(x, "true") || eq(x, "false") || eq(x, "null");
+        for (int q = 0; q < nmine; q++) known |= eq(x, mine[q]);
+        if (!known) return 0;
+        k = e - 1;
+      }
+    }
   }
   for (int i = h + 1, done = h + 1; i <= he; i++) {
     if (i == he) { put(&does, part(w, done, he)); break; }
@@ -132,7 +158,7 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
     done = e + 1;
     i = e;
   }
-  if (falls && !same_word(w, last, "Environment")) put(&does, "Environment.Exit(0);");
+  if (falls && !same_word(w, last, "Environment") && !always_leaves(w, h + 1, he)) put(&does, "Environment.Exit(0);");
   char *body = does.p, *before = "";
   if (f) {
     Words m = words_of(fmt("%s", message)), all = words_of(fmt("%s", params));

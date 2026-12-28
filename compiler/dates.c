@@ -40,10 +40,10 @@ static const char *const date_parts_[][2] = {
   {"DaysInMonth", "public static int DaysInMonth(int year,int month){if(!Fits(year,month,1))%A return DaysOf(year,month);}"},
   {"IsLeapYear", "public static bool IsLeapYear(int year){return DaysOf(year,2)==29;}"},
   {"%Now", "public static %D Now(int which){var now=which==1?date.now().utc():date.now();return new %D((DaysTo(now.year,now.month,now.day)*86400+(which==2?0:now.hour*3600+now.minute*60+now.second))*10000000+(which==2?0:now.nanosecond/100));}"},
-  {"%Read", "static bool Read(string text,string format,out %D made){int[] got=new int[6];got[0]=1;got[1]=1;got[2]=1;int at=0;int i=0;made=new %D(0);while(i<format.Length){char c=format[i];int n=1;while(i+n<format.Length&&format[i+n]==c)n++;int which=\"yMdHms\".IndexOf(c);if(which<0){if(at>=text.Length||text[at]!=c)return false;at++;i++;continue;}int most=n==1?2:n;int start=at;int value=0;while(at<text.Length&&at-start<most&&text[at]>='0'&&text[at]<='9'){value=value*10+(text[at]-'0');at++;}if(at-start<n)return false;got[which]=value;i+=n;}if(at!=text.Length||!Fits(got[0],got[1],got[2])||got[3]>23||got[4]>59||got[5]>59)return false;made=new %D((DaysTo(got[0],got[1],got[2])*86400+got[3]*3600+got[4]*60+got[5])*10000000);return true;}"},
-  {"TryParseExact", "public static bool TryParseExact(string text,string format,out %D made){if(text==null){made=new %D(0);return false;}return Read(text,format,out made);}"},
-  {"ParseExact", "public static %D ParseExact(string text,string format){if(!Read(text,format,out %D made))%B return made;}"},
-  {"%Guess", "static bool Guess(string text,out %D made){made=new %D(0);string s=text.Trim();foreach(string day in new[]{\"yyyy-M-d\",\"yyyy/M/d\",\"M/d/yyyy\",\"yyyy-M\"})foreach(string time in new[]{\"\",\" H:m\",\" H:m:s\",\"TH:m\",\"TH:m:s\"})if(Read(s,day+time,out made))return true;return false;}"},
+  {"%Scan", "static bool Scan(string text,string format,out %D made){int[] got=new int[6];got[0]=1;got[1]=1;got[2]=1;int at=0;int i=0;made=new %D(0);while(i<format.Length){char c=format[i];int n=1;while(i+n<format.Length&&format[i+n]==c)n++;int which=\"yMdHms\".IndexOf(c);if(which<0){if(at>=text.Length||text[at]!=c)return false;at++;i++;continue;}int most=n==1?2:n;int start=at;int value=0;while(at<text.Length&&at-start<most&&text[at]>='0'&&text[at]<='9'){value=value*10+(text[at]-'0');at++;}if(at-start<n)return false;got[which]=value;i+=n;}if(at!=text.Length||!Fits(got[0],got[1],got[2])||got[3]>23||got[4]>59||got[5]>59)return false;made=new %D((DaysTo(got[0],got[1],got[2])*86400+got[3]*3600+got[4]*60+got[5])*10000000);return true;}"},
+  {"TryParseExact", "public static bool TryParseExact(string text,string format,out %D made){if(text==null){made=new %D(0);return false;}return Scan(text,format,out made);}"},
+  {"ParseExact", "public static %D ParseExact(string text,string format){if(!Scan(text,format,out %D made))%B return made;}"},
+  {"%Guess", "static bool Guess(string text,out %D made){made=new %D(0);string s=text.Trim();foreach(string day in new[]{\"yyyy-M-d\",\"yyyy/M/d\",\"M/d/yyyy\",\"yyyy-M\"})foreach(string time in new[]{\"\",\" H:m\",\" H:m:s\",\"TH:m\",\"TH:m:s\"})if(Scan(s,day+time,out made))return true;return false;}"},
   {"TryParse", "public static bool TryParse(string text,out %D made){if(text==null){made=new %D(0);return false;}return Guess(text,out made);}"},
   {"Parse", "public static %D Parse(string text){if(!Guess(text,out %D made))%B return made;}"},
   {"%Written", "static string Padded(int n,int width){return n.ToString().PadLeft(width,'0');}"},
@@ -247,7 +247,7 @@ static char *no_dates(Words *w) {
       if (eq(name, "%Now")) it = now;
       if (eq(name, "%Compare")) it = compare;
       if (eq(name, "%Span")) it = with_span;
-      if (eq(name, "%Read")) it = asks || anywhere(w, 0, w->n, "TryParseExact") || anywhere(w, 0, w->n, "ParseExact");
+      if (eq(name, "%Scan")) it = asks || anywhere(w, 0, w->n, "TryParseExact") || anywhere(w, 0, w->n, "ParseExact");
       if (eq(name, "%Guess")) it = asks;
       if (eq(name, "%Written")) it = true;
       if (eq(name, "%SpanWritten")) it = written;

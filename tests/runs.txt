@@ -10061,3 +10061,163 @@ bad 1e3
 7
 6.28
 2.50
+=== of C#: newer patterns (b1)
+--- main.fractal
+abstract record Expr(int Line); sealed record Num(double Value, int Line) : Expr(Line); sealed record Var(string Name, int Line) : Expr(Line); sealed record Bin(char Op, Expr Left, Expr Right, int Line) : Expr(Line); class Program { static double Eval(Expr e, Dictionary<string, double> env) => e switch { Num n => n.Value, Var v => env.TryGetValue(v.Name, out var x) ? x : throw new Exception($"line {v.Line}: no {v.Name}"), Bin b => b.Op switch { '+' => Eval(b.Left, env) + Eval(b.Right, env), '*' => Eval(b.Left, env) * Eval(b.Right, env), _ => throw new Exception("op") }, _ => throw new Exception("kind") }; static void Main() { var env = new Dictionary<string, double> { ["x"] = 4 }; Expr e = new Bin('+', new Num(1.5, 1), new Bin('*', new Var("x", 1), new Num(2, 1), 1), 1); Console.WriteLine(Eval(e, env)); try { Eval(new Var("y", 7), env); } catch (Exception x) { Console.WriteLine(x.Message); } } }
+--- ../expected
+9.5
+line 7: no y
+=== of C#: newer patterns (b2)
+--- main.fractal
+class Program { static string Hand(bool straight, bool flush, int most, int next) => (straight, flush, most, next) switch { (true, true, _, _) => "straight flush", (_, _, 4, _) => "four", (_, _, 3, 2) => "full", (_, true, _, _) => "flush", (true, _, _, _) => "straight", (_, _, >= 3, _) => "three", (_, _, 2, 2) => "two pairs", (_, _, 2, _) => "pair", _ => "high" }; static void Main() { Console.WriteLine(Hand(true, true, 1, 1) + Hand(false, false, 4, 1) + Hand(false, false, 3, 2) + Hand(false, false, 3, 1) + Hand(false, false, 2, 1) + Hand(false, false, 1, 1)); int[] counts = { 2, 2, 1 }; var c = (counts[0], counts.Length > 1 ? counts[1] : 0) switch { (2, 2) => 2, (2, _) => 1, _ => 0 }; Console.WriteLine(c); } }
+--- ../expected
+straight flushfourfullthreepairhigh
+2
+=== of C#: newer patterns (a4)
+--- main.fractal
+class E { public string N; public int K; } class Program { static int By(string a, string b) { int c = a.Length.CompareTo(b.Length); return c != 0 ? c : string.CompareOrdinal(a, b); } static List<E> Sorted(List<E> es) { return es.OrderBy(e => e.N, Comparer<string>.Create(By)).ToList(); } static void Main() { var es = new List<E> { new E { N = "ccc", K = 1 }, new E { N = "a", K = 2 }, new E { N = "bb", K = 3 }, new E { N = "a", K = 4 } }; foreach (var e in Sorted(es)) Console.WriteLine(e.N + e.K); var names = new[] { "pear", "fig", "kiwi" }; Console.WriteLine(string.Join(",", names.OrderBy(n => n, Comparer<string>.Create((a, b) => b.CompareTo(a))))); } }
+--- ../expected
+a2
+a4
+bb3
+ccc1
+pear,kiwi,fig
+=== of C#: newer patterns (a1)
+--- main.fractal
+class Program { static string S(int n) => n % 100 is >= 11 and <= 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" }; static void Main(string[] args) { foreach (var n in new[] { 1, 2, 3, 4, 11, 12, 21, 113 }) Console.Write(n + S(n) + " "); if (args.Length is < 2 or > 4) Console.WriteLine("usage"); char c = 'x'; if (c is >= 'a' and <= 'z' or '_') Console.WriteLine("name"); if (args.Length is not 0) Console.WriteLine("some"); bool two = args.Length is 0 or 1; Console.WriteLine(two); } }
+--- ../expected
+1st 2nd 3rd 4th 11th 12th 21st 113th usage
+name
+true
+=== of C#: newer patterns (b3)
+--- main.fractal
+class P { public int Birth; public int? Death; public string Years => Death is int d ? $"{Birth}-{d}" : Birth.ToString(); } class Program { static int? Inside(int? v, int low, int high) { return v is int x && x >= low && x <= high ? x : null; } static void Main() { Console.WriteLine(new P { Birth = 1, Death = 5 }.Years + new P { Birth = 2 }.Years); Console.WriteLine(Inside(5, 1, 9) ?? -1); Console.WriteLine(Inside(50, 1, 9) ?? -1); Console.WriteLine(Inside(null, 1, 9) ?? -1); } }
+--- ../expected
+1-52
+5
+-1
+-1
+=== of C#: newer patterns (a9)
+--- main.fractal
+class Program { static bool Good(string t) => DateOnly.TryParseExact(t, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _); static void Main() { Console.WriteLine(Good("2024-02-29")); Console.WriteLine(Good("2023-02-29")); Console.WriteLine(Good("2023-2-9")); if (DateOnly.TryParseExact("2024-03-05", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) Console.WriteLine($"{d:yyyy-MM-dd} {d.Year} {d.AddDays(30):yyyy-MM-dd}"); } }
+--- ../expected
+true
+false
+false
+2024-03-05 2024 2024-04-04
+=== of C#: newer patterns (b6)
+--- main.fractal
+record Row(string K, int N); record Sum(string K, int Total, double Average); class Program { static void Main() { var rows = new List<Row> { new("a", 1), new("b", 5), new("a", 3) }; var sums = rows.GroupBy(r => r.K).Select(g => new Sum(g.Key, g.Sum(r => r.N), g.Average(r => r.N))).OrderByDescending(s => s.Total).ToList(); foreach (var (k, t, a) in sums) Console.WriteLine($"{k} {t} {a:F1}"); var best = sums.MaxBy(s => s.Average)!; Console.WriteLine(best.K); } }
+--- ../expected
+b 5 5.0
+a 4 2.0
+b
+=== of C#: newer patterns (a8)
+--- main.fractal
+class Program { static void Main() { foreach (var s in new[] { "12", " 3", "-4", "x", "" }) { if (int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) Console.WriteLine(n); else Console.WriteLine("no"); if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var k)) Console.WriteLine(k); if (int.TryParse(s, NumberStyles.AllowLeadingSign, null, out var q)) Console.WriteLine(q); } } }
+--- ../expected
+12
+12
+12
+no
+3
+no
+-4
+-4
+no
+no
+=== of C#: newer patterns (b4)
+--- main.fractal
+class Program { static int Main(string[] args) { args = new[] { "count", "f", "x" }; bool well = args[0] switch { "next" => args.Length is 3 or 4, "count" => args.Length is 2 or 3, _ => false }; Console.WriteLine(well); switch (args) { case ["count", var file, ..]: Console.WriteLine("file " + file); break; default: Console.WriteLine("other"); break; } return args switch { ["a"] => 1, ["count", _, "x"] => 0, _ => 2 }; } }
+--- ../expected
+true
+file f
+=== of C#: newer patterns (a6)
+--- main.fractal
+sealed class CliException(string message, int code) : Exception(message) { public int Code { get; } = code; } class Program { static void Go(int n) { if (n > 1) throw new CliException($"bad {n}", 3); Console.WriteLine(n); } static int Main() { try { Go(1); Go(2); return 0; } catch (CliException e) { Console.WriteLine(e.Message + e.Code); return 0; } } }
+--- ../expected
+1
+bad 23
+=== of C#: as programs have it (d6_5)
+--- main.fractal
+sealed class CliException(string message, int code) : Exception(message) { public int Code { get; } = code; } class Program { static void Run(string[] args) { if (args.Length == 0) throw new CliException("usage: issues FILE COMMAND ...", 2); string command = args[0]; switch (command) { case "a": Console.WriteLine("a"); break; default: throw new CliException($"unknown command: {command}", 2); } } static int Main() { foreach (var c in new[] { "a", "b" }) try { Run(new[] { c }); } catch (CliException e) { Console.WriteLine(e.Code); } try { Run(new string[0]); return 0; } catch (CliException e) { Console.WriteLine(e.Message); return e.Code - 2; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine("io"); return 1; } } }
+--- ../expected
+a
+2
+usage: issues FILE COMMAND ...
+=== of C#: as programs have it (d6_4)
+--- main.fractal
+sealed class Entry(string name) { public string Name { get; } = name; public List<int> Pages { get; } = new(); public int Count => Pages.Count; } sealed record Index(Dictionary<string, Entry> Terms, List<string> Marks); class Program { static Index Read(string[] words) { var terms = new Dictionary<string, Entry>(); var marks = new List<string>(); int n = 0; foreach (var w in words) { if (!terms.TryGetValue(w, out var e)) { e = new Entry(w); terms[w] = e; } e.Pages.Add(++n); if (w.StartsWith("*")) marks.Add(w); } return new Index(terms, marks); } static void Main() { var x = Read(new[] { "a", "b", "a", "*c" }); foreach (var e in x.Terms.Values.OrderBy(e => e.Name)) Console.WriteLine($"{e.Name}: {string.Join(", ", e.Pages)} ({e.Count})"); Console.WriteLine(x.Marks.Count); } }
+--- ../expected
+*c: 4 (1)
+a: 1, 3 (2)
+b: 2 (1)
+1
+=== of C#: as programs have it (d6_7)
+--- main.fractal
+class Program { static bool ReadCount(string text, out int count) { count = 0; return text.Length > 0 && text.All(char.IsAsciiDigit) && int.TryParse(text, CultureInfo.InvariantCulture, out count) && count > 0; } static bool ReadDate(string text, out DateTime date) { date = default; return text.Length == 10 && DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date) && date.Year is >= 2000 and <= 2099; } static void Main() { foreach (var s in new[] { "12", "0", "x", "" }) { if (ReadCount(s, out int n)) Console.WriteLine(n); else Console.WriteLine("no"); } foreach (var s in new[] { "2024-02-29", "1999-01-01", "2023-02-30" }) Console.WriteLine(ReadDate(s, out var d) ? d.DayOfWeek.ToString() : "no"); } }
+--- ../expected
+12
+no
+no
+no
+Thursday
+no
+no
+=== of C#: as programs have it (e7_2)
+--- main.fractal
+class CliException(string message, int code) : Exception(message) { public int Code { get; } = code; } class Program { static string Name(string text) => text.Length < 4 ? text : throw new CliException($"bad name: {text}", 2); static string Title(string title) { return title.Length > 0 ? title : throw new CliException("empty title", 2); } static void Run(string c) { switch (c) { case "a": Console.WriteLine(Name("abc")); break; case "b": Console.WriteLine(Name("abcd")); break; case "c": Console.WriteLine(Title("")); break; default: throw new InvalidOperationException(c); } } static void Main() { foreach (var c in new[] { "a", "b", "c" }) { try { Run(c); } catch (CliException error) { Console.WriteLine(error.Message + error.Code); } } } }
+--- ../expected
+abc
+bad name: abcd2
+empty title2
+=== of C#: as programs have it (d5_9)
+--- main.fractal
+class Program { static int Run(string line) { var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries); switch (parts) { case []: return 0; case ["add", var x, var y]: { Console.WriteLine(int.Parse(x) + int.Parse(y)); break; } case ["say", ..]: for (int i = 1; i < parts.Length; i++) { if (parts[i] == "stop") break; Console.Write(parts[i] + "."); } Console.WriteLine(); break; case [.., "end"]: Console.WriteLine("end"); return 7; case ["neg" or "minus", var n]: Console.WriteLine(-int.Parse(n)); break; default: Console.WriteLine("? " + line); return 1; } return 2; } static void Main() { foreach (var l in new[] { "", "add 2 3", "say a b stop c", "x y end", "neg 4", "what" }) Console.WriteLine(Run(l)); } }
+--- ../expected
+0
+5
+2
+a.b.
+2
+end
+7
+-4
+2
+? what
+1
+=== of C#: as programs have it (e1_3)
+--- main.fractal
+class E { public string Name; } static class Words { public static int CompareTerms(string a, string b) { int c = string.Compare(a, b, StringComparison.OrdinalIgnoreCase); return c != 0 ? c : string.CompareOrdinal(a, b); } } class Program { static List<string> Names(List<string> names) => names.OrderBy(n => n, Comparer<string>.Create(Words.CompareTerms)).ToList(); static void Main() { var es = new List<E> { new E { Name = "b" }, new E { Name = "A" }, new E { Name = "a" } }; foreach (var e in es.OrderBy(e => e.Name, Comparer<string>.Create(Words.CompareTerms)).ToList()) Console.WriteLine(e.Name); Console.WriteLine(string.Join(",", Names(new List<string> { "z", "Y", "x" }))); } }
+--- ../expected
+A
+a
+b
+x,Y,z
+=== of C#: as programs have it (e6_4)
+--- main.fractal
+record Card(int Value, char Suit); class Program { static Card[] Order(List<Card> cards, int kind, int high) { var ordered = kind is 4 or 8 ? cards.OrderByDescending(card => high == 5 && card.Value == 14 ? 1 : card.Value).ThenBy(card => card.Suit).ToArray() : cards.GroupBy(c => c.Value).OrderByDescending(g => g.Count()).SelectMany(g => g.OrderBy(card => card.Suit)).ToArray(); return ordered; } static void Main() { var cs = new List<Card> { new(14, 'H'), new(2, 'S'), new(3, 'D'), new(3, 'C') }; Console.WriteLine(string.Join(" ", Order(cs, 4, 5).Select(c => $"{c.Value}{c.Suit}"))); Console.WriteLine(string.Join(" ", Order(cs, 1, 9).Select(c => $"{c.Value}{c.Suit}"))); } }
+--- ../expected
+3C 3D 2S 14H
+3C 3D 14H 2S
+=== of C#: as programs have it (e1_1)
+--- main.fractal
+enum Unit { Month, Week } class Program { static readonly string[] MonthNames = { "jan", "feb" }; static readonly string[] WeekNames = { "sun", "mon" }; static int Go(Unit unit, string s, int low) { int value; string lower = s.ToLowerInvariant(); if (int.TryParse(s, out value)) { } else if (unit == Unit.Month && Array.IndexOf(MonthNames, lower) is int m and >= 0) value = m + 1; else if (unit == Unit.Week && Array.IndexOf(WeekNames, lower) is int w and >= 0) value = w; else return -1; return value + low; } static void Main() { Console.WriteLine(Go(Unit.Month, "feb", 0) + " " + Go(Unit.Week, "sun", 1) + " " + Go(Unit.Week, "x", 1) + " " + Go(Unit.Week, "7", 1)); } }
+--- ../expected
+2 1 -1 8
+=== of C#: as programs have it (d7_7)
+--- main.fractal
+class CliException : Exception { public int Code { get; } public CliException(string message, int code) : base(message) { Code = code; } } class Program { static void Run(string a) { if (a == "") throw new CliException("usage", 2); if (a == "z") throw new ArgumentException("zed"); if (a == "q") throw new InvalidOperationException("cue"); Console.WriteLine(int.Parse(a)); } static void Main() { foreach (var a in new[] { "", "z", "5", "q" }) { try { Run(a); } catch (CliException e) { Console.WriteLine(e.Message + e.Code); } catch (ArgumentException e) { Console.WriteLine(e.Message); } catch (Exception) { Console.WriteLine("other"); } } } }
+--- ../expected
+usage2
+zed
+5
+other
+=== of C#: as programs have it (d7_8)
+--- main.fractal
+class CliException : Exception { public int Code { get; } public CliException(string message, int code) : base(message) { Code = code; } } class Program { static void Run(string a) { if (a == "") throw new CliException("usage", 2); if (a == "z") throw new ArgumentException("zed"); if (a == "q") throw new InvalidOperationException("cue"); Console.WriteLine(a); } static void Main() { foreach (var a in new[] { "", "z", "5", "q" }) { try { Run(a); } catch (CliException e) { Console.WriteLine(e.Message + e.Code); } catch (ArgumentException e) { Console.WriteLine(e.Message); } catch (Exception) { Console.WriteLine("other"); } } } }
+--- ../expected
+usage2
+zed
+5
+other

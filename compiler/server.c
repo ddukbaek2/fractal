@@ -2441,6 +2441,7 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "generics.c"
 #include "links.c"
 #include "overs.c"
+#include "idioms.c"
 #include "decs.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
@@ -2470,6 +2471,29 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "GetType") && strstr(text, "class ") && (without = no_type_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_same_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_many_makers(&w))) return without;
+  if (strstr(text, "GeneratedRegex") || strstr(text, "partial ") || strstr(text, "readonly Regex") || strstr(text, "EnumerateRunes")) if ((without = made_regex(&w))) return without;
+  if (strstr(text, "class ") && (without = twice_in(&w))) return without;
+  if (strstr(text, "tring.Empty") && strstr(text, "class ") && (without = no_empty(&w))) return without;
+  if (strstr(text, "=>") && strchr(text, '?') && strstr(text, "class ") && (without = either_way(&w))) return without;
+  if (strstr(text, "class ") && (without = like_functions(&w))) return without;
+  if (strstr(text, "Array.") && strstr(text, "class ") && (without = arrays_asked(&w))) return without;
+  if (strstr(text, "bool TryParse(") && strstr(text, "class ") && (without = own_try_parse(&w))) return without;
+  if (strstr(text, "default") && strstr(text, "class ") && (without = no_default(&w))) return without;
+  if (strstr(text, "out ") && strstr(text, "class ") && (without = outs_apart(&w))) return without;
+  if (strstr(text, "catch") && strstr(text, "when") && strstr(text, "class ") && (without = catch_kinds(&w))) return without;
+  if (strstr(text, "is ") && strstr(text, "class ") && (without = no_ranges(&w))) return without;
+  if ((strstr(text, "is int ") || strstr(text, "is var ")) && strstr(text, "class ") && (without = no_int_named(&w))) return without;
+  if (strstr(text, "OrDefault(") && strstr(text, "class ") && (without = first_or(&w))) return without;
+  if (strstr(text, "Comparer<") && strstr(text, "class ") && (without = compared_by(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "class ") && (without = thrown_by_name(&w))) return without;
+  if (strstr(text, "NumberStyles") && strstr(text, "class ") && (without = styled_numbers(&w))) return without;
+  if (strstr(text, ".Select(") && strstr(text, "class ") && (without = several_named(&w))) return without;
+  if (strstr(text, "record ") && strstr(text, "class ") && (without = records_apart(&w))) return without;
+  if (strstr(text, "TryParse") && strstr(text, "out _") && strstr(text, "class ") && (without = only_whether(&w))) return without;
+  if (strstr(text, "record ") && strstr(text, "class ") && (without = record_bases(&w))) return without;
+  if (strstr(text, "record ") && strstr(text, "class ") && (without = records_shown(&w))) return without;
+  if (strstr(text, "ToString") && strstr(text, "class ") && (without = new_ones_shown(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "case ") && strstr(text, "class ") && (without = switch_to_ifs(&w))) return without;
   if (strstr(text, "foreach") && strstr(text, "class ") && (without = counted_each(&w))) return without;
   if ((strstr(text, "new(") || strstr(text, "new (")) && strstr(text, "class ") && (without = no_bare_new(&w))) return without;
   if (strstr(text, "ToLookup(") && strstr(text, "class ") && (without = no_lookup(&w))) return without;
@@ -2496,6 +2520,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if ((without = no_bare_blocks(&w))) return without;
     if (((strstr(text, ".OrderBy") && strstr(text, ").First")) || strstr(text, ".Average(") || strstr(text, "xBy(") || strstr(text, "nBy(")) && (without = best_of_all(&w))) return without;
     if (strstr(text, "] ") && (without = lists_apart(&w))) return without;
+    if (strstr(text, "SelectMany(") && strstr(text, "OrderBy") && (without = many_in_order(&w))) return without;
     if (strstr(text, ".Select(") && (without = no_nested(&w))) return without;
     if ((without = sums_first(&w))) return without;
   }
@@ -2649,7 +2674,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     while (from > 0 && in_words(&w, from - 1, before_)) from--;
     Buf b = {0};
     put(&b, fmt("struct %s{", word_at(&w, at)));
-    for (int k = at + 2, z; k < c; k = z + 1) { z = find_sign(&w, k, c, ','); put(&b, fmt("%s;", part(&w, k, z))); }
+    for (int k = at + 2, z; k < c; k = z + 1) { z = comma_between(&w, k, c); put(&b, fmt("%s;", part(&w, k, z))); }
     cut_words(&w, from, c + 2, sign(&w, c + 1, ';') ? fmt("%s}", b.p) : b.p);
     i = c + 1;
   }

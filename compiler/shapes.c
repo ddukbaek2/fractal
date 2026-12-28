@@ -461,6 +461,24 @@ static char *lists_apart(Words *w) { /* int[] a={1,2},b={3}: int[] a={1,2};int[]
   }
   return 0;
 }
+static char *many_in_order(Words *w) { /* ys=gs.SelectMany(g=>g.OrderBy(x=>x.A)).ToArray(); a loop in front of the statement */
+  for (int i = 2; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "SelectMany") || !of_it(w, i) || !sign(w, i + 1, '(') || !sign(w, i + 2, 'a') || !pair(w, i + 3, "=>")) continue;
+    int c = closing(w, i + 1, w->n), a = value_start(w, i - 1), s = its_statement(w, i);
+    if (c >= w->n || a < 0 || s < 0 || bare_place(w, s) || !plain_before(w, s, a) || in_words(w, s, (const char *const[]){"while", "for", 0})) continue;
+    bool order = false;
+    for (int k = i + 5; k < c; k++) order |= same_word(w, k, "OrderBy") || same_word(w, k, "OrderByDescending");
+    char *E = order ? guess(w, i + 5, c) : 0, *T = E ? each_of(E) : 0, *x = word_at(w, i + 2);
+    if (order && !T && sign(w, s, 'a') && sign(w, s + 1, '=') && a == s + 2) { char *L = guess(w, s, s + 1); T = L ? each_of(L) : 0; }
+    if (!T) continue;
+    char *all = free_name(w, "every"), *y = anywhere(w, 0, i, x) || anywhere(w, c, w->n, x) ? free_name(w, x) : x;
+    nhabits = 0;
+    cut_words(w, s, s, fmt("var %s=new List<%s>();foreach(var %s in %s){%s.AddRange(%s.ToList());}", all, T, y, part(w, a, i - 1), all, eq(x, y) ? part(w, i + 5, c) : named_anew(part(w, i + 5, c), x, y)));
+    cut_words(w, a, c + 1, all);
+    return with_habits(w->s);
+  }
+  return 0;
+}
 static char *no_nested(Words *w) { /* gs.Select(g=>new Made1(g.Key,g.Sum(e=>e.Pay))).OrderBy(..): a loop in front of the statement fills a list */
   for (int i = 2; i + 4 < w->n; i++) {
     if (!same_word(w, i, "Select") || !of_it(w, i) || !sign(w, i + 1, '(') || !sign(w, i + 2, 'a') || !pair(w, i + 3, "=>") || !same_word(w, i + 5, "new")) continue;
