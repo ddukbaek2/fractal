@@ -112,7 +112,10 @@ static int path_end(Words *w, int i) { while (sign(w, i + 1, '.') && sign(w, i +
 static bool pair(Words *w, int i, const char *two);
 static bool declared(Words *w, int a, int b, const char *name);
 static char *free_name(Words *w, const char *want);
+static char *close_up(const char *s);
 static char *named_anew(const char *code, const char *old, const char *new_);
+static char *asked_by_others(char *text, const char *K, const char *X);
+static char *class_around(Words *w, int i);
 static char *gap(Words *w, int i);
 static bool is_field(Words *w, Piece *p, const char *name);
 static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside of a struct or enum */
@@ -1080,13 +1083,48 @@ static char *plain_quotes(char *text) { /* $"{m.get(\"a\")}": inside the braces 
   put(&b, text + done);
   return b.p;
 }
+static int over_lines(const char *s, int i) { /* like text_end, where a value between { } goes over several lines. 0: it does not close */
+  bool filled = s[i] == '$';
+  int in = 0;
+  for (i += filled ? 2 : 1; s[i]; i++) {
+    if (!in && s[i] == '\n') return 0;
+    if (s[i] == '\\') { if (s[i + 1]) i++; continue; }
+    if (!in && s[i] == '"') return i + 1;
+    if (!filled) continue;
+    if (in && quoted_end(s, i) > i) { i = quoted_end(s, i); continue; }
+    if (s[i] == '"') { i = over_lines(s, i - (s[i - 1] == '$')) - 1; if (i < 0) return 0; continue; }
+    if (!in && (s[i] == '{' || s[i] == '}') && s[i + 1] == s[i]) { i++; continue; }
+    if (s[i] == '{') in++;
+    if (s[i] == '}' && in) in--;
+    if (in && (s[i] == ';' || (s[i] == '/' && (s[i + 1] == '/' || s[i + 1] == '*')))) return 0;
+  }
+  return 0;
+}
+static char *on_one_line(char *s) { /* $"{(a\n?b\n:c)}": $"{(a ?b :c)}" */
+  char *r = 0;
+  for (int i = 0; s[i];) {
+    if (s[i] == '/' && s[i + 1] == '/') { while (s[i] && s[i] != '\n') i++; continue; }
+    if (s[i] == '/' && s[i + 1] == '*') { char *e = strstr(s + i + 2, "*/"); if (!e) break; i = (int)(e - s) + 2; continue; }
+    if (s[i] == '\'') { int q = quoted_end(s, i); i = q > i ? q + 1 : i + 1; continue; }
+    if (!strncmp(s + i, "\"\"\"", 3)) { char *e = strstr(s + i + 3, "\"\"\""); if (!e) break; i = (int)(e - s) + 3; continue; }
+    if (s[i] == '@' && s[i + 1] == '"') { for (i += 2; s[i] && !(s[i] == '"' && s[i + 1] != '"'); i++) if (s[i] == '"') i++; if (s[i]) i++; continue; }
+    if (s[i] == '$' && s[i + 1] == '"' && !(i && s[i - 1] == '@')) {
+      int e = over_lines(s, i);
+      if (e) { for (; i < e; i++) if (s[i] == '\n' || s[i] == '\r') { if (!r) r = s = fmt("%s", s); s[i] = ' '; } continue; }
+    }
+    i = s[i] == '"' ? text_end(s, i) : i + 1;
+  }
+  return r;
+}
 static char *with_habits(char *text) { /* 0: there was nothing to do */
   if (!nhabits) return 0;
+  for (int i = 0; i < nhabits; i++) if (strchr(habits_[i].text, '\n') && strstr(habits_[i].text, "$\"")) { char *flat = on_one_line(habits_[i].text); if (flat) habits_[i].text = flat; }
   in_order(habits_, (size_t)nhabits, sizeof *habits_, by_place);
   Buf b = {0};
   int at = 0;
   for (int i = 0; i < nhabits; i++) if (habits_[i].from >= at) { put_n(&b, text + at, (size_t)(habits_[i].from - at)); put(&b, habits_[i].text); at = habits_[i].to; }
   put(&b, text + at);
+  if (eq(b.p, text)) return 0; /* the same again: a step that says so would go on for ever */
   return b.p;
 }
 static bool stands_alone_(Words *w, int from, int end) { /* a class that only holds static functions: they need none */
@@ -2299,8 +2337,11 @@ static char *fixed_values(Words *w) { /* static readonly string[] Days={"mon"};:
     if (!fixed_ || !(same_word(w, a, "Dictionary") || same_word(w, a, "HashSet")) || !same_word(w, v, "new") || !sign(w, s - 1, '}')) continue;
     char *x = word_at(w, name), *type = part(w, a, name);
     bool changed = !isupper((unsigned char)*x);
+    char *fixed_in = class_around(w, i);
     for (int k = 0; k < w->n && !changed; k++) if (same_word(w, k, x) && k != name) {
-      changed |= sign(w, k - 1, '.') || sign(w, k + 1, '=') != pair(w, k + 1, "==") || (sign(w, k + 1, '.') && in_words(w, k + 2, changes)) || sign(w, k + 1, '(');
+      if (sign(w, k - 1, '.') && same_word(w, k - 2, fixed_in) && !sign(w, k - 3, '.')) { if (eq(fixed_in, "Program") || (sign(w, k + 1, '=') && !pair(w, k + 1, "=="))) changed = true; }
+      else changed |= sign(w, k - 1, '.');
+      changed |= sign(w, k + 1, '=') != pair(w, k + 1, "==") || (sign(w, k + 1, '.') && in_words(w, k + 2, changes)) || sign(w, k + 1, '(');
       if (sign(w, k + 1, '[')) { int c = closing(w, k + 1, w->n); changed |= (sign(w, c + 1, '=') && !pair(w, c + 1, "==")) || (c + 1 < w->n && strchr("+-*/", w->w[c + 1].k) && (sign(w, c + 2, '=') || w->w[c + 2].k == w->w[c + 1].k)); }
     }
     if (changed) continue;
@@ -2325,7 +2366,7 @@ static char *fixed_values(Words *w) { /* static readonly string[] Days={"mon"};:
       k = z;
     }
     put(&t, w->s + w->w[close - 1].to);
-    return t.p;
+    return *fixed_in ? asked_by_others(t.p, fixed_in, x) : t.p;
   }
   return 0;
 }
@@ -2451,6 +2492,15 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   int n = 0;
   char *without = (strstr(text, "using ") || strstr(text, "Console.")) && !strstr(text, "Main(") && !strstr(text, " main(") ? top_lines(&w) : 0;
   if (without) return without;
+  if (strstr(text, "$\"") && (without = on_one_line(text))) return without;
+  if (strstr(text, "static ") && strstr(text, "class ") && (without = no_static_props(&w))) return without;
+  if ((strstr(text, "HashSet<") || strstr(text, "Dictionary<")) && ((without = listed_sets(&w)) || (strstr(text, "class ") && (without = filled_fields(&w))))) return without;
+  if (strstr(text, "IgnoreCase") && (without = no_ignored_case(&w))) return without;
+  if (strstr(text, " Make") && strstr(text, "class ") && (without = no_make_names(&w))) return without;
+  if (strstr(text, "CompareOrdinal(") && (without = compared_apart(&w))) return without;
+  if (strstr(text, "GetValueOrDefault") && strstr(text, "bool>") && (without = asked_or_false(&w))) return without;
+  if (strstr(text, "Dictionary<") && strstr(text, "class ") && (without = pairs_kept(&w))) return without;
+  if ((strstr(text, ".SkipLast(") || strstr(text, ".TakeLast(")) && (without = no_last_ones(&w))) return without;
   without = strstr(text, "class") || strstr(text, "interface") ? properties(&w) : 0;
   if (without && !eq(without, text)) return without;
   if (strstr(text, "System.")) { /* new System.Text.StringBuilder(): new StringBuilder() */
@@ -2473,6 +2523,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && (without = no_many_makers(&w))) return without;
   if (strstr(text, "GeneratedRegex") || strstr(text, "partial ") || strstr(text, "readonly Regex") || strstr(text, "EnumerateRunes")) if ((without = made_regex(&w))) return without;
   if (strstr(text, "class ") && (without = twice_in(&w))) return without;
+  if ((strstr(text, ".GroupBy(") || strstr(text, "class GroupOf")) && strstr(text, "class ") && (without = groups_kept(&w))) return without;
+  if (strstr(text, "].CompareTo(") && strstr(text, "class ") && (without = compared_places(&w))) return without;
   if (strstr(text, "tring.Empty") && strstr(text, "class ") && (without = no_empty(&w))) return without;
   if (strstr(text, "=>") && strchr(text, '?') && strstr(text, "class ") && (without = either_way(&w))) return without;
   if (strstr(text, "class ") && (without = like_functions(&w))) return without;
@@ -2538,7 +2590,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "?>") || strstr(text, "?,") || strstr(text, "?[") || strstr(text, "? ")) && strstr(text, "class ") && (without = no_questions(&w))) return without;
   if (strstr(text, "ref ") && strstr(text, "class ") && (without = no_refs(&w))) return without;
   if (strstr(text, "static ") && (without = set_in_if(&w))) return without;
-  if (strstr(text, "static readonly") && (without = shared_ones(&w))) return without;
+  if (strstr(text, "static ") && strstr(text, "get;") && (without = no_static_get(&w))) return without;
+  if ((strstr(text, "static readonly") || strstr(text, "const ")) && (without = shared_ones(&w))) return without;
   if (strstr(text, "DateTime.") && strstr(text, "static ") && (without = no_calendar(&w))) return without;
   if (strstr(text, "operator") && strstr(text, "static ") && (without = no_operators(&w))) return without;
   if ((strstr(text, "File.") || strstr(text, "Path.") || strstr(text, "Directory.")) && strstr(text, "static ") && (without = with_files(&w))) return without;
@@ -2748,7 +2801,7 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
     for (int i = 0; i < nfiles && own < 2; i++) { int there = wrote_own(files[i]->text, name_); if (there > own) own = there; }
     if (own && (more = called(now, name, fmt("own__%s", name_), own == 1))) { better = more; covered[t] = true; any |= big; }
   }
-  for (int i = 0; i < 200; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; any = true; } /* one habit can stand in another */
+  for (int i = 0; i < 1000; i++) { char *more = tidy_once(better ? better : text); if (!more) break; better = more; any = true; } /* one habit can stand in another */
   if (!any) return 0;
   for (int t = 0; taken_[t]; t++) if (covered[t]) {
     const char *name = isupper((unsigned char)*taken_[t]) ? small_name(taken_[t]) : taken_[t];

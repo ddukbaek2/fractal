@@ -1405,6 +1405,7 @@ static void read_library(void) {
 
 static void mend_call(Node *n, bool value, const char *hint);
 static void mend_name(int at, const char *old, const char *new_);
+static void mend_second(int at, const char *first, const char *new_);
 static void mend_field(int at, const char *name, const char *new_);
 static void mend_key(int at);
 static void mend_found(int at, bool there);

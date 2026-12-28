@@ -53,12 +53,12 @@ static char *kept_types(char *text) { /* one type gets its name, everywhere. 0: 
     f->gives = func ? part(w, args[n - 1], e - 1) : same_word(w, i, "Action") ? "void" : same_word(w, i, "Predicate") ? "bool" : "int";
     for (int k = 0; k < n - func; k++) f->takes[f->n++] = part(w, args[k], args[k + 1] - 1);
     if (same_word(w, i, "Comparison")) f->takes[f->n++] = f->takes[0];
-    char *all = part(w, i, e);
+    char *all = close_up(part(w, i, e));
     nhabits = 0;
     for (int k = i; k < w->n; k++) {
       if (!same_word(w, k, word_at(w, i)) || of_it(w, k)) continue;
       int z = bare ? k + 1 : sign(w, k + 1, '<') ? angle_end(w, k) : k;
-      if (z <= k || !eq(part(w, k, z), all) || (bare && (sign(w, k + 1, '<') || !(sign(w, k + 1, 'a') || strchr(">[?,", w->w[k + 1].k))))) continue;
+      if (z <= k || !eq(close_up(part(w, k, z)), all) || (bare && (sign(w, k + 1, '<') || !(sign(w, k + 1, 'a') || strchr(">[?,", w->w[k + 1].k))))) continue;
       cut_words(w, k, z + (sign(w, z, '?') && sign(w, z + 1, 'a')), f->name);
       k = z - 1;
     }

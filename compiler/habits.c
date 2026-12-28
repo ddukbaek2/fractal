@@ -3171,6 +3171,13 @@ static void mend_name(int at, const char *old, const char *new_) { /* print(x): 
   if (sign(&w, i, '.')) { if (same_word(&w, i - 1, old) && !of_another(&w, i - 1) && !strchr(old, '.')) i--; else i++; }
   if (same_word(&w, i, old)) put_right(F, w.w[i].from, w.w[i].to, fmt("%s", new_));
 }
+static void mend_second(int at, const char *first, const char *new_) { /* Origin.X: Origin.x */
+  Words w = words_at(F, at);
+  int i = word_index(&w, at);
+  while (i > 0 && strchr("a.", w.w[i - 1].k)) i--;
+  while (i < w.n && !same_word(&w, i, first) && strchr("a.", w.w[i].k)) i++;
+  if (same_word(&w, i, first) && sign(&w, i + 1, '.') && sign(&w, i + 2, 'a')) put_right(F, w.w[i + 2].from, w.w[i + 2].to, fmt("%s", new_));
+}
 static void mend_place(Node *n, bool last) { /* 3-s.IndexOf(x) where it cannot stand in a line of its own before it: 3-place_of(s,x), a function that gives -1 */
   Words w = words_at(F, n->at);
   int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1), c = sign(&w, name + 1, '(') ? closing(&w, name + 1, w.n) : w.n;

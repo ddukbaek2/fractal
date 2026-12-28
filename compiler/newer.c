@@ -156,6 +156,8 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       if (same_word(w, i - 1, "return") && k >= 0) for (int q = f[k].open; q < i; q++) lambda |= pair(w, q, "=>") && sign(w, q + 2, '{') && closing(w, q + 2, w->n) > i;
       if (k >= 0 && !lambda) T = close_up(part(w, f[k].type, f[k].name));
       else if (k < 0 && pair(w, i - 2, "=>") && sign(w, i - 3, 'a')) { int s = type_before(w, i - 3); if (s >= 0) T = close_up(part(w, s, i - 3)); } /* public static P Zero=>new(0,0); */
+    } else if (sign(w, i - 1, '=') && sign(w, i - 2, 'a') && !pair(w, i - 2, "==") && !sign(w, i - 3, '.') && type_before(w, i - 2) >= 0 && (sign(w, closing(w, i + 1, w->n) + 1, ';') || sign(w, closing(w, i + 1, w->n) + 1, '{'))) { /* static readonly DateTime Last=new(2099,12,31); */
+      T = close_up(part(w, type_before(w, i - 2), i - 2));
     } else {
       int o = i - 1;
       for (int d = 0; o > 0; o--) { if (strchr(")}]", w->w[o].k)) d++; if (strchr("({[", w->w[o].k) && d-- == 0) break; }

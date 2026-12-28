@@ -144,6 +144,32 @@ static bool stays_whole(Words *w, const char *name) { /* a static readonly list 
   }
   return true;
 }
+static char *path_anew(const char *t, const char *old, const char *new_) { /* K.Names in a text or not: Names. 0: it is not there */
+  Buf b = {0};
+  bool any = false;
+  size_t n = strlen(old);
+  put(&b, "");
+  for (int i = 0; t[i];) {
+    if (!strncmp(t + i, old, n) && !name_sign(t[i + n]) && !(i && (name_sign(t[i - 1]) || t[i - 1] == '.'))) { put(&b, new_); i += (int)n; any = true; }
+    else put_n(&b, t + i++, 1);
+  }
+  return any ? b.p : 0;
+}
+static char *asked_by_others(char *text, const char *K, const char *X) { /* K.Prices[x] in a function of another class, and Prices is a function now: var prices=K.Prices(); once */
+  static Thrower f[400];
+  char *of = fmt("%s.%s", K, X), *call = fmt("%s.%s()", K, X);
+  Words all = words_of(fmt("%s", text)), *w = &all;
+  int n = functions_of(w, f, 400);
+  nhabits = 0;
+  for (int q = 0; q < n; q++) {
+    if (f[q].open < 0 || eq(class_around(w, f[q].name), K)) continue;
+    int e = closing(w, f[q].open, w->n);
+    char *body = part(w, f[q].open + 1, e), *own = free_name(w, small_name(X)), *now = path_anew(body, of, own);
+    if (!now || e >= w->n) continue;
+    cut_words(w, f[q].open + 1, e, fmt("var %s=%s;%s", own, call, now));
+  }
+  return nhabits ? with_habits(w->s) : text;
+}
 static char *shared_ones(Words *w) { /* class Sheet{static readonly Regex Num=...; and fields of its own}: a constant of the program, with those next to Main */
   int main_ = -1;
   for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "Main") && sign(w, i + 1, '(')) main_ = i;
@@ -153,22 +179,54 @@ static char *shared_ones(Words *w) { /* class Sheet{static readonly Regex Num=..
   if (o < 1 || !eq(class_around(w, main_), word_at(w, o - 1))) return 0;
   nhabits = 0;
   for (int i = 0; i + 4 < w->n; i++) {
-    if (!same_word(w, i, "static") || !same_word(w, i + 1, "readonly")) continue;
-    int t = type_end(w, i + 2, w->n), z = find_sign(w, t, w->n, ';'), from = header_start(w, i), many = 0;
+    bool const_ = same_word(w, i, "const") && !of_it(w, i);
+    if (!const_ && (!same_word(w, i, "static") || !same_word(w, i + 1, "readonly"))) continue;
+    if (const_) { /* const string Suits="shdc"; of a class with fields of its own: or each of them would carry it */
+      int o_ = i, t_ = type_end(w, i + 1, w->n);
+      for (int d = 0; o_ > 0; o_--) { if (sign(w, o_, '}')) d++; if (sign(w, o_, '{') && d-- == 0) break; }
+      bool holds = false, still = false;
+      for (int k = header_start(w, o_); k < o_; k++) { holds |= in_words(w, k, (const char *const[]){"class", "struct", "record", 0}); still |= same_word(w, k, "static"); }
+      int e_ = find_sign(w, t_, w->n, ';');
+      if (!holds || still || find_sign(w, t_, e_, ',') < e_) continue;
+    }
+    int y = i + 1 + !const_; /* the type */
+    int t = type_end(w, y, w->n), z = find_sign(w, t, w->n, ';'), from = header_start(w, i), many = 0;
     char *X = word_at(w, t), *in = class_around(w, i);
-    if (t <= i + 2 || !sign(w, t, 'a') || !sign(w, t + 1, '=') || z >= w->n || eq(in, word_at(w, o - 1)) || !*in) continue;
-    if (same_word(w, i + 2, in) || anywhere(w, t + 2, z, in)) continue; /* one of its own kind */
+    if (t <= y || !sign(w, t, 'a') || !sign(w, t + 1, '=') || z >= w->n || eq(in, word_at(w, o - 1)) || !*in) continue;
+    if ((same_word(w, y, "Dictionary") || same_word(w, y, "HashSet")) && sign(w, z - 1, '}')) continue; /* a function gives it: fixed_values */
+    if (same_word(w, y, in) || anywhere(w, t + 2, z, in)) continue; /* one of its own kind */
     for (int k = 1; k + 1 < w->n; k++) many += same_word(w, k, X) && (sign(w, k - 1, 'a') || sign(w, k - 1, '>') || sign(w, k - 1, ']')) && !same_word(w, k - 1, "return") && !same_word(w, k - 1, "in") && strchr("=;,){", w->w[k + 1].k);
-    if (many != 1 || !stays_whole(w, X)) continue;
-    /* does the class have anything that is not static? */
+    if (!stays_whole(w, X)) continue;
+    bool case_ = false; /* case Cmd.Forward: a switch over such numbers is seen by its names */
+    for (int k = 1; k < w->n && const_; k++) if (same_word(w, k, X)) { int b = k; while (sign(w, b - 1, '.')) b -= 2; case_ |= same_word(w, b - 1, "case"); }
+    if (case_) continue;
     int c = i;
     for (int d = 0; c >= 0; c--) { if (sign(w, c, '}')) d++; if (sign(w, c, '{') && d-- == 0) break; }
-    bool own = false;
-    for (int k = header_start(w, c); k < c; k++) own |= same_word(w, k, "static");
-    if (own) continue;
-    cut_words(w, from, z + 1, "");
-    cut_words(w, o + 1, o + 1, part(w, from, z + 1));
-    for (int k = 2; k < w->n; k++) if (same_word(w, k, X) && sign(w, k - 1, '.') && same_word(w, k - 2, in)) cut_words(w, k - 2, k, "");
+    int e_ = closing(w, c, w->n);
+    bool asked_ = false; /* K.X from another class */
+    char *of = fmt("%s.%s", in, X), *now = X, *t_;
+    for (int k = 0; k < w->n && !asked_; k++) {
+      if (k == c) k = e_;
+      asked_ = (same_word(w, k, in) && sign(w, k + 1, '.') && same_word(w, k + 2, X) && !sign(w, k - 1, '.')) || (sign(w, k, '"') && w->s[w->w[k].from] == '$' && path_anew(word_at(w, k), of, X));
+    }
+    if (many != 1) { /* another one has this name too: KNames */
+      int in_ = 0;
+      for (int k = c; k < e_; k++) in_ += same_word(w, k, X) && (sign(w, k - 1, 'a') || sign(w, k - 1, '>') || sign(w, k - 1, ']')) && !same_word(w, k - 1, "return") && !same_word(w, k - 1, "in") && strchr("=;,){", w->w[k + 1].k);
+      if (!asked_ || in_ != 1) continue;
+      now = free_name(w, fmt("%s%s", in, X));
+    }
+    cut_words(w, o + 1, o + 1, fmt("%s %s%s", part(w, from, t), now, part(w, t + 1, z + 1)));
+    for (int k = 0; k < w->n; k++) {
+      if (k == from) { cut_words(w, from, z + 1, ""); k = z; continue; }
+      if (same_word(w, k, X) && sign(w, k - 1, '.') && same_word(w, k - 2, in) && !sign(w, k - 3, '.')) cut_words(w, k - 2, k + 1, now);
+      else if (same_word(w, k, X) && k > c && k < e_ && !of_it(w, k) && !eq(now, X)) cut_words(w, k, k + 1, now);
+      else if (sign(w, k, '"') && w->s[w->w[k].from] == '$') {
+        char *was_ = word_at(w, k);
+        t_ = path_anew(was_, of, now);
+        if (k > c && k < e_ && !eq(now, X)) t_ = named_anew(t_ ? t_ : was_, X, now);
+        if (t_ && !eq(t_, was_)) cut_words(w, k, k + 1, t_);
+      }
+    }
     return with_habits(w->s);
   }
   return 0;

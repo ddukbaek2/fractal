@@ -106,6 +106,17 @@ static char *dec_wholes(Words *w) { /* what C# makes a decimal by itself: decima
   nhabits = 0;
 #define WHOLE(a, b) do { int a_ = a, b_ = b; char *x_ = dec_whole(w, a_, b_); if (x_) cut_words(w, a_, b_, x_); } while (0)
   for (int i = 1; i + 2 < w->n; i++) {
+    if (sign(w, i, '?') && !strchr(".[?", w->w[i + 1].k) && !sign(w, i - 1, '?') && !strchr(",)=;>", w->w[i + 1].k)) { /* n.HasValue?n.Value:0 */
+      int m = i + 1, e, d = 0;
+      for (; m < w->n && !strchr(")],;}", w->w[m].k); m++) { if (strchr("([{", w->w[m].k)) { m = closing(w, m, w->n); continue; } if (sign(w, m, '?') && !strchr(".[?", w->w[m + 1].k) && !sign(w, m - 1, '?')) d++; if (sign(w, m, ':') && d-- == 0) break; }
+      if (sign(w, m, ':') && d < 0 && !sign(w, i + 2, '=')) {
+        for (e = m + 1; e < w->n && !strchr(")],;}:?", w->w[e].k); e++) if (strchr("([{", w->w[e].k)) e = closing(w, e, w->n);
+        if (e < w->n && !sign(w, e, '?')) {
+          if (is_dec(guess(w, i + 1, m))) WHOLE(m + 1, e); else if (is_dec(guess(w, m + 1, e))) WHOLE(i + 1, m);
+          if (nhabits) return with_habits(w->s);
+        }
+      }
+    }
     if (same_word(w, i, "decimal")) {
       int t = i + 1 + sign(w, i + 1, '?');
       if (sign(w, t, 'a') && sign(w, t + 1, '=') && !pair(w, t + 1, "=>")) { /* decimal x=5,y=0; */

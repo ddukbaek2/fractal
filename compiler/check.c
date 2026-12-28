@@ -336,6 +336,10 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
     char *first_ = slice(name, 0, (int)(strchr(name, '.') - name));
     if (field_of(written, small_name(first_))) mend_name(at, first_, fmt("this.%s", small_name(first_)));
   }
+  if (!d && from == F && isupper((unsigned char)*name)) for (const char *dot = strchr(name, '.'); dot; dot = strchr(dot + 1, '.')) { /* Origin.X, where P Origin=P(4); is a constant */
+    char *first_ = slice(name, 0, (int)(dot - name)), *second_ = slice(dot + 1, 0, (int)strcspn(dot + 1, "."));
+    if (isupper((unsigned char)*second_) && find_def(from, at, first_, D_CONST, D_CONST)) { mend_second(at, last_part(first_), small_name(second_)); break; }
+  }
   if (!d) habit(from, at, name);
   if (!d) fail(from, at, "%s is not defined", name);
   return d;
