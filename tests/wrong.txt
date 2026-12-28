@@ -936,3 +936,23 @@ int main(){ x=0; for(x in [1,2]){ io.print($"{x}"); } io.print($"{x}"); return 0
 int main(){ return names.length(); }
 === expected bool but this is string
 int main(){ a="";b="x"; io.print(a||b); return 0; }
+=== DAYS is a constant and never changes, and fill changes it: x=DAYS; is one of your own
+int main(){ fill(DAYS); return DAYS.length(); }
+--- DAYS.fractal
+int[] DAYS=[1,2];
+--- fill.fractal
+void fill(int[] xs){ xs.push(3); }
+=== DAYS is a constant and never changes, and outer changes it: x=DAYS; is one of your own
+int main(){ outer(DAYS); return 0; }
+--- DAYS.fractal
+int[] DAYS=[1,2];
+--- outer.fractal
+void outer(int[] xs){ fill(xs); }
+--- fill.fractal
+void fill(int[] xs){ xs.push(3); }
+=== START is a constant and never changes, and bump changes it: x=START; is one of your own
+int main(){ io.print($"{START.bump()}"); return 0; }
+--- START.fractal
+Counter START=Counter(count:0);
+--- Counter.fractal
+struct Counter{ int count; int bump(){ this.count=this.count+1; return this.count; } }

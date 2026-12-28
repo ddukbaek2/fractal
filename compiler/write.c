@@ -1955,7 +1955,7 @@ static void compile_choice(Inst *in) { /* the function of the copy that the obje
       ADD(call[i]->kids, call[i]->n, k);
     }
     Type *t = real(call[i]->t = call_this(call[i], m, false)), *r = real(in->rt);
-    if (m != d) same_lifetimes(d, m);
+    if (m != d) { same_lifetimes(d, m); for (int j = 0; j < d->nfields; j++) { Given g = {m, d, j, j, 0, F, 0, true}; ADD(givens, ngivens, g); } }
     if ((t->k == T_NONE) != (r->k == T_NONE)) fail(F, in->at, "%s gives %s in %s but %s in %s", d->name, tname(t), all[i]->name, tname(r), tname(in->pt[0]));
     if (t->k == T_NONE) continue;
     if (keep(call[i], &in->rt, fmt("%s of %s", d->name, all[i]->name))) { d->null = true; dirty = true; }
@@ -2215,6 +2215,7 @@ static Program write_program(bool test) {
     doubt = 0;
     nopens = 0;
     nentries = nfloats = nwholes = 0;
+    ngivens = naltereds = 0;
     I = 0;
     for (i = 0; i < ndefs; i++) {
       Def *d = defs[i];
@@ -2254,7 +2255,7 @@ static Program write_program(bool test) {
     if (has_tasks && !knows_tasks) knows_tasks = dirty = true;
   } while (dirty && ++passes < 200);
   if (nerrors) return p;
-  if (!dirty && still_whole()) return p;
+  if (!dirty && (still_whole() || constants_stay())) return p;
   if (dirty) { fputs("fractal: the types of this program never settle (this is a bug in fractal)\n", stderr); exit(2); }
   Buf all = {0};
   keep_apart(entry);

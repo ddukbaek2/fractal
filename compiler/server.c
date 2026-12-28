@@ -1071,7 +1071,8 @@ static bool static_ones(Words *w) { /* struct World{... static World load(string
       int a = f.a, next = f.b > k ? f.b : k + 1;
       bool fixed = false;
       while (in_words(w, a, extra)) fixed |= same_word(w, a++, "static");
-      if (fixed && f.k == 'f' && f.open >= 0 && f.name > a && f.name == f.path && n < 16 && !same_word(w, f.name - 1, "operator") && !same_word(w, f.name, "Main") && !same_word(w, f.name, "main")) {
+      int shut = f.name > a && sign(w, f.name + 1, '(') ? closing(w, f.name + 1, w->n) : w->n;
+      if (fixed && ((f.k == 'f' && f.open >= 0) || pair(w, shut + 1, "=>")) && f.name > a && f.name == f.path && n < 16 && !same_word(w, f.name - 1, "operator") && !same_word(w, f.name, "Main") && !same_word(w, f.name, "main")) {
         names[n] = word_at(w, f.name);
         new_[n] = static_name(names[n], word_at(w, p.name));
         n++;
@@ -1587,6 +1588,303 @@ static char *copied_structs(Words *w) { /* struct Point{public int X;...} of C# 
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static char *const_old, *const_new, *const_of;
+static int const_open, const_close; /* the words of its class */
+static bool const_deep, const_in; /* inside of a text, that stands in the class or not */
+static char *constant_uses(char *text) { /* Bad, Parser.Bad and this.Bad: BAD, Parser.BAD */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') {
+      bool deep = const_deep, in = const_in;
+      if (!deep) const_in = i > const_open && i < const_close;
+      const_deep = true;
+      inner_anew(text, w.w[i].from, &b, &done, constant_uses);
+      const_deep = deep;
+      const_in = in;
+      continue;
+    }
+    if (!same_word(&w, i, const_old) || (sign(&w, i - 1, '.') && !same_word(&w, i - 2, const_of) && !same_word(&w, i - 2, "this"))) continue;
+    if (!sign(&w, i - 1, '.') && !(const_deep ? const_in : i > const_open && i < const_close)) continue;
+    put_n(&b, text + done, (size_t)(w.w[same_word(&w, i - 2, "this") && sign(&w, i - 1, '.') ? i - 2 : i].from - done));
+    put(&b, const_new);
+    done = w.w[i].to;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
+static char *named_constants(Words *w) { /* class Parser{const int NotFound=-1;...}: const int NOT_FOUND=-1; or it would be a field of each Parser. 0: there is none */
+  for (int i = 1; i + 4 < w->n; i++) {
+    bool fixed_ = same_word(w, i, "static") && same_word(w, i + 1, "readonly");
+    if (!(same_word(w, i, "const") || fixed_) || !(strchr("{};", w->w[i - 1].k) || in_words(w, i - 1, (const char *const[]){"public", "private", "internal", "protected", "static", 0}))) continue;
+    int a = i + 1 + fixed_, name = type_end(w, a, w->n), open = i - 1, k;
+    if (name <= a || !sign(w, name, 'a') || !sign(w, name + 1, '=') || !in_words(w, a, (const char *const[]){"int", "long", "string", "double", "char", "bool", "float", 0}) || name != a + 1) continue;
+    char *x = word_at(w, name);
+    bool small = false, holds = false, other = false;
+    for (char *c = x; *c; c++) small |= islower((unsigned char)*c) != 0;
+    if (!small || !isupper((unsigned char)*x)) continue;
+    for (int deep = 0; open > 0; open--) { if (sign(w, open, '}')) deep++; if (sign(w, open, '{') && deep-- == 0) break; }
+    for (k = open - 1; k >= 0 && !strchr("{};)", w->w[k].k); k--) if (same_word(w, k, "class") || same_word(w, k, "struct")) { holds = true; break; }
+    if (!holds || same_word(w, k + 1, "Program")) continue;
+    int close = closing(w, open, w->n);
+    for (k = open; k < close; k++) if (same_word(w, k, "Main") && sign(w, k + 1, '(')) holds = false;
+    Buf up = {0};
+    put(&up, "");
+    for (char *c = x; *c; c++) { if (c > x && isupper((unsigned char)*c) && (islower((unsigned char)c[-1]) || (c[1] && islower((unsigned char)c[1])))) put(&up, "_"); put(&up, fmt("%c", toupper((unsigned char)*c))); }
+    const_old = x;
+    const_new = up.p;
+    for (k = open - 1; k > 0 && !same_word(w, k, "class") && !same_word(w, k, "struct"); k--) {}
+    const_of = word_at(w, k + 1);
+    for (k = 1; k < w->n; k++) { /* something else with this name, or with the new one: it stays */
+      other |= same_word(w, k, const_new);
+      if (k != name && k > open && k < close && same_word(w, k, x)) other |= (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "case", "else", "in", "is", "and", "or", "not", 0})) || (sign(w, k + 1, '=') && !pair(w, k + 1, "==") && !pair(w, k + 1, "=>"));
+    }
+    if (!holds || other) continue;
+    const_open = open;
+    const_close = close;
+    const_deep = const_in = false;
+    char *now = constant_uses(w->s);
+    if (now) return now;
+  }
+  return 0;
+}
+static char *ordered_by_one(Words *w) { /* nodes.Sort((a,b)=>{...}); where what decides is no list of keys: class Node gets int CompareTo(Node b){...}, and nodes.Sort(); asks it. 0: there is nothing like it */
+  for (int i = 1; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "Sort") || !sign(w, i - 1, '.') || !sign(w, i + 1, '(') || sign(w, i + 2, ')') || !sign(w, i - 2, 'a')) continue;
+    int c = closing(w, i + 1, w->n), from = 0, to = 0;
+    char *type = 0, *a = 0, *b = 0, *keys[6], *has = 0;
+    bool named = c == i + 3 && sign(w, i + 2, 'a');
+    if (c >= w->n) continue;
+    if (named) for (int k = 1; k + 7 < w->n && !type; k++) {
+      if (!same_word(w, k, word_at(w, i + 2)) || !same_word(w, k - 1, "int") || !sign(w, k + 1, '(')) continue;
+      int z = closing(w, k + 1, w->n);
+      if (z != k + 7 || !same_word(w, k + 2, word_at(w, k + 5))) break; /* (Card a,Card b) */
+      type = word_at(w, k + 2);
+      a = word_at(w, k + 3);
+      b = word_at(w, k + 6);
+      from = z + 1;
+      to = sign(w, from, '{') ? closing(w, from, w->n) + 1 : pair(w, from, "=>") ? find_sign(w, from, w->n, ';') : w->n;
+      if (pair(w, from, "=>")) from += 2;
+    }
+    if (!named && sign(w, i + 2, '(') && closing(w, i + 2, c) == i + 6 && pair(w, i + 7, "=>")) {
+      a = word_at(w, i + 3);
+      b = word_at(w, i + 5);
+      from = i + 9;
+      to = c;
+      char *x = word_at(w, i - 2);
+      for (int k = 0; k + 5 < w->n; k++) if (same_word(w, k, "List") && sign(w, k + 1, '<') && sign(w, k + 2, 'a') && sign(w, k + 3, '>') && (same_word(w, k + 4, x) || (same_word(w, k - 1, "new") && sign(w, k - 2, '=') && same_word(w, k - 3, x)))) {
+        if (type && !same_word(w, k + 2, type)) { type = 0; break; }
+        type = word_at(w, k + 2);
+      }
+    }
+    if (!type || to >= w->n || from >= to || keys_of_two(w, a, b, from, to, keys, 0) > 0) continue;
+    for (int k = 0; k + 2 < w->n; k++) if ((same_word(w, k, "class") || same_word(w, k, "struct")) && same_word(w, k + 1, type) && !sign(w, k - 1, 'a') + in_words(w, k - 1, (const char *const[]){"public", "internal", "sealed", 0})) {
+      int o = find_sign(w, k, w->n, '{'), e = o < w->n ? closing(w, o, w->n) : w->n;
+      bool taken = e >= w->n || o != k + 2;
+      for (int j = o; j < e && !taken; j++) { /* it has an order, or something that has the name of what stands in the body */
+        taken |= same_word(w, j, "CompareTo") || same_word(w, j, "Compare");
+        if (sign(w, j, 'a')) for (int q = from; q < to && !taken && !named; q++) taken |= sign(w, q, 'a') && !sign(w, q - 1, '.') && !same_word(w, q, a) && !same_word(w, q, b) && !in_words(w, q, (const char *const[]){"int", "string", "if", "return", "else", "for", "var", "new", "Math", "double", "bool", "char", 0}) && eq(small_name(word_at(w, q)), small_name(word_at(w, j)));
+        if (named) taken |= same_word(w, j, word_at(w, i + 2));
+      }
+      if (taken) break;
+      has = named ? fmt(" public int CompareTo(%s other) { return %s(this, other); }", type, word_at(w, i + 2)) : sign(w, from, '{') ? fmt(" public int CompareTo(%s %s) { %s %s = this; %s", type, b, type, a, part(w, from + 1, to)) : fmt(" public int CompareTo(%s %s) { %s %s = this; return %s; }", type, b, type, a, part(w, from, to));
+      nhabits = 0;
+      cut_words(w, i + 2, c, "");
+      Habit h = {w->w[o].to, w->w[o].to, has};
+      ADD(habits_, nhabits, h);
+      return with_habits(w->s);
+    }
+  }
+  return 0;
+}
+static char *no_notes(Words *w) { /* [Flags] enum, [Obsolete("x")], [Serializable]: they say something to other tools and change nothing here. [DllImport] and what is not known stay, and are refused */
+  static const char *const known_[] = {"Flags", "FlagsAttribute", "Obsolete", "Serializable", "MethodImpl", "DebuggerDisplay", "SuppressMessage", "Pure", "ExcludeFromCodeCoverage", 0};
+  nhabits = 0;
+  for (int i = 0; i + 2 < w->n; i++) {
+    if (!sign(w, i, '[') || !in_words(w, i + 1, known_) || (i && !strchr("{};]", w->w[i - 1].k))) continue;
+    int e = sign(w, i + 2, '(') ? closing(w, i + 2, w->n) + 1 : i + 2;
+    if (e + 1 < w->n && sign(w, e, ']') && sign(w, e + 1, 'a')) { cut_words(w, i, e + 1, ""); i = e; }
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *in_range(char *text) { /* n is >=1 and <=6: (n>=1&&n<=6)  c is 'x' or >='a': (c=='x'||c>='a'). 0: there is none */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  for (int i = 1; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, in_range); continue; }
+    if (!same_word(&w, i, "is") || !strchr("a])", w.w[i - 1].k)) continue;
+    int a = value_start(&w, i), z = i + 1, parts_ = 0;
+    if (a < 0 || w.w[a].from < done) continue;
+    char *x = part(&w, a, i), *all = "";
+    bool sized = false, fine = !same_word(&w, a, "return") && !same_word(&w, a, "case");
+    for (bool more = true; more && fine; parts_++) {
+      bool no = same_word(&w, z, "not");
+      z += no;
+      char *how = "==";
+      if (z + 1 < w.n && strchr("<>", w.w[z].k)) { bool with = sign(&w, z + 1, '=') && w.w[z + 1].from == w.w[z].to; how = fmt("%c%s", w.w[z].k, with ? "=" : ""); z += 1 + with; sized = true; }
+      int v = z;
+      if (sign(&w, z, '-')) z++;
+      if (z >= w.n || !(strchr("0'\"", w.w[z].k) || (sign(&w, z, 'a') && !same_word(&w, z, "null")))) { fine = false; break; }
+      z = sign(&w, z, 'a') ? path_end(&w, z) + 1 : z + 1;
+      if (sign(&w, z, '(') || sign(&w, z, '{') || (sign(&w, z, 'a') && !in_words(&w, z, (const char *const[]){"and", "or", 0}))) { fine = false; break; }
+      all = fmt(no ? "%s!(%s%s%s)" : "%s%s%s%s", all, x, how, part(&w, v, z));
+      more = same_word(&w, z, "and") || same_word(&w, z, "or");
+      if (more) { all = fmt("%s%s", all, same_word(&w, z, "and") ? "&&" : "||"); z++; }
+    }
+    if (!fine || !sized || (parts_ > 1 && strpbrk(x, "(+-="))) continue;
+    put_n(&b, text + done, (size_t)(w.w[a].from - done));
+    put(&b, fmt("(%s)", all));
+    done = w.w[z - 1].to;
+    i = z - 1;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
+static char *sorted_[32];
+static bool sorted_set[32];
+static int nsorted_;
+static bool sorted_bad;
+static char *sorted_uses(char *text) { /* foreach(var kv in ages) of a SortedDictionary: ages.OrderBy(kv=>kv.Key) */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  static const char *const fine[] = {"Add", "ContainsKey", "Contains", "Remove", "TryGetValue", "TryAdd", "Count", "Min", "Max", "Clear", "GetValueOrDefault", "OrderBy", "OrderByDescending", "Sum", "Any", "All", "MaxBy", "MinBy", 0};
+  static const char *const goes[] = {"Select", "Where", "First", "FirstOrDefault", "Last", "LastOrDefault", "Take", "Skip", "TakeWhile", "SkipWhile", "ToList", "ToArray", "ElementAt", "Reverse", 0};
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, sorted_uses); continue; }
+    if (same_word(&w, i, "SortedDictionary") || same_word(&w, i, "SortedSet")) {
+      int t = type_end(&w, i, w.n);
+      if (sign(&w, t, '(') && !sign(&w, t + 1, ')')) { sorted_bad = true; return 0; } /* new SortedSet<int>(xs), or with an order of its own */
+      put_n(&b, text + done, (size_t)(w.w[i].from - done));
+      put(&b, same_word(&w, i, "SortedSet") ? "HashSet" : "Dictionary");
+      done = w.w[i].to;
+      continue;
+    }
+    int is = -1;
+    for (int k = 0; k < nsorted_ && is < 0; k++) if (same_word(&w, i, sorted_[k])) is = k;
+    if (is < 0 || (sign(&w, i - 1, '.') && !same_word(&w, i - 2, "this"))) continue;
+    const char *by = sorted_set[is] ? ".OrderBy(it_=>it_)" : ".OrderBy(it_=>it_.Key)", *more = 0;
+    int to = i, from = i - 2 * sign(&w, i - 1, '.');
+    if (sign(&w, i + 1, '=') || sign(&w, i + 1, ';') || sign(&w, i + 1, '[')) { if (sign(&w, i + 1, ';') && (same_word(&w, from - 1, "return") || sign(&w, from - 1, '='))) { sorted_bad = true; return 0; } continue; }
+    if (sign(&w, i + 1, '.')) {
+      if (sorted_set[is] && (same_word(&w, i + 2, "Min") || same_word(&w, i + 2, "Max")) && !sign(&w, i + 3, '(')) { put_n(&b, text + done, (size_t)(w.w[i + 2].to - done)); put(&b, "()"); done = w.w[i + 2].to; continue; }
+      if (in_words(&w, i + 2, fine)) continue;
+      if (in_words(&w, i + 2, goes)) more = by;
+      else if (!sorted_set[is] && same_word(&w, i + 2, "Keys")) { more = ".Keys.OrderBy(it_=>it_)"; to = i + 2; }
+      else if (!sorted_set[is] && same_word(&w, i + 2, "Values")) { more = ".OrderBy(it_=>it_.Key).Select(it_=>it_.Value)"; to = i + 2; }
+    }
+    else if (sign(&w, i + 1, ')') && (same_word(&w, from - 1, "in") || (sorted_set[is] && sign(&w, from - 1, ',')))) more = by;
+    if (!more) { sorted_bad = true; return 0; }
+    put_n(&b, text + done, (size_t)(w.w[i].to - done));
+    put(&b, more);
+    done = w.w[to].to;
+    i = to;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
+static char *kept_sorted(Words *w) { /* SortedDictionary and SortedSet: a Map or a Set, that is sorted where it is gone over. 0: not possible here */
+  nsorted_ = 0;
+  sorted_bad = false;
+  for (int i = 0; i + 1 < w->n; i++) {
+    bool set = same_word(w, i, "SortedSet");
+    if (!set && !same_word(w, i, "SortedDictionary")) continue;
+    int t = type_end(w, i, w->n), name = -1;
+    if (same_word(w, i - 1, "new")) { if (!sign(w, i - 2, '=') || !sign(w, i - 3, 'a')) return 0; name = i - 3; }
+    else if (sign(w, t, 'a') && (sign(w, t + 1, '=') || sign(w, t + 1, ';'))) name = t;
+    if (name < 0 || nsorted_ > 31) return 0;
+    sorted_set[nsorted_] = set;
+    sorted_[nsorted_++] = word_at(w, name);
+  }
+  char *now = sorted_uses(w->s);
+  return sorted_bad ? 0 : now;
+}
+static char *dice_[32];
+static int ndice_;
+static char *dice_name; /* var random=new Random(); would hide the random of the library: it gets this name. 0: there is none */
+static char *thrown(char *text) { /* dice.Next(1,7): (1+dice.below(6))  dice.Next(n): dice.below(n)  dice.NextDouble(): dice.fraction()  new Random(): random.from_system(). 0: nothing of it is here */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, thrown); continue; }
+    bool made = same_word(&w, i, "new") && same_word(&w, i + 1, "Random") && sign(&w, i + 2, '('), shared = same_word(&w, i, "Random") && sign(&w, i + 1, '.') && same_word(&w, i + 2, "Shared"), is = made || shared;
+    int e = made ? closing(&w, i + 2, w.n) : shared ? i + 2 : i, at = i;
+    char *of = shared || (made && e == i + 3) ? "random.from_system()" : made && e < w.n ? fmt("random.from_seed(%s)", part(&w, i + 3, e)) : 0;
+    if (e >= w.n) break;
+    if (made && find_sign(&w, i + 3, e, ',') < e) continue;
+    for (int k = 0; k < ndice_ && !is; k++) is = same_word(&w, i, dice_[k]);
+    if (!is) continue;
+    if (!of) { if (sign(&w, i - 1, '.')) { if (!same_word(&w, i - 2, "this")) continue; at = i - 2; } of = part(&w, at, i + 1); }
+    bool other = !made && !shared && dice_name && same_word(&w, i, "random");
+    if (other) of = fmt(at < i ? "this.%s" : "%s", dice_name);
+    char *now = made || shared || other ? of : 0;
+    int o = e + 3, c = sign(&w, e + 1, '.') && sign(&w, o, '(') ? closing(&w, o, w.n) : w.n;
+    if (c < w.n) {
+      int z = find_sign(&w, o + 1, c, ',');
+      char *a = z < c ? part(&w, o + 1, z) : 0, *to = z < c ? part(&w, z + 1, c) : 0;
+      if (same_word(&w, e + 2, "NextDouble") && c == o + 1) { now = fmt("%s.fraction()", of); e = c; }
+      else if (same_word(&w, e + 2, "Next") && c == o + 1) { now = fmt("%s.below(2147483647)", of); e = c; }
+      else if (same_word(&w, e + 2, "Next") && !a) { char *in = thrown(fmt("%s", part(&w, o + 1, c))); now = fmt("%s.below(%s)", of, in ? in : part(&w, o + 1, c)); e = c; }
+      else if (same_word(&w, e + 2, "Next") && !strpbrk(a, "(+=\"") && !strstr(a, "--")) {
+        bool plain = z == o + 2 && sign(&w, o + 1, '0') && c == z + 2 && sign(&w, z + 1, '0') && strlen(a) < 10 && strlen(to) < 10 && strspn(a, "0123456789") == strlen(a) && strspn(to, "0123456789") == strlen(to);
+        now = eq(a, "0") ? fmt("%s.below(%s)", of, to) : plain ? fmt("(%s+%s.below(%d))", a, of, atoi(to) - atoi(a)) : fmt("(%s+%s.below((%s)-(%s)))", a, of, to, a);
+        e = c;
+      }
+    }
+    if (!now) continue;
+    put_n(&b, text + done, (size_t)(w.w[at].from - done));
+    put(&b, now);
+    done = w.w[e].to;
+    i = e;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
+static char *dice_of(Words *w) { /* the Random of C#. 0: there is none, or the program has its own */
+  ndice_ = 0;
+  nhabits = 0;
+  for (int i = 1; i + 6 < w->n; i++) if (same_word(w, i, "Random") && sign(w, i + 1, 'a') && sign(w, i + 2, '=')) { /* static readonly Random Rng=new Random();: there is nothing to keep, so Rng is random.from_system() */
+    int from = i, z = find_sign(w, i, w->n, ';');
+    while (from > 0 && in_words(w, from - 1, (const char *const[]){"private", "public", "internal", "protected", "static", "readonly", 0})) from--;
+    bool is = false, seeded = !(same_word(w, i + 3, "Random") && same_word(w, i + 5, "Shared") && z == i + 6) && !(same_word(w, i + 3, "new") && (z == i + 6 || (same_word(w, i + 4, "Random") && z == i + 7)));
+    for (int k = from; k < i; k++) is |= same_word(w, k, "static");
+    if (!is) continue;
+    if (seeded || nhabits) return 0; /* Rng=new Random(5) goes on where it was: no function can keep that */
+    char *name = word_at(w, i + 1);
+    for (int k = 0; k + 1 < w->n; k++) if (k != i + 1 && same_word(w, k, name) && ((sign(w, k + 1, '=') && !pair(w, k + 1, "==")) || (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "else", 0})))) return 0;
+    cut_words(w, from, z + 1, "");
+    for (int k = z; k < w->n; k++) if (same_word(w, k, name) && !sign(w, k - 1, '.')) cut_words(w, k, k + 1, "Random.Shared");
+    for (int k = from - 1; k >= 0; k--) if (same_word(w, k, name) && !sign(w, k - 1, '.')) return 0;
+    for (int k = 0; k < w->n; k++) if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && strstr(word_at(w, k), name)) return 0;
+    i = z;
+  }
+  if (nhabits) return with_habits(w->s);
+  for (int i = 0; i + 1 < w->n; i++) {
+    if ((same_word(w, i, "class") || same_word(w, i, "struct")) && same_word(w, i + 1, "Random")) return 0;
+    char *name = 0;
+    if (same_word(w, i, "Random") && sign(w, i + 1, 'a') && !same_word(w, i - 1, "new")) name = word_at(w, i + 1);
+    if (same_word(w, i, "new") && same_word(w, i + 1, "Random") && sign(w, i - 1, '=') && sign(w, i - 2, 'a')) name = word_at(w, i - 2);
+    if (same_word(w, i, "Random") && sign(w, i + 1, '.') && same_word(w, i + 2, "Shared") && sign(w, i - 1, '=') && sign(w, i - 2, 'a')) name = word_at(w, i - 2);
+    if (name && ndice_ < 32) dice_[ndice_++] = name;
+  }
+  dice_name = 0;
+  for (int k = 0; k < ndice_; k++) if (eq(dice_[k], "random")) dice_name = free_name(w, "dice");
+  for (int i = 2; i < w->n && dice_name; i++) if (same_word(w, i, "random") && sign(w, i - 1, '.') && !same_word(w, i - 2, "this")) dice_name = 0;
+  for (int i = 0; i < nfiles; i++) if (strstr(files[i]->text, "struct Random") || strstr(files[i]->text, "class Random")) return 0;
+  char *now = thrown(w->s);
+  return now && !eq(now, w->s) ? now : 0;
+}
 static int type_before(Words *w, int name) { /* where the type in front of the name begins. -1: there is none */
   static const char *const no[] = {"return", "new", "in", "else", "var", "is", "case", "public", "private", "protected", "internal", "static", "readonly", "const", "await", "out", "ref", "not", 0};
   for (int s = name - 1; s >= 0 && s > name - 24 && !strchr("{};=", w->w[s].k); s--) if (sign(w, s, 'a') && !in_words(w, s, no) && !sign(w, s - 1, '.') && type_end(w, s, w->n) == name && (s == 0 || strchr("{};(", w->w[s - 1].k) || in_words(w, s - 1, no))) return s;
@@ -1955,6 +2253,12 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strchr(text, '=') && strchr(text, '(') && (without = with_defaults(&w))) return without;
   if (strchr(text, '[') && strchr(text, ',') && (without = whole_tables(&w))) return without;
   if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
+  if (strstr(text, "Random") && (without = dice_of(&w))) return without;
+  if (strstr(text, ".Sort(") && (without = ordered_by_one(&w))) return without;
+  if ((strstr(text, "const ") || strstr(text, "static readonly ")) && (without = named_constants(&w))) return without;
+  if ((text[0] == '[' || strstr(text, "\n[") || strstr(text, " [")) && (without = no_notes(&w))) return without;
+  if ((strstr(text, "SortedDictionary<") || strstr(text, "SortedSet<")) && (without = kept_sorted(&w))) return without;
+  if ((strstr(text, " is <") || strstr(text, " is >") || strstr(text, " or >") || strstr(text, " or <") || strstr(text, " is not <") || strstr(text, " is not >")) && (without = in_range(text))) return without;
   if ((strstr(text, "new()") || strstr(text, "new(")) && (without = new_of_a_type(&w))) return without;
   if (strstr(text, "StringBuilder ") && (without = shared_builders(&w))) return without;
   if ((strstr(text, "Stack<") || strstr(text, "Queue<")) && (without = from_the_top(&w)) && !eq(without, text)) return without;
@@ -2078,7 +2382,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
 }
 static char *tidy_once(char *text);
 /* struct Parser{int index_of(int v){...}}: this name belongs to the program. s.index_of(x) is s.find(x) only where nobody wrote an own one. own names are covered while the habits are put right */
-static const char *const taken_[] = {"any", "equals", "indexOf", "index_of", "lastIndexOf", "last_index_of", "ljust", "rjust", "order_by", "padEnd", "padStart", "pad_left", "pad_right", "rfind", "slice", "sorted", "substr", "substring", "toSorted", "Any", "Equals", "GetLength", "IndexOf", "LastIndexOf", "OrderBy", "OrderByDescending", "PadLeft", "PadRight", "Remove", "Substring", 0};
+static const char *const taken_[] = {"any", "equals", "indexOf", "index_of", "lastIndexOf", "last_index_of", "ljust", "rjust", "order_by", "padEnd", "padStart", "pad_left", "pad_right", "rfind", "slice", "sorted", "substr", "substring", "toSorted", "Any", "Equals", "GetLength", "IndexOf", "LastIndexOf", "OrderBy", "OrderByDescending", "PadLeft", "PadRight", "Remove", "Sorted", "Substring", 0};
 static char *called(const char *text, const char *name, const char *new_, bool bare) { /* wherever name( stands, bare: not x.name(. 0: nowhere */
   Buf b = {0};
   size_t n = strlen(name);

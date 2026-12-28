@@ -7672,3 +7672,134 @@ class Box { public P At; public Box(P p) { At = p; } public void Move() { At.X =
 class Program { static void Main() { var p = new P(1); var q = p; q.X = 9; P r; r = q; r.X = 7; var b = new Box(p); b.Move(); Console.WriteLine($"{p.X} {q.X} {r.X} {b.At.X}"); } }
 --- ../expected
 1 9 7 5
+=== of C#: Random, a Set asked for its Min, OrderBy or ToList, new char[n], Append(c,n), a function Sorted
+--- main.fractal
+class Dice { private readonly Random _r = new Random(); public int Roll() => _r.Next(1, 7); }
+class Tally
+{
+    readonly List<int> xs = new(); public void Add(int k) { xs.Add(k); }
+    public List<int> Sorted() { var r = new List<int>(xs); r.Sort(); return r; }
+}
+class Program
+{
+    static readonly Random Rng = new Random();
+    static void Main()
+    {
+        var random = new Random(5); var again = new Random(5); var seen = new HashSet<int>(); var d = new Dice(); bool fair = true;
+        for (int i = 0; i < 60; i++) { seen.Add(Rng.Next(1000)); int v = d.Roll(); fair &= v is >= 1 and <= 6; seen.Add(Random.Shared.Next(5, 900)); }
+        Console.WriteLine($"{seen.Count > 20} {seen.Min() >= 0} {seen.Max() < 1000} {fair} {random.Next(100) == again.Next(100)}");
+        double f = random.NextDouble(); Console.WriteLine(f >= 0 && f < 1);
+        var t = new Tally(); t.Add(2); t.Add(1); Console.WriteLine($"{string.Join(",", t.Sorted())} {t.Sorted().Count}");
+        var g = new char[2, 2]; g[0, 1] = 'x'; var row = new char[3]; row[2] = 'y';
+        var sb = new StringBuilder(); sb.Append(g[0, 1], 3).Append(row[2]); Console.WriteLine(sb.ToString());
+        var names = new HashSet<string> { "b", "a" }; Console.WriteLine($"{string.Join(",", names.OrderBy(x => x))} {names.ToList().Count}");
+    }
+}
+--- ../expected
+true true true true true
+true
+1,2 2
+xxxy
+a,b 2
+=== of C#: SortedDictionary and SortedSet are gone over in their order, and n is >= 0 and < 18
+--- main.fractal
+class Board
+{
+    private readonly SortedDictionary<string, int> _s = new SortedDictionary<string, int>();
+    public void Hit(string n, int by) { _s.TryGetValue(n, out int old); _s[n] = old + by; }
+    public string All() => string.Join(" ", _s.Select(kv => $"{kv.Key}={kv.Value}"));
+    public void Show() { foreach (var kv in _s) Console.Write($"{kv.Key} "); Console.WriteLine($"{string.Join(",", _s.Keys)} {string.Join(",", _s.Values)} {_s.Count}"); }
+}
+class Program
+{
+    static string Kind(int age) => age is >= 0 and < 18 ? "child" : "grown";
+    static void Main()
+    {
+        var b = new Board(); b.Hit("cy", 9); b.Hit("bob", 5); b.Hit("ann", 1); b.Hit("ann", 2); b.Show(); Console.WriteLine(b.All());
+        var s = new SortedSet<int> { 3, 1, 2 }; s.Add(1); Console.WriteLine($"{string.Join(",", s)} {s.Min} {s.Max} {s.Contains(3)} {s.First()}");
+        int n = -3; if (n is < 0 or > 100) Console.WriteLine($"{Kind(40)} {Kind(4)} {n is not > 5}");
+    }
+}
+--- ../expected
+ann bob cy ann,bob,cy 3,5,9 3
+ann=3 bob=5 cy=9
+1,2,3 1 3 true 1
+grown child true
+=== &, |, ^, &= and |= of bool: both sides are asked, as in C#
+--- main.fractal
+class S { public bool On = true; public void Do(bool x) { On &= x; } }
+class Program
+{
+    static bool F(int x, List<int> log) { log.Add(x); return x > 1; }
+    static void Main()
+    {
+        var log = new List<int>(); bool a = true, b = false, any = false;
+        foreach (var x in new[] { 1, 2, 3 }) any |= F(x, log);
+        a &= log.Count == 3; if (a & !b) Console.WriteLine($"{a | b} {a & b} {a ^ b} {any} {log.Count} {5 & 3} {5 | 3}");
+        var s = new S(); s.Do(false); Console.WriteLine(s.On);
+    }
+}
+--- ../expected
+true false true true 3 1 7
+false
+=== of C#: constants of a class, also in a static function and a switch, static functions without parameters
+--- main.fractal
+class Cmd { public const int Forward = 0; public const int TurnLeft = 1; public int Kind; public int A; public Cmd(int k, int a) { Kind = k; A = a; } }
+class V
+{
+    public double X, Y; public V(double x, double y) { X = x; Y = y; }
+    public static V Unit() => new V(1, 0); public static V Of(double x, double y) => new V(x, y);
+    public V Add(V o) => Of(X + o.X, Y + o.Y);
+}
+class Parser
+{
+    const int NotFound = -1;
+    static int Read(string s) { if (s == "") return NotFound; return s.Length; }
+    public string Both() => $"{Read("")} {Read("abc")} {Read("") == NotFound}";
+}
+class Turtle
+{
+    int row; int col; string trail = "";
+    void Forward(int n) { trail += $"f{n}"; }
+    public void Do(Cmd c) { switch (c.Kind) { case Cmd.Forward: Forward(c.A); break; case Cmd.TurnLeft: row = c.A; col = 1; break; } }
+    public string Out() => $"{trail} {row} {col}";
+}
+class Program
+{
+    static void Main()
+    {
+        var t = new Turtle(); t.Do(new Cmd(Cmd.TurnLeft, 5)); t.Do(new Cmd(Cmd.Forward, 2)); t.Do(new Cmd(7, 7)); Console.WriteLine(t.Out());
+        Console.WriteLine(new Parser().Both()); var v = V.Unit().Add(V.Of(2, 4)); Console.WriteLine($"{v.X} {v.Y}");
+    }
+}
+--- ../expected
+f2 5 1
+-1 3 true
+3 4
+=== of C#: Sort with an order that is no list of keys, IndexOf behind a call, GetValueOrDefault, [Obsolete]
+--- main.fractal
+class N { public string Name; public int Total; public N(string n, int t) { Name = n; Total = t; } }
+class M { public string Name; public M(string n) { Name = n; } }
+class Program
+{
+    const string SuitOrder = "shdc";
+    static int Shorter(string a, string b) { for (int i = 0; i < Math.Min(a.Length, b.Length); i++) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1; return a.Length - b.Length; }
+    static int ByName(M a, M b) { return Shorter(b.Name, a.Name); }
+    static int Next(int x) => x + 1;
+    static int Key(string c, int[] n) { return n[0] * 100 + Next(0) * 10 + (4 - SuitOrder.IndexOf(c[1])); }
+    static int? Find(int x) => x > 0 ? x : null;
+    [Obsolete("old")] static int Old() => 3;
+    static void Main()
+    {
+        var kids = new List<N> { new N("a", 1), new N("cd", 2), new N("c", 2), new N("b", 2) };
+        kids.Sort((a, b) => { if (a.Total != b.Total) return a.Total > b.Total ? -1 : 1; return Shorter(a.Name, b.Name); });
+        var ms = new List<M> { new M("x"), new M("xy"), new M("z") }; ms.Sort(ByName);
+        Console.WriteLine($"{string.Join(",", kids.Select(k => k.Name))} {string.Join(",", ms.Select(m => m.Name))}");
+        Console.WriteLine($"{Key("as", new[] { 1 })} {Next(-1) + SuitOrder.IndexOf('z')} {Find(0).GetValueOrDefault()} {Find(0).GetValueOrDefault(7)} {Old()}");
+        int k = 0; while (SuitOrder.IndexOf("d", k) >= 0 && k < 2) k++; Console.WriteLine(k);
+    }
+}
+--- ../expected
+b,c,cd,a z,xy,x
+114 -1 0 7 3
+2

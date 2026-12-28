@@ -225,6 +225,7 @@ static void needs_order(Node *n, Type *t, Type *other) { /* can values of this t
   n->b = 0;
   if (t->k == T_INT || t->k == T_FLOAT || t->k == T_TEXT || t->k == T_CHAR || t->k == T_BOOL || (t->k == T_ENUM && !t->def->data && !member_of(t->def, "compare"))) return;
   Def *m = t->k == T_STRUCT || t->k == T_ENUM ? member_of(t->def, "compare") : 0;
+  if (!m && t->k == T_STRUCT && !F->lib) mend_compared(t->def, member_of(t->def, "compare_to"));
   if (!m) fail(F, n->at, t->def ? "%s has no order: write Comparison compare(%s other){...} in it" : "%s has no order", tname(t), tname(t));
   Type *f = new_type(T_FN), *w = new_type(T_FN);
   f->def = m;
@@ -376,6 +377,7 @@ static Type *check_built(Node *n, int at) {
     return real_ ? &t_float : huge_ ? &t_i128 : t;
   }
   default:
+    if (b == B_BITS2 && !F->lib && core(n->kids[0]->t)->k == T_BOOL && core(k1->t)->k == T_BOOL) mend_truth_bits(n, calls(k1)), fail(F, n->at, "bits are of an int, and this is bool: a&&b a||b a!=b");
     for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int);
     if (eq(library[n->v - 1].name, "bits.shift_right_signed") && core(n->kids[0]->t)->w == -64) mend_call(n, false, "bits.shift_right(a,n)"), fail(F, n->at, "a u64 has no sign: bits.shift_right(a,n)");
     if (n->n == 2 && huge(core(k1->t)) && !strstr(library[n->v - 1].name, "shift")) return &t_i128;

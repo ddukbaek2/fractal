@@ -316,6 +316,12 @@ static Field *field_of(Def *d, const char *name);
 static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   Def *d = find_def(from, at, name, k1, k2);
   if (!d && library_name(from, name)) fail(from, at, "%s is in the standard library: write %s", name, library_name(from, name));
+  if (!d && from == F && !F->lib && k1 == D_CONST) { /* a static function of the class stands on its own, and says BAD */
+    Def *one = 0;
+    int many = 0;
+    for (int i = 0; i < ndefs; i++) if (defs[i]->outer && !defs[i]->f->lib && defs[i]->k == D_CONST && eq(defs[i]->name, name)) { one = defs[i]; many++; }
+    if (many == 1) mend_name(at, name, fmt("%s.%s", one->outer->name, name));
+  }
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && (defs[i]->k == k1 || defs[i]->k == k2) && eq(defs[i]->name, name)) fail(from, at, "%s belongs to %s: write %s.%s", name, defs[i]->outer->name, defs[i]->outer->name, name);
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && is_type(defs[i]) && !strncmp(name, defs[i]->name, strlen(defs[i]->name)) && name[strlen(defs[i]->name)] == '.') fail(from, at, "%s belongs to %s: write %s.%s", defs[i]->name, defs[i]->outer->name, defs[i]->outer->name, name);
   if (!d && from == F && isupper((unsigned char)*name) && find_def(from, at, small_name(name), D_FUNCTION, D_FUNCTION)) mend_name(at, name, small_name(name));
@@ -928,6 +934,43 @@ static bool takes_null(Def *d, int i) { /* a function of the library takes null 
   if (!f->asks) f->asks = asks_null(d->body, f->name) ? 2 : 1;
   return f->asks == 2;
 }
+/* void fill(int[] xs){xs.push(3);} changes what it gets: fill(DAYS) of a constant would be lost. known when all is checked, see constants_stay() */
+typedef struct { Def *d, *to; int i, j, at; File *f; char *name; bool one; } Given; /* the parameter i of d gets the parameter j of to, or (to is 0) the constant name. one: it is that itself */
+static Given *givens;
+static int ngivens;
+typedef struct { Def *d; int i; } Altered;
+static Altered *altereds;
+static int naltereds;
+enum { RENEWED = 1 << 20 }; /* xs=xs.clone(); in the function: what it changes then may be its own */
+static bool alters(Def *d, int i) { if (i < RENEWED && alters(d, i | RENEWED)) return false; for (int k = 0; k < naltereds; k++) if (altereds[k].d == d && altereds[k].i == i) return true; return false; }
+static void altered(Def *d, int i) { if (!alters(d, i)) { Altered a = {d, i}; ADD(altereds, naltereds, a); } }
+static Node *begin_of(Node *n) { while ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && n->a) n = n->a; return n; }
+static int which_parameter(Node *n) { /* of the function that is checked. -1: it is none */
+  if (!I || !(n->k == N_NAME || n->k == N_SOME) || !n->slot) return -1;
+  for (int i = 0; i < I->d->nfields && i < nvars; i++) if (vars[i].slot == n->slot && eq(vars[i].name, I->d->fields[i].name)) return i;
+  return -1;
+}
+static void given_to(Node *n, Def *d, int i) { /* n is the value of the parameter i of d */
+  Node *b = begin_of(n);
+  int j = b->value ? -1 : which_parameter(b);
+  if (!n->t || !is_ref(n->t) || (!b->value && j < 0) || (b->value && F->lib)) return;
+  Given g = {d, b->value ? 0 : I->d, i, j, b->at, F, b->s, b == n};
+  for (int k = 0; k < ngivens; k++) if (givens[k].d == d && givens[k].i == i && givens[k].to == g.to && (g.to ? givens[k].j == j : givens[k].f == F && givens[k].at == g.at)) return;
+  ADD(givens, ngivens, g);
+}
+static bool constants_stay(void) { /* true: one does not, and it is told */
+  bool more = true, bad = false;
+  while (more) {
+    more = false;
+    for (int k = 0; k < ngivens; k++) if (givens[k].to && alters(givens[k].d, givens[k].i) && !alters(givens[k].to, givens[k].j)) { altered(givens[k].to, givens[k].j); more = true; }
+  }
+  for (int k = 0; k < ngivens; k++) if (!givens[k].to && alters(givens[k].d, givens[k].i)) {
+    bad = true;
+    F = givens[k].f;
+    complain(F, givens[k].at, fmt("%s is a constant and never changes, and %s changes it: x=%s; is one of your own", givens[k].name, givens[k].d->name, givens[k].name));
+  }
+  return bad;
+}
 static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   mention(F, n->at, d->f, d->at, false);
   int hidden_ = d->outer ? 1 : 0;
@@ -951,6 +994,7 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
   }
   if (lib) for (int i = 0; i < n->n; i++) if (object_type(real(pt[i])) && !equal_type(n->kids[i]->t, pt[i])) fits(n->kids[i], pt[i], d->fields[i].name); /* T turned out to hold null */
   n->inst = instance(d, pt, mine, chooses);
+  for (int i = 0; i < n->n; i++) given_to(n->kids[i], d, i);
   n->inst->at = F->lib && I ? I->at : n->at;
   Type *rt = n->inst->rt;
   if (lib && rt->k == T_LIST) made_by(rt, n);
@@ -1030,6 +1074,8 @@ static Type *constant(Node *n, char *name) {
 static void not_constant(Node *n) { /* this is going to change n or something in it */
   while ((n->k == N_FIELD || n->k == N_INDEX) && !n->value && n->a) n = n->a;
   if (n->value && is_ref(n->t)) fail(F, n->at, "%s is a constant and never changes: x=%s; is one of your own", n->s, n->s);
+  int i = n->value ? -1 : which_parameter(n);
+  if (i >= 0) altered(I->d, i);
 }
 static Field *find_case(File *f, int at, char *path, Def **owner) { /* Circle or Shape.Circle */
   char *name = last_part(path);
@@ -1121,10 +1167,16 @@ static bool narrowed(void) { /* this body is checked for a call with a Boss wher
   for (int i = I && I->d->outer; I && !I->d->f->lib && i < I->d->nfields; i++) if (!equal_type(real(I->pt[i]), real(parameter(I->d, I->d->outer ? core(I->pt[0])->def : 0, i)))) return true;
   return false;
 }
+static void was_static(Node *n, char *of);
 static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
+  if (!n->n && !n->a && !F->lib && name > n->s + 1) { /* Point.Zero(), a static function without parameters */
+    Node one = *n;
+    one.s = name;
+    was_static(&one, slice(n->s, 0, (int)(name - n->s) - 1));
+  }
   if ((eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) && !own_type(F, n->at, name)) {
     if (n->n) fail(F, n->at, eq(name, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : eq(name, "Map") ? "a Map starts empty: m=Map(); m.put(key,value);" : "a Channel starts empty: c=Channel(); c.send(value);");
     Type *t = new_type(eq(name, "Map") ? T_MAP : eq(name, "Set") ? T_SET : T_CHANNEL);
@@ -1290,6 +1342,8 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
   if (n->i && n->n == 1 && n->kids[0]->t && (eq(n->s, "reversed") || eq(n->s, "toReversed"))) { int k = core(n->kids[0]->t)->k; if (k == T_LIST || k == T_TEXT) mend_reversed(n, k == T_TEXT); }
   if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
+  if (space && eq(space, "string") && one_of(" index_of indexOf IndexOf ", n->s)) mend_place(n, false);
+  if (space && eq(space, "string") && one_of(" last_index_of lastIndexOf LastIndexOf ", n->s)) mend_place(n, true);
   if (space && (eq(n->s, "compare_to") || eq(n->s, "CompareTo") || eq(n->s, "compareTo") || eq(n->s, "localeCompare")) && n->n == 2) mend_compare(n), fail(F, n->at, "%s is not a function here: a<b a==b a>b, or a.compare(b), which gives Comparison.Less, Equal or Greater", n->s);
   if (space && eq(space, "string") && n->n == 3 && (eq(n->s, "insert") || eq(n->s, "Insert"))) mend_pieces(n, true);
   if (space && eq(space, "string") && n->n > 1 && (eq(n->s, "remove_value") || eq(n->s, "removes_value") || eq(n->s, "Remove") || eq(n->s, "remove"))) { const char *cut_ = n->n == 3 ? "$\"{s[0..i]}{s[i+n..]}\"" : "s[0..i]"; mend_pieces(n, false); fail(F, n->at, "%s is not a function here: %s", n->s, cut_); }
@@ -1444,6 +1498,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"io", " eprint eprintln error ", "io.print_error(s)"},
   };
   if (eq(space, "map") && eq(n->s, "Remove") && !F->lib && call_is_asked(n)) mend_call(n, n->i, "m.remove(k)!=null"), fail(F, n->at, "%s is not a function here: write m.remove(k)!=null", n->s);
+  if (eq(space, "set") && !F->lib && one_of(" min max minimum maximum sum average mean sort_by order_by any all first last find to_list to_array ", small_name(n->s))) mend_listed(n), fail(F, n->at, "%s is a function of a list: [x for x in s].%s(...)", n->s, n->s);
   if (eq(space, "set") && (eq(n->s, "join") || eq(n->s, "Join")) && !F->lib) mend_listed(n), fail(F, n->at, "a Set has no order of its own to join: [x for x in s].join(\",\")");
   if (eq(space, "list") && (eq(n->s, "remove_value") || eq(n->s, "removes_value")) && !F->lib) mend_out(n);
   for (size_t i = 0; i < sizeof known_ / sizeof *known_; i++) if (one_of(fmt(" %s ", known_[i][0]), space) && one_of(known_[i][1], n->s)) mend_call(n, n->i, known_[i][2]), fail(F, n->at, "%s is not a function here: write %s", n->s, known_[i][2]);
@@ -1548,6 +1603,7 @@ static Type *check_call(Node *n) {
     if (c_) return check_foreign(n, c_);
     if (isupper((unsigned char)n->s[0])) { /* Shape.Circle(5) */
       if (from && !n->foreign) was_static(n, from);
+      if (from && !n->foreign && !F->lib && isupper((unsigned char)*last_part(from)) && find_def(F, n->at, from, D_CONST, D_CONST)) mend_small_call(n), fail(F, n->at, "functions have small letters: write %s.%s(...)", from, small_name(n->s)); /* ORDER.IndexOf(c) */
       n->k = N_BUILD;
       n->s = fmt("%s.%s", from, n->s);
       n->a = 0;
@@ -1651,6 +1707,11 @@ static Type *check_call(Node *n) {
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);
       if (!mine && space && eq(space, "map") && n->n == 3 && one_of(" get_or getOrDefault get_or_default getOrElse get_or_else GetValueOrDefault get_value_or_default ", n->s)) mend_or(n);
+      if (!mine && !F->lib && real(n->kids[0]->t)->k == T_MAYBE && one_of(" GetValueOrDefault get_value_or_default get_or_else unwrap_or ", n->s)) { /* int? n: n.GetValueOrDefault() is (n??0), and n.GetValueOrDefault(5) is (n??5) */
+        Type *of = core(real(n->kids[0]->t)->of);
+        const char *none = n->n == 2 ? "(x??a)" : of->k == T_INT ? "(x??0)" : of->k == T_FLOAT ? "(x??0.0)" : of->k == T_BOOL ? "(x??false)" : 0;
+        if (none) mend_call(n, true, none);
+      }
       if (!mine && space && eq(space, "map") && n->n == 2 && one_of(" GetValueOrDefault get_value_or_default ", n->s)) mend_or_none(n, core(real(t)->of));
       if (!mine && n->n == 1 && (t->k == T_CHAR || numeric(t) || t->k == T_BOOL) && one_of(" text string str as_string into_string ", n->s)) mend_call(n, true, "$\"{x}\""), fail(F, n->at, "write $\"{x}\""); /* char.from_code(65).text() */
       if (mine && !mine->outer) mend_alone(n);
@@ -1703,6 +1764,7 @@ static Type *check_call(Node *n) {
   if (!d && library_name(F, n->s) && !(out && *names_in(out) && on_objects(library_name(F, n->s)))) fail(F, n->at, on_objects(library_name(F, n->s)) ? "%s belongs to a value: write x.%s(...)" : "%s is in the standard library: write %s", name, on_objects(library_name(F, n->s)) ? n->s : library_name(F, n->s));
   if (!d) for (int i = 0; i < ndefs; i++) if (defs[i]->outer && defs[i]->k == D_FUNCTION && eq(defs[i]->name, n->s)) fail(F, n->at, "%s belongs to %s: write x.%s(...)", n->s, defs[i]->outer->name, n->s);
   if (!d) habit(F, n->at, out && strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out ? out : name);
+  if (!d && out && eq(out, "char") && (strstr(name, "urrogate") || strstr(name, "utf32") || strstr(name, "Utf32"))) fail(F, n->at, "a char is a whole character here, never a half of one: for(c in text){codes.push(c.code());}, and back char.from_code(code)");
   if (!d) fail(F, n->at, *names_in(out ? out : "?") ? "%s is not defined. %s has%s" : "%s is not defined", name, out, names_in(out ? out : "?"));
   return call_def(n, d);
 }
@@ -2143,6 +2205,7 @@ static void check_set(Node *n) {
     if (numeric(core(w))) n->t = w;
     t = real(t)->k == T_NULL ? t : wide(w);
   }
+  for (int i = 0; I && i < I->d->nfields && i < nvars; i++) if (eq(vars[i].name, name) && eq(I->d->fields[i].name, name)) altered(I->d, i | RENEWED);
   spill_way(name, true);
   if (isupper((unsigned char)name[0]) && !find_def(F, n->a->at, name, D_CONST, D_CONST)) mend_capital(n->a->at, name);
   if (isupper((unsigned char)name[0])) fail(F, n->a->at, "%s is a constant", name);
