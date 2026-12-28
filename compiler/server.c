@@ -1700,6 +1700,74 @@ static char *ordered_by_one(Words *w) { /* nodes.Sort((a,b)=>{...}); where what 
   }
   return 0;
 }
+static char *many_name, *many_type;
+static int many_before; /* how many parameters stand in front of it */
+static bool many_bad, many_static;
+static char *many_calls(char *text) { /* total("a",1,2) of int total(string name,params int[] xs): total("a",new int[]{1,2}) */
+  Words w = words_of(text);
+  Buf b = {0};
+  int done = 0;
+  put(&b, "");
+  for (int i = 0; i < w.n; i++) {
+    if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, many_calls); continue; }
+    if (same_word(&w, i, "params") && i > 1 && same_word(&w, i + 1, many_type)) {
+      int o = i - 1;
+      for (int deep = 0; o > 0; o--) { if (strchr(")>", w.w[o].k)) deep++; if (sign(&w, o, '<')) deep--; if (sign(&w, o, '(') && deep-- == 0) break; }
+      if (!same_word(&w, o - 1, many_name)) continue;
+      put_n(&b, text + done, (size_t)(w.w[i].from - done)); done = w.w[i + 1 < w.n ? i + 1 : i].from; continue; }
+    if (!same_word(&w, i, many_name)) continue;
+    if (sign(&w, i - 1, '.')) { /* xs.Sum() is of the library, Tools.Sum(1,2) is this one */
+      bool type = sign(&w, i - 2, 'a') && isupper((unsigned char)*word_at(&w, i - 2)) && !in_words(&w, i - 2, (const char *const[]){"String", "Console", "Math", "Enumerable", "Array", "File", "Path", 0});
+      if (many_static ? !type : same_word(&w, i - 2, "string") || (!type && !sign(&w, i - 2, 'a') && !same_word(&w, i - 2, "this"))) continue;
+      if (!many_static && in_words(&w, i, (const char *const[]){"Sum", "Max", "Min", "Contains", "Concat", "Add", "Any", "All", "Count", "Union", 0})) { many_bad = true; return 0; }
+    }
+    if (!sign(&w, i + 1, '(')) { many_bad = true; continue; } /* the function itself is handed on */
+    int c = closing(&w, i + 1, w.n), at = i + 2, n = 0;
+    if (c >= w.n) { many_bad = true; return 0; }
+    if (i && (sign(&w, i - 1, 'a') || strchr("]>", w.w[i - 1].k)) && !in_words(&w, i - 1, (const char *const[]){"return", "in", "else", "await", "and", "or", "not", 0}) && !pair(&w, i - 2, "=>")) continue; /* where it is written */
+    while (n < many_before && at < c) { at = find_sign(&w, at, c, ',') + 1; n++; }
+    if (at > c) at = c;
+    if (n < many_before) { many_bad = true; return 0; }
+    if (at < c && find_sign(&w, at, c, ',') >= c) { /* one: it may be the whole list */
+      int e = path_end(&w, at);
+      bool single = w.w[at].k == '0' || w.w[at].k == '"' || w.w[at].k == '\'' || w.w[at].k == '-' || (same_word(&w, at, "new") && sign(&w, at + 1, 'a') && sign(&w, at + 2, '(') && closing(&w, at + 2, w.n) == c - 1);
+      if (!single) {
+        bool list = same_word(&w, at, "new") && (sign(&w, at + 1, '[') || sign(&w, at + 2, '['));
+        if (!list) many_bad = true;
+        (void)e;
+        continue;
+      }
+    }
+    char *in = at < c ? part(&w, at, c) : "", *more = at < c ? many_calls(fmt("%s", in)) : 0;
+    put_n(&b, text + done, (size_t)(w.w[at < c ? at : c].from - done));
+    put(&b, at < c ? fmt("new %s[] { %s }", many_type, more ? more : in) : fmt("%snew %s[0]", many_before ? ", " : "", many_type));
+    done = w.w[c].from;
+    i = c;
+  }
+  if (!done) return 0;
+  put(&b, text + done);
+  return b.p;
+}
+static char *many_given(Words *w) { /* int total(params int[] xs). 0: there is none, or a call of it is not clear */
+  for (int i = 1; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "params") || !sign(w, i + 1, 'a') || !sign(w, i + 2, '[') || !sign(w, i + 3, ']') || !sign(w, i + 4, 'a') || !sign(w, i + 5, ')')) continue;
+    int o = i - 1, deep = 0, others = 0;
+    for (; o > 0; o--) { if (strchr(")>", w->w[o].k)) deep++; if (sign(w, o, '<')) deep--; if (sign(w, o, '(') && deep-- == 0) break; }
+    if (o < 1 || !sign(w, o - 1, 'a')) continue;
+    many_name = word_at(w, o - 1);
+    many_type = word_at(w, i + 1);
+    many_before = 0;
+    for (int k = o + 1; k < i; k++) if (sign(w, k, '<')) { while (k < i && !sign(w, k, '>')) k++; } else many_before += sign(w, k, ',');
+    for (int k = 1; k + 1 < w->n; k++) others += same_word(w, k, many_name) && sign(w, k + 1, '(') && (sign(w, k - 1, ']') || (sign(w, k - 1, '>') && !pair(w, k - 2, "=>")) || (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "else", "new", "await", 0})));
+    if (others != 1) continue; /* there is another one with this name */
+    many_static = false;
+    for (int k = o - 2; k > 0 && !strchr("{};", w->w[k].k); k--) many_static |= same_word(w, k, "static");
+    many_bad = false;
+    char *now = many_calls(w->s);
+    if (now && !many_bad) return now;
+  }
+  return 0;
+}
 static char *no_notes(Words *w) { /* [Flags] enum, [Obsolete("x")], [Serializable]: they say something to other tools and change nothing here. [DllImport] and what is not known stay, and are refused */
   static const char *const known_[] = {"Flags", "FlagsAttribute", "Obsolete", "Serializable", "MethodImpl", "DebuggerDisplay", "SuppressMessage", "Pure", "ExcludeFromCodeCoverage", 0};
   nhabits = 0;
@@ -2255,6 +2323,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
   if (strstr(text, "Random") && (without = dice_of(&w))) return without;
   if (strstr(text, ".Sort(") && (without = ordered_by_one(&w))) return without;
+  if (strstr(text, "params ") && (without = many_given(&w))) return without;
   if ((strstr(text, "const ") || strstr(text, "static readonly ")) && (without = named_constants(&w))) return without;
   if ((text[0] == '[' || strstr(text, "\n[") || strstr(text, " [")) && (without = no_notes(&w))) return without;
   if ((strstr(text, "SortedDictionary<") || strstr(text, "SortedSet<")) && (without = kept_sorted(&w))) return without;

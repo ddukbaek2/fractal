@@ -7803,3 +7803,127 @@ class Program
 b,c,cd,a z,xy,x
 114 -1 0 7 3
 2
+=== a whole program of C#: a stock with rules that are an interface, GroupBy, a Queue as a log, params
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+public interface IRule { string Name { get; } bool Fits(Item item); }
+
+public class Item
+{
+    public string Code { get; }
+    public string Kind { get; }
+    public int Count { get; private set; }
+    public double Price { get; }
+    public Item(string code, string kind, int count, double price) { Code = code; Kind = kind; Count = count; Price = price; }
+    public double Value => Count * Price;
+    public bool Take(int n) { if (n > Count) return false; Count -= n; return true; }
+    public void Put(int n) => Count += n;
+    public override string ToString() => $"{Code,-5}{Count,4} x {Price:F2}";
+}
+
+public class LowRule : IRule
+{
+    private readonly int _limit;
+    public LowRule(int limit) { _limit = limit; }
+    public string Name => $"low({_limit})";
+    public bool Fits(Item item) => item.Count < _limit;
+}
+
+public class DearRule : IRule
+{
+    public string Name => "dear";
+    public bool Fits(Item item) => item.Price >= 10;
+}
+
+public class Stock
+{
+    private const int MaxLog = 3;
+    private readonly Dictionary<string, Item> _items = new();
+    private readonly Queue<string> _log = new();
+
+    public void Add(Item item) => _items[item.Code] = item;
+
+    public string Run(string line)
+    {
+        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return "bad line";
+        if (!_items.TryGetValue(parts[1], out var item)) return $"no {parts[1]}";
+        int n = parts.Length > 2 && int.TryParse(parts[2], out var k) ? k : 1;
+        string result;
+        switch (parts[0])
+        {
+            case "take": result = item.Take(n) ? $"took {n}" : $"only {item.Count}"; break;
+            case "put": item.Put(n); result = $"put {n}"; break;
+            default: result = $"what is {parts[0]}?"; break;
+        }
+        _log.Enqueue($"{item.Code}:{result}");
+        while (_log.Count > MaxLog) _log.Dequeue();
+        return result;
+    }
+
+    public IEnumerable<string> Report()
+    {
+        var lines = new List<string>();
+        foreach (var g in _items.Values.GroupBy(i => i.Kind).OrderBy(g => g.Key))
+        {
+            lines.Add($"{g.Key}: {g.Sum(i => i.Value):F2}");
+            foreach (var i in g.OrderByDescending(i => i.Value).ThenBy(i => i.Code)) lines.Add($"  {i}");
+        }
+        lines.Add("log " + string.Join(", ", _log));
+        return lines;
+    }
+
+    public Dictionary<string, List<string>> Check(params IRule[] rules)
+    {
+        var found = new Dictionary<string, List<string>>();
+        foreach (var rule in rules) found[rule.Name] = _items.Values.Where(rule.Fits).Select(i => i.Code).OrderBy(c => c).ToList();
+        return found;
+    }
+}
+
+public static class Program
+{
+    public static void Main()
+    {
+        var stock = new Stock();
+        stock.Add(new Item("nut", "metal", 40, 0.5));
+        stock.Add(new Item("saw", "tool", 2, 18));
+        stock.Add(new Item("bolt", "metal", 9, 0.75));
+        stock.Add(new Item("axe", "tool", 1, 25.5));
+        foreach (var line in new[] { "take nut 15", "take axe 2", "put bolt", "drop saw 1", "take pin", "take", "take saw" }) Console.WriteLine(stock.Run(line));
+        foreach (var line in stock.Report()) Console.WriteLine(line);
+        foreach (var (name, codes) in stock.Check(new LowRule(5), new DearRule())) Console.WriteLine($"{name}: {string.Join(" ", codes)}");
+    }
+}
+--- ../expected
+took 15
+only 1
+put 1
+what is drop?
+no pin
+bad line
+took 1
+metal: 20.00
+  nut    25 x 0.50
+  bolt   10 x 0.75
+tool: 43.50
+  axe     1 x 25.50
+  saw     1 x 18.00
+log bolt:put 1, saw:what is drop?, saw:took 1
+low(5): axe saw
+dear: axe saw
+=== of C#: params, with none, one, several and a list that is there already
+--- main.fractal
+class J { public string Join(string by, params string[] xs) { return string.Join(by, xs); } }
+class Program
+{
+    static int Sum(params int[] xs) => xs.Sum();
+    static string N(string n, params int[] xs) => $"{n}{xs.Length}";
+    static void Main() { var j = new J(); Console.WriteLine($"{Sum(1, 2, 3)} {Sum()} {Sum(5)} {Sum(new[] { 1, 2 })} {Sum(Sum(1, 2), 4)} {N("a", 4, 5, 6)} {N("b")} {j.Join("-", "x", "y")}"); }
+}
+--- ../expected
+6 0 5 3 7 a3 b0 x-y
