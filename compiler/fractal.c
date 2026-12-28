@@ -1097,7 +1097,7 @@ static Node *statement(Lex *L) {
     if (t->k == K_ID && !word(t->s) && symbol(t + 1, "<") && t[2].k == K_ID && (symbol(t + 3, ",") || symbol(t + 3, ">")) && isupper((unsigned char)*t->s)) fail(L->f, t->at, "a variable is written without a type: x=...;");
     if (t->k == K_ID && (eq(t->s, "print") || eq(t->s, "echo") || eq(t->s, "println")) && (L->t[L->p + 1].k == K_ID || L->t[L->p + 1].k == K_STR)) fail(L->f, t->at, "write io.print($\"{x}\");");
     bool real_ = t->k == K_ID && (eq(t->s, "float") || eq(t->s, "double")) && t[1].k == K_ID && symbol(t + 2, "="); /* float half=n/2;: what is put right depends on the type of n */
-    bool whole_ = t->k == K_ID && (eq(t->s, "int") || eq(t->s, "long")) && t[1].k == K_ID && symbol(t + 2, "=") && has_wide(L->f->text); /* int r=math.wide(a)*b%m; cuts */
+    bool whole_ = t->k == K_ID && (eq(t->s, "int") || eq(t->s, "long")) && t[1].k == K_ID && symbol(t + 2, "=") && (has_wide(L->f->text) || !L->f->lib); /* int r=math.wide(a)*b%m; cuts. int code=s[0]; is a number */
     if (real_ || whole_) L->p++;
     real_ |= whole_;
     if (!real_ && t->k == K_ID && !word(t->s) && t[1].k == K_ID && symbol(t + 2, "(")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
@@ -1346,6 +1346,7 @@ static void mend_or(Node *n);
 static void mend_this(Node *n);
 static void mend_out(Node *n);
 static void mend_listed(Node *n);
+static void mend_as_code(Node *n);
 static bool call_is_asked(Node *n);
 static bool takes_out(Node *n);
 static void mend_taken(Node *n);

@@ -1128,7 +1128,7 @@ static bool constructor(Words *w, Piece *p) { /* struct Item{string name;Item(st
   return true;
 }
 static char *type_of_words(Words *w, int *at, int end) { /* List<double>: float[] */
-  static const char *const lists[] = {"List", "IList", "IEnumerable", "ICollection", "IReadOnlyList", "IReadOnlyCollection", "ArrayList", "Vec", "Array", 0}, *const maps[] = {"Dictionary", "IDictionary", "HashMap", "IReadOnlyDictionary", 0}, *const sets_[] = {"HashSet", "ISet", 0};
+  static const char *const lists[] = {"List", "IList", "IEnumerable", "ICollection", "IReadOnlyList", "IReadOnlyCollection", "ArrayList", "Queue", "Stack", "LinkedList", "Vec", "Array", 0}, *const maps[] = {"Dictionary", "IDictionary", "HashMap", "IReadOnlyDictionary", 0}, *const sets_[] = {"HashSet", "ISet", 0};
   int i = *at;
   if (!sign(w, i, 'a')) return 0;
   bool list = in_words(w, i, lists) && sign(w, i + 1, '<'), more = sign(w, i + 1, '<');
@@ -2013,8 +2013,8 @@ static bool own_fields(Words *w, Piece *p) { /* balance-=amount; in a function o
     for (int i = p->open + 1; i < p->b - 1; i++) {
       char *x = word_at(w, i);
       bool before = false;
-      if (!sign(w, i, 'a') || !strchr("{};)", w->w[i - 1].k) || !sign(w, i + 1, '=') || pair(w, i + 1, "==") || !is_field(w, held_in, x) || declared(w, p->name, p->b - 1, x)) continue;
-      for (int k = p->open + 1; k < i; k++) before |= same_word(w, k, x) && strchr("{};)", w->w[k - 1].k) && sign(w, k + 1, '=');
+      if (!sign(w, i, 'a') || !(strchr("{};)", w->w[i - 1].k) || same_word(w, i - 1, "else")) || !sign(w, i + 1, '=') || pair(w, i + 1, "==") || !is_field(w, held_in, x) || declared(w, p->name, p->b - 1, x)) continue;
+      for (int k = p->open + 1; k < i; k++) before |= same_word(w, k, x) && (strchr("{};)", w->w[k - 1].k) || same_word(w, k - 1, "else")) && sign(w, k + 1, '=');
       if (!before) { body = field_anew(w, body, x); done = true; }
     }
     if (done) { cut_words(w, p->open, p->b, body); return true; }
@@ -2550,7 +2550,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         if (made_as(w, left, lists) || (a_map_here(w, left) && is_asked(w, i, 0))) { cut_words(w, i + 1, i + 2, is_asked(w, i, 0) ? "removes_value" : "remove_value"); continue; }
       }
       if (eq(name, "delete") && !eq(left, "file") && sign(w, i - 1, 'a') && a_map_here(w, left) && is_asked(w, i, 0)) { cut_words(w, i + 1, i + 2, "removes_value"); continue; } /* m.delete(k) of JavaScript */
-      if (isupper((unsigned char)*name) && !is_upper(name) && !own_file(name) && !(sign(w, i + 3, 'a') && sign(w, i + 4, ':')) && (strchr(")]\"", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !isupper((unsigned char)*left)))) { cut_words(w, i + 1, i + 2, eq(name, "Remove") ? is_asked(w, i, 0) ? "removes_value" : "remove_value" : small_name(name)); continue; } /* of a list it takes a value, remove(i) a place */
+      if (can_be_small(name) && !own_file(name) && !(sign(w, i + 3, 'a') && sign(w, i + 4, ':')) && (strchr(")]\"", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !isupper((unsigned char)*left)))) { cut_words(w, i + 1, i + 2, eq(name, "Remove") ? is_asked(w, i, 0) ? "removes_value" : "remove_value" : small_name(name)); continue; } /* of a list it takes a value, remove(i) a place */
     }
     if (same_word(w, i, "print") && sign(w, i + 1, '(') && !own_file("print")) { /* print(x,end="") */
       int c = closing(w, i + 1, end), k = c - 4;
@@ -3495,6 +3495,11 @@ static bool call_is_asked(Node *n) {
 static bool takes_out(Node *n) { /* m.remove(k) of a Map: it gives what was there, or null */
   if (n->k == N_SOME && n->a) n = n->a;
   return n->k == N_CALL && eq(n->s, "remove") && ((n->a && n->a->t && core(n->a->t)->k == T_MAP) || (n->n && n->kids[0]->t && core(n->kids[0]->t)->k == T_MAP));
+}
+static void mend_as_code(Node *n) { /* int code(string s){return s[0];}: return s[0].code(); */
+  Words w = words_at(F, first_at(n, n->at));
+  int i = word_index(&w, first_at(n, n->at)), e = value_end(&w, i, w.n);
+  if (e > i && (e == w.n || strchr(";),]}", w.w[e].k)) && !strchr("+-*/%<>=&|?", i ? w.w[i - 1].k == '=' && !sign(&w, i - 2, '=') && !sign(&w, i - 2, '!') ? ';' : w.w[i - 1].k : ';')) put_right(F, w.w[e - 1].to, w.w[e - 1].to, ".code()");
 }
 static void mend_listed(Node *n) { /* string.Join(",",seen) of a Set: [x for x in seen].join(",") */
   Words w = words_at(F, n->at);

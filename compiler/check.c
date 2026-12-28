@@ -798,6 +798,7 @@ static void fits(Node *n, Type *want, const char *where) {
   if (numeric(t) && w->k == T_STRUCT && w->def->f->lib && eq(w->def->name, "Duration")) fail(F, n->at, "%s needs a Duration: write time.seconds(5) or time.milliseconds(500)", where);
   if (adapts(t, w) && t->k != T_ENUM) fail(F, n->at, "%s needs %s but this is %s, and others may use it as that: give a new one, [x for x in xs]", where, tname(w), tname(t));
   if (w->k == T_BOOL && !F->lib && takes_out(n)) mend_taken(n);
+  if (w->k == T_INT && !w->w && t->k == T_CHAR && !F->lib) mend_as_code(n);
   fail(F, n->at, "%s needs %s but this is %s", where, tname(w), tname(t));
 }
 /* a field, a parameter or a result that is given null holds null from now on */
@@ -2272,6 +2273,7 @@ static void check_statement_(Node *n) {
     if (n->floats && n->b->t) { Entry e = {0, n, F}; ADD(floats_, nfloats, e); }
     if (n->fmt && eq(n->fmt, "int")) {
       if (n->b->t && core(n->b->t)->k == T_INT) mend_whole(n);
+      if (n->b->t && core(n->b->t)->k == T_CHAR && !F->lib) mend_as_code(n->b), fail(F, n->b->at, "%s needs int but this is char", n->a->s);
       if (n->b->t && core(n->b->t)->k != T_OPEN) fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
     } else if (n->fmt && n->b->t) mend_float(n, core(n->b->t)->k == T_INT), fail(F, (int)n->v, "a variable is written without a type: %s=...;", n->a->s);
     break;

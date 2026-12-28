@@ -7385,3 +7385,83 @@ class Program
 1,2,5,6,7
 a b -1 1
 4 true
+=== of C#: a double stays a double when a whole number goes in, and a char is a number where an int is wanted
+--- main.fractal
+class P { public int V; public P(int v) { V = v; } }
+class Program
+{
+    static double Pick(bool b, int n) { double r = b ? n : 2; return r / 2; }
+    static char First(string s) { return s[0]; }
+    static bool IsLow(int c) => c >= 'a' && c <= 'z';
+    static void Main()
+    {
+        var xs = new List<double>(); xs.Add(1); var ys = new double[] { 1, 2 };
+        var d = new Dictionary<string, double> { ["a"] = 1 }; var e = new Dictionary<string, double>(); e["b"] = 3;
+        var q = new Queue<double>(); q.Enqueue(5);
+        Console.WriteLine($"{xs[0] / 2} {ys[0] / 2} {d["a"] / 2} {e["b"] / 2} {q.Dequeue() / 2}");
+        double x = 0; x = 1; double best; int n = 3; best = n; var half = 0.5; half = 1;
+        Console.WriteLine($"{x / 2} {best / 2} {half / 2} {Pick(true, 3)} {Pick(false, 3)}");
+        var codes = new List<int>(); foreach (char ch in "ab") codes.Add(ch); codes.Add('c');
+        string s = "de"; int code = s[1]; int first = First(s);
+        Console.WriteLine($"{string.Join(" ", codes)} {code} {first} {IsLow('q')} {new P('b').V}");
+    }
+}
+--- ../expected
+0.5 0.5 0.5 1.5 2.5
+0.5 1.5 0.5 1.5 1
+97 98 99 101 100 true 98
+=== of C#: a Stack, a Queue and a StringBuilder that are fields or parameters. a Stack is gone over from its last one
+--- main.fractal
+class Pile
+{
+    private readonly Stack<int> _stack = new Stack<int>(); private readonly Queue<int> _line = new();
+    private readonly StringBuilder _out; private int _last;
+    public Pile() { _out = new StringBuilder(); }
+    public List<int> Seen { get; } = new();
+    public void P(int x) { _stack.Push(x); _line.Enqueue(x); Seen.Add(x); if (x > 2) _out.Append(x).Append('!'); else _last = x; }
+    public string All() { foreach (var x in _stack) _out.Append(x).Append(','); _out.Append('-', 3); return _out.ToString(); }
+    public string Ends() => $"{_stack.Peek()} {_line.Peek()} {_last} {_out.Length} {Seen.Count}";
+}
+class Program
+{
+    static void Fill(StringBuilder sb, string name) { sb.Append("<" + name + ">"); sb.AppendLine(); }
+    static void Main()
+    {
+        var p = new Pile(); p.P(1); p.P(2); p.P(3);
+        Console.WriteLine(p.Ends()); Console.WriteLine(p.All());
+        var s = new Stack<string>(); s.Push("a"); s.Push("b");
+        Console.WriteLine($"{string.Join(",", s)} {s.ToArray()[0]} {s.First()} {new List<string>(s)[1]}");
+        var sb = new StringBuilder(); Fill(sb, "x"); Fill(sb, "y"); Console.Write(sb.ToString());
+    }
+}
+--- ../expected
+3 1 2 2 3
+3!3,2,1,---
+b,a b b a
+<x>
+<y>
+=== of C#: Sort with the name of a function, counts[f(x)]++, a row beside Row(), new List<int>[n], foreach with the place
+--- main.fractal
+class Node { public string Name; public int Total; public Node(string n, int t) { Name = n; Total = t; } }
+class Turtle { int row = 1; public void Down() { row++; } public int Row() { return row; } }
+class Program
+{
+    const string Order = "cdhs";
+    static int Cmp(Node a, Node b) { if (a.Total != b.Total) return a.Total > b.Total ? -1 : 1; return string.CompareOrdinal(a.Name, b.Name); }
+    static int V(char c) => c - '0';
+    static void Main()
+    {
+        var kids = new List<Node> { new Node("c", 1), new Node("a", 2), new Node("b", 3), new Node("d", 2) }; kids.Sort(Cmp);
+        var cnt = new int[10]; foreach (var c in "3353") cnt[V(c)]++; cnt[V('5')] += 4;
+        Console.WriteLine($"{string.Join(" ", kids.Select(k => k.Name))} {cnt[3]} {cnt[5]} {Order.Length} {Order.IndexOf('h')}");
+        var buckets = new List<int>[3]; for (int i = 0; i < 3; i++) buckets[i] = new List<int>(); buckets[1].Add(4);
+        foreach (var (x, i) in new[] { "a", "b", "c" }.Select((x, i) => (x, i))) { if (i == 1) continue; Console.Write($"{x}{i} "); }
+        int n = 0; var parts = new[] { "a", "5" };
+        if (parts.Length > 1 && !int.TryParse(parts[1], out n)) n = 7;
+        var t = new Turtle(); t.Down();
+        Console.WriteLine($"{buckets[1].Count} {buckets[2].Count} {n} {t.Row()}");
+    }
+}
+--- ../expected
+b a d c 3 5 4 2
+a0 c2 1 0 5 2
