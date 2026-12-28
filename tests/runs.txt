@@ -8433,3 +8433,343 @@ class Program { static int Go(K k) { switch (k) { case K.Reg: return 7; case K.N
 --- ../expected
 7
 a
+=== of C#: a function in a function (f1)
+--- main.fractal
+class Program { static void Main() { var rows = new List<string>(); int extra = 2; Action<string, int> add = (name, n) => { rows.Add(name + ":" + (n + extra)); }; add("a", 1); add("b", 5); foreach (var r in rows) Console.WriteLine(r); Func<int, int> twice = x => x * extra; Console.WriteLine(twice(7)); } }
+--- ../expected
+a:3
+b:7
+14
+=== of C#: a function in a function (f2)
+--- main.fractal
+class Program { static void Main() { var rows = new List<string>(); int extra = 2; void add(string name, int n) { rows.Add(name + ":" + (n + extra)); } int twice(int x) => x * extra; add("a", 1); foreach (var r in rows) Console.WriteLine(r); Console.WriteLine(twice(7)); } }
+--- ../expected
+a:3
+14
+=== of C#: a function in a function (f5)
+--- main.fractal
+class Program { static int Go(string s) { int depth = 0; var parts = s.Split(','); int Fib(int n) { if (n < 2) return n; return Fib(n - 1) + Fib(n - 2); } void Show(string p) => Console.WriteLine($"[{p}]"); void Down() { if (depth > 3) return; depth++; } Console.WriteLine(Fib(6)); Down(); Console.WriteLine(depth); Down(); Console.WriteLine(depth); foreach (var p in parts) Show(p); return depth; } static void Main() { Go("a,b"); } }
+--- ../expected
+8
+1
+2
+[a]
+[b]
+=== of C#: a function in a function (f6)
+--- main.fractal
+class Point { public int X; int k = 2; public string Name() { string Pad(string s) { return s + X; } int Twice(int n) => n * k; return Pad("x=") + " " + Twice(1); } }
+class Program { static string Add(string a) { return a + a; } static void Main() { var p = new Point { X = 5 }; Console.WriteLine(p.Name()); string Add2(string q) => Add(q); Console.WriteLine(Add2("x")); int Len(string s) { return s.Length; } var xs = new List<string> { "a", "bcd" }; Console.WriteLine(xs.Sum(x => Len(x))); } }
+--- ../expected
+x=5 2
+xx
+4
+=== of C#: a function in a function (f7)
+--- main.fractal
+class Program { static void Main() { Func<int, int> fact = null; fact = n => n <= 1 ? 1 : n * fact(n - 1); Console.WriteLine(fact(5)); int calls = 0; Action hit = () => { calls++; }; hit(); hit(); hit(); Console.WriteLine($"{calls}"); int[] xs = { 3, 4 }; Func<int> all = () => xs[0] + xs[1]; Console.WriteLine($"{all()}"); } }
+--- ../expected
+120
+3
+7
+=== of C#: a function in a function, with what it changes (g1)
+--- main.fractal
+class Program { static int pos; static void Main() { string src = "12+3"; int i = 0; char Peek() => i < src.Length ? src[i] : ' '; char Next() { return src[i++]; } int Num() { int v = 0; while (char.IsDigit(Peek())) { v = v * 10 + (Next() - '0'); } return v; } int a = Num(); Next(); int b = Num(); Console.WriteLine(a + b); } }
+--- ../expected
+15
+=== of C#: a function in a function, with what it changes (g2)
+--- main.fractal
+class Program { static void Main() { var seen = new HashSet<int>(); var order = new List<int>(); var g = new Dictionary<int, List<int>> { { 1, new List<int> { 2, 3 } }, { 2, new List<int> { 3 } }, { 3, new List<int>() } }; void Visit(int n) { if (!seen.Add(n)) return; foreach (var m in g[n]) Visit(m); order.Add(n); } foreach (var k in g.Keys) Visit(k); Console.WriteLine(string.Join(",", order)); } }
+--- ../expected
+3,2,1
+=== of C#: a function in a function, with what it changes (g4)
+--- main.fractal
+class Program { static void Main() { int errors = 0; void Fail(string m) { Console.WriteLine("error: " + m); errors++; } foreach (var w in "a bb ccc".Split(' ')) { if (w.Length > 1) Fail(w); else Console.WriteLine(w); } if (errors > 0) Fail("total"); Console.WriteLine(errors); } }
+--- ../expected
+a
+error: bb
+error: ccc
+error: total
+3
+=== of C#: a function in a function, with what it changes (g8)
+--- main.fractal
+class Program { static int Depth(string s) { int max = 0, cur = 0; void Up() { cur++; if (cur > max) max = cur; } foreach (char c in s) { if (c == '(') Up(); if (c == ')') cur--; } return max; } static void Main() { Console.WriteLine(Depth("(()())")); } }
+--- ../expected
+2
+=== of C#: a function in a function, with what it changes (g9)
+--- main.fractal
+class Program { static int Eval(string src) { int i = 0; char Peek() => i < src.Length ? src[i] : ' '; void Skip() { while (Peek() == '_') i++; } int Num() { Skip(); int v = 0; while (char.IsDigit(Peek())) { v = v * 10 + (src[i] - '0'); i++; } Skip(); return v; } int Term() { int v = Num(); while (Peek() == '*') { i++; v *= Num(); } return v; } int Sum() { int v = Term(); while (Peek() == '+' || Peek() == '-') { char op = Peek(); i++; int r = Term(); v = op == '+' ? v + r : v - r; } return v; } int all = Sum(); if (i != src.Length) return -1; return all; } static void Main() { Console.WriteLine(Eval("1+2*3")); Console.WriteLine(Eval("_10_-4*2+1")); Console.WriteLine(Eval("1+")); Console.WriteLine(Eval("1x")); } }
+--- ../expected
+7
+3
+1
+-1
+=== of C#: a function in a function, with what it changes (ga)
+--- main.fractal
+class Program { static void Main() { var t = "3 4".Split(' '); int w = int.Parse(t[0]), h = int.Parse(t[1]); var grid = new char[h, w]; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) grid[y, x] = '.'; void Box(int a, int b) { if (a < 0 || a >= w || b < 0 || b >= h) return; grid[b, a] = '#'; } Box(1, 1); Box(9, 9); Box(2, 3); for (int y = 0; y < h; y++) { var sb = new StringBuilder(); for (int x = 0; x < w; x++) sb.Append(grid[y, x]); Console.WriteLine(sb.ToString()); } } }
+--- ../expected
+...
+.#.
+...
+..#
+=== of C#: a function in a function, with what it changes (gb)
+--- main.fractal
+class Program { static void Main() { var totals = new Dictionary<string, int>(); void Add(string k, int n) { if (!totals.ContainsKey(k)) totals[k] = 0; totals[k] += n; } Add("a", 2); Add("b", 1); Add("a", 5); foreach (var kv in totals.OrderBy(p => p.Key)) Console.WriteLine($"{kv.Key} {kv.Value}"); int best = 0; string who = ""; void See(string k, int n) { if (n > best) { best = n; who = k; } } foreach (var kv in totals) See(kv.Key, kv.Value); Console.WriteLine($"{who}={best}"); } }
+--- ../expected
+a 7
+b 1
+a=7
+=== of C#: a function in a function, with what it changes (gc)
+--- main.fractal
+class Program { static int Count(int[] coins, int goal) { var memo = new Dictionary<string, int>(); int Ways(int i, int left) { if (left == 0) return 1; if (left < 0 || i == coins.Length) return 0; string key = i + ":" + left; if (memo.TryGetValue(key, out int known)) return known; int r = Ways(i, left - coins[i]) + Ways(i + 1, left); memo[key] = r; return r; } return Ways(0, goal); } static void Main() { Console.WriteLine(Count(new[] { 1, 2, 5 }, 11)); } }
+--- ../expected
+11
+=== of C#: several values in ( ) (t1)
+--- main.fractal
+class Program { static (int, int) Div(int a, int b) { return (a / b, a % b); } static void Main() { var (q, r) = Div(17, 5); Console.WriteLine($"{q} {r}"); } }
+--- ../expected
+3 2
+=== of C#: several values in ( ) (t2)
+--- main.fractal
+class Program { static (int Sum, string Name) Get(int a) { return (a + 1, "n" + a); } static void Main() { var g = Get(4); Console.WriteLine($"{g.Sum} {g.Name}"); } }
+--- ../expected
+5 n4
+=== of C#: several values in ( ) (t3)
+--- main.fractal
+class Program { static void Main() { var rows = new List<(string, double)> { ("a", 3), ("b", 4.5) }; foreach (var (n, v) in rows) Console.WriteLine($"{n} {v}"); } }
+--- ../expected
+a 3
+b 4.5
+=== of C#: several values in ( ) (t4)
+--- main.fractal
+class Program { static void Main() { var rows = new List<(string Name, int Age)>(); rows.Add(("bo", 4)); rows.Add(("al", 9)); foreach (var r in rows) Console.WriteLine($"{r.Name} {r.Age}"); } }
+--- ../expected
+bo 4
+al 9
+=== of C#: several values in ( ) (t5)
+--- main.fractal
+class Program { static void Main() { var q = new Queue<(int r, int c, int d)>(); q.Enqueue((0, 0, 0)); while (q.Count > 0) { var (r, c, d) = q.Dequeue(); if (d < 2) q.Enqueue((r + 1, c, d + 1)); else Console.WriteLine($"{r} {c} {d}"); } } }
+--- ../expected
+2 0 2
+=== of C#: several values in ( ) (t6)
+--- main.fractal
+class Program { static void Main() { var dirs = new (int, int)[] { (0, 1), (1, 0) }; foreach (var (dx, dy) in dirs) Console.WriteLine(dx * 10 + dy); } }
+--- ../expected
+1
+10
+=== of C#: several values in ( ) (t7)
+--- main.fractal
+class Program { static void Main() { var seen = new HashSet<(int, int)>(); seen.Add((1, 2)); seen.Add((1, 2)); seen.Add((2, 1)); Console.WriteLine(seen.Count); Console.WriteLine(seen.Contains((2, 1))); } }
+--- ../expected
+2
+true
+=== of C#: several values in ( ) (t8)
+--- main.fractal
+class Program { static void Main() { var d = new Dictionary<(int, int), string>(); d[(1, 2)] = "a"; d[(3, 4)] = "b"; if (d.TryGetValue((1, 2), out var s)) Console.WriteLine(s); Console.WriteLine(d.Count); } }
+--- ../expected
+a
+2
+=== of C#: several values in ( ) (t9)
+--- main.fractal
+class Program { static void Main() { int a = 1, b = 2; (a, b) = (b, a); Console.WriteLine($"{a} {b}"); (int x, int y) = (5, 6); Console.WriteLine(x + y); } }
+--- ../expected
+2 1
+11
+=== of C#: several values in ( ) (ta)
+--- main.fractal
+class Program { static void Main() { var p = (Name: "a", N: 2); Console.WriteLine(p.Name + p.N); (string, int) q = ("z", 1); Console.WriteLine(q.Item1 + q.Item2); } }
+--- ../expected
+a2
+z1
+=== of C#: several values in ( ) (tb)
+--- main.fractal
+class Program { static (bool ok, int value) TryGet(string s) { if (s == "") return (false, 0); return (true, s.Length); } static void Main() { var (ok, value) = TryGet("abc"); if (ok) Console.WriteLine(value); var r = TryGet(""); Console.WriteLine(r.ok); } }
+--- ../expected
+3
+false
+=== of C#: several values in ( ) (tc)
+--- main.fractal
+class Program { static void Main() { var xs = new List<(int k, string v)> { (2, "b"), (1, "a") }; var ys = xs.OrderBy(t => t.k).ToList(); Console.WriteLine(ys[0].v); xs.Sort((p, q) => p.k.CompareTo(q.k)); Console.WriteLine(xs[0].v); var zs = xs.Select(t => (t.k * 2, t.v)).ToList(); Console.WriteLine(zs[1].Item1); } }
+--- ../expected
+a
+a
+4
+=== of C#: several values in ( ) (td)
+--- main.fractal
+class Item { public (int X, int Y) Pos; public List<(string, int)> Parts = new(); }
+class Program { static void Main() { var i = new Item { Pos = (1, 2) }; i.Parts.Add(("x", 3)); Console.WriteLine(i.Pos.X + i.Pos.Y + i.Parts[0].Item2); } }
+--- ../expected
+6
+=== of C#: several values in ( ) (te)
+--- main.fractal
+class Program { static List<(int start, int end)> Merge(List<(int start, int end)> xs) { var sorted = xs.OrderBy(x => x.start).ToList(); var result = new List<(int start, int end)>(); foreach (var (s, e) in sorted) { if (result.Count > 0 && s <= result[^1].end) { var last = result[^1]; result[^1] = (last.start, Math.Max(last.end, e)); } else { result.Add((s, e)); } } return result; } static void Main() { var xs = new List<(int, int)> { (5, 7), (1, 3), (2, 4) }; foreach (var m in Merge(xs)) Console.WriteLine($"{m.start}-{m.end}"); } }
+--- ../expected
+1-4
+5-7
+=== of C#: several values in ( ) (tf)
+--- main.fractal
+class Program { static readonly (int dr, int dc)[] Dirs = { (0, 1), (1, 0), (0, -1), (-1, 0) }; static int Go(string[] g) { int h = g.Length, w = g[0].Length; var dist = new Dictionary<(int, int), int>(); var q = new Queue<(int, int)>(); q.Enqueue((0, 0)); dist[(0, 0)] = 0; while (q.Count > 0) { var (r, c) = q.Dequeue(); if (r == h - 1 && c == w - 1) return dist[(r, c)]; foreach (var (dr, dc) in Dirs) { int nr = r + dr, nc = c + dc; if (nr < 0 || nc < 0 || nr >= h || nc >= w || g[nr][nc] == '#') continue; if (dist.ContainsKey((nr, nc))) continue; dist[(nr, nc)] = dist[(r, c)] + 1; q.Enqueue((nr, nc)); } } return -1; } static void Main() { Console.WriteLine(Go(new[] { "..#", "#..", "#.." })); } }
+--- ../expected
+4
+=== of C#: several values in ( ) (tg)
+--- main.fractal
+class Program { static (string cmd, List<string> args) Parse(string line) { var parts = line.Split(' ').ToList(); return (parts[0], parts.Skip(1).ToList()); } static (double min, double max, double avg) Stats(List<double> xs) => (xs.Min(), xs.Max(), xs.Sum() / xs.Count); static void Main() { var (cmd, rest) = Parse("add a b"); Console.WriteLine(cmd + rest.Count); var (lo, hi, _) = Stats(new List<double> { 1.5, 2.5 }); Console.WriteLine($"{lo} {hi}"); var s = Stats(new List<double> { 1, 2 }); Console.WriteLine(s.avg); } }
+--- ../expected
+add2
+1.5 2.5
+1.5
+=== of C#: several values in ( ) (th)
+--- main.fractal
+class Program { static void Main() { var pq = new PriorityQueue<(string name, int cost), int>(); pq.Enqueue(("a", 5), 5); pq.Enqueue(("b", 2), 2); while (pq.TryDequeue(out var item, out int pri)) Console.WriteLine($"{item.name} {item.cost} {pri}"); (int, int)? best = null; for (int i = 0; i < 3; i++) if (best == null || i > best.Value.Item1) best = (i, i * i); Console.WriteLine(best.Value.Item2); int[] f = { 1, 1 }; int a = 0, b = 1; for (int i = 0; i < 10; i++) (a, b) = (b, a + b); Console.WriteLine(a); } }
+--- ../expected
+b 2 2
+a 5 5
+4
+55
+=== of C#: several values in ( ) (ti)
+--- main.fractal
+class Program { static void Main() { var m = new Dictionary<string, (int count, double total)>(); void Add(string k, double v) { if (!m.TryGetValue(k, out var old)) old = (0, 0); m[k] = (old.count + 1, old.total + v); } Add("x", 1.5); Add("x", 2); Add("y", 1); foreach (var kv in m) Console.WriteLine($"{kv.Key} {kv.Value.count} {kv.Value.total}"); foreach (var (k, t) in m) Console.WriteLine($"{k} {t.count}"); } }
+--- ../expected
+x 2 3.5
+y 1 1
+x 2
+y 1
+=== of C#: PriorityQueue, a record in a static array (v2)
+--- main.fractal
+record Cell(int R, int C);
+class Program { static void Main() { var pq = new PriorityQueue<Cell, int>(); pq.Enqueue(new Cell(5, 5), 2); Console.WriteLine(pq.Dequeue().R); } }
+--- ../expected
+5
+=== of C#: PriorityQueue, a record in a static array (v4)
+--- main.fractal
+record Cell(int R, int C);
+class Program { static readonly Cell[] Dirs = { new Cell(0, 1), new Cell(1, 0) }; static void Main() { Console.WriteLine(Dirs.Length); } }
+--- ../expected
+2
+=== of C#: PriorityQueue, a record in a static array (v9)
+--- main.fractal
+class Program { static void Main() { var pq = new PriorityQueue<string, int>(); var words = "a b c d e f g h i j k l m n o p".Split(' '); for (int i = 0; i < words.Length; i++) pq.Enqueue(words[i], (i * 7) % 3); var sb = new StringBuilder(); while (pq.TryDequeue(out string w, out int p)) sb.Append(w + p + " "); Console.WriteLine(sb.ToString()); for (int i = 0; i < 9; i++) { pq.Enqueue(words[i], i % 2); if (i % 3 == 2) Console.WriteLine(pq.Dequeue()); } Console.WriteLine(pq.Peek() + pq.Count); } }
+--- ../expected
+a0 p0 g0 j0 m0 d0 k1 b1 h1 n1 e1 f2 o2 l2 c2 i2 
+a
+c
+e
+i6
+=== of C#: PriorityQueue, a record in a static array (vb)
+--- main.fractal
+class Program { static int[] Dijkstra(List<(int to, int w)>[] g, int s) { var dist = new int[g.Length]; Array.Fill(dist, int.MaxValue); dist[s] = 0; var pq = new PriorityQueue<int, int>(); pq.Enqueue(s, 0); while (pq.TryDequeue(out int u, out int d)) { if (d > dist[u]) continue; foreach (var (v, w) in g[u]) { int nd = d + w; if (nd < dist[v]) { dist[v] = nd; pq.Enqueue(v, nd); } } } return dist; } static void Main() { var g = new List<(int to, int w)>[4]; for (int i = 0; i < 4; i++) g[i] = new List<(int to, int w)>(); g[0].Add((1, 4)); g[0].Add((2, 1)); g[2].Add((1, 2)); g[1].Add((3, 5)); Console.WriteLine(string.Join(" ", Dijkstra(g, 0))); } }
+--- ../expected
+0 3 1 8
+=== of C#: Array.Fill, default (a1)
+--- main.fractal
+class Program { static void Main() { var d = new int[2]; Array.Fill(d, 9); Console.WriteLine($"{d[0]} {d[1]}"); } }
+--- ../expected
+9 9
+=== of C#: Array.Fill, default (a3)
+--- main.fractal
+class Program { static void Main() { int a = default(int); string s = default(string); long b = default; Console.WriteLine($"{a + b} {s ?? "x"}"); } }
+--- ../expected
+0 x
+=== of C#: Split at several (s1)
+--- main.fractal
+class Program { static void Main() { var s = "a  b\tc"; Console.WriteLine(s.Split(new char[0], StringSplitOptions.RemoveEmptyEntries).Length); } }
+--- ../expected
+3
+=== of C#: Split at several (s4)
+--- main.fractal
+class Program { static void Main() { var s = "a  b\tc"; Console.WriteLine(s.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length); } }
+--- ../expected
+3
+=== of C#: other ways to say it (a6)
+--- main.fractal
+class Program { static void Main() { var s = "a,b;c"; foreach (var p in s.Split(',', ';')) Console.WriteLine(p); } }
+--- ../expected
+a
+b
+c
+=== of C#: other ways to say it (a15)
+--- main.fractal
+class Program { static void Main() { Console.WriteLine((int)'a' + (char)98); } }
+--- ../expected
+195
+=== of C#: other ways to say it (a23)
+--- main.fractal
+class Program { static void Main() { var d = new Dictionary<string, int>(); d.TryAdd("x", 3); d.Remove("y"); Console.WriteLine(d.Keys.Count + d.Values.Sum()); } }
+--- ../expected
+4
+=== of C#: other ways to say it (a24)
+--- main.fractal
+class Program { static void Main() { var l = new LinkedList<int>(); l.AddLast(1); l.AddFirst(0); l.RemoveLast(); Console.WriteLine(l.First.Value + l.Count); } }
+--- ../expected
+1
+=== of C#: other ways to say it (a48)
+--- main.fractal
+class Program { static void Main() { Console.WriteLine(int.TryParse("12", out int n) ? n : -1); } }
+--- ../expected
+12
+=== of C#: other ways to say it (a70)
+--- main.fractal
+class Program { static void Main() { bool ok = true; ok &= 3 > 2; ok = ok && !false; Console.WriteLine(ok ? "y" : "n"); if (ok is true) Console.WriteLine("t"); } }
+--- ../expected
+y
+t
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m1)
+--- main.fractal
+class Program { static void Main() { (int x, int y) p = (1, 2); var xs = new List<(int, int)>(); xs.Add(p); p.x++; xs.Add(p); p.y += 5; p.x = 9; xs.Add(p); foreach (var (a, b) in xs) Console.WriteLine($"{a} {b}"); } }
+--- ../expected
+1 2
+2 2
+9 7
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m2)
+--- main.fractal
+class Program { static void Main() { var p = (1, 2); (int, int) q = (3, 4); Console.WriteLine(q); Console.WriteLine($"{q}"); } }
+--- ../expected
+(3, 4)
+(3, 4)
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m3)
+--- main.fractal
+class Program { static void Main() { var a = new (int n, string s)[2]; a[0] = (1, "x"); a[1] = a[0]; a[1].n = 7; Console.WriteLine(a[0].n + a[1].n); Console.WriteLine(a[1] == a[0]); Console.WriteLine(a[0] == (1, "x")); } }
+--- ../expected
+8
+false
+true
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m5)
+--- main.fractal
+class Program { static void Main() { (int, string) q = (3, "a"); string s = "v=" + q; Console.WriteLine(s); var xs = new List<(int, int)> { (1, 2), (3, 4) }; Console.WriteLine(string.Join(" ", xs)); } }
+--- ../expected
+v=(3, a)
+(1, 2) (3, 4)
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m6)
+--- main.fractal
+class Program { static void Main() { var xs = new List<(int, int)> { (3, 1), (1, 5), (1, 2) }; xs.Sort(); foreach (var x in xs) Console.WriteLine(x.Item1 * 10 + x.Item2); var m = xs.Max(); Console.WriteLine(m.Item1); } }
+--- ../expected
+12
+15
+31
+3
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m8)
+--- main.fractal
+class Node { public int L, R; }
+class Program { static int[] F = { 1, 2, 3 }; static void Main() { int[] a = { 5, 3, 8, 1 }; int i = 0, j = 3; (a[i], a[j]) = (a[j], a[i]); Console.WriteLine(string.Join(",", a)); var n = new Node { L = 1, R = 2 }; (n.L, n.R) = (n.R, n.L); Console.WriteLine(n.L * 10 + n.R); int x = 1, y = 2, z = 3; (x, y, z) = (z, x, y); Console.WriteLine($"{x}{y}{z}"); (i, a[i]) = (2, 77); Console.WriteLine(string.Join(",", a) + i); } }
+--- ../expected
+1,3,8,5
+21
+312
+77,3,8,52
+=== of C#: several values in ( ) are copied, printed, sorted and exchanged (m9)
+--- main.fractal
+class Node { public int V; public Node Next; }
+class Program { static (Node, int) Two(Node n) { return (n, 5); } static void Main() { Node a = null; for (int i = 0; i < 4; i++) a = new Node { V = i, Next = a }; Node prev = null, cur = a; while (cur != null) { (prev, cur, cur.Next) = (cur, cur.Next, prev); } for (var n = prev; n != null; n = n.Next) Console.Write(n.V); Console.WriteLine(); int k = 0; Node m = prev; (m, k) = Two(prev); Console.WriteLine(m.V + k); } }
+--- ../expected
+0123
+5
+=== of C#: a record with a ToString of its own (s1)
+--- main.fractal
+record Pair(int A, int B) { public override string ToString() { return $"({A}, {B})"; } }
+class Program { static void Main() { var p = new Pair(1, 2); Console.WriteLine(p); } }
+--- ../expected
+(1, 2)
+=== to_string of a struct is used where it is printed
+--- main.fractal
+struct Pair{int a;int b;string to_string(){return $"({this.a}, {this.b})";}}
+int main(){p=Pair(a:1,b:2);io.print($"{p}");return 0;}
+--- ../expected
+(1, 2)

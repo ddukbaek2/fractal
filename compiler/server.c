@@ -2348,6 +2348,10 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "outs.c"
 #include "csharp.c"
 #include "results.c"
+#include "inner.c"
+#include "tuples.c"
+#include "queue.c"
+#include "ways.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2376,6 +2380,12 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && (without = loud_fields(&w))) return without;
   if (strstr(text, ".OrderBy") && (without = one_time_order(&w))) return without;
   if (strstr(text, "switch") && strstr(text, "enum ") && (without = not_all(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "static ")) && (strstr(text, "<(") || strstr(text, ",(") || strstr(text, ", (") || strstr(text, " (")) && (without = no_tuples(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "static ")) && (without = other_ways(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "static ")) && (strstr(text, "Array.Fill(") || strstr(text, "default(") || strstr(text, "default;")) && (without = filled_all(&w))) return without;
+  if (strstr(text, "PriorityQueue<") && (without = no_queue(&w))) return without;
+  if (strstr(text, "static readonly") && strstr(text, "record ") && (without = records_kept(&w))) return without;
+  if ((strstr(text, "class ") || strstr(text, "static ")) && strchr(text, '(') && (without = no_inner(&w))) return without;
   if (strstr(text, "static ") && (strstr(text, " Err(") || strstr(text, " Ok(") || strstr(text, " Some(") || strstr(text, " Set(") || strstr(text, " Map(") || strstr(text, " Try(")) && (without = no_err(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && strstr(text, "catch") && (without = as_results(&w))) return without;
   if (strstr(text, "new ") && strchr(text, '=') && (without = filled_field(&w))) return without;

@@ -120,6 +120,7 @@ typedef struct { File *f; int from, to; char *text; } Spot;
 static Spot *mends, *weak; /* what can only mean one thing, and how it is written: habits.c. weak: only when there is no other one in the whole program */
 static bool in_body, put_off, skipped; /* in_body: the body of a function is checked. put_off: it has a mistake that is put right already, so there is no code for it */
 static bool one_each_; /* nothing is put right any more: say the first mistake of each function */
+static bool own_text; /* $"{pet}" where Pet has to_string(): it is used, also when nothing else is wrong */
 static int nmends, nweak, kept; /* kept: the mends that are sure */
 static void make_weak(void) { for (int i = kept; i < nmends; i++) ADD(weak, nweak, mends[i]); nmends = kept; }
 static char **told_;
@@ -1660,7 +1661,7 @@ int main(int argc, char **argv) {
   one_each_ = !may_mend;
   if (!settle_types()) return may_mend && mended(root) ? once_more(argv) : failed();
   Program program = write_program(test);
-  if (nerrors || presets_go()) return may_mend && mended(root) ? once_more(argv) : failed();
+  if (nerrors || (own_text && may_mend) || presets_go()) return may_mend && mended(root) ? once_more(argv) : failed();
   accepted();
   if (again_) {
 #if defined(_WIN32)

@@ -3584,7 +3584,7 @@ static void mend_own_text(Node *n) { /* $"{pet}" where Pet has string to_string(
   char *s = F->text;
   int i = first_at(n, n->at), deep = 0;
   for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i]) && deep-- == 0) break; if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
-  if (s[i]) put_right(F, i, i, ".to_string()");
+  if (s[i]) { int had = nmends; put_right(F, i, i, ".to_string()"); own_text |= nmends > had; }
 }
 static void mend_letter(Node *n) { /* vowels.contains(c) with a char: vowels.contains($"{c}") */
   Words w = words_at(F, first_at(n, n->at));
