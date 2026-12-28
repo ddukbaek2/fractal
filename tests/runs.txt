@@ -8063,3 +8063,373 @@ void stop(string m,int code){io.print(m);process.exit(code);}
 int main(){n=0;x=string[]();stop("bad",0);io.print(x[n]);return 0;}
 --- ../expected
 bad
+=== of C#: out in a function of the program (o1)
+--- main.fractal
+class Program {
+    static bool Find(string s, char c, out string name, out int at) { name = null; at = -1; for (int i = 0; i < s.Length; i++) if (s[i] == c) { at = i; name = s.Substring(0, i); return true; } return false; }
+    static void Main() { if (Find("abc=x", '=', out string n, out int k)) Console.WriteLine($"{k + 1} {n}"); if (!Find("abc", '=', out _, out int j)) { Console.WriteLine("none"); return; } Console.WriteLine(j); }
+}
+--- ../expected
+4 abc
+none
+=== of C#: out in a function of the program (o3)
+--- main.fractal
+class Program {
+    static void One(out int n) { n = 7; }
+    static void Two(int a, out int n, out int m) { if (a == 0) { n = 0; m = 0; return; } n = a; m = a + 1; }
+    static void Main() { One(out int x); int y, z; Two(3, out y, out z); Console.WriteLine($"{x} {y} {z}"); }
+}
+--- ../expected
+7 3 4
+=== of C#: out in a function of the program (o4)
+--- main.fractal
+class Program {
+    static bool Digits(string s, out int v) { v = 0; if (s == "") return false; foreach (char c in s) { if (c < '0' || c > '9') return false; v = v * 10 + (c - '0'); } return true; }
+    static bool Num(string s, out int v) { if (s.StartsWith("-")) { bool ok = Digits(s.Substring(1), out v); v = -v; return ok; } return Digits(s, out v); }
+    static void Main() { int v; if (Num("12", out v)) Console.WriteLine(v); if (!Num("1x", out v) || v > 100) Console.WriteLine("bad"); string t = ""; if (t.Length > 0 && Num(t, out v)) Console.WriteLine("x"); else if (Num("0", out v)) Console.WriteLine(v); if (t == "x" || !Num("-5", out v)) { Console.WriteLine("no"); return; } Console.WriteLine(-v); }
+}
+--- ../expected
+12
+bad
+0
+5
+=== of C#: out in a function of the program (o5)
+--- main.fractal
+class Program {
+    static bool Next(Queue<int> q, out int v) { if (q.Count == 0) { v = 0; return false; } v = q.Dequeue(); return true; }
+    static void Main() { var q = new Queue<int>(); q.Enqueue(1); q.Enqueue(2); q.Enqueue(3); while (Next(q, out int v)) { if (v == 9) continue; Console.WriteLine(v); } Console.WriteLine("end"); }
+}
+--- ../expected
+1
+2
+3
+end
+=== of C#: out in a function of the program (o6)
+--- main.fractal
+class Row { public int N; }
+class Program {
+    static bool Take(Dictionary<string, Row> m, string k, out Row row) => m.TryGetValue(k, out row);
+    static bool Even(string s, out int n) { return int.TryParse(s, out n) && n % 2 == 0; }
+    static void Main() { var m = new Dictionary<string, Row>(); m["a"] = new Row { N = 5 }; Row r; if (Take(m, "a", out r)) Console.WriteLine(r.N); Console.WriteLine(Even("4", out int n) ? "true" : "false"); bool b = Even("x", out n); Console.WriteLine(b ? "true" : "false"); }
+}
+--- ../expected
+5
+true
+false
+=== of C#: overloads that differ in how many they take (v1)
+--- main.fractal
+class Program {
+    static int Sum(int a) { return a; }
+    static int Sum(int a, int b) => a + b;
+    static int Sum(int a, int b, int c) { return Sum(a, b) + c; }
+    static void Main() { Console.WriteLine($"{Sum(3)} {Sum(3, 4)}"); int x = Program.Sum(3, 4); Console.WriteLine(x); Console.WriteLine(Sum(1)); Console.WriteLine(Sum(1, 2, 3)); }
+}
+--- ../expected
+3 7
+7
+1
+6
+=== of C#: overloads that differ in how many they take (v2)
+--- main.fractal
+class Program {
+    static void Add(List<int> xs) { xs.Add(1); }
+    static void Add(List<int> xs, int n) { xs.Add(n); }
+    static void Main() { var xs = new List<int>(); Add(xs); Add(xs, 3); foreach (var x in xs) Console.WriteLine(x); }
+}
+--- ../expected
+1
+3
+=== of C#: overloads that differ in how many they take (v3)
+--- main.fractal
+class Program {
+    static bool Fill(int n, out int a) { return Fill(n, out a, out int b); }
+    static bool Fill(int n, out int a, out int b) { a = n; b = n + 1; return n > 0; }
+    static void Main() { if (Fill(4, out int a)) Console.WriteLine(a); if (Fill(1, out int c, out int d)) Console.WriteLine(d); }
+}
+--- ../expected
+4
+2
+=== of C#: static fields that change (s1)
+--- main.fractal
+class Program {
+    static int next = 1;
+    static readonly List<string> names = new List<string>();
+    static string Usage = "use";
+    static int Take() { next++; return next; }
+    static void Note(string s) { names.Insert(0, s); Take(); }
+    static int Twice(int x) { return x * 2; }
+    static void Main() { Note("a"); Note("b"); Console.WriteLine(next); Console.WriteLine(string.Join(",", names)); if (Usage == "use") Console.WriteLine($"{Twice(1)}"); }
+}
+--- ../expected
+3
+b,a
+2
+=== of C#: static fields that change (s3)
+--- main.fractal
+class Program {
+    static List<string> toks = new List<string>(); static int pos;
+    static string Peek() { return pos < toks.Count ? toks[pos] : null; }
+    static string Next() { string t = Peek(); if (t != null) pos++; return t; }
+    static void Main() { Console.WriteLine(pos); toks.Add("a"); string t = Next(); Console.WriteLine(pos); Console.WriteLine(t); }
+}
+--- ../expected
+0
+1
+a
+=== of C#: try around reading a file, and a function that ends the program (t1)
+--- main.fractal
+class Program {
+    static void Fail(string m, int code) { Console.WriteLine(m); Environment.Exit(code); }
+    static string[] Read(string f) { try { return File.ReadAllLines(f, Encoding.UTF8); } catch (Exception) { Fail("cannot read " + f, 0); } }
+    static void Main() { var a = Read("x.txt"); Console.WriteLine(a.Length); }
+}
+--- ../expected
+cannot read x.txt
+=== of C#: try around reading a file, and a function that ends the program (t2)
+--- main.fractal
+class Program {
+    static void Fail(string m, int code) { Console.WriteLine(m); Environment.Exit(code); }
+    static void Main() { string[] src; try { src = File.ReadAllLines("x.txt", Encoding.UTF8); } catch (Exception) { Fail("cannot read x.txt", 0); } Console.WriteLine(src.Length); }
+}
+--- ../expected
+cannot read x.txt
+=== of C#: new KeyValuePair, and a list filled in new T{...} (m4)
+--- main.fractal
+class Program { static void Main() { var q = new List<KeyValuePair<string, string>>(); q.Add(new KeyValuePair<string, string>("a", "b")); foreach (var kv in q) Console.WriteLine($"{kv.Key}={kv.Value}"); } }
+--- ../expected
+a=b
+=== of C#: new KeyValuePair, and a list filled in new T{...} (m5)
+--- main.fractal
+class Block { public string Kind; public List<string> Items = new List<string>(); }
+class Program { static void Main() { var b = new Block { Kind = "title", Items = { "a", "b" } }; Console.WriteLine($"{b.Kind} {b.Items.Count}"); } }
+--- ../expected
+title 2
+=== of C#: Console.Out, OutputEncoding, options of Regex, TryGetValue with a variable from before (c1)
+--- main.fractal
+class Program { static void Main() { Console.OutputEncoding = new UTF8Encoding(false); Console.Out.WriteLine("a".ToUpperInvariant()); var xs = new List<int> { 1 }; var ys = new List<int>(xs) { 2, 3 }; Console.Out.Write(ys.Count + "\n"); string s = "x\u0001y"; Console.Out.WriteLine(s.Replace("\u0001", "|")); Console.Out.Flush(); } }
+--- ../expected
+A
+3
+x|y
+=== of C#: Console.Out, OutputEncoding, options of Regex, TryGetValue with a variable from before (c2)
+--- main.fractal
+class Program { static void Main() { var m = new Dictionary<string, int>(); foreach (var t in new[] { "a", "b", "b" }) { int c; m.TryGetValue(t, out c); m[t] = c + 1; } Console.WriteLine($"{m["a"]} {m["b"]}"); } }
+--- ../expected
+1 2
+=== of C#: Console.Out, OutputEncoding, options of Regex, TryGetValue with a variable from before (c3)
+--- main.fractal
+class Line { public List<List<string>> Items = new List<List<string>>(); }
+class Program { static readonly Regex Re = new Regex(@"^a+$", RegexOptions.CultureInvariant); static int TO; static List<string> Words(string s) { return s.Split(' ').ToList(); } static void Main() { TO = 2; TO++; Console.WriteLine(Re.IsMatch("aa") ? "True" : "no"); var cur = new Line(); cur.Items.Add(new List<string>()); cur.Items[0].AddRange(Words("a b")); Console.WriteLine(TO + cur.Items[0].Count - 2); } }
+--- ../expected
+True
+3
+=== of C#: a switch in a switch, blocks in a case (q1)
+--- main.fractal
+class Program { static void Main() { int pc = 1; int[] ops = { 8 }; bool go; switch (pc) { case 1: { switch (pc) { case 2: go = false; break; default: go = pc > 0; break; } if (go) pc = 8; break; } default: pc = 5; break; } Console.WriteLine(pc); } }
+--- ../expected
+8
+=== of C#: a switch in a switch, blocks in a case (q5)
+--- main.fractal
+class Program { static string Name(int k) { switch (k) { case 1: { string s = "one"; return s; } case 2: { return "two"; } default: return "x"; } } static void Main() { int n = 0; switch (n) { case 0: foreach (var x in new[] { 1, 2, 3, 4 }) { if (x == 4) break; n++; } break; default: n = 100; break; } Console.WriteLine(n); Console.WriteLine(Name(2)); while (true) { switch (n) { case 3: n = 9; continue; default: break; } break; } Console.WriteLine(n); } }
+--- ../expected
+3
+two
+9
+=== of C#: a switch in a switch, blocks in a case (q6)
+--- main.fractal
+class Program { static void Err(string s) { Console.WriteLine("bad " + s); } static void Main() { var m = new Dictionary<string, int>(); m["x"] = 1; foreach (var kv in m) { Err(kv.Key + ":" + kv.Value); } } }
+--- ../expected
+bad x:1
+=== of C#: new string[n] holds null where the program asks (s1)
+--- main.fractal
+class Row { public string[] Owner; public int N; }
+class Program { static Row Make(int n) { Row r = new Row { Owner = new string[n], N = n }; return r; } static void Main() { var r = Make(3); r.Owner[1] = "x"; Console.WriteLine(r.Owner[0] == null ? "null" : "text"); if (r.Owner[1] != null) Console.WriteLine(r.Owner[1]); } }
+--- ../expected
+null
+x
+=== of C#: new string[n] holds null where the program asks (s4)
+--- main.fractal
+class Program { static int Free(string[] cells) { int n = 0; foreach (var c in cells) if (c == null) n++; return n; } static void Main() { var o = new string[3]; o[0] = "a"; Console.WriteLine(Free(o)); for (int i = 0; i < 3; i++) Console.Write(o[i] ?? "-"); Console.WriteLine(); } }
+--- ../expected
+2
+a--
+=== of C#: fields all in capitals (u2)
+--- main.fractal
+class A { public string S1, S2; }
+class Program { static void Main() { var a = new A(); a.S1 = "x"; Console.WriteLine(a.S1); } }
+--- ../expected
+x
+=== of C#: a text with \u0001 in a StringBuilder (n4)
+--- main.fractal
+class Program { static void Main() { var j = new StringBuilder(); j.Append("a"); j.Append("\u0001"); j.Append("b"); string t = j.ToString(); Console.WriteLine(t.Replace("\u0001", "|")); } }
+--- ../expected
+a|b
+=== of C#: a sorted Dictionary kept in a variable (k3)
+--- main.fractal
+class Program { static void Main() { var pc = new Dictionary<string, int>(); pc["a"] = 1; pc["b"] = 2; var top = pc.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Take(5); foreach (var kv in top) { Console.WriteLine(kv.Key + " " + kv.Value); } } }
+--- ../expected
+b 2
+a 1
+=== of C#: a case that ends in throw At(...) (e1)
+--- main.fractal
+class Fatal : Exception { public Fatal(string m) : base(m) { } }
+class Program { static Fatal At(int n, string m) { return new Fatal(m + " " + n); } static int Go(int k, int n) { switch (k) { case 1: { if (n > 1) return n; throw At(n, "one"); } case 2: { throw At(n, "bad"); } default: return 0; } }
+static int Main() { try { Go(1, 2); Go(2, 3); return 1; } catch (Fatal f) { Console.WriteLine(f.Message); return 0; } } }
+--- ../expected
+bad 3
+=== of C#: return; of Main behind an if without { } (r1)
+--- main.fractal
+class Program {
+    static void Main() { int k=1;if (k==2) Console.WriteLine("a"); if (k==1) { Console.WriteLine("none"); return; } Console.WriteLine(k); }
+}
+--- ../expected
+none
+=== of C#: an exception that is caught in the middle (c1)
+--- main.fractal
+class Stop : Exception { public Stop() : base("x") { } }
+class Program { static int Half(int n) { if (n % 2 != 0) throw new Stop(); return n / 2; } static int Get(int n) { try { return Half(n); } catch (Stop) { return 0; } } static void Main() { Console.WriteLine(Get(4)); Console.WriteLine(Get(3)); } }
+--- ../expected
+2
+0
+=== of C#: an exception that is caught in the middle (c2)
+--- main.fractal
+class CalcError : Exception { public CalcError(string message) : base(message) { } }
+class Program
+{
+    static int Half(int n) { if (n % 2 != 0) { throw new CalcError("bad odd"); } return n / 2; }
+    static int Sum(int a, int b) { int s = Half(a) + Half(b); if (s > 100) throw new CalcError("too big"); return s; }
+    static void Main()
+    {
+        string[] lines = { "2 4", "3 1", "400 4", "4 4" }; bool any = false; var sb = new StringBuilder(); int no = 0;
+        foreach (var line in lines)
+        {
+            no++;
+            if (line == "") continue;
+            try { var p = line.Split(' '); int v = Sum(int.Parse(p[0]), int.Parse(p[1])); sb.Append(v + "\n"); }
+            catch (CalcError e) { any = true; sb.Append("line " + no + ": " + e.Message + "\n"); }
+        }
+        Console.Write(sb.ToString());
+        if (!any) Console.WriteLine("fine");
+    }
+}
+--- ../expected
+3
+line 2: bad odd
+line 3: too big
+4
+=== of C#: an exception that is caught in the middle (c3)
+--- main.fractal
+class Bad : Exception { public readonly int At; public Bad(int at, string m) : base(m) { At = at; } }
+class Parser { public string T; public int P; Bad Fail(string m) { return new Bad(P, m); } int Digit() { if (P >= T.Length || !char.IsDigit(T[P])) throw Fail("digit"); return T[P++] - '0'; } public int Sum() { int s = Digit(); while (P < T.Length) { if (T[P] != '+') throw Fail("plus"); P++; s += Digit(); } return s; } }
+class Program { static int Eval(string t, out string error) { error = null; int v = 0; try { var p = new Parser { T = t, P = 0 }; v = p.Sum(); } catch (Bad b) { error = "at " + b.At; } return v; } static void Main() { foreach (var t in new[] { "1+2+3", "1+x" }) { int v = Eval(t, out string error); Console.WriteLine(error ?? v.ToString()); } } }
+--- ../expected
+6
+at 2
+=== of C#: an exception that is caught in the middle (c4)
+--- main.fractal
+class FormulaError : Exception { public FormulaError() : base("formula") { } }
+class Parser { List<string> toks; int p; public Parser(string body) { toks = new List<string>(); Tokenize(body); } void Tokenize(string s) { foreach (char c in s) { if (c == '!') throw new FormulaError(); toks.Add(c.ToString()); } } public int ParseAll() { int n = toks.Count; p = n; if (p == 4) throw new FormulaError(); return p; } }
+class Cell { public int F; public bool Bad; }
+class Program { static Cell Make(string s) { var c = new Cell(); if (s.StartsWith("=")) { try { c.F = new Parser(s.Substring(1)).ParseAll(); } catch (FormulaError) { c.Bad = true; } return c; } return new Cell { F = 3 }; } static void Main() { foreach (var s in new[] { "=12345", "=1!", "x" }) { var c = Make(s); Console.WriteLine(c.Bad ? "bad" : c.F.ToString()); } } }
+--- ../expected
+5
+bad
+3
+=== of C#: an exception that is caught in the middle (c5)
+--- main.fractal
+class Tok { public string Text; public int Kind; }
+class Cursor { public List<Tok> T; public int P; public int Line; }
+class ParseError : Exception { public readonly int Line; public ParseError(int line, string msg) : base(msg) { Line = line; } }
+class Program
+{
+    static Tok Peek(Cursor c) { if (c.P >= c.T.Count) return null; Tok t = c.T[c.P]; if (t.Kind == 5) throw new ParseError(c.Line, t.Text + " is too big"); return t; }
+    static ParseError Unexpected(Cursor c) { Tok t = Peek(c); if (t == null) return new ParseError(c.Line, "unexpected end"); return new ParseError(c.Line, "unexpected " + t.Text); }
+    static int Primary(Cursor c) { Tok t = Peek(c); if (t == null) throw Unexpected(c); if (t.Kind == 0) { c.P++; return int.Parse(t.Text); } throw Unexpected(c); }
+    static int Sum(Cursor c) { int v = Primary(c); while (c.P < c.T.Count && c.T[c.P].Text == "+") { c.P++; v += Primary(c); } return v; }
+    static List<Tok> Lex(string s) { var r = new List<Tok>(); foreach (var p in s.Split(' ')) { r.Add(new Tok { Text = p, Kind = char.IsDigit(p[0]) ? 0 : 1 }); } return r; }
+    static int Main()
+    {
+        string[] lines = { "3 + 4", "3 +", "x" };
+        for (int i = 0; i < lines.Length; i++)
+        {
+            try { int v = Sum(new Cursor { T = Lex(lines[i]), Line = i + 1 }); Console.WriteLine(v); }
+            catch (ParseError e) { Console.WriteLine("line " + e.Line + ": " + e.Message); }
+        }
+        var all = new List<int>();
+        try { for (int i = 0; i < 1; i++) { all.Add(Sum(new Cursor { T = Lex("1"), Line = 1 })); } }
+        catch (ParseError e) { Console.WriteLine(e.Message); return 1; }
+        Console.WriteLine(all.Count);
+        return 0;
+    }
+}
+--- ../expected
+7
+line 2: unexpected end
+line 3: unexpected x
+1
+=== of C#: an exception that is caught in the middle (c6)
+--- main.fractal
+class Oops : Exception { public Oops(string m) : base(m) { } }
+class Program { static void Check(int n) { if (n == 3) throw new Oops("bad " + n); Console.WriteLine(n); } static void All(int n) { for (int i = 0; i < n; i++) { Check(i); } } static void Main() { try { All(5); Console.WriteLine("never"); } catch (Oops e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+0
+1
+2
+bad 3
+=== of C#: an exception that is caught in the middle (c7)
+--- main.fractal
+class Oops : Exception { public int Code; public Oops(string m, int code) : base(m) { Code = code; } }
+class Program { static int Parse(string s) { int v; if (!int.TryParse(s, out v)) throw new Oops("not a number", 9); return v; } static int Safe(string s) { int v = -1; try { v = Parse(s); } catch (Oops) { v = -1; } return v; } static void Main() { Console.WriteLine(Safe("4")); Console.WriteLine(Safe("x")); int code = 0; try { Parse("y"); } catch (Oops e) { code = e.Code; } Console.WriteLine(code); } }
+--- ../expected
+4
+-1
+9
+=== of C#: an exception that is caught in the middle (c8)
+--- main.fractal
+class Oops : Exception { public Oops(string m) : base(m) { } }
+class Program { static int One(int n) { if (n > 3) throw new Oops("no " + n); return n; } static int Twice(int n) => One(n) * 2; static string Say(int n) { try { return Twice(n).ToString(); } catch (Oops e) { return e.Message; } } static void Main() { Console.WriteLine(Say(3)); Console.WriteLine(Say(9)); int x = 1, y = 2; try { y = One(9); } catch (Oops e) { Console.WriteLine("no " + y); } Console.WriteLine(y == 2 ? "ok" : "bad"); } }
+--- ../expected
+6
+no 9
+no 2
+ok
+=== of C#: an exception that is caught in the middle (c9)
+--- main.fractal
+class Oops : Exception { public Oops(string m) : base(m) { } }
+class Stack { List<int> xs = new List<int>(); public void Push(int x) { xs.Add(x); } public int Pop() { if (xs.Count == 0) throw new Oops("bad"); int v = xs[xs.Count - 1]; xs.RemoveAt(xs.Count - 1); return v; } }
+class Program { static void Main() { var s = new Stack(); s.Push(1); s.Push(2); for (int k = 0; k < 3; k++) { try { int v = s.Pop(); if (v == 1) continue; Console.WriteLine(v); } catch (Oops e) { Console.WriteLine(e.Message); } } var t = new Stack(); t.Push(1); t.Push(3); int sum = 0; while (true) { try { sum += t.Pop(); } catch (Oops) { break; } } Console.WriteLine(sum == 4 ? 1 : 0); Console.WriteLine(3); } }
+--- ../expected
+2
+bad
+1
+3
+=== of C#: a function Try (m10)
+--- main.fractal
+class Stop : Exception { public Stop() : base("x") { } }
+class Program { static int Half(int n) { if (n % 2 != 0) throw new Stop(); return n / 2; } static int Try(int n) { try { return Half(n); } catch (Stop) { return 0; } } static void Main() { Console.WriteLine(Try(4)); Console.WriteLine(Try(3)); } }
+--- ../expected
+2
+0
+=== of C#: a static int that nobody changes, CurrentCulture (z1)
+--- main.fractal
+class Program { static int Cur = 0; static int executed; static int step; static void Run(int n) { executed = 0; for (int i = 0; i < n; i++) { executed++; } Console.WriteLine(executed); } static void Main() { Run(3); Console.WriteLine(step); } }
+--- ../expected
+3
+0
+=== of C#: a static int that nobody changes, CurrentCulture (z2)
+--- main.fractal
+class Program { static int Cur = 0; static int step; static void Main() { System.Threading.Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture; Cur = 1; Console.WriteLine(Cur); } }
+--- ../expected
+1
+=== of C#: Trim of several, a switch without all of an enum (y2)
+--- main.fractal
+class Program { static void Main() { string s = " \ta b\t "; Console.WriteLine("[" + s.Trim(' ', '\t') + "]"); } }
+--- ../expected
+[a b]
+=== of C#: Trim of several, a switch without all of an enum (y3)
+--- main.fractal
+enum K { Reg, Num, Text }
+class Program { static int Go(K k) { switch (k) { case K.Reg: return 7; case K.Num: return 1; } return 0; } static void Main() { Console.WriteLine(Go(K.Reg)); var set = new HashSet<string> { "a", "b" }; Console.WriteLine(set.Contains("a") ? "a" : "x"); } }
+--- ../expected
+7
+a

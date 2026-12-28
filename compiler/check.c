@@ -1704,7 +1704,7 @@ static Type *check_call(Node *n) {
       if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
-      if (mine && mine->outer) mine = 0; /* log.Add(x) in a struct that has an Add of its own */
+      if (mine && (mine->outer || (mine->nfields != n->n && t->k != T_STRUCT))) mine = 0; /* log.Add(x) in a struct that has an Add of its own, and xs.Add(1) beside static void Add(List<int> xs) */
       char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
       Def *meant = full ? find_def(&library_file, n->at, full, D_FUNCTION, D_FUNCTION) : 0;
       if (full && !hidden(F, full) && (built(F, full) >= 0 || (meant && meant->f->lib))) mend_other_name(n->at, n->kids[0]->s), fail(F, n->at, "%s is a variable here: with another name for it, %s(...) is the function of the library", n->kids[0]->s, full);

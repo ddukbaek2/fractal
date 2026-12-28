@@ -193,11 +193,30 @@ static char *taken_apart(Words *w, int a, int s) { /* [first,...rest]=args;  [a,
   }
   return n ? b.p : 0;
 }
+static bool ends_all(Words *w, int i) { /* Fail("...",2); where static void Fail(...){...Environment.Exit(code);} */
+  if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) return false;
+  char *name = word_at(w, i), *small = small_name(name); /* its definition may have its small name already */
+  for (int k = 1; k + 1 < w->n; k++) {
+    if (!(same_word(w, k, name) || same_word(w, k, small)) || !sign(w, k + 1, '(') || !same_word(w, k - 1, "void")) continue;
+    int c = closing(w, k + 1, w->n), z = sign(w, c + 1, '{') ? closing(w, c + 1, w->n) : w->n, last = z - 1;
+    if (z >= w->n || word_in(w, c + 1, z, "return")) return false;
+    while (last > c + 2 && !strchr(";{}", w->w[last - 1].k)) last--;
+    if ((same_word(w, last, "Environment") && same_word(w, last + 2, "Exit")) || (same_word(w, last, "process") && same_word(w, last + 2, "exit"))) return true;
+    static int deep; /* static void At(int line,string text){Fail($"{line}: {text}",2);} */
+    if (deep > 3) return false;
+    deep++;
+    bool all = ends_all(w, last);
+    deep--;
+    return all;
+  }
+  return false;
+}
 static char *tried(Words *w, int *at, int end, const char *step) { /* try{t=File.ReadAllText(p);}catch(Exception e){...return 1;}: t=match(...){Ok(value)=>value,Err(e)=>{...}}; */
   static const char *const ends_[] = {"return", "continue", "break", "Environment", "process", 0};
   int a = *at, c = sign(w, a + 1, '{') ? closing(w, a + 1, end) : end, k = c + 1, s, e;
   if (!same_word(w, a, "try") || c >= end || !same_word(w, k, "catch") || (s = find_sign(w, a + 2, c, ';')) != c - 1) return 0;
-  e = find_sign(w, a + 2, s, '=');
+  e = same_word(w, a + 2, "return") ? a + 2 : find_sign(w, a + 2, s, '=');
+  if (sign(w, s - 1, ')') && sign(w, s - 2, '(') && (same_word(w, s - 3, "ToList") || same_word(w, s - 3, "ToArray")) && sign(w, s - 4, '.') && same_word(w, e + 1, "File") && same_word(w, e + 3, "ReadAllLines")) s -= 4; /* a list is a list */
   if (e >= s || !sign(w, s - 1, ')') || !sign(w, e + 1, 'a') || path_end(w, e + 1) + 1 >= s || closing(w, path_end(w, e + 1) + 1, s) != s - 1) return 0;
   char *name = "_";
   if (sign(w, ++k, '(')) {
@@ -208,7 +227,7 @@ static char *tried(Words *w, int *at, int end, const char *step) { /* try{t=File
   if (!sign(w, k, '{') || closing(w, k, end) >= end || same_word(w, closing(w, k, end) + 1, "finally") || same_word(w, closing(w, k, end) + 1, "catch")) return 0;
   int z = closing(w, k, end), last = z - 1;
   while (last > k && !strchr(";{}", w->w[last - 1].k)) last--;
-  if (!in_words(w, last, ends_)) return 0;
+  if (!in_words(w, last, ends_) && !ends_all(w, last)) return 0;
   if (!word_in(w, k, z, name)) name = "_";
   char *head = part(w, a + 2, e + 1), *call = part(w, e + 1, s), *x = free_name(w, "value");
   bool lines_ = same_word(w, e + 1, "File") && (same_word(w, e + 3, "ReadAllLines") || same_word(w, e + 3, "ReadLines"));
@@ -216,6 +235,7 @@ static char *tried(Words *w, int *at, int end, const char *step) { /* try{t=File
   *at = k;
   char *does = block_of(w, at, end, step);
   if (*name != '_') does = named_anew(does, fmt("%s.Message", name), name);
+  if (same_word(w, a + 2, "return")) return fmt("match(%s){Ok(%s){return %s%s;}Err(%s)%s}", call, x, x, lines_ ? ".lines()" : "", name, does);
   return fmt("%smatch(%s){Ok(%s)=>%s%s,Err(%s)=>%s};", head, call, x, x, lines_ ? ".lines()" : "", name, does);
 }
 static char *steps_of(Words *w, int n, int x, int c, int *at, int end) { /* for(i in range(0,9,2))  (0..9).step_by(2)  (0..n).rev(), its ) at c: for(int i=0;i<9;i+=2) */

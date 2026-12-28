@@ -42,6 +42,18 @@ static Words words_of(char *s) { /* never fails. a comment becomes spaces: there
   }
   return all;
 }
+static void put_n(Buf *b, const char *s, size_t n);
+static char *braces_twice(const char *t) { /* what stands in "...", for $"...": { is {{, but not the one of \u{1F600} */
+  Buf b = {0};
+  put(&b, "");
+  for (int i = 0; t[i]; i++) {
+    if (t[i] == '\\' && t[i + 1] == 'u' && t[i + 2] == '{') { int e = i; while (t[e] && t[e] != '}') e++; if (t[e]) e++; put_n(&b, t + i, (size_t)(e - i)); i = e - 1; continue; }
+    if (t[i] == '\\' && t[i + 1]) { put_n(&b, t + i++, 2); continue; }
+    put_n(&b, t + i, 1);
+    if (t[i] == '{' || t[i] == '}') put_n(&b, t + i, 1);
+  }
+  return b.p;
+}
 static Words words_within(char *s, int a, int b) { /* only those from a to b, with their places in s: a program has thousands of { } in its texts, and s is all of it */
   char *part_ = slice(s, a, b);
   Words w = words_of(part_);
@@ -923,7 +935,7 @@ static void tidy_code(Words *w, int from, int end) { /* the inside of a function
       if (stop >= end || stop < b + 3) continue;
       char *more = slice(w->s, w->w[b + 2].from, w->w[stop - 1].to), kind = w->w[b + 2].k;
       if (sign(w, b, '+') && kind == '"' && stop == b + 3) {
-        if (!strchr(what, '"')) cut_words(w, b, stop, more[0] == '$' ? fmt("=$\"{%s}%s", what, more + 2) : strpbrk(more, "{}") ? fmt("+=%s", more) : fmt("=$\"{%s}%s", what, more + 1));
+        if (!strchr(what, '"')) cut_words(w, b, stop, more[0] == '$' ? fmt("=$\"{%s}%s", what, more + 2) : fmt("=$\"{%s}%s", what, braces_twice(more + 1)));
         continue;
       }
       cut_words(w, b, stop, stop == b + 3 ? fmt("=%s%c%s", what, w->w[b].k, more) : fmt("=%s%c(%s)", what, w->w[b].k, more));
@@ -1924,7 +1936,7 @@ static char *thrown(char *text) { /* dice.Next(1,7): (1+dice.below(6))  dice.Nex
     if (made && find_sign(&w, i + 3, e, ',') < e) continue;
     for (int k = 0; k < ndice_ && !is; k++) is = same_word(&w, i, dice_[k]);
     if (!is) continue;
-    if (!of) { if (sign(&w, i - 1, '.')) { if (!same_word(&w, i - 2, "this")) continue; at = i - 2; } of = part(&w, at, i + 1); }
+    if (!of) { if (sign(&w, i - 1, '.')) { if (!same_word(&w, i - 2, "this") && !same_word(&w, i - 2, "state")) continue; at = i - 2; } of = part(&w, at, i + 1); }
     bool other = !made && !shared && dice_name && same_word(&w, i, "random");
     if (other) of = fmt(at < i ? "this.%s" : "%s", dice_name);
     char *now = made || shared || other ? of : 0;
@@ -2333,6 +2345,9 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
   return nhabits ? with_habits(w->s) : 0;
 }
 #include "thrown.c"
+#include "outs.c"
+#include "csharp.c"
+#include "results.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2351,7 +2366,23 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "throw ") && (without = thrown_later(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = no_throw(&w))) return without;
+  if (strstr(text, "StringComparer") && (without = no_comparer(&w))) return without;
+  if ((strstr(text, "Console.") || strstr(text, "Invariant") || strstr(text, "Environment.NewLine") || strstr(text, "RegexOptions") || strstr(text, "Trim")) && (without = no_console(&w))) return without;
+  if (strstr(text, "TryGetValue") && (without = got_value(&w))) return without;
+  if (strstr(text, "new List") && (without = more_of(&w))) return without;
+  if (strstr(text, "].AddRange") && (without = all_added(&w))) return without;
+  if (strstr(text, "class ") && (without = loud_fields(&w))) return without;
+  if (strstr(text, ".OrderBy") && (without = one_time_order(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "enum ") && (without = not_all(&w))) return without;
+  if (strstr(text, "static ") && (strstr(text, " Err(") || strstr(text, " Ok(") || strstr(text, " Some(") || strstr(text, " Set(") || strstr(text, " Map(") || strstr(text, " Try(")) && (without = no_err(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "Exception") && strstr(text, "catch") && (without = as_results(&w))) return without;
+  if (strstr(text, "new ") && strchr(text, '=') && (without = filled_field(&w))) return without;
+  if (strstr(text, "new KeyValuePair") && (without = own_pairs(&w))) return without;
+  if (strstr(text, "static ") && (without = no_overloads(&w))) return without;
+  if (strstr(text, "out ") && strchr(text, '{') && (without = no_outs(&w))) return without;
+  if (strstr(text, "static ") && strstr(text, "Main") && (without = in_state(&w))) return without;
   if (strchr(text, '=') && strchr(text, '(') && (without = with_defaults(&w))) return without;
   if (strchr(text, '[') && strchr(text, ',') && (without = whole_tables(&w))) return without;
   if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
