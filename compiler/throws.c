@@ -4,7 +4,10 @@ static const char *const its_own_[] = {"Exception", "DecoderFallbackException", 
 static bool own_exception(Words *w, const char *name) { for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, name) && (sign(w, i + 2, ':') || sign(w, i + 2, '('))) return true; return false; }
 static const char *caught_; /* the one class of exceptions, where there is only one */
 static const char *only_kind_; /* 0: every throw counts */
+static char *out_name[400], *out_call[400]; /* of the functions: name and name( */
+static bool out_seen[400];
 static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, bool risky) { /* does something throw in there? risky: could something of the library? */
+  if (!deep) for (int k = 0; k < n; k++) { out_name[k] = word_at(w, f[k].name); out_call[k] = fmt("%s(", out_name[k]); out_seen[k] = false; }
   for (int i = from; i < to; i++) {
     if (!only_kind_ && same_word(w, i, "try") && sign(w, i + 1, '{') && i != from - 2) { /* what a catch gets there does not come out */
       int c = closing(w, i + 1, w->n), k = c + 1;
@@ -15,7 +18,10 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
     if (!risky && same_word(w, i, "throw") && (!only_kind_ || (same_word(w, i + 1, "new") && same_word(w, i + 2, only_kind_)))) return true;
     if (risky && ((sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Parse", "ToInt32", "ToInt64", "ToDouble", "Single", "ParseExact", 0}) && sign(w, i + 2, '(')) || in_words(w, i, (const char *const[]){"File", "Directory", "JsonDocument", "StreamReader", "FileStream", 0}))) return true;
     if (!sign(w, i, 'a') && !(sign(w, i, '"') && w->s[w->w[i].from] == '$')) continue;
-    if (deep < 12) for (int k = 0; k < n; k++) if ((sign(w, i, 'a') ? same_word(w, i, word_at(w, f[k].name)) && i != f[k].name && (sign(w, i + 1, '(') || sign(w, i + 1, ')') || sign(w, i + 1, ',')) : strstr(word_at(w, i), fmt("%s(", word_at(w, f[k].name))) != 0) && !(from >= f[k].open && to <= f[k].end) && comes_out(w, f, n, f[k].open, f[k].end, deep + 1, risky)) return true;
+    bool name = sign(w, i, 'a');
+    if (name && !(sign(w, i + 1, '(') || sign(w, i + 1, ')') || sign(w, i + 1, ','))) continue;
+    char *text = name ? 0 : word_at(w, i);
+    for (int k = 0; k < n; k++) if (!out_seen[k] && (name ? same_word(w, i, out_name[k]) && i != f[k].name : strstr(text, out_call[k]) != 0) && !(from >= f[k].open && to <= f[k].end)) { out_seen[k] = true; if (comes_out(w, f, n, f[k].open, f[k].end, deep + 1, risky)) return true; }
   }
   return false;
 }

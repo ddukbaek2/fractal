@@ -148,6 +148,7 @@ static int lambda_end(Words *w, int a, int end) { /* behind the expression that 
   }
   return end;
 }
+static char *of_named(Words *w, int i, char *N);
 static bool kept_field(Words *w, const char *name) { /* a field of an object: not static, not const, no type */
   bool any = false;
   for (int q = 1; q + 1 < w->n; q++) {
@@ -185,6 +186,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
   int n = functions_of(w, f, 400), home = -1;
   if (!n) { kept_no = true; return 0; }
   for (int q = 0; q < n; q++) if (same_word(w, f[q].name, "Main")) for (int k = f[q].name, d = 0; k >= 0; k--) { if (sign(w, k, '}')) d++; if (sign(w, k, '{') && d-- == 0) { home = k; break; } }
+  for (int k = 0; home < 0 && k + 2 < w->n; k++) if (same_word(w, k, "class") && (same_word(w, k - 1, "static") || same_word(w, k + 1, "Program")) && sign(w, k + 2, '{')) home = k + 2; /* the file begins with statements, or it is one of several */
   if (home < 0) { kept_no = true; return 0; }
   for (int i = 1; i + 2 < w->n; i++) {
     bool arrow = pair(w, i, "=>");
@@ -260,6 +262,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
         }
         int its = kept_type(w, f, n, d);
         char *T = its >= 0 && its < 100 ? kept_[its].name : type_said(w, f, n, d, f[g].o);
+        if (!T) T = of_named(w, m, names[q]);
         if (!T || nseen == 24) { kept_no = true; return 0; }
         int loop = from; /* does it change while somebody has the lambda? */
         for (int p = from - 1, deep = 0; p > d; p--) { if (sign(w, p, '}')) deep++; if (sign(w, p, '{') && deep-- == 0) { deep = 0; if (in_words(w, header_word(w, p), (const char *const[]){"for", "foreach", "while", "do", 0})) loop = p; } }

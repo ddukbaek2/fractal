@@ -43,7 +43,7 @@ static bool one_of_several(Words *w, int k, int g) { /* the b of int a=1,b; and 
 }
 static char *type_known(Words *w, int name, int g) { /* the type of the variable that is declared at name */
   int a = name - 1;
-  while (a > g && !strchr("(,;{}", w->w[a].k)) { if (sign(w, a, '>')) { int d = 0; for (; a > g; a--) { if (sign(w, a, '>')) d++; if (sign(w, a, '<') && --d == 0) break; } } a--; }
+  while (a > g && !strchr("(,;{}:", w->w[a].k)) { if (sign(w, a, '>')) { int d = 0; for (; a > g; a--) { if (sign(w, a, '>')) d++; if (sign(w, a, '<') && --d == 0) break; } } a--; }
   a++;
   if (same_word(w, a, "out")) a++;
   if (sign(w, name - 1, ',') && name > g + 1) { /* int max=0,cur=0; */

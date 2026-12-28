@@ -2854,6 +2854,11 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       while (sign(w, b, '[') && sign(w, b + 1, ']')) b += 2;
       if (sign(w, b, '{') && closing(w, b, end) < end) { int c = closing(w, b, end); cut_words(w, i, c + 1, fmt("[%s]", part(w, b + 1, c))); i = c; continue; }
     }
+    if (!begins && same_word(w, i, "new") && (same_word(w, i + 1, "string") || same_word(w, i + 1, "String")) && sign(w, i + 2, '(') && closing(w, i + 2, end) < end) { /* a+new string('0',n) */
+      int z = closing(w, i + 2, end), k = find_sign(w, i + 3, z, ',');
+      if (k < z && k > i + 3) { cut_words(w, i, z + 1, fmt("[%s for it in 0..%s].text()", part(w, i + 3, k), bare_(w, k + 1, z))); i = z; continue; }
+      if (k >= z && value_end(w, i + 3, z) == z) { cut_words(w, i, z + 1, fmt("%s.text()", part(w, i + 3, z))); i = z; continue; }
+    }
     if (begins && same_word(w, i, "new") && sign(w, i + 1, 'a')) { /* new int[n]  new int[]{1,2}  new List<int>{1,2} */
       static const char *const numbers[] = {"int", "long", "byte", "short", "uint", "ulong", "i32", "u8", "u32", "i64", "u64", "i128", "Int128", 0}, *const parts_[] = {"float", "double", "decimal", "f64", "f32", 0};
       int o = i + 2, c = sign(w, o, '[') ? closing(w, o, end) : end;

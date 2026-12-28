@@ -1894,6 +1894,7 @@ static void compile_function(Inst *in) {
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
     break;
   }
+  if (only_checks) return;
   Node **all = 0;
   int count = 0;
   for (int i = 0; i <= d->nfields; i++) { Node *w = i < d->nfields ? d->fields[i].where : d->where; if (w) ADD(all, count, w); }
@@ -2076,6 +2077,7 @@ static void compile_test(Def *d, Node *t, int id) {
     if (!t->b) { value(last); only(*last, &t_bool); }
     if (!again) break;
   }
+  if (only_checks) return;
   Node **all = 0;
   int count = 0;
   if (t->b) for (int i = 0; i < t->b->n - 1; i++) ADD(all, count, t->b->kids[i]);
@@ -2253,6 +2255,7 @@ static Program write_program(bool test) {
     if (test) put(&start, "  return bad ? 1 : 0;\n}\n");
     else if (entry) put(&start, fmt("static i64 fractal_main(void) { return f%d_main(); }\n", entry->id));
     if (has_tasks && !knows_tasks) knows_tasks = dirty = true;
+    if (only_checks) { if (nmends && (nerrors || own_text)) return p; only_checks = false; dirty = true; }
   } while (dirty && ++passes < 200);
   if (nerrors) return p;
   if (!dirty && (still_whole() || constants_stay())) return p;

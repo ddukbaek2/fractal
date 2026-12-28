@@ -1889,6 +1889,7 @@ static char *in_range(char *text) { /* n is >=1 and <=6: (n>=1&&n<=6)  c is 'x' 
   return b.p;
 }
 static char *sorted_[32];
+static char *sorted_taker[32]; /* the function that has it as a parameter */
 static bool sorted_set[32];
 static int nsorted_;
 static bool sorted_bad;
@@ -1912,6 +1913,14 @@ static char *sorted_uses(char *text) { /* foreach(var kv in ages) of a SortedDic
     int is = -1;
     for (int k = 0; k < nsorted_ && is < 0; k++) if (same_word(&w, i, sorted_[k])) is = k;
     if (is < 0 || (sign(&w, i - 1, '.') && !same_word(&w, i - 2, "this"))) continue;
+    if (sign(&w, i - 1, '>') && (sign(&w, i + 1, ',') || sign(&w, i + 1, ')'))) continue; /* where a parameter is written */
+    if (strchr("(,", w.w[i - 1].k) && (sign(&w, i + 1, ',') || sign(&w, i + 1, ')'))) { /* handed on to a function that takes such a one */
+      int o = i - 1;
+      bool taken = false;
+      for (int d = 0; o > 0; o--) { if (sign(&w, o, ')')) d++; if (sign(&w, o, '(') && d-- == 0) break; }
+      for (int k = 0; k < nsorted_; k++) taken |= sorted_taker[k] && same_word(&w, o - 1, sorted_taker[k]);
+      if (taken) continue;
+    }
     const char *by = sorted_set[is] ? ".OrderBy(it_=>it_)" : ".OrderBy(it_=>it_.Key)", *more = 0;
     int to = i, from = i - 2 * sign(&w, i - 1, '.');
     if (sign(&w, i + 1, '=') || sign(&w, i + 1, ';') || sign(&w, i + 1, '[')) { if (sign(&w, i + 1, ';') && (same_word(&w, from - 1, "return") || sign(&w, from - 1, '='))) { sorted_bad = true; return 0; } continue; }
@@ -1941,9 +1950,11 @@ static char *kept_sorted(Words *w) { /* SortedDictionary and SortedSet: a Map or
     if (!set && !same_word(w, i, "SortedDictionary")) continue;
     int t = type_end(w, i, w->n), name = -1;
     if (same_word(w, i - 1, "new")) { if (!sign(w, i - 2, '=') || !sign(w, i - 3, 'a')) return 0; name = i - 3; }
-    else if (sign(w, t, 'a') && (sign(w, t + 1, '=') || sign(w, t + 1, ';'))) name = t;
+    else if (sign(w, t, 'a') && (sign(w, t + 1, '=') || sign(w, t + 1, ';') || sign(w, t + 1, ',') || sign(w, t + 1, ')'))) name = t;
     if (name < 0 || nsorted_ > 31) return 0;
     sorted_set[nsorted_] = set;
+    sorted_taker[nsorted_] = 0;
+    if (name == t && !same_word(w, i - 1, "new") && !strchr("=;", w->w[t + 1].k)) { int o = i; for (int d = 0; o > 0; o--) { if (sign(w, o, ')')) d++; if (sign(w, o, '(') && d-- == 0) break; } if (o > 0) sorted_taker[nsorted_] = word_at(w, o - 1); }
     sorted_[nsorted_++] = word_at(w, name);
   }
   char *now = sorted_uses(w->s);
@@ -2421,6 +2432,9 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "dates.c"
 #include "funcs.c"
 #include "wraps.c"
+#include "sorts.c"
+#include "guess.c"
+#include "shapes.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
   Words w = words_of(fmt("%s", text));
@@ -2440,8 +2454,26 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if (nhabits) return with_habits(text);
   }
   if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
+  if (strstr(text, "class ")) {
+    if (strstr(text, "Enum.") && (without = no_enum_words(&w))) return without;
+    if (strstr(text, " this[") && (without = no_indexers(&w))) return without;
+    if ((strstr(text, ":P") || strstr(text, ":p") || strstr(text, "\"P") || strstr(text, "\"p")) && (without = no_percent(&w))) return without;
+    if ((strstr(text, ":0") || strstr(text, ":#") || strstr(text, "ToString(\"")) && (without = no_patterns_of_numbers(&w))) return without;
+    if ((strstr(text, ".Aggregate(") || strstr(text, ".Zip(")) && (without = no_folds(&w))) return without;
+    if (strstr(text, "event ") && (without = no_events(&w))) return without;
+    if (strstr(text, "goto ") && (without = no_goto_case(&w))) return without;
+    if ((strstr(text, "Stream") || strstr(text, "StringReader") || strstr(text, "TextReader") || strstr(text, "File.OpenText") || strstr(text, "File.CreateText") || strstr(text, "File.AppendText")) && (without = no_streams(&w))) return without;
+    if (strstr(text, "StringBuilder") && (without = plain_builder(&w))) return without;
+    if (without = no_bare_blocks(&w)) return without;
+    if (((strstr(text, ".OrderBy") && strstr(text, ").First")) || strstr(text, ".Average(") || strstr(text, "xBy(") || strstr(text, "nBy(")) && (without = best_of_all(&w))) return without;
+    if (strstr(text, "] ") && (without = lists_apart(&w))) return without;
+    if (strstr(text, ".Select(") && (without = no_nested(&w))) return without;
+    if (without = sums_first(&w)) return without;
+  }
   if ((strstr(text, "Func<") || strstr(text, "Action") || strstr(text, "Predicate<") || strstr(text, "Comparison<") || strstr(text, "delegate ")) && strstr(text, "class ") && (without = no_funcs(&w))) return without;
   if (strstr(text, "throw ") && (without = thrown_later(&w))) return without;
+  if (strstr(text, "from ") && strstr(text, " in ") && strstr(text, "class ") && (without = no_query(&w))) return without;
+  if (strstr(text, "class ") && (strstr(text, "new {") || strstr(text, "new{") || strstr(text, "new\n")) && (without = no_nameless(&w))) return without;
   if (strstr(text, "GetHashCode") && strstr(text, "quals(") && (without = no_equals(&w))) return without;
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
   if ((strstr(text, "DateTime") || strstr(text, "DateOnly") || strstr(text, "TimeSpan")) && strstr(text, "class ") && (without = no_dates(&w))) return without;
@@ -2493,6 +2525,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "struct ") && strstr(text, "public ") && (without = copied_structs(&w))) return without;
   if (strstr(text, "Random") && (without = dice_of(&w))) return without;
   if (strstr(text, ".Sort(") && (without = ordered_by_one(&w))) return without;
+  if (strstr(text, ".Sort(") && (without = sorted_by_two(&w))) return without;
   if (strstr(text, ".Last") && (without = last_one(w.s))) return without;
   if (strstr(text, "params ") && (without = many_given(&w))) return without;
   if ((strstr(text, "const ") || strstr(text, "static readonly ")) && (without = named_constants(&w))) return without;

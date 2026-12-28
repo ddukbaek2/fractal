@@ -9388,3 +9388,213 @@ class Program { static int Hash(string s) { int h = 0; for (int i = 0; i < s.Len
 class Program { static uint Fnv(string s) { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; } static void Main() { Console.WriteLine(Fnv("abc")); } }
 --- ../expected
 440920331
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (c2)
+--- main.fractal
+class T { public List<string[]> Rows = new List<string[]>(); } class Program { static int Compare(string x, string y) { double a, b; if (double.TryParse(x, out a) && double.TryParse(y, out b)) return a.CompareTo(b); return string.CompareOrdinal(x, y); } static void Main() { var t = new T(); t.Rows.Add(new[] { "k", "10" }); t.Rows.Add(new[] { "j", "9" }); t.Rows.Add(new[] { "l", "100" }); int by = 1; t.Rows.Sort((a, b) => Compare(a[by], b[by])); foreach (var r in t.Rows) Console.WriteLine(r[0] + r[1]); bool desc = true; t.Rows.Sort((a, b) => desc ? Compare(b[0], a[0]) : Compare(a[0], b[0])); foreach (var r in t.Rows) Console.WriteLine(r[0]); } }
+--- ../expected
+j9
+k10
+l100
+l
+k
+j
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d2)
+--- main.fractal
+class M { double[,] a; public int N { get; } public M(int n) { N = n; a = new double[n, n]; } public double this[int r, int c] { get => a[r, c]; set => a[r, c] = value; } public static M operator *(M x, M y) { var z = new M(x.N); for (int i = 0; i < x.N; i++) for (int j = 0; j < x.N; j++) { double s = 0; for (int k = 0; k < x.N; k++) s += x[i, k] * y[k, j]; z[i, j] = s; } return z; } } class Program { static void Main() { var m = new M(2); m[0, 0] = 1; m[0, 1] = 2; m[1, 0] = 3; m[1, 1] = 4; var p = m * m; Console.WriteLine($"{p[0, 0]} {p[0, 1]} {p[1, 0]} {p[1, 1]}"); } }
+--- ../expected
+7 10 15 22
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a7)
+--- main.fractal
+class Item { public string Name; public int Price; public string Kind; } class Program { static void Main() { var items = new List<Item> { new Item { Name = "a", Price = 3, Kind = "x" }, new Item { Name = "b", Price = 1, Kind = "y" }, new Item { Name = "c", Price = 2, Kind = "x" } }; var q = from i in items where i.Price > 1 orderby i.Price select i.Name; foreach (var n in q) Console.WriteLine(n); var g = from i in items group i by i.Kind into k select new { Kind = k.Key, Total = k.Sum(z => z.Price) }; foreach (var t in g) Console.WriteLine(t.Kind + " " + t.Total); } }
+--- ../expected
+c
+a
+x 5
+y 1
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d5)
+--- main.fractal
+class Emp { public string Name; public string Dept; public double Pay; } class Program { static void Main() { var es = new List<Emp> { new Emp { Name = "A", Dept = "x", Pay = 10.5 }, new Emp { Name = "B", Dept = "y", Pay = 7 }, new Emp { Name = "C", Dept = "x", Pay = 3 } }; var r = es.GroupBy(e => e.Dept).Select(g => new { Dept = g.Key, Total = g.Sum(e => e.Pay), Avg = g.Average(e => e.Pay), Top = g.OrderByDescending(e => e.Pay).First().Name }).OrderBy(x => x.Dept); foreach (var x in r) Console.WriteLine($"{x.Dept} {x.Total:F2} {x.Avg:F2} {x.Top}"); } }
+--- ../expected
+x 13.50 6.75 A
+y 7.00 7.00 B
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (c1)
+--- main.fractal
+class P { public string N; public int V; } class Program { static int ByV(P a, P b) { int c = b.V.CompareTo(a.V); return c != 0 ? c : string.CompareOrdinal(a.N, b.N); } static void Main() { var ps = new P[] { new P { N = "x", V = 1 }, new P { N = "z", V = 5 }, new P { N = "y", V = 5 } }; Array.Sort(ps, ByV); foreach (var p in ps) Console.Write(p.N + " "); Array.Sort(ps, (a, b) => { if (a.V != b.V) return a.V - b.V; return string.CompareOrdinal(b.N, a.N); }); foreach (var p in ps) Console.Write(p.N + " "); Console.WriteLine("."); } }
+--- ../expected
+y z x x z y .
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d3)
+--- main.fractal
+class Program { static void Main() { File.WriteAllText("t.txt", "a 1\nb 2\n\nc 3"); int sum = 0; using (var r = new StreamReader("t.txt")) { string line; while ((line = r.ReadLine()) != null) { if (line == "") continue; sum += int.Parse(line.Split(' ')[1]); } } Console.WriteLine(sum); using (var w = new StreamWriter("u.txt")) { w.WriteLine("x" + sum); w.Write(5); w.WriteLine(); } Console.WriteLine(File.ReadAllText("u.txt").Replace("\r", "").Replace("\n", "|")); } }
+--- ../expected
+6
+x6|5|
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a1)
+--- main.fractal
+class Program { static int Cmp(string a, string b) => string.CompareOrdinal(a, b); static void Main() { var rows = new List<string[]> { new[] { "b", "2" }, new[] { "a", "9" }, new[] { "c", "1" } }; int by = 0; rows.Sort((a, b) => Cmp(a[by], b[by])); foreach (var r in rows) Console.WriteLine(string.Join(",", r)); by = 1; rows.Sort((a, b) => Cmp(b[by], a[by])); foreach (var r in rows) Console.WriteLine(string.Join(",", r)); } }
+--- ../expected
+a,9
+b,2
+c,1
+a,9
+b,2
+c,1
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a2)
+--- main.fractal
+enum Level { Low, Mid, High } class Program { static void Main() { if (Enum.TryParse<Level>("Mid", out var l)) Console.WriteLine(l); if (!Enum.TryParse("nope", out Level m)) Console.WriteLine("no " + m); foreach (Level v in Enum.GetValues(typeof(Level))) Console.Write(v + " "); Console.WriteLine((int)Enum.Parse<Level>("High")); if (Enum.TryParse<Level>("high", true, out var h)) Console.WriteLine(h); } }
+--- ../expected
+Mid
+no Low
+Low Mid High 2
+High
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d4)
+--- main.fractal
+class Program { static void Main() { var words = new List<string> { "pear", "fig", "apple" }; var made = words.Select(w => new { w, w.Length, First = w[0] }).Where(x => x.Length > 3); foreach (var m in made) Console.WriteLine($"{m.w} {m.Length} {m.First}"); var best = words.Select((w, i) => new { Word = w, At = i }).OrderBy(x => x.Word.Length).First(); Console.WriteLine(best.Word + best.At); } }
+--- ../expected
+pear 4 p
+apple 5 a
+fig1
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a5)
+--- main.fractal
+class Program { static void Main() { var sb = new StringBuilder(); sb.Append("abc,def,"); sb.Length--; Console.WriteLine(sb); sb.Insert(0, "[").Append(']'); Console.WriteLine(sb.ToString()); sb.Remove(1, 4); Console.WriteLine(sb); sb.AppendFormat("{0}={1}", "k", 5); Console.WriteLine(sb + " " + sb.Length); sb.Clear(); Console.WriteLine(sb.Length); } }
+--- ../expected
+abc,def
+[abc,def]
+[def]
+[def]k=5 8
+0
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d1)
+--- main.fractal
+enum Op { Add = 1, Sub, Mul = 7 } class Program { static Op Read(string s) => (Op)Enum.Parse(typeof(Op), s); static void Main() { Console.WriteLine(Read("Sub")); Console.WriteLine((int)Read("Mul")); Op o; if (Enum.TryParse("add", true, out o)) Console.WriteLine(o); try { Read("zzz"); } catch (ArgumentException) { Console.WriteLine("bad"); } } }
+--- ../expected
+Sub
+7
+Add
+bad
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (d6)
+--- main.fractal
+class Program { static void Main() { int[] a = { 1, 2, 3 }, b = { 4, 5, 6 }; Console.WriteLine(a.Zip(b, (x, y) => x * y).Sum()); int f = Enumerable.Range(1, 5).Aggregate(1, (x, y) => x * y); Console.WriteLine(f); string longest = new[] { "a", "ccc", "bb" }.Aggregate("", (m, s) => s.Length > m.Length ? s : m); Console.WriteLine(longest); } }
+--- ../expected
+32
+120
+ccc
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a6)
+--- main.fractal
+class Program { static void Main() { var xs = new[] { 1, 2, 3, 4 }; var ys = new[] { "a", "b", "c" }; foreach (var (x, y) in xs.Zip(ys)) Console.WriteLine(x + y); Console.WriteLine(xs.Aggregate((a, b) => a * b)); Console.WriteLine(xs.Aggregate(10, (a, b) => a + b)); Console.WriteLine(string.Join("|", xs.Zip(ys, (x, y) => $"{x}{y}"))); } }
+--- ../expected
+1a
+2b
+3c
+24
+20
+1a|2b|3c
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (b6)
+--- main.fractal
+class Program { static void Main() { var words = "the cat the dog a cat the end".Split(' '); var top = words.GroupBy(w => w).Select(g => new { Word = g.Key, N = g.Count() }).OrderByDescending(x => x.N).ThenBy(x => x.Word, StringComparer.Ordinal).Take(3).ToList(); foreach (var t in top) Console.WriteLine($"{t.Word,-5}{t.N,3}"); } }
+--- ../expected
+the    3
+cat    2
+a      1
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (b4)
+--- main.fractal
+class Program { static (int min, int max) Range(int[] xs) { int a = xs[0], b = xs[0]; foreach (var x in xs) { if (x < a) a = x; if (x > b) b = x; } return (a, b); } static void Main() { var (lo, hi) = Range(new[] { 3, 1, 4 }); Console.WriteLine(lo + " " + hi); var r = Range(new[] { 7 }); Console.WriteLine(r.min + r.max); } }
+--- ../expected
+1 4
+14
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a3)
+--- main.fractal
+class Grid { int[,] cells = new int[2, 3]; public int this[int r, int c] { get { return cells[r, c]; } set { cells[r, c] = value; } } public int Rows => cells.GetLength(0); } class Program { static void Main() { var g = new Grid(); g[1, 2] = 5; g[0, 0] += 3; Console.WriteLine(g[1, 2] + g[0, 0] + " " + g.Rows); } }
+--- ../expected
+8 2
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (b8)
+--- main.fractal
+class Program { static void Main() { var m = new Dictionary<(int, int), string>(); m[(1, 2)] = "a"; m[(0, 5)] = "b"; Console.WriteLine(m[(1, 2)] + " " + m.ContainsKey((0, 5)) + " " + m.ContainsKey((5, 0))); var seen = new HashSet<(int r, int c)>(); Console.WriteLine(seen.Add((1, 1)) + " " + seen.Add((1, 1))); } }
+--- ../expected
+a true false
+true false
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (b3)
+--- main.fractal
+class Program { static void Main() { var d = new SortedDictionary<int, List<string>>(); void Add(int k, string v) { if (!d.TryGetValue(k, out var l)) d[k] = l = new List<string>(); l.Add(v); } Add(2, "b"); Add(1, "a"); Add(2, "c"); foreach (var (k, v) in d) Console.WriteLine(k + ":" + string.Join(",", v)); } }
+--- ../expected
+1:a
+2:b,c
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a4)
+--- main.fractal
+class Bag { Dictionary<string, int> d = new(); public int this[string k] { get => d.TryGetValue(k, out var v) ? v : 0; set => d[k] = value; } } class Program { static void Main() { var b = new Bag(); b["x"] = 4; b["x"]++; Console.WriteLine(b["x"] + " " + b["y"]); } }
+--- ../expected
+5 0
+=== of C#: what ordinary C# has: a query, new{...}, this[...], events, streams, Zip, Aggregate, Sort with a comparison (a9)
+--- main.fractal
+class Counter { public event Action<int> Changed; int n; public void Add(int k) { n += k; Changed?.Invoke(n); } } class Program { static void Main() { var c = new Counter(); c.Changed += v => Console.WriteLine("now " + v); c.Add(2); c.Add(3); } }
+--- ../expected
+now 2
+now 5
+=== of C#: numbers written with 0.## and #,##0.00 (f5)
+--- main.fractal
+class Program { static double Avg(List<int> xs) => xs.Average(); static void Main() { var r = new Random(5); double a = 1.0 / 3, b = 2e-7, c = 123456789012345.678, e = 0.5; Console.WriteLine($"{a:0.0000} {b:0.######} {b:0.#######} {c:0.00} {e:0} {e:#,##0.0##} [{a,8:0.00}] [{a,-8:0.0}]"); Console.WriteLine(a.ToString("0.000") + " " + Avg(new List<int> { 1, 2 }).ToString("0.0", CultureInfo.InvariantCulture)); Console.WriteLine($"{999.996:0.00} {9.995:0.00} {0.996:#.##} {99999.5:#,##0} {5:0.00} {1e20:0.0}"); } }
+--- ../expected
+0.3333 0 0.0000002 123456789012346.00 1 0.5 [    0.33] [0.3     ]
+0.333 1.5
+1000.00 10.00 1 100,000 5.00 100000000000000000000.0
+=== of C#: numbers written with 0.## and #,##0.00 (f2)
+--- main.fractal
+class Program { static void Main() { double[] xs = { 0.125, 0.375, 2.5, 3.5, 1.005, 2.675, 0.285, 1e10, 0.045, -0.125, 12.25, 0.0625, 0, 100, 0.001, 1234567.891, -0.001 }; foreach (var x in xs) Console.WriteLine($"{x:0.##} {x:0.00} {x:0} {x:#.##} {x:#,##0.00} {x:0.0#}"); } }
+--- ../expected
+0.13 0.13 0 .13 0.13 0.13
+0.38 0.38 0 .38 0.38 0.38
+2.5 2.50 3 2.5 2.50 2.5
+3.5 3.50 4 3.5 3.50 3.5
+1.01 1.01 1 1.01 1.01 1.01
+2.68 2.68 3 2.68 2.68 2.68
+0.29 0.29 0 .29 0.29 0.29
+10000000000 10000000000.00 10000000000 10000000000 10,000,000,000.00 10000000000.0
+0.05 0.05 0 .05 0.05 0.05
+-0.13 -0.13 -0 -.13 -0.13 -0.13
+12.25 12.25 12 12.25 12.25 12.25
+0.06 0.06 0 .06 0.06 0.06
+0 0.00 0  0.00 0.0
+100 100.00 100 100 100.00 100.0
+0 0.00 0  0.00 0.0
+1234567.89 1234567.89 1234568 1234567.89 1,234,567.89 1234567.89
+-0 -0.00 -0  -0.00 -0.0
+=== of C#: numbers written with 0.## and #,##0.00 (g4)
+--- main.fractal
+class Program { static string F(double x) { if (double.IsNaN(x) || x > double.MaxValue) return $"{x}"; string all = $"{x:E14}"; int at = all.IndexOf('E'); int power = int.Parse(all.Substring(at + 2)); return all + power; } static void Main() { Console.WriteLine(F(12.5)); } }
+--- ../expected
+1.25000000000000E+0011
+=== of C#: numbers written with 0.## and #,##0.00 (f3)
+--- main.fractal
+class Program { static void Main() { Console.WriteLine(Math.Round(0.125, 2) + " " + Math.Round(2.5) + " " + Math.Round(3.5) + " " + Math.Round(1.005, 2) + " " + Math.Round(2.675, 2) + " " + Math.Round(0.375, 2) + " " + Math.Round(2.5, MidpointRounding.AwayFromZero)); } }
+--- ../expected
+0.12 2 4 1 2.68 0.38 3
+=== of C#: numbers written with 0.## and #,##0.00 (g3)
+--- main.fractal
+class Program { static string F(string a, int n) { string b = a.Substring(0, 1) + a.Substring(1, 1); int up = int.Parse(a.Substring(1, 1)) + 1; b = b.Substring(0, 1) + up.ToString() + new string('0', n); return b; } static void Main() { Console.WriteLine(F("12", 3)); } }
+--- ../expected
+13000
+=== of C#: a lambda inside of a lambda (q3)
+--- main.fractal
+class Emp { public string Name; public string Dept; public double Pay; } class Program { static void Main() { var es = new List<Emp> { new Emp { Name = "A", Dept = "x", Pay = 10.5 }, new Emp { Name = "B", Dept = "y", Pay = 7 }, new Emp { Name = "C", Dept = "x", Pay = 3 } }; var r = es.GroupBy(e => e.Dept).Select(g => new { Dept = g.Key, Total = g.Sum(e => e.Pay), Avg = g.Average(e => e.Pay) }).OrderBy(x => x.Dept); foreach (var x in r) Console.WriteLine($"{x.Dept} {x.Total:F2} {x.Avg:F2}"); } }
+--- ../expected
+x 13.50 6.75
+y 7.00 7.00
+=== of C#: a lambda inside of a lambda (q4)
+--- main.fractal
+class Emp { public string Name; public string Dept; public double Pay; } class Program { static void Main() { var es = new List<Emp> { new Emp { Name = "A", Dept = "x", Pay = 10.5 }, new Emp { Name = "B", Dept = "y", Pay = 7 }, new Emp { Name = "C", Dept = "x", Pay = 3 } }; var r = es.GroupBy(e => e.Dept).Select(g => new { Dept = g.Key, Top = g.OrderByDescending(e => e.Pay).First().Name }); foreach (var x in r) Console.WriteLine($"{x.Dept} {x.Top}"); } }
+--- ../expected
+x A
+y B
+=== of C#: a lambda inside of a lambda (r4)
+--- main.fractal
+class Emp { public string Name; public double Pay; } class Program { static void Main() { var es = new List<Emp> { new Emp { Name = "A", Pay = 10.5 }, new Emp { Name = "B", Pay = 7 } }; var o = new List<double>(); foreach (var g in es.GroupBy(e => e.Name)) { o.Add(g.Select(e => e.Pay).Average()); } Console.WriteLine(o[0]); } }
+--- ../expected
+10.5
+=== of C#: a lambda inside of a lambda (r3)
+--- main.fractal
+class Emp { public string Name; public double Pay; } class Program { static void Main() { var es = new List<Emp> { new Emp { Name = "A", Pay = 10.5 }, new Emp { Name = "B", Pay = 7 } }; var o = new List<string>(); foreach (var g in es.GroupBy(e => e.Name)) { o.Add(g.MaxBy(e => e.Pay).Name); } Console.WriteLine(o[0]); } }
+--- ../expected
+A
+=== of C#: a lambda inside of a lambda (r5)
+--- main.fractal
+class Emp { public string Name; public double Pay; } class Program { static double F(double a, string b) => a; static void Main() { var es = new List<Emp> { new Emp { Name = "A", Pay = 10.5 }, new Emp { Name = "B", Pay = 7 } }; Console.WriteLine(F(es.Average(e => e.Pay), es.MaxBy(e => e.Pay).Name)); } }
+--- ../expected
+8.75

@@ -185,7 +185,8 @@ static char *one_time_order(Words *w) { /* var top=m.OrderByDescending(kv=>kv.Va
     if (times != 1 || used < s || !same_word(w, used - 1, "in") || !sign(w, used + 1, ')') || anywhere(w, s, used, map)) continue;
     nhabits = 0;
     int end = s - (sign(w, s - 1, ')') && sign(w, s - 2, '(') ? 4 : 0);
-    char *what = part(w, i + 3, end);
+    char *what = part(w, i + 3, end), *each = sign(w, used - 2, 'a') ? word_at(w, used - 2) : 0;
+    for (int k = i; each && k < end; k++) if (same_word(w, k, each) && pair(w, k + 1, "=>")) { what = named_anew(what, each, free_name(w, each)); break; } /* r=xs.OrderBy(x=>x.A);foreach(var x in r) */
     cut_words(w, i, s + 1, "");
     cut_words(w, used, used + 1, what);
     return with_habits(w->s);

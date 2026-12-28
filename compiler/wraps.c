@@ -116,14 +116,14 @@ static char *no_char_ints(Words *w) { /* int code;code='\'';  k=z>5?'q':3; */
   for (int i = 1; i + 3 < w->n; i++) {
     if (sign(w, i, '=') && sign(w, i - 1, 'a') && sign(w, i + 1, 'a') && !sign(w, i + 2, 'a')) { /* int code;code=t[1];  code=c; */
       int z = path_end(w, i + 1), a = first_of(w, i - 1);
-      bool at = sign(w, z + 1, '['), it = !sign(w, a - 1, 'a') && !sign(w, a - 1, '.') && sign(w, at ? closing(w, z + 1, w->n) + 1 : z + 1, ';');
+      bool at = sign(w, z + 1, '['), it = (!sign(w, a - 1, 'a') || same_word(w, a - 1, "else")) && !sign(w, a - 1, '.') && sign(w, at ? closing(w, z + 1, w->n) + 1 : z + 1, ';');
       if (it && !in_words(w, i + 1, (const char *const[]){"null", "true", "false", "this", 0}) && has_type(w, a, i, "int") && !has_type(w, a, i, "char") && !has_type(w, a, i, "string") && has_type(w, i + 1, z + 1, at ? "string" : "char")) cut_words(w, i + 1, i + 1, "(int)");
       continue;
     }
     if (!sign(w, i, '\'')) continue;
     bool alone = sign(w, i - 1, '=') && sign(w, i + 1, ';') && strchr("a]", w->w[i - 2].k);
     bool one = sign(w, i - 1, '?') && sign(w, i + 1, ':') && sign(w, i + 2, '0') && strchr(";),", w->w[i + 3].k), other = sign(w, i - 1, ':') && sign(w, i - 2, '0') && sign(w, i - 3, '?') && strchr(";),", w->w[i + 1].k);
-    if (alone) { int a = i - 2; if (sign(w, a, ']')) a = value_start(w, i - 1); else a = first_of(w, a); alone = !sign(w, a - 1, 'a') && has_type(w, a, i - 1, "int") && !has_type(w, a, i - 1, "char"); }
+    if (alone) { int a = i - 2; if (sign(w, a, ']')) a = value_start(w, i - 1); else a = first_of(w, a); alone = (!sign(w, a - 1, 'a') || same_word(w, a - 1, "else")) && has_type(w, a, i - 1, "int") && !has_type(w, a, i - 1, "char"); }
     if (alone || one || other) cut_words(w, i, i + 1, fmt("(int)%s", word_at(w, i)));
   }
   return nhabits ? with_habits(w->s) : 0;
