@@ -86,6 +86,74 @@ static bool leaves_it(Words *w, int a, int b) { /* {...return;} is the end of wh
   while (k > a && !strchr(";{}", w->w[k - 1].k)) k--;
   return in_words(w, k, (const char *const[]){"return", "continue", "break", "throw", 0}) || same_word(w, k, "Fail") || (same_word(w, k, "Environment") && same_word(w, k + 2, "Exit"));
 }
+static char *no_refs(Words *w) { /* static int Term(string s,ref int at){...}  Term(s,ref k): static int Term(string s,int givenAt,out int at){at=givenAt;...}  Term(s,k,out k), and no_outs does the rest */
+  static const char *const with[] = {"public", "private", "internal", "protected", "static", "override", "virtual", 0};
+  char *names[40];
+  int many[40], n = 0;
+  nhabits = 0;
+  for (int i = 1; i + 2 < w->n; i++) {
+    if (!sign(w, i, 'a') || !sign(w, i + 1, '(') || in_words(w, i, calls_no_)) continue;
+    int c = closing(w, i + 1, w->n), type = header_start(w, i);
+    while (in_words(w, type, with)) type++;
+    if (c + 1 >= w->n || type >= i || type_end(w, type, w->n) != i || in_words(w, type, (const char *const[]){"return", "new", "await", "throw", "else", 0}) || !anywhere(w, i + 2, c, "ref")) continue;
+    bool arrow = pair(w, c + 1, "=>");
+    if ((!sign(w, c + 1, '{') && !arrow) || n == 40) return 0;
+    int count = 0;
+    Buf in = {0}, out = {0}, first = {0};
+    put(&in, ""); put(&out, ""); put(&first, "");
+    for (int k = i + 2; k < c; count++) {
+      bool ref = same_word(w, k, "ref"), o = same_word(w, k, "out");
+      if (in_words(w, k, (const char *const[]){"params", "this", "in", 0}) || (ref && same_word(w, k + 1, "readonly"))) return 0;
+      int t = type_end(w, k + (ref || o), c);
+      if (t <= k + (ref || o) || !sign(w, t, 'a') || !(t + 1 == c || sign(w, t + 1, ','))) return 0;
+      if (ref) {
+        char *x = word_at(w, t), *given = free_name(w, fmt("given%c%s", toupper((unsigned char)*x), x + 1)), *T = part(w, k + 1, t);
+        put(&in, fmt("%s%s %s", in.n ? "," : "", T, given));
+        put(&out, fmt("%sout %s %s", out.n ? "," : "", T, x));
+        put(&first, fmt("%s=%s;", x, given));
+      }
+      else put(o ? &out : &in, fmt("%s%s", (o ? out.n : in.n) ? "," : "", part(w, k, t + 1)));
+      k = t + 2;
+    }
+    for (int k = 0; k < n; k++) if (eq(names[k], word_at(w, i))) return 0; /* two of one name */
+    names[n] = word_at(w, i);
+    many[n++] = count;
+    cut_words(w, i + 2, c, fmt("%s%s%s", in.p, in.n && out.n ? "," : "", out.p));
+    if (arrow) {
+      int z = find_sign(w, c, w->n, ';');
+      cut_words(w, c + 1, c + 3, fmt("{%s%s", first.p, same_word(w, type, "void") ? "" : "return "));
+      cut_words(w, z + 1, z + 1, "}");
+    }
+    else cut_words(w, c + 2, c + 2, first.p);
+  }
+  if (!n) return 0;
+  for (int i = 1; i + 3 < w->n; i++) {
+    if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && anywhere(w, i, i + 1, "ref")) for (int q = 0; q < n; q++) if (anywhere(w, i, i + 1, names[q])) return 0;
+    if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) continue;
+    int q = 0, c = closing(w, i + 1, w->n), type = header_start(w, i);
+    while (q < n && !same_word(w, i, names[q])) q++;
+    while (in_words(w, type, with)) type++;
+    if (q == n || (type < i && type_end(w, type, w->n) == i && !in_words(w, type, (const char *const[]){"return", "new", "await", "throw", "else", 0}) && (sign(w, c + 1, '{') || pair(w, c + 1, "=>")))) continue;
+    if (c >= w->n || arguments_of(w, i + 1, c) != many[q]) return 0;
+    bool any = false;
+    Buf in = {0}, out = {0};
+    put(&in, ""); put(&out, "");
+    for (int k = i + 2; k < c;) {
+      int e = next_comma(w, k, c);
+      bool ref = same_word(w, k, "ref"), o = same_word(w, k, "out");
+      any |= ref;
+      if (ref) for (int m = k; m < e; m++) if (strchr("(+-", w->w[m].k)) return 0; /* ref xs[F()]: twice would be too much */
+      if (!ref && !o) for (int m = k; m < e; m++) if (sign(w, m, 'a') && same_word(w, m + 1 < e && sign(w, m + 1, '(') ? m : -1, names[q])) return 0; /* one in the other */
+      if (ref) { put(&in, fmt("%s%s", in.n ? "," : "", part(w, k + 1, e))); put(&out, fmt("%sout %s", out.n ? "," : "", part(w, k + 1, e))); }
+      else put(o ? &out : &in, fmt("%s%s", (o ? out.n : in.n) ? "," : "", part(w, k, e)));
+      k = e + 1;
+    }
+    if (!any) return 0;
+    cut_words(w, i + 2, c, fmt("%s%s%s", in.p, in.n && out.n ? "," : "", out.p));
+    i = c;
+  }
+  return with_habits(w->s);
+}
 static char *no_outs(Words *w) {
   Outs f[24];
   int nf = 0;

@@ -107,7 +107,7 @@ static char *with_files(Words *w) {
       if (x != was && !eq(x, was)) { cut_words(w, i, i + 1, x); }
       continue;
     }
-    if (same_word(w, i, "Path") && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"DirectorySeparatorChar", "AltDirectorySeparatorChar", 0}) && !sign(w, i - 1, '.')) { cut_words(w, i, i + 3, "'/'"); continue; }
+    if (same_word(w, i, "Path") && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"DirectorySeparatorChar", "AltDirectorySeparatorChar", 0}) && !of_it(w, i)) { cut_words(w, i, i + 3, "'/'"); continue; }
     if (!in_words(w, i, (const char *const[]){"File", "Directory", "Path", 0}) || !sign(w, i + 1, '.') || !sign(w, i + 3, '(') || (i > 0 && sign(w, i - 1, '.')) || simple[i]) continue;
     const FileCall *c = 0;
     for (int t = 0; t < 2 && !c; t++) for (const FileCall *q = t ? file_calls_ : path_calls_; q->of; q++) if (same_word(w, i, q->of) && same_word(w, i + 2, q->called)) { c = q; break; }
@@ -154,5 +154,56 @@ static char *with_files(Words *w) {
   int top = 0;
   for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
   cut_words(w, top, top, fmt("static class Files{%s}\n", made.p));
+  return with_habits(w->s);
+}
+static char *no_encoding(Words *w) { /* Encoding.UTF8.GetBytes(s): s.bytes(). Encoding.UTF8.GetString(b), new UTF8Encoding(false,true).GetString(b): Utf8.Decode(b), Utf8.DecodeAll(b), which throws */
+  struct { char *name; bool strict; } own[8]; /* static readonly Encoding Utf=new UTF8Encoding(false,true); */
+  int nown = 0;
+  bool text = false, strict = false;
+  if (anywhere(w, 0, w->n, "Utf8")) return 0;
+  nhabits = 0;
+  for (int i = 1; i + 6 < w->n; i++) {
+    if (!in_words(w, i, (const char *const[]){"Encoding", "UTF8Encoding", "var", 0}) || !sign(w, i + 1, 'a') || !sign(w, i + 2, '=') || !same_word(w, i + 3, "new") || !same_word(w, i + 4, "UTF8Encoding") || nown == 8) continue;
+    int c = closing(w, i + 5, w->n), h = header_start(w, i);
+    if (!sign(w, c + 1, ';')) continue;
+    bool plain = true; /* it is only asked for text and bytes */
+    for (int k = 1; k + 2 < w->n; k++) if (k != i + 1 && same_word(w, k, word_at(w, i + 1)) && !of_it(w, k)) plain &= sign(w, k + 1, '.') && in_words(w, k + 2, (const char *const[]){"GetString", "GetBytes", "GetByteCount", 0});
+    if (!plain) continue;
+    own[nown].name = word_at(w, i + 1);
+    own[nown++].strict = same_word(w, c - 1, "true") && next_comma(w, i + 6, c) < c;
+    cut_words(w, h, c + 2, "");
+  }
+  for (int i = 1; i + 3 < w->n; i++) {
+    int e = -1;
+    bool hard = false;
+    if (same_word(w, i, "Encoding") && sign(w, i + 1, '.') && same_word(w, i + 2, "UTF8")) e = i + 3;
+    else if (same_word(w, i, "new") && same_word(w, i + 1, "UTF8Encoding") && sign(w, i + 2, '(')) { int c = closing(w, i + 2, w->n); hard = same_word(w, c - 1, "true") && next_comma(w, i + 3, c) < c; e = c + 1; }
+    else if (sign(w, i, 'a') && !of_it(w, i)) for (int k = 0; k < nown; k++) if (same_word(w, i, own[k].name)) { e = i + 1; hard = own[k].strict; }
+    if (e < 0 || !sign(w, e, '.') || !sign(w, e + 2, '(')) continue;
+    int c = closing(w, e + 2, w->n), m = next_comma(w, e + 3, c);
+    if (same_word(w, e + 1, "GetBytes") && m == c) { bool bare = c == e + 4 && !sign(w, e + 3, '\''); cut_words(w, i, e + 3, bare ? "" : "("); cut_words(w, c, c + 1, bare ? ".bytes()" : ").bytes()"); continue; }
+    if (same_word(w, e + 1, "GetByteCount") && m == c) { cut_words(w, i, e + 3, "("); cut_words(w, c, c + 1, ").Length"); continue; }
+    if (!same_word(w, e + 1, "GetString")) continue;
+    if (m < c) { /* GetString(b,0,n) */
+      int z = next_comma(w, m + 1, c);
+      if (z >= c || next_comma(w, z + 1, c) < c || m != e + 4) return 0;
+      char *from = part(w, m + 1, z);
+      cut_words(w, m, c, eq(from, "0") ? fmt("[0..%s]", part(w, z + 1, c)) : fmt("[(%s)..(%s)+(%s)]", from, from, part(w, z + 1, c)));
+    }
+    cut_words(w, i, e + 2, hard ? "Utf8.DecodeAll" : "Utf8.Decode");
+    if (hard) strict = true; else text = true;
+  }
+  if (!nhabits) return 0;
+  if (text || strict) {
+    bool named = anywhere(w, 0, w->n, "DecoderFallbackException");
+    Buf b = {0};
+    put(&b, "static class Utf8{");
+    if (text) put(&b, "public static string Decode(byte[] b){string whole=b.text();if(whole!=null)return whole;List<byte> good=new List<byte>();int i=0;while(i<b.Length){int c=b[i];int n=c<128?1:c>=194&&c<=223?2:c>=224&&c<=239?3:c>=240&&c<=244?4:0;int k=1;while(k<n&&i+k<b.Length){int d=b[i+k];int low=k==1&&c==224?160:k==1&&c==240?144:128;int high=k==1&&c==237?159:k==1&&c==244?143:191;if(d<low||d>high)break;k++;}if(k==n){for(int j=0;j<n;j++)good.Add(b[i+j]);}else{good.Add(239);good.Add(191);good.Add(189);}i+=k;}return good.ToArray().text();}");
+    if (strict) put(&b, fmt("public static string DecodeAll(byte[] b){string whole=b.text();if(whole==null)throw new %s(\"Unable to translate bytes to Unicode.\");return whole;}", named ? "DecoderFallbackException" : "ArgumentException"));
+    put(&b, "}\n");
+    int top = 0;
+    for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
+    cut_words(w, top, top, b.p);
+  }
   return with_habits(w->s);
 }

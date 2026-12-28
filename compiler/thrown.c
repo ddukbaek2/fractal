@@ -114,7 +114,7 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
   char *mine[8];
   int nmine = 0;
   for (int i = h + 1; i < he; i++) { /* it knows nothing of the function that it stood in */
-    if (sign(w, i, 'a') && !sign(w, i - 1, '.') && !in_words(w, i, fine) && islower((unsigned char)*word_at(w, i)) && !(f && same_word(w, i, f))) {
+    if (sign(w, i, 'a') && !of_it(w, i) && !in_words(w, i, fine) && islower((unsigned char)*word_at(w, i)) && !(f && same_word(w, i, f))) {
       bool known = false;
       for (int q = 0; q < nmine; q++) known |= same_word(w, i, mine[q]);
       if (!known && (sign(w, i - 1, 'a') || sign(w, i - 1, '>') || sign(w, i - 1, ']')) && !same_word(w, i - 1, "return") && nmine < 8) { mine[nmine++] = word_at(w, i); known = true; }

@@ -9006,3 +9006,214 @@ class Program { static string Money(BigInteger c) { bool neg = c.Sign < 0; BigIn
 -0.07
 37.04
 -1 6 -1
+=== of C#: dates and UTF-8 (e3)
+--- main.fractal
+class Program { static readonly Encoding Strict = new UTF8Encoding(false, true); static string Take(byte[] b) { try { return Strict.GetString(b); } catch (DecoderFallbackException) { return "not utf8"; } } static void Main() { Console.WriteLine(Take(new byte[] { 72, 105 })); Console.WriteLine(Take(new byte[] { 72, 200 })); byte[] raw = { 65, 66, 67, 68 }; Console.WriteLine(Encoding.UTF8.GetString(raw, 1, 2)); Console.WriteLine(Encoding.UTF8.GetString(new byte[] { 65, 226, 130, 66, 240, 159, 152, 128, 255 })); } }
+--- ../expected
+Hi
+not utf8
+BC
+A�B😀�
+=== of C#: dates and UTF-8 (d9)
+--- main.fractal
+class Program { static void Main() { var seen = new HashSet<DateTime>(); var by = new SortedDictionary<DateTime, int>(); foreach (var s in new[] { "2024-03-01", "2024-01-02", "2024-03-01" }) { DateTime d; if (!DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) continue; seen.Add(d); by[d] = by.TryGetValue(d, out int n) ? n + 1 : 1; } Console.WriteLine(seen.Count); foreach (var kv in by) Console.WriteLine($"{kv.Key:yyyy-MM-dd} {kv.Value}"); } }
+--- ../expected
+2
+2024-01-02 1
+2024-03-01 2
+=== of C#: dates and UTF-8 (e4)
+--- main.fractal
+class Program { static string Percent(string s) { var sb = new StringBuilder(); foreach (byte b in Encoding.UTF8.GetBytes(s)) { if ((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) sb.Append((char)b); else sb.Append('%').Append(b.ToString("X2")); } return sb.ToString(); } static void Main() { Console.WriteLine(Percent("a b é")); var all = new List<byte>(); all.AddRange(Encoding.UTF8.GetBytes("xy")); all.Add(33); Console.WriteLine(Encoding.UTF8.GetString(all.ToArray())); } }
+--- ../expected
+a%20b%20%C3%A9
+xy!
+=== of C#: dates and UTF-8 (d6)
+--- main.fractal
+class Job { public string Name; public DateTime Due; public DateTime? Done; }
+class Program { static void Main() { var js = new List<Job> { new Job { Name = "a", Due = new DateTime(2024, 5, 1) }, new Job { Name = "b", Due = new DateTime(2024, 4, 1), Done = new DateTime(2024, 4, 2) } }; foreach (var j in js.OrderBy(x => x.Due)) Console.WriteLine($"{j.Name} {j.Due:yyyy-MM-dd} {(j.Done == null ? "-" : j.Done.Value.ToString("yyyy-MM-dd"))} {j.Done.HasValue}"); } }
+--- ../expected
+b 2024-04-01 2024-04-02 true
+a 2024-05-01 - false
+=== of C#: dates and UTF-8 (d8)
+--- main.fractal
+class Program { static void Main() { DateTime t = new DateTime(2024, 1, 5, 9, 30, 0); t = t.AddMinutes(45).AddHours(15); Console.WriteLine(t.ToString("yyyy-MM-dd HH:mm")); Console.WriteLine($"{t:HH:mm:ss} {t.Hour} {t.Minute}"); Console.WriteLine(t.Date.ToString("yyyy-MM-dd HH:mm")); TimeSpan s = t - new DateTime(2024, 1, 5); Console.WriteLine(s.TotalMinutes); Console.WriteLine((int)s.TotalHours); } }
+--- ../expected
+2024-01-06 01:15
+01:15:00 1 15
+2024-01-06 00:00
+1515
+25
+=== of C#: dates and UTF-8 (d2)
+--- main.fractal
+class Program { static bool TryDate(string s, out DateTime d) { return DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d); } static void Main() { foreach (var s in new[] { "2024-01-31", "2024-02-30", "2024-1-3", "x", "", "2024-01-31T10:00:00", "20240131", " 2024-01-31" }) Console.WriteLine(TryDate(s, out var d) ? d.ToString("yyyy-MM-dd") : "bad"); } }
+--- ../expected
+2024-01-31
+bad
+bad
+bad
+bad
+bad
+bad
+bad
+=== of C#: dates and UTF-8 (e2)
+--- main.fractal
+class Program { static bool Read(List<byte> bytes, out string result) { result = null; try { result = new UTF8Encoding(false, true).GetString(bytes.ToArray()); return true; } catch (Exception) { return false; } } static void Main() { Console.WriteLine(Read(new List<byte> { 195, 169 }, out var r) ? r : "no"); Console.WriteLine(Read(new List<byte> { 195 }, out r) ? r : "no"); } }
+--- ../expected
+é
+no
+=== of C#: dates and UTF-8 (d5)
+--- main.fractal
+class Program { static void Main() { if (DateTime.TryParseExact("2024-01-31", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var q)) Console.WriteLine($"{q:yyyy-MM-dd} {q.Month} {q:MM/dd}"); else Console.WriteLine("no"); if (!DateTime.TryParseExact("2024-13-31", "yyyy-MM-dd", null, DateTimeStyles.None, out DateTime z)) Console.WriteLine("bad"); } }
+--- ../expected
+2024-01-31 1 01/31
+bad
+=== of C#: dates and UTF-8 (e1)
+--- main.fractal
+class Program { static void Main() { byte[] b = Encoding.UTF8.GetBytes("aé日"); Console.WriteLine(b.Length); Console.WriteLine(Encoding.UTF8.GetString(b)); Console.WriteLine(Encoding.UTF8.GetByteCount("é")); string s; try { s = new UTF8Encoding(false, true).GetString(new byte[] { 65, 255 }); } catch (Exception) { s = "bad"; } Console.WriteLine(s); } }
+--- ../expected
+6
+aé日
+2
+bad
+=== of C#: out from a try (t2)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static bool Two(string s, string t, out int a, out int b) { try { a = Num(s); b = Num(t); return true; } catch (Exception) { a = 0; b = 0; return false; } } static void Main() { Console.WriteLine(Two("abc", "de", out int v, out int w) + " " + v + " " + w); Console.WriteLine(Two("abc", "x", out v, out w) + " " + v + " " + w); } }
+--- ../expected
+true 3 2
+false 0 0
+=== of C#: out from a try (t8)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static bool Get(string s, out int n) { n = 0; if (s == null) return false; try { if (s == "long") { n = 100; return true; } n = Num(s); return n > 1; } catch (ArgumentException) { return false; } } static void Main() { foreach (var s in new[] { "abc", "x", "a", "long" }) Console.WriteLine(Get(s, out int n) + " " + n); } }
+--- ../expected
+true 3
+false 0
+false 1
+true 100
+=== of C#: out from a try (t6)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static void Fill(string s, ref int total, out string said) { said = ""; try { total += Num(s); said = "fine"; } catch (ArgumentException e) { said = e.Message; } } static void Main() { int t = 0; foreach (var s in new[] { "abc", "x", "de" }) { Fill(s, ref t, out string said); Console.WriteLine(t + " " + said); } } }
+--- ../expected
+3 fine
+3 no x
+5 fine
+=== of C#: out from a try (t1)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static bool Read(string s, out int n) { n = -1; try { n = Num(s) * 2; return true; } catch (ArgumentException) { return false; } } static void Main() { foreach (var s in new[] { "abc", "x", "de" }) { bool ok = Read(s, out int v); Console.WriteLine(ok + " " + v); } } }
+--- ../expected
+true 6
+false -1
+true 4
+=== of C#: out from a try (t7)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static void Main() { foreach (var p in new[] { "abc x", "a bb" }) { int got = 0; var q = p.Split(' '); try { got = Num(q[0]); got += Num(q[1]); } catch (ArgumentException) { continue; } Console.WriteLine(got); } } }
+--- ../expected
+3
+=== of C#: out from a try (t5)
+--- main.fractal
+class Program { static int Num(string s) { if (s == "x") throw new ArgumentException("no " + s); return s.Length; } static void Main() { int a = 7, b = 7; try { a = Num("abc"); b = Num("x"); } catch (ArgumentException e) { a = 0; b = 1; Console.WriteLine(e.Message); } Console.WriteLine(a + " " + b); } }
+--- ../expected
+no x
+0 1
+=== of C#: a name that is a BigInteger elsewhere (b3)
+--- main.fractal
+using System.Numerics;
+class Program { static BigInteger Twice(BigInteger n) { BigInteger r = n; r = r * 2; return r; } static string Name(string[] a) { string n = null; int r = 1; if (a.Length > 1) { n = a[1]; r = 7; } return n + r; } static void Main() { Console.WriteLine(Twice(BigInteger.Parse("123456789012345678901234567890"))); Console.WriteLine(Name(new[] { "a", "b" })); } }
+--- ../expected
+246913578024691357802469135780
+b7
+=== of C#: Compare (s1)
+--- main.fractal
+class Route { public int N; public string T; }
+class Program { static int Compare(Route a, Route b) { if (a.N != b.N) return a.N.CompareTo(b.N); return string.CompareOrdinal(a.T, b.T); } static void Main() { var xs = new List<Route> { new Route { N = 2, T = "a" }, new Route { N = 1, T = "b" }, new Route { N = 1, T = "a" } }; xs.Sort(Compare); foreach (var x in xs) Console.WriteLine(x.N + x.T); Route best = null; foreach (var x in xs) if (best == null || Compare(x, best) > 0) best = x; Console.WriteLine(best.T); } }
+--- ../expected
+1a
+1b
+2a
+a
+=== of C#: Compare (s3)
+--- main.fractal
+class R { public List<int> Parts = new List<int>(); public string S = ""; }
+class Program { static int Cmp(R a, R b) { if (a.Parts.Count != b.Parts.Count) return a.Parts.Count.CompareTo(b.Parts.Count); return a.S.Length.CompareTo(b.S.Length); } static void Main() { var x = new R(); var y = new R(); y.Parts.Add(1); Console.WriteLine(Cmp(x, y) + " " + Cmp(y, x) + " " + Cmp(x, x)); y.Parts.Clear(); y.S = "abc"; Console.WriteLine(Cmp(x, y)); Console.WriteLine(y.S.Length.CompareTo(2)); } }
+--- ../expected
+-1 1 0
+-1
+1
+=== of C#: Compare (s2)
+--- main.fractal
+class Route { public int N; }
+class Program { static int ByN(Route a, Route b) => b.N - a.N; static void Main() { var xs = new List<Route> { new Route { N = 2 }, new Route { N = 5 } }; xs.Sort(ByN); Console.WriteLine(xs[0].N); var ys = xs.ToArray(); Array.Sort(ys, (a, b) => a.N.CompareTo(b.N)); Console.WriteLine(ys[0].N); } }
+--- ../expected
+5
+2
+=== of C#: ref (r2)
+--- main.fractal
+class Program { static int Expr(string s, ref int at) { int v = Term(s, ref at); while (at < s.Length && (s[at] == '+' || s[at] == '-')) { char op = s[at++]; int r = Term(s, ref at); v = op == '+' ? v + r : v - r; } return v; } static int Term(string s, ref int at) { int v = Atom(s, ref at); while (at < s.Length && s[at] == '*') { at++; v *= Atom(s, ref at); } return v; } static int Atom(string s, ref int at) { if (s[at] == '(') { at++; int v = Expr(s, ref at); at++; return v; } int n = 0; while (at < s.Length && char.IsDigit(s[at])) { n = n * 10 + (s[at] - '0'); at++; } return n; } static void Main() { foreach (var s in new[] { "1+2*3", "(1+2)*3-4", "10-2-3" }) { int at = 0; Console.WriteLine(Expr(s, ref at) + " " + at); } } }
+--- ../expected
+7 5
+5 9
+5 6
+=== of C#: ref (r4)
+--- main.fractal
+class P { public int N; public void Add(ref int n) { n += N; N++; } }
+class Program { static bool Skip(string s, ref int i) { if (i >= s.Length) return false; while (i < s.Length && s[i] == ' ') i++; return true; } static void Main() { var p = new P { N = 3 }; int k = 1; p.Add(ref k); p.Add(ref k); Console.WriteLine(k + " " + p.N); int i = 0; if (Skip("  ab", ref i)) Console.WriteLine(i); if (!Skip("", ref k)) Console.WriteLine("no " + k); } }
+--- ../expected
+8 5
+2
+no 8
+=== of C#: ref (r5)
+--- main.fractal
+class Program { static void Walk(int n, ref int count, List<int> seen) { if (n == 0) return; count++; seen.Add(n); Walk(n - 1, ref count, seen); if (n > 2) Walk(n - 2, ref count, seen); } static void Main() { int count = 0; var seen = new List<int>(); Walk(4, ref count, seen); Console.WriteLine(count + ": " + string.Join(" ", seen)); } }
+--- ../expected
+7: 4 3 2 1 1 2 1
+=== of C#: ref (r3)
+--- main.fractal
+class Program { static void Fill(string s, ref int total, out string said) { said = "none"; if (s.Length > 2) { total += s.Length; said = "long"; } } static void Main() { int t = 0; foreach (var s in new[] { "abc", "x", "defg" }) { Fill(s, ref t, out string said); Console.WriteLine(t + " " + said); } } }
+--- ../expected
+3 long
+3 none
+7 long
+=== of C#: ref (r1)
+--- main.fractal
+class Program { static void Swap(ref int a, ref int b) { int t = a; a = b; b = t; } static void Main() { int x = 1, y = 2; Swap(ref x, ref y); Console.WriteLine(x + " " + y); var xs = new[] { 5, 6, 7 }; Swap(ref xs[0], ref xs[2]); Console.WriteLine(string.Join(",", xs)); } }
+--- ../expected
+2 1
+7,6,5
+=== of C#: ref (r6)
+--- main.fractal
+class Program { static void Longer(ref string best, string s) { if (best == null || s.Length > best.Length) best = s; } static void Main() { string best = null; foreach (var s in "a bbb cc".Split(' ')) Longer(ref best, s); Console.WriteLine(best); } }
+--- ../expected
+bbb
+=== of C#: a variable like a field (n3)
+--- main.fractal
+class Node { public string Name; public List<Node> Items = new List<Node>(); public int Count => Items.Count; public Node(string name) { Name = name; } public string All() { var items = new List<string>(); int count = 0; foreach (var item in Items) { items.Add($"{item.Name}:{count}"); count++; } string name = Name.ToUpper(); return $"{name} {count}/{Count} {string.Join(",", items)}"; } }
+class Program { static void Main() { var a = new Node("a"); a.Items.Add(new Node("b")); a.Items.Add(new Node("c")); Console.WriteLine(a.All()); int count = a.Count; Console.WriteLine(count); } }
+--- ../expected
+A 2/2 b:0,c:1
+2
+=== of C#: a variable like a field (n4)
+--- main.fractal
+class Shop { public int Total { get; set; } public Dictionary<string, int> Stock { get; } = new(); public void Fill() { int total = 0; Dictionary<string, int> stock = new Dictionary<string, int> { ["a"] = 2 }; foreach (var kv in stock) { Stock[kv.Key] = kv.Value; total += kv.Value; } this.Total = total; } }
+class Program { static void Main() { var s = new Shop(); s.Fill(); Console.WriteLine(s.Total + " " + s.Stock.Count); } }
+--- ../expected
+2 1
+=== of C#: a variable like a field (n1)
+--- main.fractal
+class P { public int N; public int Add(int k) { int n = k; n += N; N++; return n; } public bool Get(string s, out int n) { n = N + s.Length; return n > 2; } public int Two(int n) { n += N; return n; } }
+class Program { static void Main() { var p = new P { N = 3 }; Console.WriteLine(p.Add(1) + " " + p.N); if (p.Get("a", out int q)) Console.WriteLine(q); Console.WriteLine(p.Two(5)); } }
+--- ../expected
+4 4
+5
+9
+=== of C#: a variable like a field (n2)
+--- main.fractal
+class P { public int N; public void Add(ref int n) { n += N; N++; } }
+class Program { static void Main() { var p = new P { N = 3 }; int k = 1; p.Add(ref k); Console.WriteLine(k + " " + p.N); } }
+--- ../expected
+4 4
+=== of C#: static variables (s1)
+--- main.fractal
+class Tool { public int Next; static int Take(int n) => n + 1; public int Go() { Next = Take(Next); return Next; } public override string ToString() => $"{Next} {Take(1)}"; }
+class Program { static int Next = 5; static int Take() { Next++; return Next; } static void Main() { var t = new Tool(); t.Go(); t.Go(); Console.WriteLine(Take() + " " + t.Next + " " + t); Console.WriteLine($"{Take()} {Next}"); } }
+--- ../expected
+6 2 2 2
+7 7

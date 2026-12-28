@@ -2050,6 +2050,7 @@ static Type *check_(Node *n) {
     if (!f && member_of(t->def, n->s) && member_of(t->def, n->s)->k == D_FUNCTION && member_of(t->def, n->s)->nfields == 1) mend_field(n->at, n->s, fmt("%s()", n->s));
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
     if (!f && t->def->f->lib && eq(t->def->name, "Match")) mend_field(n->at, n->s, one_of(" text value Value string ", n->s) ? "groups[0]" : one_of(" index Index ", n->s) ? "start" : one_of(" Groups captures Captures ", n->s) ? "groups" : n->s);
+    if (!f && (eq(n->s, "value") || eq(n->s, "Value")) && !member_of(t->def, "value")) mend_no_value(n->at, n->s); /* DateTime? due: due.Value */
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
     mention_field(F, n->at, f, false);
     n->field = f;

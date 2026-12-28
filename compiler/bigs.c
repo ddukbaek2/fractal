@@ -1,4 +1,13 @@
 /* BigInteger, and every class with implicit operator T(int n): BigInteger x=5; total=0; return 1; Of(100): the conversion that C# does by itself is written */
+static int said_before(Words *w, int i, const char *name) { /* where the variable is declared that this name is at i: string n; in this function, not the BigInteger n of another one. 0: not in front of it */
+  static const char *const no[] = {"return", "in", "new", "else", "case", "await", "is", "out", "ref", "throw", "goto", "and", "or", "not", "when", "yield", 0};
+  for (int d = i - 1; d > 0; d--) {
+    if (sign(w, d, '}')) { int deep = 1; while (d > 0 && deep) { d--; deep += sign(w, d, '}') ? 1 : sign(w, d, '{') ? -1 : 0; } continue; }
+    if (!same_word(w, d, name) || !(strchr("=;,)", w->w[d + 1].k) || same_word(w, d + 1, "in")) || pair(w, d + 1, "==") || pair(w, d + 1, "=>")) continue;
+    if ((sign(w, d - 1, 'a') && !in_words(w, d - 1, no)) || (sign(w, d - 1, '?') && sign(w, d - 2, 'a') && strchr("(,;{}", w->w[d - 3 < 0 ? 0 : d - 3].k))) return d;
+  }
+  return 0;
+}
 static bool has_type(Words *w, int from, int to, const char *T) { /* is what stands there a T? by the names in it: a variable, a field or a function that is declared with T */
   static const char *const its_own[] = {"IsZero", "IsOne", "IsEven", "Sign", "CompareTo", "Compare", "TryParse", "ToString", "Length", "Count", "Equals", 0};
   if (same_word(w, from, "new") && same_word(w, from + 1, T)) return closing(w, from + 2, w->n) >= to - 1;
@@ -21,8 +30,10 @@ static bool has_type(Words *w, int from, int to, const char *T) { /* is what sta
     if (!in_words(w, e, its_own)) {
       if (e > i && same_word(w, i, T)) return true; /* BigInteger.Pow(..) */
       char *name = word_at(w, e);
-      for (int d = 1; d < w->n; d++) if (same_word(w, d, name) && (same_word(w, d - 1, T) || (sign(w, d - 1, ']') && sign(w, d - 2, '[') && same_word(w, d - 3, T) && sign(w, e + 1, '[')) || (sign(w, d - 1, '>') && same_word(w, d - 2, T) && sign(w, e + 1, '[')))) return true;
-      if (e == i) for (int d = 1; d < i; d++) if (same_word(w, d, name) && same_word(w, d - 1, "var")) { int z = find_sign(w, d, w->n, ';'); if (sign(w, d + 1, '=') && z < i && has_type(w, d + 2, z, T)) return true; if (same_word(w, d + 1, "in") && sign(w, d + 2, 'a')) for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, d + 2)) && ((sign(w, q - 1, '>') && same_word(w, q - 2, T)) || (sign(w, q - 1, ']') && same_word(w, q - 3, T)))) return true; }
+      int near_ = e == i ? said_before(w, i, name) : 0;
+      bool other = near_ && !same_word(w, near_ - 1 - sign(w, near_ - 1, '?'), T) && !same_word(w, near_ - 1, "var");
+      for (int d = other ? w->n : 1; d < w->n; d++) if (same_word(w, d, name) && (same_word(w, d - 1, T) || (sign(w, d - 1, ']') && sign(w, d - 2, '[') && same_word(w, d - 3, T) && sign(w, e + 1, '[')) || (sign(w, d - 1, '>') && same_word(w, d - 2, T) && sign(w, e + 1, '[')))) return true;
+      if (e == i && !other) for (int d = 1; d < i; d++) if (same_word(w, d, name) && same_word(w, d - 1, "var")) { int z = find_sign(w, d, w->n, ';'); if (sign(w, d + 1, '=') && z < i && has_type(w, d + 2, z, T)) return true; if (same_word(w, d + 1, "in") && sign(w, d + 2, 'a')) for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, d + 2)) && ((sign(w, q - 1, '>') && same_word(w, q - 2, T)) || (sign(w, q - 1, ']') && same_word(w, q - 3, T)))) return true; }
     }
     while (e + 1 < to && strchr("([", w->w[e + 1].k)) e = closing(w, e + 1, to) - (closing(w, e + 1, to) == e + 1);
     i = e;
@@ -93,7 +104,7 @@ static char *no_big(Words *w) {
   if (!used) return 0;
   nhabits = 0;
   for (int i = 1; i + 2 < w->n; i++) {
-    if (same_word(w, i, "BigInteger") && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"One", "Zero", "MinusOne", 0}) && !sign(w, i - 1, '.')) { cut_words(w, i, i + 3, fmt("new BigInteger(%s)", same_word(w, i + 2, "One") ? "1" : same_word(w, i + 2, "Zero") ? "0" : "-1")); i += 2; continue; }
+    if (same_word(w, i, "BigInteger") && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"One", "Zero", "MinusOne", 0}) && !of_it(w, i)) { cut_words(w, i, i + 3, fmt("new BigInteger(%s)", same_word(w, i + 2, "One") ? "1" : same_word(w, i + 2, "Zero") ? "0" : "-1")); i += 2; continue; }
     if (same_word(w, i, "new") && same_word(w, i + 1, "BigInteger") && sign(w, i + 2, '[')) { /* an array of zeros */
       int c = closing(w, i + 2, w->n);
       if (sign(w, c + 1, '{') || sign(w, c + 1, '[') || next_comma(w, i + 3, c) < c || c == i + 3) { if (c != i + 3 && !sign(w, c + 1, '{')) return 0; continue; }

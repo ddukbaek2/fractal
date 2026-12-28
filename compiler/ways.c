@@ -30,7 +30,7 @@ static char *one_separator(Words *w, int o, int *behind) { /* Split(',',';')  Sp
   return b.p;
 }
 static bool only_ways(Words *w, const char *name, const char *const *ways) { /* is it used only in these ways? */
-  for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, name) && !sign(w, i - 1, '.') && sign(w, i + 1, '.') && !in_words(w, i + 2, ways)) return false;
+  for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, name) && !of_it(w, i) && sign(w, i + 1, '.') && !in_words(w, i + 2, ways)) return false;
   return true;
 }
 static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern is made while the program runs: Patterns.Of("^"+name).IsMatch(s) */
@@ -109,7 +109,7 @@ static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else
     return with_habits(w->s);
   }
   for (int i = 2; i + 3 < w->n; i++) { /* m[a].TryGetValue(k,out x): var inner=m[a];inner.TryGetValue(k,out x) */
-    if (!same_word(w, i, "TryGetValue") || !sign(w, i - 1, '.') || !sign(w, i - 2, ']') || !sign(w, i + 1, '(')) continue;
+    if (!same_word(w, i, "TryGetValue") || !of_it(w, i) || !sign(w, i - 2, ']') || !sign(w, i + 1, '(')) continue;
     int a = path_start(w, i - 1), s = its_statement(w, i);
     if (a >= i - 1 || s < 0 || !plain_before(w, s, a) || bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for")) continue;
     char *name = free_name(w, "inner");

@@ -144,7 +144,7 @@ static char *loud_fields(Words *w) { /* class A{public string S1,S2;}: names all
       if (sign(w, i + 1, '(') || in_words(w, i - 1, (const char *const[]){"class", "struct", "enum", "new", 0})) clear = false;
       int a = header_start(w, i);
       if (type_end(w, a, w->n) == i && a < i && kinds_[deep] != 'c' && !same_word(w, a, "return")) clear = false;
-      if (kinds_[deep] == 'c' && (anywhere(w, a, i, "static") || anywhere(w, a, i, "const")) && !sign(w, i - 1, '.') && !sign(w, i - 1, '=')) clear = false;
+      if (kinds_[deep] == 'c' && (anywhere(w, a, i, "static") || anywhere(w, a, i, "const")) && !of_it(w, i) && !sign(w, i - 1, '=')) clear = false;
     }
     if (!clear) continue;
     for (int i = 0; i < w->n; i++) {
@@ -365,7 +365,7 @@ static char *in_state(Words *w) {
   /* no other thing has one of the names: a parameter, a variable, a field of another class */
   for (int q = 0; q < n; q++) {
     char *it = word_at(w, name[q]);
-    for (int k = 1; k < w->n; k++) {
+    for (int k = in; k < over; k++) {
       if (k == name[q] || !same_word(w, k, it)) continue;
       if ((sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "is", "and", "or", "not", "out", "ref", "else", "case", "new", "await", "when", 0})) || sign(w, k - 1, '>') || (sign(w, k - 1, ']') && sign(w, k - 2, '['))) { if (sign(w, k + 1, '=') || strchr(",;)", w->w[k + 1].k)) return 0; }
       if (sign(w, k, 'a') && pair(w, k + 1, "=>")) return 0;
@@ -407,6 +407,7 @@ static char *in_state(Words *w) {
     if (at >= 0) { i = to[at] - 1; continue; }
     for (int m = 0; m < nf; m++) if (i > f[m].name && i < f[m].end) inside = m;
     bool text = sign(w, i, '"') && w->s[w->w[i].from] == '$';
+    if (text && (i < in || i > over) && !(home && anywhere(w, i, i + 1, home))) continue;
     if (text) { /* $"{next} {Take()}" */
       char *was = word_at(w, i), *now = was;
       for (int q = 0; q < n; q++) { char *it = word_at(w, name[q]); if (home) now = named_anew(now, fmt("%s.%s", home, it), fmt("%s.%s", state, called[q])); now = named_anew(now, it, fmt("%s.%s", state, called[q])); }
@@ -426,7 +427,7 @@ static char *in_state(Words *w) {
     }
     if (!sign(w, i, 'a')) continue;
     int dot = sign(w, i - 1, '.') ? (home && same_word(w, i - 2, home) ? 2 : -1) : 0;
-    if (dot < 0) continue;
+    if (dot < 0 || (!dot && (i < in || i > over))) continue; /* in another class it is something else */
     for (int q = 0; q < n; q++) if (same_word(w, i, word_at(w, name[q]))) {
       if (sign(w, i + 1, '=') && !pair(w, i + 1, "==") && (sign(w, i - 1, '{') || sign(w, i - 1, ',')) && inside >= 0) { int o = i - 1; while (o > 0 && !sign(w, o, '{')) o--; if (strchr(")a>", w->w[o - 1].k) && !sign(w, o - 1, ')') && !same_word(w, o - 1, "else")) break; } /* new Thing{next=1} */
       if (inside < 0) return 0;
@@ -434,6 +435,7 @@ static char *in_state(Words *w) {
     }
     for (int m = 0; m < nf; m++) if (f[m].uses && same_word(w, i, word_at(w, f[m].name))) {
       if (i == f[m].name) { if (m != main_) cut_words(w, i + 2, i + 2, sign(w, i + 2, ')') ? fmt("%s %s", class_, state) : fmt("%s %s,", class_, state)); break; }
+      if ((sign(w, i + 1, '<') && type_end(w, i, w->n) > i + 1) || sign(w, i + 1, 'a')) break; /* static int List(List<Task> tasks): the other one is a type */
       if (m == main_ || !sign(w, i + 1, '(')) { if (sign(w, i + 1, '(') || inside >= 0) { if (sign(w, i - 1, 'a') || sign(w, i + 1, '=')) break; return 0; } break; }
       if (inside < 0) return 0;
       cut_words(w, i + 2, i + 2, sign(w, i + 2, ')') ? state : fmt("%s,", state));

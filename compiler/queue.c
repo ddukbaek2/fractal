@@ -21,7 +21,7 @@ static const char *zero_text(const char *type) { Words w = words_of(fmt("%s", ty
 static char *filled_all(Words *w) { /* Array.Fill(d,9);  default(int)  long b=default; */
   nhabits = 0;
   for (int i = 1; i + 3 < w->n; i++) {
-    if (same_word(w, i, "Array") && sign(w, i + 1, '.') && same_word(w, i + 2, "Fill") && sign(w, i + 3, '(') && !sign(w, i - 1, '.')) {
+    if (same_word(w, i, "Array") && sign(w, i + 1, '.') && same_word(w, i + 2, "Fill") && sign(w, i + 3, '(') && !of_it(w, i)) {
       int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c);
       bool plain = m < c && next_comma(w, m + 1, c) == c && sign(w, c + 1, ';');
       for (int k = i + 4; k < c && plain; k++) plain = !(sign(w, k, '(') || sign(w, k, '{')) && !same_word(w, k, "new");

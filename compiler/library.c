@@ -225,7 +225,7 @@ static void needs_order(Node *n, Type *t, Type *other) { /* can values of this t
   n->b = 0;
   if (t->k == T_INT || t->k == T_FLOAT || t->k == T_TEXT || t->k == T_CHAR || t->k == T_BOOL || (t->k == T_ENUM && !t->def->data && !member_of(t->def, "compare"))) return;
   Def *m = t->k == T_STRUCT || t->k == T_ENUM ? member_of(t->def, "compare") : 0;
-  if (!m && t->k == T_STRUCT && !F->lib) mend_compared(t->def, member_of(t->def, "compare_to"));
+  if (!m && t->k == T_STRUCT) mend_compared(t->def, member_of(t->def, "compare_to"));
   if (!m) fail(F, n->at, t->def ? "%s has no order: write Comparison compare(%s other){...} in it" : "%s has no order", tname(t), tname(t));
   Type *f = new_type(T_FN), *w = new_type(T_FN);
   f->def = m;
