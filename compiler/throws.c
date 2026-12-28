@@ -25,6 +25,12 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
   }
   return false;
 }
+static bool leaves_with(Words *w, Thrower *f, int n, int a, int b, bool risky) { /* comes_out, and a..b may call the function that it is in: try{return n*F(n-1);}finally{...} */
+  if (comes_out(w, f, n, a, b, 0, risky)) return true;
+  int g = around_it(f, n, a);
+  for (int i = a; i < b && g >= 0; i++) if (sign(w, i, 'a') && sign(w, i + 1, '(') && same_word(w, i, word_at(w, f[g].name))) return comes_out(w, f, n, f[g].open, f[g].end, 0, risky);
+  return false;
+}
 static char *throw_first(Words *w) { /* a throw in a value: a statement in front of it */
   for (int i = 2; i + 3 < w->n; i++) {
     if (!same_word(w, i, "throw")) continue;
@@ -103,7 +109,7 @@ static bool is_kind_of(Words *w, const char *T, const char *base) { /* DivideByZ
 /* several exceptions with a catch for each: one class that knows its kind, and one catch that looks at it */
 static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
   static const char *const quiet[] = {"IndexOutOfRangeException", "ArgumentOutOfRangeException", "ArgumentNullException", "NullReferenceException", 0};
-  if (anywhere(w, 0, w->n, "Kind") || anywhere(w, 0, w->n, "Failure")) return 0;
+  char *K = free_name(w, "Kind"), *C = free_name(w, "Failure"), *S = free_name(w, "Failures"); /* names of ours that the program does not have */
   nhabits = 0;
   Buf makers = {0}, more = {0}; /* more: what the program's own ones have besides a message, public int Code; */
   put(&makers, "");
@@ -129,16 +135,17 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
         k = y;
         continue;
       }
-      int p = closing(w, k + 1, w->n), b = p + 3;
-      if (!sign(w, p + 1, ':') || !same_word(w, p + 2, "base") || !sign(w, b, '(')) return 0;
-      int e = closing(w, b, w->n);
-      if (next_comma(w, b + 1, e) < e || !sign(w, e + 1, '{')) return 0;
+      int p = closing(w, k + 1, w->n), b = p + 3; /* X(int code){Code=code;} without :base(...) too */
+      bool based = sign(w, p + 1, ':');
+      if (based && (!same_word(w, p + 2, "base") || !sign(w, b, '('))) return 0;
+      int e = based ? closing(w, b, w->n) : p;
+      if ((based && next_comma(w, b + 1, e) < e) || !sign(w, e + 1, '{')) return 0;
       int stop = closing(w, e + 1, z);
       Buf sets = {0};
       put(&sets, "");
       for (int x = e + 2; x < stop; x = find_sign(w, x, stop, ';') + 1) { int m = x + 2 * (same_word(w, x, "this") && sign(w, x + 1, '.')); if (!sign(w, m, 'a') || !sign(w, m + 1, '=')) return 0; put(&sets, fmt("made_.%s;", part(w, m, find_sign(w, x, stop, ';')))); }
-      char *says = e == b + 1 ? fmt("\"Exception of type '%s' was thrown.\"", types[q]) : part(w, b + 1, e);
-      put(&makers, *sets.p ? fmt("public static Failure New%s(%s){var made_=new Failure(\"%s\",%s);%sreturn made_;}", types[q], part(w, k + 2, p), types[q], says, sets.p) : fmt("public static Failure New%s(%s){return new Failure(\"%s\",%s);}", types[q], part(w, k + 2, p), types[q], says));
+      char *says = !based || e == b + 1 ? fmt("\"Exception of type '%s' was thrown.\"", types[q]) : part(w, b + 1, e);
+      put(&makers, *sets.p ? fmt("public static %s New%s(%s){var made_=new %s(\"%s\",%s);%sreturn made_;}", C, types[q], part(w, k + 2, p), C, types[q], says, sets.p) : fmt("public static %s New%s(%s){return new %s(\"%s\",%s);}", C, types[q], part(w, k + 2, p), C, types[q], says));
       k = stop + 1;
     }
     int from = c;
@@ -152,19 +159,19 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
       int q = 0, c = closing(w, i + 3, w->n);
       while (q < nt && !same_word(w, i + 2, types[q])) q++;
       if (q == nt) return 0;
-      if (own_exception(w, types[q])) cut_words(w, i + 1, i + 3, fmt("Failures.New%s", types[q]));
-      else { cut_words(w, i + 2, i + 3, "Failure"); cut_words(w, i + 4, i + 4, c == i + 4 ? fmt("\"%s\",\"%s\"", types[q], eq(types[q], "Exception") ? "Exception of type 'System.Exception' was thrown." : "The method or operation is not implemented.") : fmt("\"%s\",", types[q])); }
+      if (own_exception(w, types[q])) cut_words(w, i + 1, i + 3, fmt("%s.New%s", S, types[q]));
+      else { cut_words(w, i + 2, i + 3, C); cut_words(w, i + 4, i + 4, c == i + 4 ? fmt("\"%s\",\"%s\"", types[q], eq(types[q], "Exception") ? "Exception of type 'System.Exception' was thrown." : "The method or operation is not implemented.") : fmt("\"%s\",", types[q])); }
     }
     if (!same_word(w, i, "try") || !sign(w, i + 1, '{')) continue;
     int z = closing(w, i + 1, w->n), k = z + 1, first = k;
     if (!same_word(w, k, "catch")) return 0;
-    bool left[12], open_ = true, risky = comes_out(w, f, n, i + 2, z, 0, true);
+    bool left[12], open_ = true, risky = leaves_with(w, f, n, i + 2, z, true);
     int nleft = 0;
-    for (int q = 0; q < nt; q++) { only_kind_ = types[q]; nleft += left[q] = comes_out(w, f, n, i + 2, z, 0, false); only_kind_ = 0; }
+    for (int q = 0; q < nt; q++) { only_kind_ = types[q]; nleft += left[q] = leaves_with(w, f, n, i + 2, z, false); only_kind_ = 0; }
     if (!nleft) { while (same_word(w, k, "catch")) { int o = k + 1; if (sign(w, o, '(')) o = closing(w, o, w->n) + 1; if (same_word(w, o, "when")) return 0; k = closing(w, o, w->n) + 1; } continue; } /* nothing of the program: other steps know it */
     char *e_ = free_name(w, "e");
     Buf b = {0};
-    put(&b, fmt("catch(Failure %s){", e_));
+    put(&b, fmt("catch(%s %s){", C, e_));
     int some = 0;
     while (same_word(w, k, "catch")) {
       int o = k + 1, vz = 0;
@@ -187,11 +194,26 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
         if (!it) continue;
         left[q] = false;
         nleft--;
-        put(&cond, fmt("%s%s.Kind==\"%s\"", hits++ ? "||" : "", e_, types[q]));
+        put(&cond, fmt("%s%s.%s==\"%s\"", hits++ ? "||" : "", e_, K, types[q]));
       }
       if (hits && open_) {
-        for (int x = o; x < c; x++) if ((same_word(w, x, "throw") && !(name && same_word(w, x + 1, name) && sign(w, x + 2, ';'))) || (name && same_word(w, x, name) && same_word(w, x + 2, "InnerException"))) return 0;
+        for (int x = o; x < c; x++) if ((same_word(w, x, "throw") && !(name && same_word(w, x + 1, name) && sign(w, x + 2, ';')) && !same_word(w, x + 1, "new")) || same_word(w, x, "try") || (name && same_word(w, x, name) && same_word(w, x + 2, "InnerException"))) return 0;
         char *body = part(w, o + 1, c);
+        if (word_in(w, o + 1, c, "throw")) { /* catch(A e){throw new B("..."+e.Message);} */
+          Words in = words_of(body);
+          Buf now_ = {0};
+          int upto = 0;
+          put(&now_, "");
+          for (int x = 0; x + 3 < in.n; x++) if (same_word(&in, x, "throw") && same_word(&in, x + 1, "new")) {
+            int q = 0;
+            while (q < nt && !same_word(&in, x + 2, types[q])) q++;
+            if (q == nt || !sign(&in, x + 3, '(') || !own_exception(w, types[q])) return 0;
+            put(&now_, fmt("%s throw %s.New%s", part(&in, upto, x), S, types[q]));
+            upto = x + 3;
+          }
+          put(&now_, part(&in, upto, in.n));
+          body = now_.p;
+        }
         if (name) body = named_anew(body, name, e_);
         if (hits == before) { put(&b, some ? fmt("else{%s}", body) : body); open_ = false; }
         else put(&b, fmt("%sif(%s){%s}", some ? "else " : "", cond.p, body));
@@ -204,12 +226,26 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
     put(&b, "}");
     cut_words(w, first, k, b.p);
   }
+  for (int q = 0; q < nt; q++) if (own_exception(w, types[q])) for (int k = 1; k + 1 < w->n; k++) { /* E Bad(int n)=>new E("no");  E last=null; */
+    if (!same_word(w, k, types[q]) || same_word(w, k - 1, "throw") || (sign(w, k - 1, '(') && same_word(w, k - 2, "catch"))) continue;
+    int o = k;
+    bool in = false;
+    for (int m = 0; m + 1 < w->n && !in; m++) if (same_word(w, m, "class") && sign(w, m + 1, 'a')) { o = m + 2; while (o < w->n && !strchr("{;", w->w[o].k)) o++; if (own_exception(w, word_at(w, m + 1)) && k > m && (k < o || k < closing(w, o, w->n))) in = true; }
+    for (int m = 0; m < w->n && !in; m++) if (same_word(w, m, "catch") && m < k) { int b = m + 1; if (sign(w, b, '(')) b = closing(w, b, w->n) + 1; if (sign(w, b, '{') && k < closing(w, b, w->n)) in = true; } /* that is written anew above */
+    if (in || same_word(w, k - 2, "throw")) continue;
+    if (same_word(w, k - 1, "new") && sign(w, k + 1, '(')) cut_words(w, k - 1, k + 1, fmt("%s.New%s", S, types[q]));
+    else if (sign(w, k + 1, 'a') || strchr("?>[", w->w[k + 1].k)) cut_words(w, k, k + 1, C);
+  }
   int top = 0;
   for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
-  cut_words(w, top, top, fmt("class Failure:Exception{public string Kind;%spublic Failure(string kind,string message):base(message){Kind=kind;}}static class Failures{%s}\n", more.p, makers.p));
+  cut_words(w, top, top, fmt("class %s:Exception{public string %s;%spublic %s(string kind,string message):base(message){%s=kind;}}static class %s{%s}\n", C, K, more.p, C, K, S, makers.p));
   char *now = with_habits(w->s);
-  if (!*makers.p) { char *at = strstr(now, "static class Failures{}"); if (at) memset(at, ' ', 23); }
+  if (!*makers.p) { char *it = fmt("static class %s{}", S), *at = strstr(now, it); if (at) memset(at, ' ', strlen(it)); }
   return now;
+}
+static char *kind_field(Words *w, const char *X) { /* what by_kind has made: class Failure:Exception{public string Kind;...public Failure(string kind, */
+  for (int i = 0; i + 8 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, X) && sign(w, i + 4, '{') && same_word(w, i + 5, "public") && same_word(w, i + 6, "string") && sign(w, i + 8, ';') && strstr(w->s, fmt("public %s(string kind,string message)", X))) return word_at(w, i + 7);
+  return 0;
 }
 static char *main_throws(Words *w) { /* a throw that comes out of Main ends the program: a catch around all of it says so */
   static Thrower f[400];
@@ -230,7 +266,7 @@ static char *main_throws(Words *w) { /* a throw that comes out of Main ends the 
   char *e = free_name(w, "e");
   nhabits = 0;
   cut_words(w, f[m].open + 1, f[m].open + 1, "try{");
-  cut_words(w, f[m].end - 1, f[m].end - 1, fmt("}catch(%s %s){Console.Error.WriteLine(\"Unhandled exception. \"+%s+\": \"+%s.Message);%s}", X, e, anywhere(w, 0, w->n, "Failures") ? fmt("%s.Kind", e) : fmt("\"%s\"", X), e, void_ ? "Environment.Exit(134);" : "return 134;"));
+  cut_words(w, f[m].end - 1, f[m].end - 1, fmt("}catch(%s %s){Console.Error.WriteLine(\"Unhandled exception. \"+%s+\": \"+%s.Message);%s}", X, e, kind_field(w, X) ? fmt("%s.%s", e, kind_field(w, X)) : fmt("\"%s\"", X), e, void_ ? "Environment.Exit(134);" : "return 134;"));
   return with_habits(w->s);
 }
 static char *parse_throws(Words *w) { /* int.Parse in a try, or in a function that is called in one: Numbers.ParseInt says it with throw */
@@ -343,13 +379,13 @@ static char *own_throws(Words *w) {
   for (int i = 0; i + 1 < w->n; i++) { /* who catches one */
     if (!same_word(w, i, "try") || !sign(w, i + 1, '{')) continue;
     int z = closing(w, i + 1, w->n), k = z + 1, several = 0;
-    bool out = comes_out(w, f, n, i + 2, z, 0, false);
+    bool out = leaves_with(w, f, n, i + 2, z, false);
     for (; same_word(w, k, "catch"); several++) {
       int o = k + 1;
       bool any = !sign(w, o, '(') || same_word(w, o + 1, "Exception") || same_word(w, o + 1, "SystemException"), it = false;
       for (int q = 0; q < nt; q++) it |= sign(w, o, '(') && same_word(w, o + 1, types[q]);
       if (it) sure++;
-      if (out && any && !it) { if (several) kinds = true; if (ncatch == 32 || comes_out(w, f, n, i + 2, z, 0, true)) return 0; all[ncatch++] = k; }
+      if (out && any && !it) { if (several) kinds = true; if (ncatch == 32 || leaves_with(w, f, n, i + 2, z, true)) return 0; all[ncatch++] = k; }
       if (sign(w, o, '(')) { o = closing(w, o, w->n) + 1; if (same_word(w, o, "when")) { kinds = true; o = closing(w, o + 1, w->n) + 1; } }
       k = closing(w, o, w->n) + 1;
       kinds |= several && out;

@@ -467,6 +467,7 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
       int z = next_comma(w, a, c), v = a + 2 * (sign(w, a, 'a') && sign(w, a + 1, ':'));
       if (n == 8) { well = false; break; }
       char *N = v > a ? word_at(w, a) : sign(w, z - 1, 'a') && path_end(w, a) == z - 1 && z - 1 > a ? word_at(w, z - 1) : 0, *T = guess(w, v, z);
+      if (!N && z - 1 == a && sign(w, a, 'a')) for (int k = 2; k < w->n && !N; k++) if (same_word(w, k, word_at(w, a)) && sign(w, k - 1, '.') && sign(w, k - 2, 'a') && !sign(w, k + 1, '(')) N = word_at(w, a); /* (x,i): p.x */
       bool same = false;
       for (int k = 0; k < n && N; k++) same |= same_letters(names[k], N);
       if (!N || same) N = fmt("Item%d", n + 1);
@@ -678,7 +679,7 @@ static char *switch_to_ifs(Words *w) { /* switch(args){case ["add",var x]:...bre
     int a = i + 2, b = closing(w, i + 1, w->n), o = b + 1, c = closing(w, o, w->n), n = 0;
     if (!sign(w, o, '{') || c >= w->n) continue;
     bool needs = false, well = true;
-    for (int k = o + 1; k < c; k++) { if (same_word(w, k, "case") && strchr("[{(", w->w[k + 1].k)) needs = true; if (strchr("([{", w->w[k].k)) k = closing(w, k, c); }
+    for (int k = o + 1; k < c; k++) { if (same_word(w, k, "case") && strchr("[{(", w->w[k + 1].k)) needs = true; if (same_word(w, k, "case") && strchr("0\"'", w->w[k + 1].k) && same_word(w, k + 2, "when")) needs = true; if (same_word(w, k, "case") && sign(w, k + 2, '.') && same_word(w, path_end(w, k + 1) + 1, "when")) needs = true; if (strchr("([{", w->w[k].k)) k = closing(w, k, c); }
     if (!needs) continue;
     char *of[6];
     if (path_end(w, a) == b - 1) of[n++] = part(w, a, b);

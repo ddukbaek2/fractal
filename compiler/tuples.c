@@ -147,12 +147,35 @@ static char *no_tuples(Words *w) {
       if (!sign(w, a, 'a') || !sign(w, a + 1, ':')) { s.n = 0; break; }
       s.names[s.n] = word_at(w, a);
       s.types[s.n] = v + 1 < z ? 0 : sign(w, v, '"') ? "string" : sign(w, v, '\'') ? "char" : sign(w, v, '0') ? strpbrk(word_at(w, v), "fFdDmMlLuUxXeE") ? 0 : strchr(word_at(w, v), '.') ? "double" : "int" : same_word(w, v, "true") || same_word(w, v, "false") ? "bool" : 0;
+      if (!s.types[s.n]) s.types[s.n] = guess(w, v, z);
       if (!s.types[s.n]) { s.n = 0; break; }
       a = z + 1;
     }
     if (s.n < 2) continue;
     while (q < ntuples && !same_several(&tuples_[q], &s, true)) q++;
     if (q == ntuples && ntuples < 24) tuples_[ntuples++] = s;
+  }
+  char *of_them[40];
+  int which_[40], nof = 0;
+  for (int i = 3; i + 4 < w->n && nof < 40; i++) { /* var v=(s,n);: v.s, or Item1 */
+    if (!sign(w, i, '(') || !several_value(w, i) || (sign(w, i + 1, 'a') && sign(w, i + 2, ':'))) continue;
+    int c = closing(w, i, w->n), q = 0;
+    bool var_ = sign(w, i - 1, '=') && sign(w, i - 2, 'a') && same_word(w, i - 3, "var") && sign(w, c + 1, ';');
+    if (!var_) continue;
+    Several s = {0};
+    for (int a = i + 1; a < c && s.n < 8; s.n++) {
+      int z = next_comma(w, a, c), at = z - 1;
+      if (sign(w, a, 'a') && sign(w, a + 1, ':')) { s.names[s.n] = word_at(w, a); a += 2; }
+      if (!(s.types[s.n] = guess(w, a, z))) { s.n = 0; break; }
+      if (!s.names[s.n] && sign(w, at, 'a') && (at == a || sign(w, at - 1, '.'))) for (int k = 1; k < w->n && !s.names[s.n]; k++) if ((k < i || k > c) && same_word(w, k, word_at(w, at)) && sign(w, k - 1, '.') && same_word(w, k - 2, word_at(w, i - 2))) s.names[s.n] = word_at(w, at);
+      a = z + 1;
+    }
+    if (s.n < 2) continue;
+    bool named = false;
+    for (int k = 0; k < s.n; k++) named |= s.names[k] != 0;
+    while (q < ntuples && !same_several(&tuples_[q], &s, named)) q++;
+    if (q == ntuples && ntuples < 24) tuples_[ntuples++] = s;
+    if (q < ntuples) { of_them[nof] = word_at(w, i - 2); which_[nof++] = q; }
   }
   /* (int,int) is the (int R,int C) that has the same types, when there is one of these */
   int now[24];
@@ -175,6 +198,7 @@ static char *no_tuples(Words *w) {
     tuples_[r].name = taken ? 0 : it;
   }
   /* who holds them */
+  for (int k = 0; k < nof; k++) hold(of_them[k], moved[now[which_[k]]]);
   for (int k = 0; k < nplaces; k++) {
     int q = brackets_after(w, places_[k].c + 1), d = 0, s = header_start(w, places_[k].o);
     for (; q < w->n && !(sign(w, q, 'a') && !d) && !strchr("(){};=", w->w[q].k); q++) { if (sign(w, q, '<')) d++; }

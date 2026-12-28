@@ -192,6 +192,7 @@ static int told_before(Words *w, int i, const char *name) { /* said_before, and 
   static const char *const no[] = {"return", "in", "new", "else", "case", "await", "is", "throw", "goto", "and", "or", "not", "when", "yield", "out", "ref", 0};
   for (int d = i - 1; d > 0; d--) {
     if (sign(w, d, '}')) { int deep = 1; while (d > 0 && deep) { d--; deep += sign(w, d, '}') ? 1 : sign(w, d, '{') ? -1 : 0; } continue; }
+    if (d > 2 && same_word(w, d, name) && in_words(w, d - 2, (const char *const[]){"case", "is", 0}) && sign(w, d - 1, 'a') && !in_words(w, d - 1, no)) return d; /* case IfNode i:  x is IfNode i&&... */
     if (!same_word(w, d, name) || !(strchr("=;,)", w->w[d + 1].k) || same_word(w, d + 1, "in")) || pair(w, d + 1, "==") || pair(w, d + 1, "=>")) continue;
     if (sign(w, d - 1, ',') && second_told(w, d)) return d;
     int p = d - 1 - (sign(w, d - 1, '?') && strchr("a]>", w->w[d - 2].k) != 0);
@@ -248,7 +249,7 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
       int a = d - 1;
       for (; a > 0 && !strchr("(,;{}:", w->w[a].k); a--) if (sign(w, a, '>')) for (int deep = 0; a > 0; a--) { if (sign(w, a, '>')) deep++; if (sign(w, a, '<') && --deep == 0) break; }
       a++;
-      while (in_words(w, a, (const char *const[]){"out", "ref", "in", "this", "params", "const", "is", "private", "public", "internal", "protected", "static", "readonly", "volatile", "required", 0})) a++;
+      while (in_words(w, a, (const char *const[]){"out", "ref", "in", "this", "params", "const", "is", "case", "private", "public", "internal", "protected", "static", "readonly", "volatile", "required", 0})) a++;
       for (int k = a; k < d; k++) if (same_word(w, k, "is")) a = k + 1;
       int e = whole_type(w, a, w->n);
       return e > a && e + sign(w, e, '?') == d ? close_up(part(w, a, d)) : 0;

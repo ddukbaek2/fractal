@@ -256,7 +256,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
           if (g >= 0 && !anywhere(w, header_start(w, f[g].name), f[g].name, "static")) {
             bool fun = false, still = false;
             for (int p = 0; p < n; p++) if (same_word(w, f[p].name, names[q])) { fun = true; still |= anywhere(w, header_start(w, f[p].name), f[p].name, "static"); }
-            if ((fun && !still && sign(w, m + 1, '(')) || (kept_field(w, names[q]) && !(sign(w, m + 1, '=') && strchr("{,", w->w[m - 1].k)))) { kept_no = true; return 0; }
+            if ((fun && !still && sign(w, m + 1, '(') && !same_word(w, m - 1, "new")) || (kept_field(w, names[q]) && !(sign(w, m + 1, '=') && strchr("{,", w->w[m - 1].k)))) { kept_no = true; return 0; }
           }
           continue;
         }

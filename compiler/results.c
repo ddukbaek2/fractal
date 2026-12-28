@@ -188,6 +188,11 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
       deep = 0;
       if (in_words(w, header_word(w, m), (const char *const[]){"for", "foreach", "while", "do", 0}) || (same_word(w, header_word(w, m), "switch") && same_word(w, hl, "break"))) { loop_ = m; break; }
     }
+    bool ways = false, way_[4] = {0}; /* try{if(a)return 1;b=2;}catch...: what comes back says which way it went: 0 to the end, 1 return, 2 break, 3 continue */
+    int np0 = np;
+  by_ways:
+    np = np0;
+    if (ways) { body = (Buf){0}; put(&body, ""); ns = 0; returns = false; copied = from; }
     char *outs_[8], *outtypes[8]; /* try{n=5;return true;} of out int n: both go back */
     int nouts = 0;
     bool gone = false, sent = false;
@@ -206,7 +211,15 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
     for (int i = from; i < z; i++) {
       if (same_word(w, i, "return")) {
         returns = true;
-        if (nouts) {
+        if (ways) {
+          int e = find_sign(w, i, z, ';');
+          bool void_ = same_word(w, f[g].type, "void");
+          if (e >= z || (e == i + 1) != void_) return 0;
+          put(&body, part(w, copied, i));
+          put(&body, void_ ? fmt(" return new %sResult(1@SETS@);", name) : fmt(" return new %sResult(1,%s@SETS@);", name, part(w, i + 1, e)));
+          way_[1] = true;
+          copied = e + 1;
+        } else if (nouts) {
           int e = find_sign(w, i, z, ';');
           if (e >= z || e == i + 1) return 0;
           put(&body, part(w, copied, i));
@@ -219,9 +232,17 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
       if (same_word(w, i, "break") || same_word(w, i, "continue")) { /* out of the try, or only out of a loop in it? */
         bool inside = false;
         for (int m = from; m < i; m++) if (in_words(w, m, (const char *const[]){"while", "for", "foreach", "switch", 0}) && sign(w, m + 1, '(')) { int b = closing(w, m + 1, z) + 1; if (b <= i && statement_end(w, m, z) > i && !(same_word(w, i, "continue") && same_word(w, m, "switch"))) inside = true; if (same_word(w, m, "switch") && same_word(w, i, "break") && closing(w, b, z) > i) inside = true; }
-        if (!inside) {
+        if (!inside && ways) {
+          int way = same_word(w, i, "break") ? 2 : 3;
+          char *none = same_word(w, f[g].type, "void") ? "" : default_of(w, part(w, f[g].type, f[g].name));
+          if (!none) return 0;
+          put(&body, part(w, copied, i));
+          put(&body, fmt(" return new %sResult(%d%s%s@SETS@)", name, way, *none ? "," : "", none));
+          way_[way] = true;
+          copied = i + 1;
+        } else if (!inside) {
           int b = he + 1, loop = t - 1; /* continue; where the try is the last thing in the loop: the end of the try */
-          if (!same_word(w, i, "continue") || !sign(w, b, '}') || !sign(w, loop = opening(w, b), '{') || !sign(w, loop - 1, ')') || !in_words(w, header_word(w, loop), (const char *const[]){"for", "foreach", "while", 0})) return 0;
+          if (!same_word(w, i, "continue") || !sign(w, b, '}') || !sign(w, loop = opening(w, b), '{') || !sign(w, loop - 1, ')') || !in_words(w, header_word(w, loop), (const char *const[]){"for", "foreach", "while", 0})) { ways = true; goto by_ways; }
           put(&body, part(w, copied, i));
           put(&body, " return true");
           gone = true;
@@ -246,7 +267,7 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
         if (d < 0) continue;
         bool set = sign(w, i, 'a') && given_there(w, i), known = false;
         char *type = type_said(w, f, n, d, f[g].o);
-        if (!type) return 0;
+        if (!type && (!(type = guess_text(w, t, names[q])) || *type == 40)) return 0; /* var line=lines[i]; */
         if (set) {
           bool seen = !leaves_ || handed_back(w, &f[g], d) || d < loop_;
           if ((seen || anywhere(w, h, he, names[q])) && !safe_there(w, i, from, z) && !first_is_set(w, h, he, names[q]) && !(i >= last && same_word(w, last, names[q]) && !handed_back(w, &f[g], d) && !sent)) return 0; /* what it had when it was thrown is seen behind it */
@@ -266,14 +287,37 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
         types[np++] = type;
       }
     }
-    if (gone && (returns || ns)) return 0;
+    if (!ways && ((gone && (returns || ns)) || (returns && !in_words(w, last, (const char *const[]){"return", "throw", 0})) || (returns && (same_word(w, f[g].type, "void") || (ns && !leaves_))))) { ways = true; gone = false; goto by_ways; }
+    if (ways && nouts) return 0;
     put(&body, part(w, copied, z));
-    if (returns && !in_words(w, last, (const char *const[]){"return", "throw", 0})) return 0;
-    if (returns && (same_word(w, f[g].type, "void") || (ns && !leaves_))) return 0;
     char *done = free_name(w, "done"), *type = "bool", *gives = "return true;", *ok = "";
     Buf before = {0};
     put(&before, "");
-    if (returns && nouts) {
+    if (ways) {
+      bool void_ = same_word(w, f[g].type, "void");
+      char *T = part(w, f[g].type, f[g].name), *none = void_ ? "" : default_of(w, T);
+      Buf rec = {0}, back = {0}, sets_ = {0}, all = {0};
+      if (!none) return 0;
+      put(&rec, void_ ? "int Way" : fmt("int Way,%s Gave", T)); put(&back, ""); put(&sets_, ""); put(&all, "");
+      for (int s = 0; s < ns; s++) {
+        char *up = fmt("%c%s", toupper((unsigned char)*sets[s]), sets[s] + 1);
+        put(&rec, fmt(",%s %s", settypes[s], up));
+        put(&sets_, fmt(",%s", sets[s]));
+        put(&back, fmt("%s=%s.%s;", sets[s], done, up));
+      }
+      bool ends_ = always_leaves(w, from, z) || (!void_ && he + 1 == f[g].end - 1); /* nothing comes behind it */
+      if (ends_ && way_[1] && !way_[2] && !way_[3] && !void_) put(&back, fmt("return %s.Gave;", done));
+      else if (way_[1]) put(&back, void_ ? fmt("if(%s.Way==1){return;}", done) : fmt("if(%s.Way==1){return %s.Gave;}", done, done));
+      if (way_[2]) put(&back, fmt("if(%s.Way==2){break;}", done));
+      if (way_[3]) put(&back, fmt("if(%s.Way==3){continue;}", done));
+      for (char *at = body.p, *it; ; at = it + 6) { it = strstr(at, "@SETS@"); put(&all, it ? slice(at, 0, (int)(it - at)) : at); if (!it) break; put(&all, sets_.p); }
+      body = all;
+      type = fmt("%sResult", name);
+      put(&before, fmt("record %s(%s);\n", type, rec.p));
+      gives = ends_ ? "" : fmt("return new %s(0%s%s%s);", type, *none ? "," : "", none, sets_.p);
+      ok = back.p;
+    }
+    else if (returns && nouts) {
       Buf rec = {0}, back = {0};
       put(&rec, fmt("%s Gave", part(w, f[g].type, f[g].name)));
       put(&back, "");
@@ -353,6 +397,14 @@ static bool library_call(Words *w, int i) { /* the Sqrt of Math.Sqrt(x), where t
   for (int k = 0; k + 1 < w->n; k++) if (in_words(w, k, (const char *const[]){"class", "struct", "enum", 0}) && same_word(w, k + 1, word_at(w, i - 2))) return false;
   return true;
 }
+static bool case_or_field(Words *w, int i) { /* TokKind.Number, Number in enum TokKind{...}, program.Main: not the function with that name */
+  char *N = word_at(w, i);
+  for (int k = 0; k + 2 < w->n; k++) {
+    if (same_word(w, k, "enum") && sign(w, k + 1, 'a')) { int o = k + 2; while (o < w->n && !strchr("{;", w->w[o].k)) o++; if (sign(w, o, '{') && word_in(w, o, closing(w, o, w->n), N) && ((i > o && i < closing(w, o, w->n)) || (of_it(w, i) && same_word(w, i - 2, word_at(w, k + 1))))) return true; }
+    if (of_it(w, i) && same_word(w, k + 1, N) && (sign(w, k, 'a') || shuts_type(w, k)) && strchr(";={", w->w[k + 2].k) && !in_words(w, k, (const char *const[]){"return", "case", "in", "new", "class", "struct", "record", "enum", 0})) return true;
+  }
+  return false;
+}
 static char *as_results(Words *all) {
   Words two = *all, *w = &two;
   char *X = 0;
@@ -392,7 +444,7 @@ static char *as_results(Words *all) {
           if (it && sign(w, i - 1, '(') && same_word(w, i - 2, "match")) it = false;
         } else if (sign(w, i, '"') && w->s[w->w[i].from] == '$') {
           for (int k = 0; k < n; k++) if (f[k].gives && strstr(word_at(w, i), fmt("%s(", word_at(w, f[k].name)))) clear = false;
-        } else if (sign(w, i, 'a')) for (int k = 0; k < n; k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name)) && !sign(w, i - 1, 'a') && !sign(w, i + 1, '=') && !(sign(w, i + 1, 'a') || sign(w, i + 1, '.'))) clear = false; /* xs.Select(Half) */
+        } else if (sign(w, i, 'a')) for (int k = 0; k < n; k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name)) && !sign(w, i - 1, 'a') && !sign(w, i + 1, '=') && !(sign(w, i + 1, 'a') || sign(w, i + 1, '.')) && !case_or_field(w, i)) clear = false; /* xs.Select(Half) */
         if (!it) continue;
         int in = around_it(f, n, i);
         if (in >= 0 && f[in].type == f[in].name) { char *now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
@@ -439,7 +491,7 @@ static char *as_results(Words *all) {
       for (int k = 0; k < n; k++) if (f[k].name == i) it = false;
       if (!it || (sign(w, i - 1, '(') && same_word(w, i - 2, "match"))) continue;
       int a = call_start(w, i), z = closing(w, i + 1, w->n);
-      if (sign(w, a - 1, '.')) a = value_start(w, i - 1);
+      if (sign(w, a - 1, '.')) { a = value_start(w, i - 1); a -= same_word(w, a - 1, "new"); } /* new Reader(s).Read() */
       bool alone = strchr(";{}", w->w[a - 1].k) && sign(w, z + 1, ';'), whole = sign(w, a - 1, '=') && sign(w, z + 1, ';');
       cut_words(w, a, a, alone || whole ? "try " : "(try ");
       if (!alone && !whole) cut_words(w, z + 1, z + 1, ")");

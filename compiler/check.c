@@ -1216,6 +1216,11 @@ static Type *check_build(Node *n) {
     Def *own = member_of(written, small_name(n->s));
     if (own && own->k == D_FUNCTION) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), fail(F, n->at, "%s belongs to %s: write this.%s(...)", small_name(n->s), written->name, small_name(n->s));
   }
+  if (!d && !F->lib && !n->a && !n->v && !strchr(n->s, '.') && find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION)) { /* End(3) of the project, where io.IoError and window.Key have an End */
+    int many = 0;
+    for (int i = 0; i < ndefs; i++) if (defs[i]->k == D_ENUM && field_of(defs[i], n->s)) many += defs[i]->f->lib ? 1 : -100;
+    if (many > 1) { char *own = small_name(n->s); mend_name(n->at, n->s, own); fail(F, n->at, "%s is not there: write %s(...)", n->s, own); }
+  }
   Field *c = find_case(F, n->at, n->s, &owner);
   if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
   Def *mine = !d && c && !F->lib && owner->f->lib && !n->a && !n->v && !strchr(n->s, '.') ? find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION) : 0;

@@ -59,6 +59,7 @@ static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.Conta
       int a = header_start(w, k);
       if (type_end(w, a, k + 1) == k && a < k) { zero = zero_of(w, a, k); break; }
     }
+    if (!zero && guess(w, c - 1, c)) zero = default_of(w, close_up(guess(w, c - 1, c)));
     if (!zero) continue;
     nhabits = 0;
     char *of = part(w, i, e - 1), *key = part(w, e + 2, c - 3);

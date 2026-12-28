@@ -41,7 +41,7 @@ static char *no_with(Words *w) { /* d=c with{C=5}: d=new Cell(c.R,5) */
     int z = closing(w, i + 1, w->n), b = path_start(w, i), g = around_it(f, n, i), r = -1, only = -1, records = 0;
     if (g < 0 || b >= i || word_in(w, b, i, "new")) return 0;
     for (int k = b; k < i; k++) if (sign(w, k, '(')) return 0;
-    if (i - b == 1) { int d = declared_near(w, &f[g], b, word_at(w, b)); char *type = d > 0 ? type_said(w, f, n, d, f[g].o) : 0; if (type) { Words t = words_of(type); r = t.n ? record_at(w, word_at(&t, 0)) : -1; } }
+    if (i - b == 1) { int d = declared_near(w, &f[g], b, word_at(w, b)); char *type = d > 0 ? type_said(w, f, n, d, f[g].o) : 0; if (!type) type = guess(w, b, i); if (type) { Words t = words_of(type); r = t.n ? record_at(w, word_at(&t, 0)) : -1; } }
     for (int k = 0; k < w->n; k++) if (same_word(w, k, "record")) { int q = k + 1; if (same_word(w, q, "struct") || same_word(w, q, "class")) q++; if (sign(w, q + 1, '(')) { only = q; records++; } }
     if (r < 0 && records == 1) r = only;
     if (r < 0) { /* the one that has all the names */
@@ -55,6 +55,7 @@ static char *no_with(Words *w) { /* d=c with{C=5}: d=new Cell(c.R,5) */
       }
     }
     if (r < 0) return 0;
+    for (int k = 2; k + 1 < w->n; k++) if (same_word(w, k, word_at(w, r)) && sign(w, k - 1, ':') && strchr(")a>", w->w[k - 2].k) && word_in(w, its_statement(w, k) < 0 ? k : its_statement(w, k), k, "record")) return 0; /* it could be one of another record below it */
     Buf now = {0};
     int c = closing(w, r + 1, w->n), used = 0, given = 0;
     char *of = part(w, b, i);
@@ -62,6 +63,7 @@ static char *no_with(Words *w) { /* d=c with{C=5}: d=new Cell(c.R,5) */
     for (int a = i + 2; a < z; a = next_comma(w, a, z) + 1) given++;
     for (int a = r + 2, k = 0; a < c; k++) {
       int e = comma_between(w, a, c), t = type_end(w, a, e);
+      t += sign(w, t, '?');
       if (!sign(w, t, 'a')) return 0;
       char *field = word_at(w, t), *value = fmt("%s.%s", of, field);
       for (int q = i + 2; q < z; q = next_comma(w, q, z) + 1) if (same_word(w, q, field) && sign(w, q + 1, '=')) { value = part(w, q + 2, next_comma(w, q, z)); used++; }

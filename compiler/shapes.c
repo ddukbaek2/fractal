@@ -516,20 +516,20 @@ static char *sums_first(Words *w) { /* a.F(1)+b[2]+" "+c: the numbers in front o
   }
   return nhabits ? with_habits(w->s) : 0;
 }
-static const char shown_number[] = "\nstatic class Shown{public static string Number(double x,int least,int most,int whole,bool comma){if(double.IsNaN(x)||x>double.MaxValue||x<double.MinValue)return $\"{x}\";"
-  "string all=$\"{x:E14}\";bool below=all[0]=='-';if(below)all=all.Substring(1);int at=all.IndexOf('E');int power=int.Parse(all.Substring(at+2));if(all[at+1]=='-')power=0-power;"
+static const char shown_number[] = "\nstatic class Shown{public static string ShownNumber(double x,int least,int most,int whole,bool comma){if(double.IsNaN(x)||x>double.MaxValue||x<double.MinValue)return $\"{x}\";"
+  "string all=$\"{x:E14}\";bool below=all[0]=='-';if(below)all=all.Substring(1);int at=all.IndexOf('E');int power=0;for(int q=at+2;q<all.Length;q++)power=power*10+(all[q]-'0');if(all[at+1]=='-')power=0-power;"
   "string digits=all.Substring(0,1)+all.Substring(2,14);int keep=power+1+most;string kept=\"\";if(keep>=15)kept=digits+new string('0',keep-15);else if(keep>=0){kept=digits.Substring(0,keep);if(digits[keep]>='5'){int i=keep-1;while(i>=0&&kept[i]=='9')i--;"
-  "if(i<0)kept=\"1\"+new string('0',keep);else{int up=int.Parse(kept.Substring(i,1))+1;kept=kept.Substring(0,i)+up.ToString()+new string('0',keep-1-i);}}}"
+  "if(i<0)kept=\"1\"+new string('0',keep);else{int up=kept[i]-'0'+1;kept=kept.Substring(0,i)+up.ToString()+new string('0',keep-1-i);}}}"
   "kept=kept.TrimStart('0');if(kept.Length<most)kept=new string('0',most-kept.Length)+kept;string front=kept.Substring(0,kept.Length-most);string back=kept.Substring(kept.Length-most);while(front.Length<whole)front=\"0\"+front;"
   "int last=back.Length;while(last>least&&back[last-1]=='0')last--;back=back.Substring(0,last);if(comma){for(int i=front.Length-3;i>0;i-=3)front=front.Substring(0,i)+\",\"+front.Substring(i);}"
   "string sign=below&&front.Length+back.Length>0?\"-\":\"\";string dot=back.Length>0?\".\":\"\";return sign+front+dot+back;}}\n";
-static char *as_shown(const char *x, const char *f, int n, const char *T) { /* 0.##  #,##0.00: Shown.Number(x,0,2,1,false). 0: it is no such format */
+static char *as_shown(const char *x, const char *f, int n, const char *T) { /* 0.##  #,##0.00: Shown.ShownNumber(x,0,2,1,false). 0: it is no such format */
   int least = 0, most = 0, whole = 0, k = 0;
   bool comma = false, some = false;
   for (; k < n && f[k] != '.'; k++) { if (f[k] == '0') whole++; else if (f[k] == ',') comma = true; else if (f[k] != '#' || whole) return 0; some |= f[k] != ','; }
   if (k < n) for (k++; k < n; k++) { if (f[k] == '0' && least == most) least++; else if (f[k] != '#') return 0; most++; some = true; }
   if (!some || (T && eq(T, "decimal")) || (T && number_rank(T) && number_rank(T) < 7 && !memchr(f, '.', (size_t)n))) return 0;
-  return fmt("Shown.Number(%s%s%s,%d,%d,%d,%s)", T && number_rank(T) && number_rank(T) < 7 ? "(double)(" : "", x, T && number_rank(T) && number_rank(T) < 7 ? ")" : "", least, most, whole, comma ? "true" : "false");
+  return fmt("Shown.ShownNumber(%s%s%s,%d,%d,%d,%s)", T && number_rank(T) && number_rank(T) < 7 ? "(double)(" : "", x, T && number_rank(T) && number_rank(T) < 7 ? ")" : "", least, most, whole, comma ? "true" : "false");
 }
 static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##0.00") */
   nhabits = 0;
@@ -565,5 +565,5 @@ static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##
     if (done) { put(&b, t + done); cut_words(w, i, i + 1, b.p); done_ = true; }
   }
   if (!done_) return 0;
-  return fmt("%s%s", with_habits(w->s), strstr(w->s, "string Number(") || strstr(w->s, "string number(") ? "" : shown_number);
+  return fmt("%s%s", with_habits(w->s), strstr(w->s, "string ShownNumber(") || strstr(w->s, "string shown_number(") ? "" : shown_number);
 }

@@ -36,6 +36,7 @@ static char *no_records(Words *w, Class_ *c, int n) { /* abstract record Ex;  re
       if (sign(w, z + 1, ':') && sign(w, z + 3, '(')) return 0; /* :Base(x) */
       for (int a = o + 1; a < z;) {
         int e = comma_between(w, a, z), t = type_end(w, a, e);
+        t += sign(w, t, '?');
         if (t <= a || t + 1 != e) return 0;
         char *name = word_at(w, t), *type = part(w, a, t), *small = fmt("%c%s_", tolower((unsigned char)*name), name + 1);
         put(&b, fmt("public %s %s;", type, name));
@@ -46,7 +47,7 @@ static char *no_records(Words *w, Class_ *c, int n) { /* abstract record Ex;  re
       put(&b, fmt("public %s(%s){%s}", word_at(w, c[k].name), "\1", sets.p));
       Buf ps = {0};
       put(&ps, "");
-      for (int a = o + 1; a < z;) { int e = comma_between(w, a, z), t = type_end(w, a, e); char *name = word_at(w, t); put(&ps, fmt("%s%s %c%s_", ps.n ? "," : "", part(w, a, t), tolower((unsigned char)*name), name + 1)); a = e + 1; }
+      for (int a = o + 1; a < z;) { int e = comma_between(w, a, z), t = type_end(w, a, e); t += sign(w, t, '?'); char *name = word_at(w, t); put(&ps, fmt("%s%s %c%s_", ps.n ? "," : "", part(w, a, t), tolower((unsigned char)*name), name + 1)); a = e + 1; }
       char *at = strchr(b.p, '\1');
       *at = 0;
       b.p = fmt("%s%s%s", b.p, ps.p, at + 1);

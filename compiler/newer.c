@@ -164,16 +164,17 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       if (sign(w, o, '{') && (strchr("{,", w->w[i - 1].k) || (sign(w, i - 1, '=') && sign(w, i - 2, ']')))) { /* new List<P>{...}  P[] all={...}  List<P> all=new(){...} */
         int k = o - 1;
         if (sign(w, k, ')')) for (int d = 0; k > 0; k--) { if (sign(w, k, ')')) d++; if (sign(w, k, '(') && --d == 0) { k--; break; } }
+        if (same_word(w, k, "new") && sign(w, k - 1, '=') && sign(w, k - 2, 'a') && type_before(w, k - 2) >= 0) k--; /* List<List<int>> xs=new(){new()} */
         if (sign(w, k, '=') && sign(w, k - 1, 'a')) { int s = type_before(w, k - 1); if (s >= 0) T = close_up(part(w, s, k - 1)); }
         else { int s = k; while (s > 0 && !same_word(w, s, "new") && !strchr("({;}", w->w[s].k)) s--; if (same_word(w, s, "new") && s < k) T = close_up(part(w, s + 1, k + 1)); }
-        T = !T ? 0 : strstr(T, "Dictionary<") ? type_arg(T, 1) : each_of(T);
+        T = !T ? 0 : a_map(T) ? type_arg(T, 1) : each_of(T);
       } else if (sign(w, o, '(') && strchr("(,", w->w[i - 1].k) && sign(w, o - 1, 'a')) {
         int at = 0;
         for (int a = o + 1; a < i; a = next_comma(w, a, closing(w, o, w->n)) + 1) at++;
         if (sign(w, o - 2, '.') && in_words(w, o - 1, (const char *const[]){"Add", "Push", "Enqueue", "Insert", "AddLast", "AddFirst", 0})) {
           int s = value_start(w, o - 2);
           char *C = s < 0 ? 0 : guess(w, s, o - 2);
-          T = !C ? 0 : strstr(C, "Dictionary<") ? type_arg(C, at) : strstr(C, "PriorityQueue<") ? type_arg(C, at) : each_of(C);
+          T = !C ? 0 : a_map(C) ? type_arg(C, at) : strstr(C, "PriorityQueue<") ? type_arg(C, at) : each_of(C);
         }
         if (!T) { /* Draw(new(1,2)) */
           if (n < 0) n = functions_of(w, f, 400);
@@ -185,6 +186,7 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
         }
       }
     }
+    if (!T && sign(w, i - 1, '=') && sign(w, i - 2, ']') && !pair(w, i - 2, "==")) { int s = value_start(w, i - 1); if (s > 0 && sign(w, s, 'a') && strchr("{};)", w->w[s - 1].k)) T = guess(w, s, i - 1); } /* all["k"]=new(3); */
     T = no_ask(T);
     if (T && isupper((unsigned char)*T) && !strchr(T, '[')) cut_words(w, i, i + 1, fmt("new %s", T));
   }
@@ -248,7 +250,7 @@ static char *no_newer(Words *w) {
     char *does = part(w, o + 1, c);
     Thrower f[400];
     int n = functions_of(w, f, 400);
-    if (!comes_out(w, f, n, i + 2, z, 0, false) && !comes_out(w, f, n, i + 2, z, 0, true)) { /* nothing is thrown: what stands in it, and then f(); */
+    if (!leaves_with(w, f, n, i + 2, z, false) && !leaves_with(w, f, n, i + 2, z, true)) { /* nothing is thrown: what stands in it, and then f(); */
       int g = around_it(f, n, i);
       bool well = g >= 0;
       for (int k = i + 2; k < z && well; k++) {

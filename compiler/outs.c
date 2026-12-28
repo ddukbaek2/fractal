@@ -264,7 +264,8 @@ static char *no_outs(Words *w) {
       if (eq(g->outs[k], "value")) return 0;
       put(&made, fmt("%s%s", k ? "," : "", g->outs[k]));
       put(&fields, fmt("%s%s %c%s", k ? "," : "", g->types[k], toupper((unsigned char)*g->outs[k]), g->outs[k] + 1));
-      put(&vars_, fmt("%s %s;", g->types[k], g->outs[k]));
+      char *none = !strncmp(type, "Result<", 7) ? default_of(w, g->types[k]) : 0; /* it goes with an error too, before it has a value */
+      put(&vars_, none && !strchr(none, '(') ? fmt("%s %s=%s;", g->types[k], g->outs[k], none) : fmt("%s %s;", g->types[k], g->outs[k]));
     }
     cut_words(w, g->type, g->name, g->is ? fmt("%s ", g->is) : fmt("%s ", g->types[0]));
     cut_words(w, g->nin ? g->first - 1 : g->first, g->c, "");
@@ -304,7 +305,7 @@ static char *no_outs(Words *w) {
     int o = calls[j] + 1, c = closing(w, o, w->n), i = call_start(w, calls[j]), s = its_statement(w, i), first = nth_argument(w, o, c, g->nin);
     bool void_ = same_word(w, g->type, "void"), alone = i == s && sign(w, c + 1, ';'), wrap = bare_place(w, s);
     if (void_ && !alone) return 0;
-    for (int k = s; k < i && !alone; k++) if (sign(w, k, 'a') && !(sign(w, k + 1, '=') && !pair(w, k + 1, "==")) && anywhere(w, first, c, word_at(w, k))) return 0; /* n+f(out n) reads the old one */
+    for (int k = s; k < i && !alone; k++) if (sign(w, k, 'a') && !in_words(w, k, (const char *const[]){"var", "return", "if", "await", 0}) && !(sign(w, k + 1, '=') && !pair(w, k + 1, "==")) && anywhere(w, first, c, word_at(w, k))) return 0; /* n+f(out n) reads the old one */
     char *got, *call = fmt("%s(%s)", part(w, i, o), g->nin ? part(w, o + 1, first - 1) : "");
     do got = fmt(got_ ? "got%d" : "got", got_ + 1); while (++got_ && anywhere(w, 0, w->n, got));
     Buf b = {0};

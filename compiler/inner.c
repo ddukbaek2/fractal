@@ -5,10 +5,20 @@
    The names are taken as they are when it is called, as in C#. What sets two of them, or gives a value and sets one: these stand in an object then, class Kept{int i;}, and all of the function says kept.i */
 typedef struct { int at, end, body, stop; char *name, *gives, *params; bool arrow; } Inner; /* from at to end. body to stop is what it does */
 static int path_start(Words *w, int dot);
+static char *numbers_in(Words *w, int o) { /* {1,-2.5}: double. 0: not only numbers, or 2.5f 2.5m 5L */
+  int c = closing(w, o, w->n);
+  bool part_ = false, any = false;
+  for (int i = o + 1; i < c; i++) {
+    if (sign(w, i, '0')) { if (strpbrk(word_at(w, i), "fFmMlLuUxX")) return 0; any = true; part_ |= strpbrk(word_at(w, i), ".eEdD") != 0; }
+    else if (sign(w, i, '.') && sign(w, i + 1, '0')) part_ = true;
+    else if (!strchr("-+,", w->w[i].k)) return 0;
+  }
+  return !any || c >= w->n ? 0 : part_ ? "double" : "int";
+}
 static char *type_said(Words *w, Thrower *f, int n, int d, int g) { /* type_known, and var parts=s.Split(',') */
   char *type = type_known(w, d, g);
   if (type || !same_word(w, d - 1, "var")) return type;
-  if (same_word(w, d + 1, "in") && same_word(w, d + 2, "new") && sign(w, d + 3, '[') && sign(w, d + 5, '{')) return sign(w, d + 6, '"') ? "string" : sign(w, d + 6, '0') && !strpbrk(word_at(w, d + 6), ".eEfFdDmMlLuUxX") ? "int" : sign(w, d + 6, '\'') ? "char" : 0; /* foreach(var s in new[]{"a","b"}) */
+  if (same_word(w, d + 1, "in") && same_word(w, d + 2, "new") && sign(w, d + 3, '[') && sign(w, d + 5, '{')) return sign(w, d + 6, '"') ? "string" : numbers_in(w, d + 5) ? numbers_in(w, d + 5) : sign(w, d + 6, '\'') ? "char" : 0; /* foreach(var s in new[]{"a","b"}) */
   if (same_word(w, d + 1, "in") && same_word(w, d + 2, "new") && sign(w, d + 3, 'a') && sign(w, d + 4, '[') && sign(w, d + 5, ']')) return word_at(w, d + 3);
   if (same_word(w, d + 1, "in") && !sign(w, d + 3, ')')) {
     int o = d - 1;

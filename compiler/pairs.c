@@ -13,6 +13,20 @@ static char *as_key(const char *code, const char *x, const char *of) { /* kv.Key
   return b.p;
 }
 static char *as_group(const char *code, const char *x) { /* g.Count(): g.Value.Count(). g.Key stays */
+  Words w = words_of(fmt("%s", code)); /* g is null, g!=null: there is no key */
+  Buf now = {0};
+  int upto = 0;
+  put(&now, "");
+  for (int i = 0; i + 2 < w.n; i++) if (same_word(&w, i, x) && !of_it(&w, i)) {
+    bool is = same_word(&w, i + 1, "is"), not_ = (is && same_word(&w, i + 2, "not")) || pair(&w, i + 1, "!=");
+    int e = i + 2 + (is ? not_ : 1);
+    if (!(is || not_ || pair(&w, i + 1, "==")) || e >= w.n || !same_word(&w, e, "null")) continue;
+    put(&now, slice(w.s, upto, w.w[i].from));
+    put(&now, fmt("%s.Key%s=null", x, not_ ? "!" : "="));
+    upto = w.w[e].to;
+  }
+  put(&now, w.s + upto);
+  code = now.p;
   char *new_ = named_anew(named_anew(code, fmt("%s.Key", x), "\1"), x, fmt("%s.Value", x));
   Buf b = {0};
   put(&b, "");

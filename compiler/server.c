@@ -112,7 +112,17 @@ static int path_end(Words *w, int i) { while (sign(w, i + 1, '.') && sign(w, i +
 static bool pair(Words *w, int i, const char *two);
 static bool declared(Words *w, int a, int b, const char *name);
 static char *free_name(Words *w, const char *want);
+static char *guess(Words *w, int a, int b);
+static char *guess_text(Words *w, int i, const char *expr);
 static char *close_up(const char *s);
+static bool bare_place(Words *w, int s);
+static bool shuts_type(Words *w, int i);
+static char *zip_places(Words *w);
+static char *float_steps(Words *w);
+static char *true_doubles(Words *w);
+static int comma_between(Words *w, int k, int c);
+static char *default_of(Words *w, char *T);
+static bool always_leaves(Words *w, int a, int b);
 static char *named_anew(const char *code, const char *old, const char *new_);
 static char *asked_by_others(char *text, const char *K, const char *X);
 static char *class_around(Words *w, int i);
@@ -1289,7 +1299,7 @@ typedef struct { char *name, *names[12], *values[12]; int n; bool maker, bad; } 
 static LeftOut *left_out;
 static int nleft_out;
 static bool defined_at(Words *w, int i, bool *maker) { /* is the name at i where a function, a constructor or a record begins? */
-  static const char *const no[] = {"new", "return", "else", "in", "await", "def", "function", "fn", "func", "fun", "throw", "case", "when", "and", "or", "not", "is", "yield", 0}, *const whose[] = {"public", "private", "protected", "internal", 0}, *const kinds[] = {"record", "struct", "class", 0};
+  static const char *const no[] = {"new", "return", "else", "in", "await", "def", "function", "fn", "func", "fun", "throw", "case", "when", "and", "or", "not", "is", "try", "yield", 0}, *const whose[] = {"public", "private", "protected", "internal", 0}, *const kinds[] = {"record", "struct", "class", 0};
   if (!sign(w, i, 'a') || !sign(w, i + 1, '(') || i < 1) return false;
   int c = closing(w, i + 1, w->n);
   if (c >= w->n || !(sign(w, c + 1, '{') || sign(w, c + 1, ';') || sign(w, c + 1, ':') || pair(w, c + 1, "=>") || same_word(w, c + 1, "where"))) return false;
@@ -1315,7 +1325,7 @@ static char *filled_calls(char *text) { /* area(3): area(3,2). 0: nothing is lef
     bool maker = false;
     if (!sign(&w, i, 'a') || !sign(&w, i + 1, '(') || defined_at(&w, i, &maker)) continue;
     LeftOut *f = 0;
-    for (int k = 0; k < nleft_out; k++) if (!left_out[k].bad && same_word(&w, i, left_out[k].name) && left_out[k].maker == same_word(&w, i - 1, "new")) f = &left_out[k];
+    for (int k = 0; k < nleft_out; k++) if (!left_out[k].bad && (same_word(&w, i, left_out[k].name) || (!f && !left_out[k].maker && eq(small_name(word_at(&w, i)), left_out[k].name))) && left_out[k].maker == same_word(&w, i - 1, "new")) f = &left_out[k];
     if (!f || (sign(&w, i - 1, '.') && !same_word(&w, i - 2, "this") && in_words(&w, i, theirs))) continue;
     int c = closing(&w, i + 1, w.n), at = 0;
     char *given[12] = {0};
@@ -1350,7 +1360,7 @@ static char *with_defaults(Words *w) { /* int area(int w,int h=2){...}: there ar
     LeftOut f = {word_at(w, i), {0}, {0}, 0, maker, false};
     int cuts[12][2];
     for (int k = i + 2; k < c; f.n++) {
-      int e = find_sign(w, k, c, ','), q = find_sign(w, k, e, '='), last = q < e ? q - 1 : e - 1;
+      int e = comma_between(w, k, c), q = find_sign(w, k, e, '='), last = q < e ? q - 1 : e - 1;
       if (f.n == 12) { f.bad = true; break; }
       f.bad |= last <= k || !sign(w, last, 'a') || same_word(w, k, "this") || same_word(w, k, "params") || same_word(w, k, "out") || same_word(w, k, "ref");
       f.names[f.n] = word_at(w, last);
@@ -2483,6 +2493,7 @@ static char *properties(Words *w) { /* C#: int Size{get{return size;}set{if(valu
 #include "links.c"
 #include "overs.c"
 #include "idioms.c"
+#include "spare.c"
 #include "decs.c"
 static char *unwrapped(char *text) { /* using System; namespace Shop{...} static class Program{...}: only what is inside. 0: there is nothing like it */
   static const char *const extra[] = {"public", "static", "internal", "sealed", "abstract", "partial", 0};
@@ -2493,6 +2504,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   char *without = (strstr(text, "using ") || strstr(text, "Console.")) && !strstr(text, "Main(") && !strstr(text, " main(") ? top_lines(&w) : 0;
   if (without) return without;
   if (strstr(text, "$\"") && (without = on_one_line(text))) return without;
+  if (strstr(text, "InvariantCulture;") && (without = named_culture(&w))) return without;
+  if (strstr(text, "Exception()") && (without = silent_ones(&w))) return without;
   if (strstr(text, "static ") && strstr(text, "class ") && (without = no_static_props(&w))) return without;
   if ((strstr(text, "HashSet<") || strstr(text, "Dictionary<")) && ((without = listed_sets(&w)) || (strstr(text, "class ") && (without = filled_fields(&w))))) return without;
   if (strstr(text, "IgnoreCase") && (without = no_ignored_case(&w))) return without;
@@ -2548,6 +2561,9 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "switch") && strstr(text, "case ") && strstr(text, "class ") && (without = switch_to_ifs(&w))) return without;
   if (strstr(text, "foreach") && strstr(text, "class ") && (without = counted_each(&w))) return without;
   if ((strstr(text, "new(") || strstr(text, "new (")) && strstr(text, "class ") && (without = no_bare_new(&w))) return without;
+  if (strstr(text, "for") && strstr(text, "class ") && (without = float_steps(&w))) return without;
+  if (strstr(text, ".Zip(") && (without = zip_places(&w))) return without;
+  if ((strstr(text, "double") || strstr(text, "float ") || strstr(text, "Math.") || strstr(text, "foreach")) && strstr(text, "static ") && (without = true_doubles(&w))) return without;
   if (strstr(text, "ToLookup(") && strstr(text, "class ") && (without = no_lookup(&w))) return without;
   if (strstr(text, "(this ") && (without = no_this_way(&w))) return without;
   if (strstr(text, "class ") && strstr(text, "new ") && (without = made_and_filled(&w))) return without;
@@ -2558,6 +2574,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "is ") || strstr(text, ".OfType<")) && strstr(text, "class ") && (without = no_shapes_asked(&w))) return without;
   if (strstr(text, "await ") && strstr(text, "class ") && (without = no_async(&w))) return without;
   if (strstr(text, "switch") && strstr(text, "class ") && (without = no_loose_switch(&w))) return without;
+  if (strstr(text, "record ") && (strstr(text, " with {") || strstr(text, " with{")) && (without = no_with(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, " is ") || strstr(text, ":") || strstr(text, " as ") || strstr(text, "switch")) && (without = no_kinds(&w))) return without;
   if (strstr(text, "class ")) {
     if (strstr(text, "Enum.") && (without = no_enum_words(&w))) return without;
@@ -2597,7 +2614,17 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "File.") || strstr(text, "Path.") || strstr(text, "Directory.")) && strstr(text, "static ") && (without = with_files(&w))) return without;
   if ((strstr(text, "Encoding.UTF8") || strstr(text, "UTF8Encoding(")) && strstr(text, "class ") && (without = no_encoding(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, ".Parse(") && (without = parse_throws(&w))) return without;
-  if (strstr(text, "throw new ") && (without = throw_first(&w))) return without;
+  if (strstr(text, "struct ") && strstr(text, "static ") && (without = own_values(&w))) return without;
+  if (strstr(text, "record Made") && strstr(text, ".Item") && (without = item_names(&w))) return without;
+  if (strstr(text, "enum ") && (without = kind_itself(&w))) return without;
+  if (strstr(text, "enum ") && (without = fields_themselves(&w))) return without;
+  if (strstr(text, ".GroupBy(") && (without = first_group(&w))) return without;
+  if (strstr(text, "har.IsAscii") && strstr(text, "static ") && (without = ascii_letters(&w))) return without;
+  if (strstr(text, "class ") && strstr(text, "=>") && (without = own_properties(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, " or ") && (without = kinds_apart(&w))) return without;
+  if (strstr(text, "??") && strstr(text, "new") && strchr(text, ':') && (without = choices_apart(&w))) return without;
+  if (strstr(text, "new Dictionary<") && (without = tables_apart(&w))) return without;
+  if (strstr(text, "throw ") && ((strstr(text, " switch") && (without = switch_throws(&w))) || (without = throw_first(&w)) || (without = throw_apart(&w)) || (without = lambda_apart(&w)) || (strstr(text, "catch") && ((without = said_apart(&w)) || (without = choices_apart(&w)))) || (strstr(text, "finally") && (without = finally_apart(&w))))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = own_throws(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = no_throw(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = main_throws(&w))) return without;
@@ -2674,6 +2701,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     }
     if (nhabits) return with_habits(text);
   }
+  if (strstr(text, "class ") && (without = kept_words(&w))) return without;
   if (strstr(text, "static") && (without = fixed_values(&w)) && !eq(without, text)) return without;
   if (strstr(text, "char ") && (without = letters(&w)) && !eq(without, text)) return without;
   nhabits = 0;

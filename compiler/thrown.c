@@ -44,6 +44,12 @@ static bool always_leaves(Words *w, int a, int b) { /* ...if(x){return 1;}else{r
   if (last >= b) return false;
   if (in_words(w, last, (const char *const[]){"return", "throw", 0})) return true;
   if (sign(w, last, '{')) return always_leaves(w, last + 1, closing(w, last, b));
+  if (same_word(w, last, "match") && sign(w, last + 1, '(')) { /* match(r){Ok(x){return x;}Err(e){return 1;}} */
+    int o = closing(w, last + 1, b) + 1, c = o < b && sign(w, o, '{') ? closing(w, o, b) : b, k = o + 1;
+    if (c >= b) return false;
+    while (k < c) { while (k < c && !sign(w, k, '{')) k = sign(w, k, '(') ? closing(w, k, c) + 1 : k + 1; if (k >= c || !always_leaves(w, k + 1, closing(w, k, c))) return false; k = closing(w, k, c) + 1; }
+    return k > o + 1;
+  }
   if (!same_word(w, last, "if") || !sign(w, last + 1, '(')) return false;
   int then = closing(w, last + 1, b) + 1, e = statement_end(w, then, b);
   return e < b && same_word(w, e, "else") && always_leaves(w, then, e) && always_leaves(w, e + 1, b);
@@ -117,7 +123,8 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
   int last = he - 1;
   while (last > h && !strchr(";{}", w->w[last - 1].k)) last--;
   bool falls = last <= h + 0 || !same_word(w, last, "return");
-  if (falls && !(main_ && sign(w, he + 1, '}') && opening(w, he + 1) == closing(w, g + 1, w->n) + 1)) return 0; /* behind it Main ends, and not a loop in it */
+  if (falls && !(main_ && sign(w, he + 1, '}') && opening(w, he + 1) == closing(w, g + 1, w->n) + 1)) return 0;
+  if (falls && bare_place(w, to - 1)) return 0; /* foreach(var x in xs)try{...}catch(E e){...}: the next round comes behind it */ /* behind it Main ends, and not a loop in it */
   static const char *const fine[] = {"return", "if", "else", "true", "false", "null", "int", "string", "var", "is", "not", "new", "foreach", "for", "in", 0};
   Buf does = {0};
   put(&does, "");
