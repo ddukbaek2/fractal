@@ -1986,6 +1986,8 @@ static bool sorted_only[32]; /* nothing else in the program has this name */
 static int nsorted_;
 static bool sorted_bad;
 static bool same_but_first(Words *w, int i, const char *name) { char *t = sign(w, i, 'a') ? word_at(w, i) : ""; return *t && tolower((unsigned char)*t) == tolower((unsigned char)*name) && !strcmp(t + 1, name + 1); } /* a property S{get;} is s already where it is written */
+static bool sorted_case[32]; /* new SortedDictionary<string,int>(StringComparer.OrdinalIgnoreCase): a and A are one */
+static bool comparer_at(Words *w, int i);
 static char *sorted_uses(char *text) { /* foreach(var kv in ages) of a SortedDictionary: ages.OrderBy(kv=>kv.Key) */
   Words w = words_of(text);
   Buf b = {0};
@@ -1997,7 +1999,8 @@ static char *sorted_uses(char *text) { /* foreach(var kv in ages) of a SortedDic
     if (sign(&w, i, '"') && text[w.w[i].from] == '$') { inner_anew(text, w.w[i].from, &b, &done, sorted_uses); continue; }
     if (same_word(&w, i, "SortedDictionary") || same_word(&w, i, "SortedSet")) {
       int t = type_end(&w, i, w.n);
-      if (sign(&w, t, '(') && !sign(&w, t + 1, ')') && (!same_word(&w, i, "SortedSet") || find_sign(&w, t + 1, closing(&w, t, w.n), ',') < closing(&w, t, w.n) || strstr(part(&w, t + 1, closing(&w, t, w.n)), "Compar"))) { sorted_bad = true; return 0; } /* new SortedSet<int>(xs), or with an order of its own */
+      if (sign(&w, t, '(') && comparer_at(&w, t + 1) && closing(&w, t, w.n) == t + 4) { } /* it is seen to below */
+      else if (sign(&w, t, '(') && !sign(&w, t + 1, ')') && (!same_word(&w, i, "SortedSet") || find_sign(&w, t + 1, closing(&w, t, w.n), ',') < closing(&w, t, w.n) || strstr(part(&w, t + 1, closing(&w, t, w.n)), "Compar"))) { sorted_bad = true; return 0; } /* new SortedSet<int>(xs), or with an order of its own */
       put_n(&b, text + done, (size_t)(w.w[i].from - done));
       put(&b, same_word(&w, i, "SortedSet") ? "HashSet" : "Dictionary");
       done = w.w[i].to;
@@ -2037,15 +2040,18 @@ static char *sorted_uses(char *text) { /* foreach(var kv in ages) of a SortedDic
       for (int k = 0; k < nsorted_; k++) one |= same_but_first(&w, i - 2, sorted_[k]);
       if (one) continue;
     }
-    const char *by = sorted_set[is] ? ".OrderBy(it_=>it_)" : ".OrderBy(it_=>it_.Key)", *more = 0;
+    bool small = false;
+    for (int k = 0; k < nsorted_; k++) small |= sorted_case[k] && same_but_first(&w, i, sorted_[k]);
+    const char *by = sorted_set[is] ? small ? ".OrderBy(it_=>it_.ToUpperInvariant())" : ".OrderBy(it_=>it_)" : small ? ".OrderBy(it_=>it_.Key.ToUpperInvariant())" : ".OrderBy(it_=>it_.Key)", *more = 0;
     int to = i, from = other_at >= 0 ? other_at : i - 2 * sign(&w, i - 1, '.');
     if (sign(&w, i + 1, '=') || sign(&w, i + 1, ';') || sign(&w, i + 1, '[')) { if (sign(&w, i + 1, ';') && (same_word(&w, from - 1, "return") || sign(&w, from - 1, '='))) { sorted_bad = true; return 0; } continue; }
     if (sign(&w, i + 1, '.')) {
+      if (small && in_words(&w, i + 2, (const char *const[]){"Min", "Max", 0})) { sorted_bad = true; return 0; }
       if (sorted_set[is] && (same_word(&w, i + 2, "Min") || same_word(&w, i + 2, "Max")) && !sign(&w, i + 3, '(')) { put_n(&b, text + done, (size_t)(w.w[i + 2].to - done)); put(&b, "()"); done = w.w[i + 2].to; continue; }
       if (in_words(&w, i + 2, fine)) continue;
       if (in_words(&w, i + 2, goes)) more = by;
-      else if (!sorted_set[is] && same_word(&w, i + 2, "Keys")) { more = ".Keys.OrderBy(it_=>it_)"; to = i + 2; }
-      else if (!sorted_set[is] && same_word(&w, i + 2, "Values")) { more = ".OrderBy(it_=>it_.Key).Select(it_=>it_.Value)"; to = i + 2; }
+      else if (!sorted_set[is] && same_word(&w, i + 2, "Keys")) { more = small ? ".OrderBy(it_=>it_.Key.ToUpperInvariant()).Select(it_=>it_.Key)" : ".Keys.OrderBy(it_=>it_)"; to = i + 2; }
+      else if (!sorted_set[is] && same_word(&w, i + 2, "Values")) { more = small ? ".OrderBy(it_=>it_.Key.ToUpperInvariant()).Select(it_=>it_.Value)" : ".OrderBy(it_=>it_.Key).Select(it_=>it_.Value)"; to = i + 2; }
     }
     else if (sign(&w, i + 1, ')') && (same_word(&w, from - 1, "in") || (sorted_set[is] && sign(&w, from - 1, ',')))) more = by;
     if (!more) { sorted_bad = true; return 0; }
@@ -2070,6 +2076,8 @@ static char *kept_sorted(Words *w) { /* SortedDictionary and SortedSet: a Map or
     if (name < 0 || nsorted_ > 31) return 0;
     sorted_set[nsorted_] = set;
     sorted_taker[nsorted_] = 0;
+    int given = same_word(w, i - 1, "new") ? t : sign(w, t + 1, '=') && same_word(w, t + 2, "new") && sign(w, t + 3, '(') ? t + 3 : -1;
+    sorted_case[nsorted_] = given > 0 && sign(w, given, '(') && comparer_at(w, given + 1);
     if (name == t && !same_word(w, i - 1, "new") && !strchr("=;", w->w[t + 1].k)) { int o = i; for (int d = 0; o > 0; o--) { if (sign(w, o, ')')) d++; if (sign(w, o, '(') && d-- == 0) break; } if (o > 0) sorted_taker[nsorted_] = word_at(w, o - 1); }
     sorted_[nsorted_++] = word_at(w, name);
   }
@@ -2591,6 +2599,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "$\"") && (without = on_one_line(text))) return without;
   note_values(&w);
   if (strstr(text, "!") && strstr(text, "class ") && (without = no_bangs(&w))) return without;
+  if (strstr(text, "InnerSaid") && strstr(text, "InnerException") && (without = inner_said(&w))) return without;
+  if (strstr(text, "Exception") && strstr(text, "class ") && (without = no_inner_error(&w))) return without;
   if (strstr(text, "Exception(") && strstr(text, "class ") && (without = exception_words(&w))) return without;
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, "class ") && (without = text_ways(&w))) return without;
@@ -2614,6 +2624,13 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "throw ") && strstr(text, "switch") && strstr(text, "class ") && (without = throwing_pick_first(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "picked_=") && strstr(text, " switch") && strstr(text, "class ") && (without = switch_throws(&w))) return without;
   if (strstr(text, "new ") && strstr(text, "class ") && (without = made_then_asked(&w))) return without;
+  if (strstr(text, "static readonly ") && strstr(text, "class ") && (without = fixed_objects(&w))) return without;
+  if (strstr(text, "Regex.") && strstr(text, "(?") && strstr(text, "class ") && (without = looks_around(&w))) return without;
+  if (strstr(text, "Regex") && strstr(text, ".Length") && strstr(text, "class ") && (without = match_length(&w))) return without;
+  if (strstr(text, "Encoding.ASCII") && strstr(text, "class ") && (without = ascii_bytes(&w))) return without;
+  if (strstr(text, "params ") && strstr(text, "class ") && (without = many_of_object(&w))) return without;
+  if ((strstr(text, "BitConverter.") || strstr(text, "Convert.") || strstr(text, "Coded.")) && strstr(text, "class ") && (without = coded_bytes(&w))) return without;
+  if (strstr(text, "OrderBy") && strstr(text, "class ") && (without = orders_apart(&w))) return without;
   if (strstr(text, "IGrouping<") && strstr(text, "class ") && (without = groups_given(&w))) return without;
   if (strstr(text, "<T") && strstr(text, "class ") && (without = general_names(&w))) return without;
   if (strstr(text, "By(") && strstr(text, "class ") && (without = named_ways(&w))) return without;
@@ -2734,6 +2751,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && strstr(text, "static ") && (without = no_taken_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_classes_within(&w))) return without;
   if (strstr(text, "GetType") && strstr(text, "class ") && (without = no_type_names(&w))) return without;
+  if (strstr(text, "class ") && strchr(text, ':') && (without = names_of_families(&w))) return without;
   if (strstr(text, "class ") && (without = no_same_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_many_makers(&w))) return without;
   if (strstr(text, "GeneratedRegex") || strstr(text, "partial ") || strstr(text, "readonly Regex") || strstr(text, "EnumerateRunes")) if ((without = made_regex(&w))) return without;
@@ -2834,6 +2852,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "implicit") && strstr(text, "operator") && (without = conversions(&w))) return without;
   if (strstr(text, "Regex.Escape(") && strstr(text, "class ") && (without = escaped_texts(&w))) return without;
   if (strstr(text, "Regex") && strstr(text, "static ") && (without = made_patterns(&w))) return without;
+  if (strstr(text, "? ") && strstr(text, "class ") && (without = null_counts(&w))) return without;
+  if (strstr(text, "Console.") && (without = shown_nulls(&w))) return without;
   if ((strstr(text, "?>") || strstr(text, "?,") || strstr(text, "?[") || strstr(text, "? ")) && strstr(text, "class ") && (without = no_questions(&w))) return without;
   if (strstr(text, "ref ") && strstr(text, "class ") && (without = no_refs(&w))) return without;
   if (strstr(text, "static ") && (without = set_in_if(&w))) return without;
@@ -2854,6 +2874,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "??") && strstr(text, "new") && strchr(text, ':') && (without = choices_apart(&w))) return without;
   if (strstr(text, "new Dictionary<") && (without = tables_apart(&w))) return without;
   if (strstr(text, "out ") && strstr(text, "class ") && strstr(text, "=>") && (without = outs_in_lambdas(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "out ") && strstr(text, "override ") && (without = outs_of_families(&w))) return without;
   if (strstr(text, "throw ") && ((strstr(text, " switch") && (without = switch_throws(&w))) || (without = throw_first(&w)) || (without = throw_apart(&w)) || (without = lambda_apart(&w)) || (strstr(text, "catch") && ((without = said_apart(&w)) || (without = choices_apart(&w)))) || (strstr(text, "finally") && (without = finally_apart(&w))))) return without;
   if ((strstr(text, "=>{") || strstr(text, "=> {") || strstr(text, "=>\n") || strstr(text, "=>\r")) && strstr(text, "static ") && (without = lambda_apart(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = own_throws(&w))) return without;

@@ -86,7 +86,7 @@ static char *no_same_names(Words *w) {
     int c = class_around(w, f[k].name) ? class_named(w, class_around(w, f[k].name)) : -1, end = closing(w, in, w->n);
     if (c < 0) continue;
     char *own = word_at(w, c), *to[8];
-    for (int q = 1, x = 2; q < m; x++) { char *it = fmt("%s%d", name, x); if (!anywhere(w, 0, w->n, it)) to[q++] = it; }
+    for (int q = 1, x = 2; q < m; x++) { char *it = fmt(is_upper(name) ? "%sWay%d" : "%s%d", name, x); if (!anywhere(w, 0, w->n, it)) to[q++] = it; }
     to[0] = name;
     bool derived = false;
     for (int i = 0; i + 1 < w->n; i++) if (sign(w, i, ':') && same_word(w, i + 1, own) && !sign(w, i + 2, '.')) derived = true;

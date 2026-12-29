@@ -130,6 +130,36 @@ static bool is_kind_of(Words *w, const char *T, const char *base) { /* DivideByZ
   }
   return false;
 }
+static char *own_parent(Words *w, const char *T) { /* class Deep:Oops, class Oops:Exception: Oops of Deep. 0: it is made of Exception, or it is none */
+  char *up = 0, *first = 0;
+  for (int q = 0; q < 12; q++) {
+    int c = -1;
+    for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, T) && sign(w, i + 2, ':')) c = i;
+    if (c < 0) { size_t m = strlen(T); return m > 8 && !strcmp(T + m - 9, "Exception") && q > 1 ? first : 0; }
+    up = word_at(w, c + 3);
+    if (!q) first = up;
+    T = up;
+  }
+  return 0;
+}
+static int maker_of(Words *w, const char *T, int args, bool *plain, bool *based) { /* where T(string m):base(m){} with so many values is. -1: there is none. plain: the message is what it is given and nothing else happens */
+  int c = -1, found = -1;
+  for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, T)) c = i;
+  if (c < 0) return -1;
+  int o = find_sign(w, c, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : o;
+  for (int k = o + 1; k < z; k++) {
+    if (!same_word(w, k, T) || !sign(w, k + 1, '(') || same_word(w, k - 1, "new")) continue;
+    int p = closing(w, k + 1, w->n), many = 0;
+    for (int x = k + 2; x < p; x = comma_between(w, x, p) + 1) many++;
+    if (many != args) continue;
+    if (found >= 0) return -1;
+    found = k;
+    *based = sign(w, p + 1, ':') && same_word(w, p + 2, "base") && sign(w, p + 3, '(');
+    int e = *based ? closing(w, p + 3, w->n) : p;
+    *plain = *based && many == 1 && e == p + 5 && same_word(w, p + 4, word_at(w, p - 1)) && sign(w, e + 1, '{') && sign(w, e + 2, '}');
+  }
+  return found;
+}
 /* several exceptions with a catch for each: one class that knows its kind, and one catch that looks at it */
 static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
   static const char *const quiet[] = {"IndexOutOfRangeException", "ArgumentOutOfRangeException", "ArgumentNullException", "NullReferenceException", 0};
@@ -138,6 +168,20 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
   Buf makers = {0}, more = {0}; /* more: what the program's own ones have besides a message, public int Code; */
   put(&makers, "");
   put(&more, "");
+  static char *all_[12]; /* and the ones that they are made of */
+  for (int q = 0; q < nt; q++) all_[q] = types[q];
+  types = all_;
+  for (int i = 0; i + 3 < w->n; i++) {
+    char *two[2] = {0};
+    if (same_word(w, i, "class") && sign(w, i + 1, 'a') && (two[1] = own_parent(w, word_at(w, i + 1)))) two[0] = word_at(w, i + 1);
+    for (int t = 0; t < 2 && two[0]; t++) {
+      bool known = false;
+      for (int q = 0; q < nt; q++) known |= eq(types[q], two[t]);
+      if (known) continue;
+      if (nt == 12) return 0;
+      types[nt++] = two[t];
+    }
+  }
   for (int q = 0; q < nt; q++) {
     int c = -1;
     for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, types[q])) c = i;
@@ -149,7 +193,9 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
     while (k < z) { /* constructors that hand on the message and set fields, and the fields */
       if (same_word(w, k, "public")) k++;
       if (!same_word(w, k, types[q]) || !sign(w, k + 1, '(')) {
-        int t = k + same_word(w, k, "readonly"), m = type_end(w, t, z), y = m + 1;
+        int t = k + same_word(w, k, "readonly"), m = type_end(w, t, z), y;
+        m += sign(w, m, '?') != 0; /* string? Inner */
+        y = m + 1;
         if (m <= t || !sign(w, m, 'a')) return 0;
         if (sign(w, y, '{')) { int g = closing(w, y, z); for (int x = y + 1; x < g; x++) if (!in_words(w, x, (const char *const[]){"get", "set", "init", "private", 0}) && !sign(w, x, ';')) return 0; y = g + 1; }
         else if (!sign(w, y, ';') && !sign(w, y, '=')) return 0;
@@ -165,13 +211,23 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
       bool based = sign(w, p + 1, ':');
       if (based && (!same_word(w, p + 2, "base") || !sign(w, b, '('))) return 0;
       int e = based ? closing(w, b, w->n) : p;
-      if ((based && next_comma(w, b + 1, e) < e) || !sign(w, e + 1, '{')) return 0;
+      if (!sign(w, e + 1, '{')) return 0;
+      char *P = own_parent(w, types[q]), *by = 0; /* class Deep:Oops{Deep(int n):base("deep "+n,7){}}: it is made by NewOops, and then it is a Deep */
+      if (P) {
+        int args = 0;
+        bool plain = false, hands = false;
+        for (int x = b + 1; based && x < e; x = next_comma(w, x, e) + 1) args++;
+        int at = maker_of(w, P, args, &plain, &hands);
+        if (at < 0 ? args > 0 : !plain) { if (at < 0 || !hands) return 0; by = P; }
+      }
+      if (!by && based && next_comma(w, b + 1, e) < e) return 0;
       int stop = closing(w, e + 1, z);
       Buf sets = {0};
       put(&sets, "");
       for (int x = e + 2; x < stop; x = find_sign(w, x, stop, ';') + 1) { int m = x + 2 * (same_word(w, x, "this") && sign(w, x + 1, '.')); if (!sign(w, m, 'a') || !sign(w, m + 1, '=')) return 0; put(&sets, fmt("made_.%s;", part(w, m, find_sign(w, x, stop, ';')))); }
       char *says = !based || e == b + 1 ? fmt("\"Exception of type '%s' was thrown.\"", types[q]) : part(w, b + 1, e);
-      put(&makers, *sets.p ? fmt("public static %s New%s(%s){var made_=new %s(\"%s\",%s);%sreturn made_;}", C, types[q], part(w, k + 2, p), C, types[q], says, sets.p) : fmt("public static %s New%s(%s){return new %s(\"%s\",%s);}", C, types[q], part(w, k + 2, p), C, types[q], says));
+      if (by) put(&makers, fmt("public static %s New%s(%s){var made_=%s.New%s(%s);made_.%s=\"%s\";%sreturn made_;}", C, types[q], part(w, k + 2, p), S, by, based ? part(w, b + 1, e) : "", K, types[q], sets.p));
+      else put(&makers, *sets.p ? fmt("public static %s New%s(%s){var made_=new %s(\"%s\",%s);%sreturn made_;}", C, types[q], part(w, k + 2, p), C, types[q], says, sets.p) : fmt("public static %s New%s(%s){return new %s(\"%s\",%s);}", C, types[q], part(w, k + 2, p), C, types[q], says));
       k = stop + 1;
     }
     int from = c;
@@ -426,6 +482,7 @@ static char *own_throws(Words *w) {
     }
   }
   if (nt > 1) for (int i = 0; i + 4 < w->n; i++) kinds |= of_it(w, i) && same_word(w, i, "GetType") && same_word(w, i + 4, "Name"); /* e.GetType().Name */
+  for (int q = 0; q < nt; q++) kinds |= own_parent(w, types[q]) != 0;
   if (kinds || (nt > 1 && (sure || own < nt))) return by_kind(w, f, n, types, nt);
   if (!own && !ncatch) return 0;
   char *name = nt == 1 ? types[0] : "Exception";

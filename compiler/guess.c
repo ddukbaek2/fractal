@@ -65,7 +65,7 @@ static char *member_type(Words *w, const char *T, const char *name, bool call) {
     if (e > s) e += sign(w, e, '?');
     if (e > s && same_word(w, e, "this") && eq(name, "this") && sign(w, e + 1, '[')) return close_up(part(w, s, e));
     if (e > s && sign(w, e, 'a')) for (int n = e; n < end && sign(w, n, 'a');) {
-      if (same_word(w, n, name) && sign(w, n + 1, '(') == call) return close_up(part(w, s, e));
+      if (same_word(w, n, name) && (sign(w, n + 1, '(') == call || (same_word(w, c - 1, "interface") && sign(w, n + 2, ')')))) return close_up(part(w, s, e)); /* string Name{get;} of an interface is Name() by now */
       if (sign(w, n + 1, '(') || sign(w, n + 1, '{') || pair(w, n + 1, "=>")) break;
       int z = find_sign(w, n, end, ';'), m = next_comma(w, n, z);
       if (m >= z) break;
@@ -92,7 +92,7 @@ static char *lambda_gives(Words *w, int a, int b) { /* x=>x.Price: the type of w
   return 0;
 }
 static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t.m or t.m(a..b) */
-  static const char *const texts[] = {"Substring", "Trim", "TrimStart", "TrimEnd", "Replace", "ToUpper", "ToLower", "ToUpperInvariant", "ToLowerInvariant", "PadLeft", "PadRight", "Insert", "Remove", "ToString", "Normalize", 0};
+  static const char *const texts[] = {"Substring", "Trim", "TrimStart", "TrimEnd", "Replace", "ToUpper", "ToLower", "ToUpperInvariant", "ToLowerInvariant", "PadLeft", "PadRight", "Insert", "Remove", "ToString", "Normalize", "hex", "base64", 0};
   static const char *const counts_[] = {"Length", "Count", "IndexOf", "LastIndexOf", "IndexOfAny", "CompareTo", "FindIndex", "FindLastIndex", "BinarySearch", "RemoveAll", "GetHashCode", "GetLength", "EnsureCapacity", 0};
   static const char *const asks[] = {"Contains", "StartsWith", "EndsWith", "Equals", "Any", "All", "Exists", "ContainsKey", "ContainsValue", "HasValue", "TryGetValue", "Remove", "Add", "TryAdd", "SequenceEqual", "IsSubsetOf", "IsSupersetOf", "Overlaps", "SetEquals", "TryPop", "TryDequeue", "TryPeek", "TrueForAll", 0};
   static const char *const same[] = {"Where", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Take", "Skip", "TakeWhile", "SkipWhile", "TakeLast", "SkipLast", "Distinct", "DistinctBy", "Reverse", "Concat", "Append", "Prepend", "Union", "Except", "Intersect", "DefaultIfEmpty", "AsEnumerable", "Order", "OrderDescending", 0};

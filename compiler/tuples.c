@@ -179,7 +179,8 @@ static int path_start(Words *w, int dot);
 static bool of_made(Words *w, int dot) { /* zs[0].Item1 where zs holds a Made1, a record that got its name before */
   int s = value_start(w, dot);
   char *T = s < 0 ? 0 : guess(w, s, dot);
-  return T && !strncmp(T, "Made", 4);
+  int at = T && *T != '(' ? class_named(w, T) : -1; /* record Both(int Item1,List<(string N,int O)> Item2); */
+  return T && (!strncmp(T, "Made", 4) || (at > 0 && same_word(w, at - 1, "record") && sign(w, at + 1, '(') && anywhere(w, at + 2, closing(w, at + 1, w->n), word_at(w, dot + 1))));
 }
 static char *no_tuples(Words *w) {
   ntuples = nplaces = nholding = 0;

@@ -1056,6 +1056,8 @@ static char *own_and_library(Words *w) { /* static void Add(Store s,string t) of
     if (!(lists || clash) || other) continue;
     char *to = free_name(w, fmt("%sOwn", N));
     nhabits = 0;
+    char *said;
+    for (int i = 1; i + 1 < w->n; i++) if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && (said = path_anew(word_at(w, i), fmt("%s.%s", C, N), fmt("%s.%s", C, to)))) cut_words(w, i, i + 1, said); /* $"{E.Sum(t)}" */
     for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i, N)) {
       if (sign(w, i - 1, '.') ? same_word(w, i - 2, C) && !sign(w, i - 3, '.') : class_around(w, i) && eq(class_around(w, i), C) && !sign(w, i + 1, ':') && !sign(w, i + 1, '=')) cut_words(w, i, i + 1, to);
       else if (sign(w, i + 1, '=') && pair(w, i + 1, "=>") && f[q].name == i) cut_words(w, i, i + 1, to);

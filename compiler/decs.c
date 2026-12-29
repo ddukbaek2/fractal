@@ -201,6 +201,11 @@ static char *dec_wholes(Words *w) { /* what C# makes a decimal by itself: decima
       for (int q = 0; q < n; q++) head |= f[q].name == i;
       if (head) continue;
       for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, i))) { int takes = 0, least = 0; for (int a = f[q].o + 1; a < f[q].c; a = next_comma(w, a, f[q].c) + 1) { takes++; least += find_sign(w, a, next_comma(w, a, f[q].c), '=') >= next_comma(w, a, f[q].c); } if (given <= takes && given >= least) { k = q; many++; } }
+      for (int q = 0; q < n && many > 1; q++) if (q != k && same_word(w, f[q].name, word_at(w, i))) { /* the same function in other classes: override void Deposit(decimal amount) */
+        int a = f[q].o + 1, p = f[k].o + 1;
+        for (; a < f[q].c && p < f[k].c; a = next_comma(w, a, f[q].c) + 1, p = next_comma(w, p, f[k].c) + 1) if (same_word(w, a, "decimal") != same_word(w, p, "decimal")) break;
+        if (a >= f[q].c && p >= f[k].c) many--;
+      }
       if (many != 1 || same_word(w, f[k].o + 1, "this")) continue;
       for (int a = i + 2, p = f[k].o + 1; a < c && p < f[k].c;) { int e = next_comma(w, a, c), pe = next_comma(w, p, f[k].c); if (same_word(w, p, "decimal") && !(sign(w, a, 'a') && sign(w, a + 1, ':'))) WHOLE(a, e); a = e + 1; p = pe + 1; }
     }

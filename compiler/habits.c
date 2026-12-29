@@ -264,6 +264,30 @@ static char *counting(Words *w, int c, int *at, int end) { /* for(int i=0;i<n;i+
   return new_;
 }
 static bool ends_all(Words *w, int i);
+static int statement_end(Words *w, int i, int end);
+static bool never_through(Words *w, int a, int b) { /* {n++;while(true){...return n;}}  if(x)return 1;else return 2;: nothing comes behind it */
+  int last = -1;
+  for (int i = a, e; i < b; i = e) {
+    last = i;
+    if (same_word(w, i, "switch") && sign(w, i + 1, '(') && sign(w, closing(w, i + 1, b) + 1, '{')) e = closing(w, closing(w, i + 1, b) + 1, b) + 1;
+    else if (same_word(w, i, "try") || same_word(w, i, "do") || same_word(w, i, "lock") || same_word(w, i, "using")) return false;
+    else e = statement_end(w, i, b);
+    if (e <= i || e > b) return false;
+  }
+  if (last < 0) return false;
+  if (in_words(w, last, (const char *const[]){"return", "continue", "throw", 0}) || ends_all(w, last)) return true;
+  if (sign(w, last, '{')) return never_through(w, last + 1, closing(w, last, b));
+  if (same_word(w, last, "if") && sign(w, last + 1, '(')) {
+    int t = closing(w, last + 1, b) + 1, z = statement_end(w, t, b);
+    return z < b && same_word(w, z, "else") && never_through(w, t, z) && never_through(w, z + 1, b);
+  }
+  bool endless = (same_word(w, last, "while") && sign(w, last + 1, '(') && same_word(w, last + 2, "true") && sign(w, last + 3, ')')) || (same_word(w, last, "for") && sign(w, last + 1, '(') && sign(w, last + 2, ';') && sign(w, last + 3, ';') && sign(w, last + 4, ')'));
+  for (int j = last + 2; endless && j < b; j++) {
+    if (same_word(w, j, "break")) return false;
+    if (sign(w, j + 1, '(') && in_words(w, j, (const char *const[]){"while", "for", "foreach", "switch", 0})) { int z = closing(w, j + 1, b); if (sign(w, z + 1, '{')) j = closing(w, z + 1, b); }
+  }
+  return endless;
+}
 static char *switched(Words *w, int c, int e, const char *step) { /* switch(x){case 1:...break;default:...}. its ) at c, its } at e */
   Buf out = {0};
   char *rest = 0;
@@ -299,10 +323,10 @@ static char *switched(Words *w, int c, int e, const char *step) { /* switch(x){c
       else if (!ended) { /* case 1: {...return x;} */
         last = k - 1;
         while (last > a && !strchr(";{}", w->w[last - 1].k)) last--;
-        if (next < e && !same_word(w, last, "return") && !same_word(w, last, "continue") && !ends_all(w, last)) return 0;
+        if (next < e && !same_word(w, last, "return") && !same_word(w, last, "continue") && !ends_all(w, last) && !never_through(w, a, k)) return 0;
       }
     }
-    if (!ended && next < e && !same_word(w, last, "return") && !same_word(w, last, "continue") && !ends_all(w, last)) return 0; /* it goes on into the next one */
+    if (!ended && next < e && !same_word(w, last, "return") && !same_word(w, last, "continue") && !ends_all(w, last) && !never_through(w, a, k)) return 0; /* it goes on into the next one */
     for (int j = a; j < k; j++) {
       if (same_word(w, j, "break")) return 0;
       if (sign(w, j + 1, '(') && in_words(w, j, (const char *const[]){"while", "for", "foreach", "switch", 0})) { /* the break in there is its own */
@@ -1409,15 +1433,18 @@ static bool own_function(Words *w, const char *name) { /* does this program have
     for (int i = 1; i < x.n; i++) if (same_word(&x, i, name) && sign(&x, i + 1, '(')) {
       int a = i, c = closing(&x, i + 1, x.n) + 1;
       while (a > 1 && sign(&x, a - 1, '.') && sign(&x, a - 2, 'a')) a -= 2;
-      if (a > 0 && strchr("a>]?", x.w[a - 1].k) && !same_word(&x, a - 1, "return") && !same_word(&x, a - 1, "in") && !same_word(&x, a - 1, "else") && !same_word(&x, a - 1, "new") && (sign(&x, c, '{') || sign(&x, c, ';') || pair(&x, c, "=>"))) return true;
+      if (a > 0 && strchr("a>]?", x.w[a - 1].k) && !pair(&x, a - 2, "=>") && !same_word(&x, a - 1, "return") && !same_word(&x, a - 1, "in") && !same_word(&x, a - 1, "else") && !same_word(&x, a - 1, "new") && (sign(&x, c, '{') || sign(&x, c, ';') || pair(&x, c, "=>"))) return true;
     }
   }
   return false;
 }
 static bool made_as(Words *w, const char *of, const char *const *maps);
+static Words *around_w;
 static bool a_map_here(Words *w, const char *of) {
   static const char *const maps[] = {"Map", "Dictionary", "SortedDictionary", "IDictionary", "HashMap", 0};
-  return made_as(w, of, maps);
+  size_t n = strlen(of);
+  if (n > 4 && !strcmp(of + n - 4, ".All") && (strstr(w->s, "NoCaseMap") || (around_w && strstr(around_w->s, "NoCaseMap")))) return true; /* what no_case_tables made */
+  return made_as(w, of, maps) || (around_w && made_as(around_w, of, maps));
 }
 static bool made_as(Words *w, const char *of, const char *const *maps) { /* groups=Map(); var counts=new Dictionary<string,int>(); Dictionary<string,int> counts: what goes over it is a pair for sure */
   const char *name = strrchr(of, '.');
@@ -1431,12 +1458,14 @@ static bool made_as(Words *w, const char *of, const char *const *maps) { /* grou
   }
   return false;
 }
+static Words *around_w;
 static bool own_field(Words *w, const char *name) { /* does a struct of this program have a field Value? then x.Value is that, and x is no pair */
   static const char *const holds[] = {"class", "struct", "record", "interface", 0};
   char *small_ = small_name(name);
-  for (int f = -1; f < nfiles; f++) {
+  Words *outer = around_w ? around_w : text_in;
+  for (int f = outer && outer != w ? -2 : -1; f < nfiles; f++) {
     if (f >= 0 && !strstr(files[f]->text, name) && !strstr(files[f]->text, small_)) continue;
-    Words x = f < 0 ? *w : words_of(fmt("%s", files[f]->text));
+    Words x = f < -1 ? *outer : f < 0 ? *w : words_of(fmt("%s", files[f]->text));
     bool in[64] = {0};
     int deep = 0;
     for (int i = 0; i < x.n; i++) {
@@ -2099,6 +2128,21 @@ static bool behind_case(Words *w, int i) { /* case 1: x=2;  default: x=3; */
 static bool own_fields(Words *w, Piece *p) { /* balance-=amount; in a function of a struct that has balance: this.balance-=amount; */
   if (!held_in || held_in->k != 's') return false;
   bool done = false;
+  for (int i = p->open + 1; i + 3 < p->b - 1; i++) { /* new Q{N=N+1} in a function of Q: Q(n:N+1). the first N is that of the new one */
+    if (!same_word(w, i, "new") || !sign(w, i + 1, 'a') || !isupper((unsigned char)w->s[w->w[i + 1].from])) continue;
+    int o = path_end(w, i + 1) + 1;
+    if (sign(w, o, '(') && sign(w, o + 1, ')')) o += 2;
+    int c = sign(w, o, '{') ? closing(w, o, p->b - 1) : p->b;
+    bool fields = c < p->b - 1 && c > o + 1, own = false;
+    for (int k = o + 1; k < c && fields; k = find_sign(w, k, c, ',') + 1) { fields = sign(w, k, 'a') && sign(w, k + 1, '=') && !pair(w, k + 1, "==") && !pair(w, k + 1, "=>") && !sign(w, k + 2, '{') && !(same_word(w, k + 2, "new") && sign(w, k + 3, '(')); own |= fields && is_field(w, held_in, word_at(w, k)); }
+    if (!fields || !own) continue;
+    Buf b = {0};
+    put(&b, fmt("%s(", part(w, i + 1, path_end(w, i + 1) + 1)));
+    for (int k = o + 1; k < c;) { int e = find_sign(w, k, c, ','); put(&b, fmt("%s%s:%s", k > o + 1 ? "," : "", field_name(word_at(w, k)), part(w, k + 2, e))); k = e + 1; }
+    put(&b, ")");
+    cut_words(w, i, c + 1, b.p);
+    return true;
+  }
   if (held_in->path > 0 && same_word(w, held_in->path - 1, "class")) { /* class Bag{int total;void Clear(){total=0;}}: in C# that is the field, unless a variable has its name */
     char *body = part(w, p->open, p->b);
     for (int i = p->open + 1; i < p->b - 1; i++) {

@@ -46,12 +46,20 @@ static const char *zero_of(Words *w, int a, int b) { /* default(T). 0: a type th
   for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i - 1, "enum") && same_word(w, i, word_at(w, a))) return default_of(w, word_at(w, a));
   return in_words(w, a, whole) ? "0" : in_words(w, a, real_) ? "0.0" : same_word(w, a, "bool") ? "false" : in_words(w, a, none) ? 0 : "null";
 }
+static bool a_map(const char *t);
+static char *type_arg(const char *t, int n);
 static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.ContainsKey(k))c=m[k];else c=0; */
   for (int i = 1; i + 4 < w->n; i++) {
     if (!sign(w, i, 'a') || !strchr(";{}", w->w[i - 1].k)) continue;
     int e = path_end(w, i), c = sign(w, e + 1, '(') ? closing(w, e + 1, w->n) : w->n;
-    if (!same_word(w, e, "TryGetValue") || c + 1 >= w->n || !sign(w, c + 1, ';') || !sign(w, c - 1, 'a') || !same_word(w, c - 2, "out")) continue;
+    if (!same_word(w, e, "TryGetValue") || c + 1 >= w->n || !sign(w, c + 1, ';') || !sign(w, c - 1, 'a')) continue;
     char *name = word_at(w, c - 1);
+    int out = next_comma(w, e + 2, c) + 1;
+    if (same_word(w, out, "out") && out < c - 2 && plain_path(w, i, e - 1) && strchr("{};", w->w[i - 1].k)) { /* m.TryGetValue(k,out var v); */
+      char *M = no_ask(guess(w, i, e - 1)), *V = M && a_map(M) ? type_arg(M, 1) : 0, *of = part(w, i, e - 1), *key = part(w, e + 2, out - 1), *zero = V ? eq(V, "string") ? "null" : default_of(w, V) : 0;
+      if (zero && out - 1 == e + 3) { nhabits = 0; cut_words(w, i, c + 2, fmt("%s %s=%s;if(%s.ContainsKey(%s)){%s=%s[%s];}", V, name, zero, of, key, name, of, key)); return with_habits(w->s); }
+    }
+    if (!same_word(w, c - 2, "out")) continue;
     const char *zero = 0;
     for (int k = i - 1, d = 0; k > 0; k--) { /* where it is declared: in a block around this one */
       if (sign(w, k, '}')) d++;

@@ -509,6 +509,8 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
         for (int q = oc + 1, e; (e = next_comma(w, q, closing(w, oc, w->n))) < a; q = e + 1) k++;
         char *P = asked_there(w, oc, k);
         told = P && strstr(P, "<(");
+        int of = !told && sign(w, oc - 1, 'a') && same_word(w, oc - 2, "new") ? class_named(w, word_at(w, oc - 1)) : -1; /* record Both(int Sum,IEnumerable<(string,int)> Parts); new Both(n,xs.Select(p=>(p.Name,p.Off))) */
+        if (of > 0 && same_word(w, of - 1, "record") && sign(w, of + 1, '(')) for (int q = of + 2, z = closing(w, of + 1, w->n), e, m = 0; q < z; q = e + 1, m++) { e = comma_between(w, q, z); if (m == k) told = strstr(close_up(part(w, q, e)), "<(") != 0; }
       }
     }
     if (told) continue;
