@@ -72,7 +72,8 @@ static int rec_of_path(Words *w, int v, int s) { /* rows[0], q.Dequeue(), Div(1,
 }
 static bool against(Words *w, int a, int z, const char *type) { /* 3 is no string */
   if (type && *type && type[strlen(type) - 1] == '?') type = slice(type, 0, (int)strlen(type) - 1);
-  bool number = eq(type, "int") || eq(type, "long") || eq(type, "double");
+  bool number = eq(type, "int") || eq(type, "long") || eq(type, "double"), dec = eq(type, "decimal");
+  if (dec && sign(w, a + sign(w, a, '-'), '0') && a + 1 + sign(w, a, '-') == z) { char *t = word_at(w, z - 1); return !strpbrk(t, "mM") && strpbrk(t, ".eE"); }
   if (a + 1 == z) {
     if (sign(w, a, '"')) return !eq(type, "string") && !eq(type, "object");
     if (sign(w, a, '\'')) return !eq(type, "char");
@@ -94,6 +95,20 @@ static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
   for (; from_ > 0 && !strchr(";{}", w->w[from_].k) && !same_word(w, from_, "return") && !pair(w, from_ - 1, "=>"); from_--) {
     if (strchr("([", w->w[from_].k)) { from_ = 0; break; }
     if (strchr(")]", w->w[from_].k)) { int d = 0; for (; from_ > 0; from_--) { if (strchr(")]", w->w[from_].k)) d++; if (strchr("([", w->w[from_].k) && --d == 0) break; } }
+  }
+  if (i > 5 && pair(w, i - 2, "=>")) { /* List<(string A,int B)> F(..)=>xs.Select(x=>(x.K,x.V)).ToList(); */
+    int so = i - 3;
+    if (sign(w, so, ')')) { while (so > 0 && !sign(w, so, '(')) so--; so--; } else so--;
+    if (sign(w, so, '(') && same_word(w, so - 1, "Select") && of_it(w, so - 1)) {
+      int e = closing(w, so, w->n) + 1, a = value_start(w, so - 2);
+      if (sign(w, e, '.') && in_words(w, e + 1, (const char *const[]){"ToList", "ToArray", 0}) && sign(w, e + 2, '(')) e += 4;
+      for (int k = 0; k < nplaces && sign(w, e, ';') && a > 1; k++) {
+        int m = places_[k].c + 2;
+        if (m + 1 >= i || !sign(w, m - 1, '>') || !sign(w, m, 'a') || !sign(w, m + 1, '(') || tuples_[places_[k].rec].n != n) continue;
+        int o = closing(w, m + 1, w->n) + 1;
+        if (pair(w, o, "=>") ? o + 2 == a : sign(w, o, '{') && o < i && closing(w, o, w->n) > i && same_word(w, a - 1, "return")) return places_[k].rec;
+      }
+    }
   }
   bool gives_ = same_word(w, from_, "return"), arrow_ = from_ > 1 && pair(w, from_ - 1, "=>") && sign(w, from_ - 2, ')');
   if (arrow_) for (int k = 0; k < nplaces; k++) { /* static (int A,int B)? F(int n)=>n>1?(n,n):null; */

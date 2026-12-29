@@ -408,6 +408,10 @@ static bool case_or_field(Words *w, int i) { /* TokKind.Number, Number in enum T
   }
   return false;
 }
+static bool bodiless(Words *w, Thrower *f, int n, int i) { /* double Eval(string s); in an interface, public abstract int Run(int n); */
+  if (!sign(w, i, 'a') || !sign(w, i + 1, '(') || of_it(w, i) || !sign(w, closing(w, i + 1, w->n) + 1, ';') || around_it(f, n, i) >= 0) return false;
+  return (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"return", "new", "throw", "await", "else", 0})) || strchr(">]?", w->w[i - 1].k);
+}
 static char *as_results(Words *all) {
   Words two = *all, *w = &two;
   char *X = 0;
@@ -444,6 +448,7 @@ static char *as_results(Words *all) {
         } else if (sign(w, i, 'a') && sign(w, i + 1, '(')) {
           for (int k = 0; k < n && !library_call(w, i); k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name))) it = true;
           for (int k = 0; k < n; k++) if (f[k].name == i) it = false;
+          if (it && bodiless(w, f, n, i)) it = false;
           if (it && sign(w, i - 1, '(') && same_word(w, i - 2, "match")) it = false;
         } else if (sign(w, i, '"') && w->s[w->w[i].from] == '$') {
           for (int k = 0; k < n; k++) if (f[k].gives && strstr(word_at(w, i), fmt("%s(", word_at(w, f[k].name)))) clear = false;
@@ -453,7 +458,7 @@ static char *as_results(Words *all) {
         if (in >= 0 && f[in].type == f[in].name) { char *now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
         if (in < 0 || f[in].type == f[in].name || same_word(w, f[in].name, "Main") || same_word(w, f[in].name, "ToString") || same_word(w, f[in].type, "IEnumerable")) { clear = false; continue; }
         int s = i;
-        while (s > f[in].open + 2 && !strchr(";{}", w->w[s - 1].k)) { if (pair(w, s - 2, "=>")) clear = false; s--; }
+        while (s > f[in].open + 2 && !strchr(";{}", w->w[s - 1].k)) { if (sign(w, s - 1, ')')) { int o = opens_at(w, s - 2); if (o > f[in].open) { s = o; continue; } } if (pair(w, s - 2, "=>")) clear = false; s--; } /* foreach(var n in xs.OrderBy(k=>k))Visit(n); */
         if (!f[in].gives) f[in].gives = more = true;
       }
       for (int k = 0; k < n; k++) for (int m = 0; m < n; m++) if (f[k].gives && !f[m].gives && same_word(w, f[m].name, word_at(w, f[k].name))) { if (f[m].type == f[m].name) clear = false; f[m].gives = more = true; } /* one name of several classes */
@@ -492,6 +497,12 @@ static char *as_results(Words *all) {
       bool it = false;
       for (int k = 0; k < n && !library_call(w, i); k++) it |= f[k].gives && same_word(w, i, word_at(w, f[k].name));
       for (int k = 0; k < n; k++) if (f[k].name == i) it = false;
+      if (it && bodiless(w, f, n, i)) { /* what stands for all of them gives the same */
+        int t = header_start(w, i);
+        while (in_words(w, t, (const char *const[]){"public", "protected", "internal", "abstract", "virtual", "new", 0})) t++;
+        cut_words(w, t, i, fmt("Result<%s,%s> ", same_word(w, t, "void") ? "bool" : part(w, t, i), X));
+        continue;
+      }
       if (!it || (sign(w, i - 1, '(') && same_word(w, i - 2, "match"))) continue;
       int a = call_start(w, i), z = closing(w, i + 1, w->n);
       if (sign(w, a - 1, '.')) { a = value_start(w, i - 1); a -= same_word(w, a - 1, "new"); } /* new Reader(s).Read() */

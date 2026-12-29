@@ -2274,6 +2274,16 @@ static char *library_ways(Words *w) { /* ways of the library of C# that can be s
       i = c;
       continue;
     }
+    if (same_word(w, i + 1, "SelectMany") && m >= c && sign(w, i + 3, '(') && sign(w, i + 4, 'a') && sign(w, i + 5, ',') && sign(w, i + 6, 'a') && sign(w, i + 7, ')') && pair(w, i + 8, "=>") && !sign(w, i + 10, '{')) { /* rows.SelectMany((r,y)=>E): Enumerable.Range(0,rows.Length).SelectMany(y=>E of rows[y]) */
+      int a = value_start(w, i);
+      char *T = a < 0 ? 0 : guess(w, a, i);
+      bool list = T && has_front(no_ask(T), "List<"), row = T && strstr(T, "[]");
+      if (a < 0 || !plain_path(w, a, i) || !(list || row)) continue;
+      char *X = part(w, a, i), *y = word_at(w, i + 6);
+      cut_words(w, a, c + 1, fmt("Enumerable.Range(0,%s.%s).SelectMany(%s=>%s)", X, list ? "Count" : "Length", y, named_anew(part(w, i + 10, c), word_at(w, i + 4), fmt("%s[%s]", X, y))));
+      i = c;
+      continue;
+    }
     if (same_word(w, i + 1, "SelectMany") && m < c && next_comma(w, m + 1, c) >= c && sign(w, i + 3, 'a') && pair(w, i + 4, "=>") && !sign(w, i + 6, '{') && sign(w, m + 1, '(') && sign(w, m + 3, ',') && sign(w, m + 5, ')') && pair(w, m + 6, "=>") && !sign(w, m + 8, '{')) { /* xs.SelectMany(x=>x.Ys,(x,y)=>E): xs.SelectMany(x=>x.Ys.Select(y=>E)) */
       char *B = named_anew(part(w, i + 6, m), word_at(w, i + 3), word_at(w, m + 2));
       cut_words(w, i + 3, c, fmt(value_end(w, i + 6, m) == m ? "%s=>%s.Select(%s=>%s)" : "%s=>(%s).Select(%s=>%s)", word_at(w, m + 2), B, word_at(w, m + 4), part(w, m + 8, c)));

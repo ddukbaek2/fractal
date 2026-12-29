@@ -1235,6 +1235,7 @@ static Type *check_build(Node *n) {
     for (int i = 0; i < n->n; i++) { bool there = false; for (int k = 0; k < d->nfields; k++) there |= n->names[i] && eq(n->names[i], d->fields[k].name); named &= there; }
     if (named) c = 0;
   }
+  if (d && c && !c->nsub) c = 0; /* Car("C2"), Bike(): a case that holds nothing is written without ( ) */
   if (d && c) fail(F, n->at, "%s is a struct and a case of %s: write %s.%s", name, owner->name, owner->name, name);
   if (!d && !c && (eq(name, "Regex") || eq(name, "RegExp") || eq(name, "Regexp"))) fail(F, n->at, "%s is not a struct here: write Pattern(text:\"[0-9]+\")", name);
   if (!d && !c) lookup(F, n->at, n->s, D_STRUCT, D_STRUCT);
@@ -1928,7 +1929,7 @@ static Type *check_(Node *n) {
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
-      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL) && real(t)->k != T_MAYBE)) mend_own_text(p->a);
+      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL || p->a->k == N_TRY) && real(t)->k != T_MAYBE)) mend_own_text(p->a);
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;

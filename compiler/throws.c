@@ -15,7 +15,13 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
       while (same_word(w, k, "catch")) { int o = k + 1; bool any = !sign(w, o, '(') || same_word(w, o + 1, "Exception") || (caught_ && same_word(w, o + 1, caught_)); if (sign(w, o, '(')) o = closing(w, o, w->n) + 1; if (same_word(w, o, "when")) { any = false; o = closing(w, o + 1, w->n) + 1; } all |= any; k = closing(w, o, w->n) + 1; }
       if (all) { i = c; continue; }
     }
+    if (sign(w, i, 'a') && sign(w, i + 1, '(')) { /* a function in it: only what calls it gets what it throws */
+      int in = -1;
+      for (int k = 0; k < n && in < 0; k++) if (f[k].name == i && f[k].end <= to) in = k;
+      if (in >= 0) { i = f[in].end - 1; continue; }
+    }
     if (!risky && same_word(w, i, "throw") && (!only_kind_ || !same_word(w, i + 1, "new") || same_word(w, i + 2, only_kind_))) return true;
+    if (risky && sign(w, i, '.') && same_word(w, i + 1, "Parse") && sign(w, i + 2, '(') && sign(w, i + 3, ')')) continue; /* new Parser(s).Parse() is its own */
     if (risky && ((sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Parse", "ToInt32", "ToInt64", "ToDouble", "Single", "ParseExact", 0}) && sign(w, i + 2, '(')) || in_words(w, i, (const char *const[]){"File", "Directory", "JsonDocument", "StreamReader", "FileStream", 0}))) return true;
     if (!sign(w, i, 'a') && !(sign(w, i, '"') && w->s[w->w[i].from] == '$')) continue;
     bool name = sign(w, i, 'a');

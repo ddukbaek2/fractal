@@ -23,11 +23,11 @@ static const char *const date_parts_[][2] = {
   {"TimeOfDay", "public TimeSpan TimeOfDay=>new TimeSpan(Ticks%864000000000);"},
   {"", "static %D Moved(long ticks){if(ticks<0||ticks>3155378975999999999)%A return new %D(ticks);}"},
   {"AddTicks", "public %D AddTicks(long n){return Moved(Ticks+n);}"},
-  {"AddDays", "public %D AddDays(long n){return Moved(Ticks+n*864000000000);}"},
-  {"AddHours", "public %D AddHours(long n){return Moved(Ticks+n*36000000000);}"},
-  {"AddMinutes", "public %D AddMinutes(long n){return Moved(Ticks+n*600000000);}"},
-  {"AddSeconds", "public %D AddSeconds(long n){return Moved(Ticks+n*10000000);}"},
-  {"AddMilliseconds", "public %D AddMilliseconds(long n){return Moved(Ticks+n*10000);}"},
+  {"AddDays", "public %D AddDays(double n){return Moved(Ticks+(long)n*864000000000+(long)((n-(long)n)*864000000000.0));}"},
+  {"AddHours", "public %D AddHours(double n){return Moved(Ticks+(long)n*36000000000+(long)((n-(long)n)*36000000000.0));}"},
+  {"AddMinutes", "public %D AddMinutes(double n){return Moved(Ticks+(long)n*600000000+(long)((n-(long)n)*600000000.0));}"},
+  {"AddSeconds", "public %D AddSeconds(double n){return Moved(Ticks+(long)n*10000000+(long)((n-(long)n)*10000000.0));}"},
+  {"AddMilliseconds", "public %D AddMilliseconds(double n){return Moved(Ticks+(long)n*10000+(long)((n-(long)n)*10000.0));}"},
   {"AddMonths", "public %D AddMonths(int n){int at=Of(Ticks,0)*12+Of(Ticks,1)-1+n;int year=at/12;int month=at%12+1;if(at<12||year>9999)%A return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
   {"AddYears", "public %D AddYears(int n){int year=Of(Ticks,0)+n;int month=Of(Ticks,1);if(year<1||year>9999)%A return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
   {"", "public int CompareTo(%D b){return Ticks<b.Ticks?-1:Ticks>b.Ticks?1:0;}"},
@@ -67,11 +67,11 @@ static const char *const span_parts_[][2] = {
   {"TotalMinutes", "public double TotalMinutes=>Ticks/600000000.0;"},
   {"TotalSeconds", "public double TotalSeconds=>Ticks/10000000.0;"},
   {"TotalMilliseconds", "public double TotalMilliseconds=>Ticks/10000.0;"},
-  {"FromDays", "public static TimeSpan FromDays(long n){return new TimeSpan(n*864000000000);}"},
-  {"FromHours", "public static TimeSpan FromHours(long n){return new TimeSpan(n*36000000000);}"},
-  {"FromMinutes", "public static TimeSpan FromMinutes(long n){return new TimeSpan(n*600000000);}"},
-  {"FromSeconds", "public static TimeSpan FromSeconds(long n){return new TimeSpan(n*10000000);}"},
-  {"FromMilliseconds", "public static TimeSpan FromMilliseconds(long n){return new TimeSpan(n*10000);}"},
+  {"FromDays", "public static TimeSpan FromDays(double n){return new TimeSpan((long)(n*864000000000.0));}"},
+  {"FromHours", "public static TimeSpan FromHours(double n){return new TimeSpan((long)(n*36000000000.0));}"},
+  {"FromMinutes", "public static TimeSpan FromMinutes(double n){return new TimeSpan((long)(n*600000000.0));}"},
+  {"FromSeconds", "public static TimeSpan FromSeconds(double n){return new TimeSpan((long)(n*10000000.0));}"},
+  {"FromMilliseconds", "public static TimeSpan FromMilliseconds(double n){return new TimeSpan((long)(n*10000.0));}"},
   {"Duration", "public TimeSpan Duration(){return new TimeSpan(Math.Abs(Ticks));}"},
   {"", "public int CompareTo(TimeSpan b){return Ticks<b.Ticks?-1:Ticks>b.Ticks?1:0;}"},
   {"", "public static bool operator<(TimeSpan a,TimeSpan b){return a.Ticks<b.Ticks;}"},
@@ -154,7 +154,7 @@ static char *no_dates(Words *w) {
     if (in_words(w, i, (const char *const[]){"DateTimeOffset", "TimeOnly", "TimeZoneInfo", "Stopwatch", "DateTimeKind", 0})) return 0;
     if (same_word(w, i, "DateTime")) { day = true; all &= sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"DaysInMonth", "IsLeapYear", 0}); }
     only |= same_word(w, i, "DateOnly");
-    span |= same_word(w, i, "TimeSpan");
+    span |= same_word(w, i, "TimeSpan") || (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), "TimeSpan.From"));
     caught |= same_word(w, i, "catch");
   }
   if ((day && only) || (!span && !only && (!day || all))) return 0; /* the other step has these two */

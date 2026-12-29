@@ -88,6 +88,7 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
     }
     if (!sign(w, i, '[') || sign(w, i + 1, ']') || !(strchr(")]", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"new", "return", "in", "is", "case", 0})))) continue;
     int s = value_start(w, i), c = closing(w, i, w->n);
+    if (s > 0 && same_word(w, s - 1, "new") && sign(w, i - 1, ')')) s--; /* new Grid(cells)[0,1] */
     if (s < 0 || c >= w->n || same_word(w, s - 1, "new")) continue;
     if (same_word(w, i - 1, "this") && !of_it(w, i - 1) && ((strchr(">]?", w->w[i - 2].k) && !pair(w, i - 3, "=>")) || (sign(w, i - 2, 'a') && !in_words(w, i - 2, (const char *const[]){"return", "in", "is", "else", "case", 0})))) continue; /* where it is written */
     char *T = guess(w, s, i);

@@ -242,6 +242,7 @@ static char *no_inner(Words *w) {
       else if (set && !together && !(strchr("{};)", w->w[k - 1].k) && sign(w, closing(w, k + 1, w->n) + 1, ';'))) clear = false;
     }
     if (!clear && !set) continue;
+    if (nsets) { Thrower all[256]; together |= leaves_with(w, all, functions_of(w, all, 256), in.body, in.stop, false); } /* what it set before it threw stays set */
     if (!clear || together) { char *now = in_kept(w, &f[g], sets, settypes, nsets); if (now) return now; continue; }
     char *new_ = in.name;
     for (int m = 0; m < n; m++) if (m != own && same_word(w, f[m].name, in.name)) new_ = 0;

@@ -44,6 +44,15 @@ static char *if_else(Words *w, int a, int b, const char *head) { /* head c?x:y; 
   return fmt("if(%s){%s}%s", bare_(w, a, q), x, gives ? y : !strncmp(y, "if(", 3) ? fmt("else %s", y) : fmt("else{%s}", y));
 }
 static bool plain_path(Words *w, int a, int b) { for (int i = a; i < b; i++) if (!sign(w, i, (i - a) % 2 ? '.' : 'a')) return false; return (b - a) % 2 == 1; } /* a.b.c */
+static bool place_path(Words *w, int a, int b) { /* a.b[y].c[0]: nothing is done to get it */
+  if (a >= b || !sign(w, a, 'a')) return false;
+  for (int i = a + 1; i < b;) {
+    if (sign(w, i, '.') && i + 1 < b && sign(w, i + 1, 'a')) i += 2;
+    else if (sign(w, i, '[') && i + 2 < b && (sign(w, i + 1, 'a') || sign(w, i + 1, '0')) && sign(w, i + 2, ']')) i += 3;
+    else return false;
+  }
+  return true;
+}
 static char *type_of_words(Words *w, int *at, int end);
 static bool type_stays(Words *w, int a, int t) { for (; a < t; a++) if (small_word(w, a)) return true; return false; } /* u8[] data=...; */
 static char *with_type(Words *w, int a, int t) { int at = a; char *new_ = type_of_words(w, &at, t); return new_ && at == t ? new_ : part(w, a, t); }
@@ -1718,7 +1727,7 @@ static int lambdas(Words *w, int dot, int end) { /* cards.map(c=>c.price): [c.pr
     cut_words(w, dot, c + 1, fmt(".sort_by([%s for %s in %s])", e, x, of));
     return c;
   }
-  if (b && plain_path(w, start, dot) && !eq(x, word_at(w, b)) && !eq(of, x) && !eq(of, word_at(w, b))) { /* xs.Select((x,i)=>...): [... for i in 0..xs.length()] with xs[i] for x */
+  if (b && place_path(w, start, dot) && !eq(x, word_at(w, b)) && !word_in(w, start, dot, x) && !word_in(w, start, dot, word_at(w, b))) { /* xs.Select((x,i)=>...): [... for i in 0..xs.length()] with xs[i] for x */
     char *at = word_at(w, b), *one = fmt("%s[%s]", of, at);
     bool block = sign(w, body, '{');
     if (in_words(w, name, each) && (start == 0 || strchr(";{}", w->w[start - 1].k)) && sign(w, c + 1, ';')) {
@@ -2505,6 +2514,7 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
         if (places) for (int n = z + 2 == (y < c ? y : c) && sign(w, z + 1, '0') ? atoi(word_at(w, z + 1)) : 99; f && n; n--) { if (n > 15) f = 0; else ten = fmt("%s0", ten); }
         if (f && z > e + 2) {
           char *r = script ? fmt(bare ? "math.floor(%s+0.5)" : "math.floor((%s)+0.5)", x) : !*ten ? fmt(cast_ ? "%s(%s)" : "1.0*%s(%s)", f, x) : fmt(bare ? "%s(%s*1%s.0)/1%s.0" : "%s((%s)*1%s.0)/1%s.0", f, x, ten, ten);
+          if (cast_ && *ten) { cut_words(w, i, c + 1, fmt("(%s)", r)); i = c; continue; } /* (int)Math.Round(x,1) */
           bool alone_ = stands_alone(w, i, c + 1) || script || cast_ || (!*ten && !strchr("/%", c + 1 < end ? w->w[c + 1].k : ';'));
           if (cast_ && !*ten) cut_words(w, i - 3, c + 1, r); else cut_words(w, i, c + 1, alone_ ? r : fmt("(%s)", r));
           i = c;
@@ -3668,7 +3678,9 @@ static void mend_own_text(Node *n) { /* $"{pet}" where Pet has string to_string(
   (void)w;
   char *s = F->text;
   int i = first_at(n, n->at), deep = 0;
-  for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i]) && deep-- == 0) break; if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
+  bool shut = false; /* {(a-b).Amount}: it began inside of the ( ) */
+  for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i])) { if (deep) deep--; else if (s[i] == ')') { shut = true; continue; } else break; } if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
+  if (n->k == N_TRY && s[i] && !shut) { int had = nmends, from = first_at(n, n->at); put_right(F, from, i, fmt("(%s).to_string()", slice(s, from, i))); own_text |= nmends > had; return; }
   if (s[i]) { int had = nmends; put_right(F, i, i, ".to_string()"); own_text |= nmends > had; }
 }
 static void mend_letter(Node *n) { /* vowels.contains(c) with a char: vowels.contains($"{c}") */

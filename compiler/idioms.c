@@ -487,12 +487,29 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
     int c = closing(w, o, w->n), end = closing(w, i + 2, w->n), n = 0;
     if (c != end - 1 || next_comma(w, o + 1, c) >= c) continue;
     bool told = false; /* IEnumerable<(Item Item,Sup Sup)> Joined()=>...: these are the names */
+    int tail = 0; /* =>xs.Select(g=>(g.Key,g.Count())).OrderBy(x=>x.Key);: the names of the function come behind it */
     for (int k = 1; k + 3 < i && !told; k++) {
       if (!sign(w, k, '<') || !sign(w, k + 1, '(')) continue;
       int t = closing(w, k + 1, w->n) + 1, s = its_statement(w, i);
       if (!sign(w, t, '>') || !sign(w, t + 1, 'a') || !sign(w, t + 2, '(')) continue;
       int b = closing(w, t + 2, w->n) + 1, z = sign(w, b, '{') ? closing(w, b, w->n) : pair(w, b, "=>") ? find_sign(w, b, w->n, ';') : 0;
       told = i > b && i < z && (sign(w, b, '{') ? s > 0 && same_word(w, s, "return") : value_start(w, i) == b + 2) && (sign(w, end + 1, ';') || (sign(w, end + 1, '.') && in_words(w, end + 2, (const char *const[]){"ToList", "ToArray", 0}) && sign(w, end + 5, ';')));
+      if (!told && i > b && i < z && (sign(w, b, '{') ? s > 0 && same_word(w, s, "return") && value_start(w, i) == s + 1 : value_start(w, i) == b + 2)) {
+        int m = end + 1;
+        while (sign(w, m, '.') && in_words(w, m + 1, (const char *const[]){"OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Where", "Take", "Skip", "Reverse", 0}) && sign(w, m + 2, '(')) m = closing(w, m + 2, w->n) + 1;
+        if (m > end + 1 && (sign(w, m, ';') || (sign(w, m, '.') && in_words(w, m + 1, (const char *const[]){"ToList", "ToArray", 0}) && sign(w, m + 4, ';')))) tail = m;
+      }
+    }
+    if (!told) { /* new Life(xs.Select(t=>(t.x,t.y))), where Life(IEnumerable<(int,int)> cells): that one has its names */
+      int z = end + 1, a = value_start(w, i), k = 0;
+      if (sign(w, z, '.') && in_words(w, z + 1, (const char *const[]){"ToList", "ToArray", 0}) && sign(w, z + 2, '(')) z += 4;
+      int oc = a > 0 && strchr(",)", w->w[z].k) && strchr("(,", w->w[a - 1].k) ? opens_at(w, a - 1) : 0;
+      if (a > 0 && sign(w, a - 1, '(')) oc = strchr(",)", w->w[z].k) ? a - 1 : 0;
+      if (oc > 0 && sign(w, oc, '(')) {
+        for (int q = oc + 1, e; (e = next_comma(w, q, closing(w, oc, w->n))) < a; q = e + 1) k++;
+        char *P = asked_there(w, oc, k);
+        told = P && strstr(P, "<(");
+      }
     }
     if (told) continue;
     Buf has = {0}, given = {0};
@@ -504,7 +521,7 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
       int z = next_comma(w, a, c), v = a + 2 * (sign(w, a, 'a') && sign(w, a + 1, ':'));
       if (n == 8) { well = false; break; }
       char *N = v > a ? word_at(w, a) : sign(w, z - 1, 'a') && path_end(w, a) == z - 1 && z - 1 > a ? word_at(w, z - 1) : 0, *T = guess(w, v, z);
-      if (!N && z - 1 == a && sign(w, a, 'a')) for (int k = 2; k < w->n && !N; k++) if (same_word(w, k, word_at(w, a)) && sign(w, k - 1, '.') && sign(w, k - 2, 'a') && !sign(w, k + 1, '(')) N = word_at(w, a); /* (x,i): p.x */
+      if (!N && z - 1 == a && sign(w, a, 'a')) for (int k = 2; k < w->n && !N; k++) if (same_word(w, k, word_at(w, a)) && sign(w, k - 1, '.') && strchr("a])", w->w[k - 2].k) && !sign(w, k + 1, '(')) N = word_at(w, a); /* (x,i): p.x */
       bool same = false;
       for (int k = 0; k < n && N; k++) same |= same_letters(names[k], N);
       if (!N || same) N = fmt("Item%d", n + 1);
@@ -522,6 +539,14 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
     int top = 0;
     for (int m = 0; m < w->n; m++) if (sign(w, m, '{') || (same_word(w, m, "record") && m)) { top = sign(w, m, '{') ? header_start(w, m) : m; while (top > 0 && in_words(w, top - 1, (const char *const[]){"public", "sealed", "internal", "abstract", "readonly", 0})) top--; break; }
     nhabits = 0;
+    if (tail) {
+      Buf all = {0};
+      char *each = free_name(w, "row_");
+      put(&all, fmt(".Select(%s=>(", each));
+      for (int k = 0; k < n; k++) put(&all, fmt("%s%s.%s", k ? "," : "", each, names[k]));
+      put(&all, "))");
+      cut_words(w, tail, tail, all.p);
+    }
     if (!there) cut_words(w, top, top, fmt("record %s(%s);\n", name, has.p));
     cut_words(w, o, c + 1, fmt("new %s(%s)", name, given.p));
     return with_habits(w->s);
