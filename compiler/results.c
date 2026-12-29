@@ -529,6 +529,10 @@ static char *as_results(Words *all) {
     int sites = 0;
     for (int i = 0; i + 2 < w->n; i++) sites += same_word(w, i, "catch") && sign(w, i + 1, '(') && same_word(w, i + 2, X);
     if (!sites) continue;
+    static Thrower g[400];
+    bool tries = false; /* one with an out that has the try itself is as it was */
+    for (int m = strstr(all->s, "out ") ? functions_of(all, g, 400) - 1 : -1; m >= 0; m--) tries |= word_in(all, g[m].o, g[m].c, "out") && word_in(all, g[m].open, g[m].end, "try");
+    if (strstr(all->s, "out ") && !tries) { char *first = no_outs(all); if (first) return first; nhabits = 0; } /* what gives several things and throws, too: the several are one thing first */
     bool bad = false;
     char *now;
     Words was = *w;

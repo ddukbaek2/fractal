@@ -71,7 +71,7 @@ static char *no_operators(Words *w) {
 }
 static char *op_of(Type *t, bool wide_) { /* wide_: an int where a float is asked for */
   t = core(t);
-  return t->k == T_STRUCT ? op_type(t->def->name) : t->k == T_INT ? (wide_ ? "float" : "int") : t->k == T_FLOAT ? "float" : t->k == T_TEXT ? "string" : t->k == T_CHAR ? "char" : 0;
+  return t->k == T_STRUCT ? op_type(t->def->name) : t->k == T_INT ? (wide_ ? "float" : "int") : t->k == T_FLOAT ? "float" : t->k == T_TEXT ? "string" : t->k == T_CHAR ? "char" : t->k == T_ENUM ? op_type(t->def->name) : 0;
 }
 static Def *op_up(Type *t, int k) { /* 0: what t is. 1: what it is made of, and so on. 0: there is no more */
   Def *d = t && core(t)->k == T_STRUCT ? core(t)->def : 0;
@@ -103,8 +103,10 @@ static void mend_operator(Node *n, Type *a, Type *b) { /* a+b: op_plus_vec_vec(a
     char *S = op_named(s, up, 0);
     if (!S) break;
     char *f = fmt("op_%s_%s_%s", called, S, S);
-    for (int q = 0; q < 2 && !fn; q++) {
-      char *x = op_of(s == a ? b : a, q), *from = x ? fmt("op_from_%s_%s", x, S) : 0;
+    for (int q = 0; q < 6 && !fn; q++) {
+      char *x = op_of(s == a ? b : a, q & 1), *from;
+      if (q > 3) x = x && eq(x, "float") ? "double" : 0; /* implicit operator E(double v) keeps that name */
+      from = x ? fmt(q > 1 ? "from_%s_%s" : "op_from_%s_%s", x, S) : 0;
       if (from && op_called(f, s, 0) && (from = op_called(from, s, 0))) { fn = op_called(f, s, 0); *(s == a ? &right : &left) = fmt("%s(%%s)", from); }
     }
   }

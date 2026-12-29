@@ -35,6 +35,7 @@ static char *named_culture(Words *w) { /* static readonly CultureInfo Inv=Cultur
   }
   return 0;
 }
+static bool way_of_its(Words *w, int i);
 static char *all_anew(Words *w, const char *X, const char *new_) { /* X, s.X and $"{s.X}" */
   nhabits = 0;
   for (int k = 0; k < w->n; k++) {
@@ -2300,7 +2301,7 @@ static char *library_ways(Words *w) { /* ways of the library of C# that can be s
     if (!sign(w, i + 2, '(') || of_the_program(w, i + 1)) continue;
     int c = closing(w, i + 2, w->n), m = next_comma(w, i + 3, c);
     if (c >= w->n) continue;
-    if (c == i + 3 && (same_word(w, i + 1, "Order") || same_word(w, i + 1, "OrderDescending"))) { char *x = free_name(w, "it_"); cut_words(w, i + 1, c + 1, fmt("OrderBy%s(%s=>%s)", same_word(w, i + 1, "Order") ? "" : "Descending", x, x)); i = c; continue; }
+    if (c == i + 3 && (same_word(w, i + 1, "Order") || same_word(w, i + 1, "OrderDescending")) && !way_of_its(w, i)) { char *x = free_name(w, "it_"); cut_words(w, i + 1, c + 1, fmt("OrderBy%s(%s=>%s)", same_word(w, i + 1, "Order") ? "" : "Descending", x, x)); i = c; continue; }
     if (same_word(w, i + 1, "Average") && m >= c && c > i + 3 && sign(w, c + 1, ';') && value_start(w, i) == its_statement(w, i) + 3 && pair(w, i + 4, "=>")) { cut_words(w, i + 1, i + 2, "Select"); cut_words(w, c + 1, c + 1, ".Average()"); continue; }
     if (same_word(w, i + 1, "DistinctBy") && m >= c) { char *g = free_name(w, "first_"); cut_words(w, i + 1, c + 1, fmt("GroupBy(%s).Select(%s=>%s.First())", part(w, i + 3, c), g, g)); i = c; continue; }
     if (in_words(w, i + 1, late) && m >= c && pair(w, i + 4, "=>")) { /* two of them in one statement: var most_=xs.MaxBy(x=>x.A); in front of it */
@@ -2400,7 +2401,8 @@ static char *taking_out(Words *w) { /* while(q.TryDequeue(out var p)){...}: whil
       cut_words(w, a, z, fmt("%s.Count>0", X));
       return with_habits(w->s);
     }
-    if (bare_place(w, s) || !(alone || first_asked(w, s, a))) continue;
+    bool first = (same_word(w, s, "return") && a == s + 1) || (a == s + 3 && sign(w, s, 'a') && sign(w, s + 1, 'a') && sign(w, s + 2, '=')); /* bool eats=q.TryPeek(out var x)&&x==h; */
+    if (bare_place(w, s) || !(alone || first || first_asked(w, s, a))) continue;
     char *got = free_name(w, "got_"), *before;
     if (gone) before = fmt("%sbool %s=%s.ContainsKey(%s);if(%s){%s=%s[%s];%s.Remove(%s);}", told || none ? fmt("%s %s=default(%s);", E, p, E) : fmt("%s=default(%s);", p, E), got, X, K, got, p, X, K, X, K);
     else before = fmt("%sbool %s=%s.Count>0;if(%s)%s=%s;", told || none ? fmt("%s %s=default(%s);", E, p, E) : "", got, X, got, p, take);

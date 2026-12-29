@@ -195,6 +195,43 @@ static char *no_percent(Words *w) { /* $"{x:P1}": $"{100*(x):N1}%"  x.ToString("
 }
 static int arrow_member(Words *w, int i);
 static int arrow_property(Words *w, int i);
+static bool before_plain(Words *w, int s, int a);
+static char *chosen_first(Words *w, int s, int a, bool *asked) { /* return c?xs.Aggregate(..):0;  a is behind the ?: if(c){return xs.Aggregate(..);}return 0; 0: there is no ? in front of it, or it cannot be done: asked */
+  for (int q = s; q < a; q++) {
+    if (sign(w, q, '?') && sign(w, q + 1, '?')) { *asked = true; q++; continue; }
+    if (!sign(w, q, '?') || sign(w, q + 1, '.') || sign(w, q + 1, '[') || sign(w, q + 1, '>') || sign(w, q + 1, ')') || sign(w, q + 1, ',') || (sign(w, q + 1, 'a') && (sign(w, q + 2, '=') || in_words(w, q + 2, (const char *const[]){"in", 0})))) continue;
+    int b = q, e = q + 1, z, deep = 0;
+    for (; b > s; b--) { if (strchr(")]}", w->w[b - 1].k)) deep++; else if (strchr("([{", w->w[b - 1].k)) { if (!deep--) break; } else if (!deep && (strchr(",;", w->w[b - 1].k) || same_word(w, b - 1, "return") || (sign(w, b - 1, '=') && !sign(w, b, '=') && !strchr("=!<>", w->w[b - 2].k)) || pair(w, b - 2, "=>"))) break; }
+    for (deep = 0; e < w->n; e++) { if (strchr("([{", w->w[e].k)) { e = closing(w, e, w->n); continue; } if (sign(w, e, '?') && !strchr("?.[", w->w[e + 1].k) && !sign(w, e - 1, '?')) deep++; if (sign(w, e, ':') && !deep--) break; if (strchr(";)]}", w->w[e].k)) return 0; }
+    for (z = e + 1; z < w->n && !strchr(",;)]}", w->w[z].k); z++) if (strchr("([{", w->w[z].k)) z = closing(w, z, w->n);
+    if (z >= w->n) return 0;
+    if (z < a) continue; /* it ends in front of a */
+    *asked = true;
+    if (pair(w, b - 2, "=>")) return 0;
+    char *C = part(w, b, q), *A = part(w, q + 1, e), *B = part(w, e + 1, z);
+    nhabits = 0;
+    if (b == s + 1 && same_word(w, s, "return") && sign(w, z, ';')) { cut_words(w, s, z + 1, fmt("if(%s){return %s;}return %s;", C, A, B)); return with_habits(w->s); }
+    if (sign(w, b - 1, '=') && sign(w, b - 2, 'a') && sign(w, z, ';') && b - 2 > s && whole_type(w, s, w->n) == b - 2) {
+      char *T = same_word(w, s, "var") ? guess(w, b, z) : part(w, s, b - 2), *x = word_at(w, b - 2);
+      if (!T || *T == '(') return 0;
+      cut_words(w, s, z + 1, fmt("%s %s=default(%s);if(%s){%s=%s;}else{%s=%s;}", T, x, T, C, x, A, x, B));
+      return with_habits(w->s);
+    }
+    if (!before_plain(w, s, b)) return 0;
+    char *x = free_name(w, "chosen_");
+    cut_words(w, s, s, fmt("var %s=%s;", x, part(w, b, z)));
+    cut_words(w, b, z, x);
+    return with_habits(w->s);
+  }
+  int last = 0, c = same_word(w, s, "if") && sign(w, s + 1, '(') ? closing(w, s + 1, w->n) : 0, z = c > a ? statement_end(w, c + 1, w->n) : 0;
+  for (int k = s; k < a; k++) *asked |= pair(w, k, "&&") || pair(w, k, "||");
+  for (int k = s + 2; k < c && c > a; k++) { if (strchr("([{", w->w[k].k)) k = closing(w, k, c); if (pair(w, k, "||") || (sign(w, k, '?') && !sign(w, k + 1, '.'))) return 0; if (pair(w, k, "&&") && k < a) last = k; }
+  if (!last || z <= c || same_word(w, z, "else")) return 0;
+  nhabits = 0; /* if(xs!=null&&xs.Aggregate(..)>0)F();: if(xs!=null){if(xs.Aggregate(..)>0)F();} */
+  cut_words(w, last, last + 2, "){if(");
+  cut_words(w, z, z, "}");
+  return with_habits(w->s);
+}
 static char *no_folds(Words *w) { /* xs.Aggregate(0,(a,b)=>a+b): a loop in front of the statement  foreach(var (x,y) in xs.Zip(ys))  xs.Zip(ys,(x,y)=>x*y) */
   for (int i = 2; i + 4 < w->n; i++) {
     bool fold = same_word(w, i, "Aggregate");
@@ -224,6 +261,11 @@ static char *no_folds(Words *w) { /* xs.Aggregate(0,(a,b)=>a+b): a loop in front
     }
     if (bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for") || same_word(w, s, "foreach")) continue;
     if (!sign(w, l, '(') || closing(w, l, c) != l + 4 || !pair(w, l + 5, "=>") || sign(w, l + 7, '{') || next_comma(w, l, c) < c) continue;
+    bool asked = false, about = false; /* xs!=null&&xs.Aggregate(..)>0: the loop may not come first */
+    char *first = chosen_first(w, s, a, &asked);
+    if (first) return first;
+    for (int k = a; k < i - 1; k++) about |= sign(w, k, 'a') && !of_it(w, k) && word_in(w, s, a, word_at(w, k));
+    if (asked && (about || (fold && m >= c))) continue;
     char *x = free_name(w, fold ? "folded" : "zipX"), *y = free_name(w, fold ? "each" : "zipY"), *body = named_anew(named_anew(part(w, l + 7, c), word_at(w, l + 1), x), word_at(w, l + 3), y), *list = part(w, a, i - 1), *front;
     if (fold) front = m < c ? fmt("var %s=%s;foreach(var %s in %s)%s=%s;", x, part(w, i + 2, m), y, list, x, body) : fmt("var %s=%s.First();foreach(var %s in %s.Skip(1))%s=%s;", x, list, y, list, x, body);
     else {
@@ -614,7 +656,7 @@ static char *text_shown(Words *w, int i, char *t, bool wait) { /* $"{x:0.0}" at 
 static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##0.00") */
   nhabits = 0;
   bool done_ = false, wait = false; /* new{Total=g.Sum(x=>x.Price)}, a decimal: it gets its class first */
-  if (anywhere(w, 0, w->n, "decimal")) for (int i = 0; i + 1 < w->n && !wait; i++) wait = same_word(w, i, "new") && sign(w, i + 1, '{');
+  if (anywhere(w, 0, w->n, "decimal")) for (int i = 0; i + 1 < w->n && !wait; i++) wait = (same_word(w, i, "new") && sign(w, i + 1, '{')) || (same_word(w, i, "var") && sign(w, i + 1, '(')); /* foreach(var (name,price) in ...) */
   for (int i = 1; i < w->n; i++) {
     if (!sign(w, i, '"')) continue;
     char *t = word_at(w, i);

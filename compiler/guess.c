@@ -1,6 +1,7 @@
 /* guess(w,a,b): the type of what stands in a..b of a C# text, "int", "List<string>", as C# writes it. 0: not known */
 static char *guess(Words *w, int a, int b);
 static char *of_named(Words *w, int i, char *N);
+static bool own_way(Words *w, const char *F) { for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, F) && sign(w, k + 1, '(') && !of_it(w, k) && (sign(w, k - 1, 'a') || strchr(">]?", w->w[k - 1].k)) && !in_words(w, k - 1, (const char *const[]){"return", "new", "await", "in", "else", 0})) return true; return false; } /* the program has a function F */
 static int guess_deep;
 static char *close_up(const char *s) { char *t = fmt("%s", s), *o = t; for (; *s; s++) if (!isspace((unsigned char)*s)) *o++ = *s; else if (o > t && name_sign(o[-1]) && name_sign(s[1])) *o++ = ' '; *o = 0; return t; } /* List<int>, without spaces */
 static char *no_ask(char *t) { size_t n = t ? strlen(t) : 0; return n && t[n - 1] == '?' ? slice(t, 0, (int)n - 1) : t; } /* int? is an int */
@@ -413,9 +414,9 @@ static char *guess_in(Words *w, int a, int b) {
     char *l = guess(w, a, sum), *r = guess(w, sum + 1, b);
     if (sign(w, sum, '+') && ((l && eq(l, "string")) || (r && eq(r, "string")))) return "string";
     char *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r;
-    return n ? n : op && class_named(w, no_ask(op)) >= 0 && strstr(w->s, "operator") ? op : 0;
+    return n ? n : op && class_named(w, no_ask(op)) >= 0 && (strstr(w->s, "operator") || strstr(w->s, " op_")) ? operator_gives(w, no_ask(op), sum) : 0;
   }
-  if (mul) { char *l = guess(w, a, mul), *r = guess(w, mul + 1, b), *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r; return n ? n : op && class_named(w, no_ask(op)) >= 0 && strstr(w->s, "operator") ? op : 0; }
+  if (mul) { char *l = guess(w, a, mul), *r = guess(w, mul + 1, b), *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r; return n ? n : op && class_named(w, no_ask(op)) >= 0 && (strstr(w->s, "operator") || strstr(w->s, " op_")) ? operator_gives(w, no_ask(op), mul) : 0; }
   if (sign(w, a, '!')) return "bool";
   if (strchr("-+~", w->w[a].k)) { char *t = guess(w, a + 1, b); return t && class_named(w, t) >= 0 ? t : both_numbers(t, t); }
   if (sign(w, a, '(')) { /* (double)x */
@@ -433,6 +434,17 @@ static char *guess(Words *w, int a, int b) {
   int with_ = b - 1 > a + 2 && sign(w, b - 1, '}') ? opens_at(w, b - 2) - 1 : -1; /* p with{X=1} is what p is */
   char *t = with_ > a && same_word(w, with_, "with") ? guess_in(w, a, with_) : guess_in(w, a, b);
   guess_deep--;
+  if ((!t || !*t) && b - 1 > a + 2 && sign(w, b - 1, ')')) { /* m.Groups[2].Value.Split(' '): what is in front of it does not matter */
+    int o = opens_at(w, b - 2);
+    if (o > a + 2 && same_word(w, o - 1, "Split") && of_it(w, o - 1) && value_start(w, o - 2) == a && !word_in(w, a, o - 1, "Regex") && !own_way(w, "Split")) return "string[]";
+  }
+  if ((!t || !*t) && b - 5 >= a && sign(w, b - 1, ')') && sign(w, b - 2, '(') && in_words(w, b - 3, (const char *const[]){"ReadLine", "ReadToEnd", 0}) && of_it(w, b - 3) && value_start(w, b - 4) == a && !own_way(w, word_at(w, b - 3))) return "string"; /* of a StringReader, a StreamReader */
+  if ((!t || !*t) && b == a + 1 && sign(w, a, 'a')) for (int k = a - 1; k > 3; k--) if (same_word(w, k, word_at(w, a)) && sign(w, k - 1, '}') && sign(w, k - 2, '{') && same_word(w, k - 3, "is")) { /* reader.ReadLine() is { } raw */
+    int s = value_start(w, k - 3);
+    char *of = s < 0 ? 0 : guess(w, s, k - 3);
+    return of ? no_ask(of) : 0;
+  }
+  if ((!t || !*t) && b - 6 > a && same_word(w, b - 1, "Value") && of_it(w, b - 1) && sign(w, b - 3, ']') && opens_at(w, b - 4) > a && same_word(w, opens_at(w, b - 4) - 1, "Groups")) return "string"; /* m.Groups[2].Value */
   return t && *t ? t : 0;
 }
 static char *no_nameless(Words *w) { /* new{Word=g.Key,N=g.Count()}: record Made1(string Word,int N) */

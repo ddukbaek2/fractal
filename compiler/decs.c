@@ -228,7 +228,19 @@ static bool found_by_decimal(Words *w) { /* HashSet<Item>, where record Item(str
   }
   return false;
 }
+static bool pieces_wait(Words *w) { /* var (best,pay)=cart.Checkout();...{pay.ToString("F2")}: what pay is comes first */
+  for (int i = 1; i + 3 < w->n; i++) {
+    if (!same_word(w, i, "var") || !sign(w, i + 1, '(')) continue;
+    for (int k = i + 2, c = closing(w, i + 1, w->n); k < c; k++) {
+      if (!sign(w, k, 'a') || !strchr(",)", w->w[k + 1].k) || same_word(w, k, "_")) continue;
+      char *N = word_at(w, k);
+      for (int q = c; q < w->n; q++) if (sign(w, q, '"') && w->s[w->w[q].from] == '$' && (strstr(word_at(w, q), fmt("{%s:", N)) || strstr(word_at(w, q), fmt("%s.ToString(", N))) && !guess_text(w, q, N)) return true;
+    }
+  }
+  return false;
+}
 static char *no_decimal(Words *w) {
+  if (strstr(w->s, "var (") && pieces_wait(w)) return 0;
   if (strstr(w->s, "record ") && found_by_decimal(w)) return 0;
   bool used = false;
   dec_no_ = false;

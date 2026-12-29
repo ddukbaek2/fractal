@@ -40,7 +40,8 @@ static bool outs_of(Words *w, int i, Outs *f) { /* is i the name of such a funct
   f->open = f->c + 1;
   f->type = header_start(w, i);
   while (in_words(w, f->type, with)) f->type++;
-  if (type_end(w, f->type, w->n) != i) return false;
+  int te = type_end(w, f->type, w->n);
+  if (te + (te > f->type && sign(w, te, '?')) != i) return false; /* int? Find(string s,out int at) */
   for (int k = f->o + 1; k < f->c; k++) {
     bool out = same_word(w, k, "out");
     if (same_word(w, k, "ref") || same_word(w, k, "params") || same_word(w, k, "this")) return false;
@@ -90,6 +91,8 @@ static int its_statement(Words *w, int i) { /* where the statement begins that i
 static bool bare_place(Words *w, int s) { return s > 0 && (sign(w, s - 1, ')') || same_word(w, s - 1, "else")); }
 static bool plain_before(Words *w, int s, int i) { /* nothing is worked out in the statement before the call at i */
   static const char *const no[] = {"while", "for", "foreach", "switch", "using", "lock", "new", 0};
+  int e = type_end(w, s, i);
+  if (e > s && sign(w, e, '?') && sign(w, e + 1, 'a') && sign(w, e + 2, '=')) s = e + 1; /* int? b=Find(s,out var n); */
   for (int k = s; k < i; k++) if (strchr(")?&|", w->w[k].k) || (sign(w, k, '"') && w->s[w->w[k].from] == '$') || in_words(w, k, no)) return false;
   return true;
 }

@@ -304,6 +304,7 @@ static bool at_its_ends(Words *w, char **names, int *many) { /* LinkedList<int> 
     if (!it || n == 16) return false;
     names[n++] = it;
     all &= only_ways(w, it, listed);
+    for (int k = 0; k + 3 < w->n; k++) if (same_word(w, k, it) && sign(w, k + 1, '.') && in_words(w, k + 2, (const char *const[]){"First", "Last", 0})) all &= sign(w, k + 3, '(') || (sign(w, k + 3, '.') && same_word(w, k + 4, "Value")) || (sign(w, k + 3, '!') && sign(w, k + 4, '.') && same_word(w, k + 5, "Value")) || (sign(w, k + 3, '?') && sign(w, k + 4, '.') && same_word(w, k + 5, "Value")); /* var last=list.Last; is a node */
   }
   *many = n;
   return all;

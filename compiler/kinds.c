@@ -62,6 +62,23 @@ static char *no_records(Words *w, Class_ *c, int n) { /* abstract record Ex;  re
   }
   return with_habits(w->s);
 }
+static bool gives_none(char *T) { return T && *T && T[strlen(T) - 1] == '?'; }
+static const char *asked_so(Words *w, int a, int e) { /* what w[a..e) gives may be missing: it is no Dog then, and that is no mistake. j?.AsDog() */
+  if (a + 1 == e && (same_word(w, a, "this") || same_word(w, a, "it_"))) return "."; /* it_ of OfType: the missing ones are out already */
+  char *T = guess(w, a, e);
+  if (T && *T && T[strlen(T) - 1] == '?') return "?.";
+  if (a + 1 == e && sign(w, a, 'a') && !anywhere(w, 0, w->n, "null")) return ".";
+  for (int k = 1; a + 1 == e && k + 2 < a; k++) if (same_word(w, k, word_at(w, a)) && !of_it(w, k) && sign(w, k + 1, '=') && !pair(w, k + 1, "==") && !pair(w, k + 1, "=>")) { /* J x=o.Get("b"); where Get gives a J? */
+    int z = find_sign(w, k, w->n, ';');
+    if (z < w->n && gives_none(guess(w, k + 2, z))) return "?.";
+  }
+  bool told = false, missing = false; /* a program that writes J? where one may be missing means it where it writes J */
+  for (int k = 1; k + 1 < w->n; k++) {
+    told |= sign(w, k, '?') && (sign(w, k + 1, 'a') || sign(w, k + 1, '>')) && w->w[k].from == w->w[k - 1].to && sign(w, k - 1, 'a') && class_named(w, word_at(w, k - 1)) >= 0;
+    missing |= in_words(w, k, (const char *const[]){"null", "default", "TryGetValue", "FirstOrDefault", "LastOrDefault", "SingleOrDefault", "GetValueOrDefault", 0});
+  }
+  return missing && !(told && T) ? "?." : ".";
+}
 static char *no_kinds(Words *w) {
   static Class_ c[200];
   static Thrower f[400];
@@ -104,6 +121,7 @@ static char *no_kinds(Words *w) {
       char *of = value ? part(w, a, i) : part(w, i + 2, o - 1);
       Words of_ = words_of(fmt("%s", of));
       char *it = of;
+      const char *dot = value ? asked_so(w, a, i) : asked_so(w, i + 2, o - 1);
       if (of_.n != 1) { it = free_name(w, "asked"); put(&b, fmt("var %s=%s;", it, of)); }
       bool ended = false;
       char *names[40];
@@ -154,7 +172,7 @@ static char *no_kinds(Words *w) {
           if (used) { char *old = as; for (int d = 2; ; d++) { as = fmt("%s%d", old, d); bool there = anywhere(w, 0, w->n, as); for (int u = 0; u < nnames; u++) there |= eq(names[u], as); if (!there) break; } if (name) { does = named_anew(does, old, as); if (when) when = named_anew(when, old, as); } }
             if (nnames == 40) return 0;
             names[nnames++] = as;
-          put(&b, fmt("var %s=%s.As%s();if(%s!=null%s){%s}%s", as, it, T, as, when ? fmt("&&(%s)", when) : "", does, back ? "" : "else{"));
+          put(&b, fmt("var %s=%s%sAs%s();if(%s!=null%s){%s}%s", as, it, dot, T, as, when ? fmt("&&(%s)", when) : "", does, back ? "" : "else{"));
           depth += !back;
         }
         k = value ? e + 1 : e;
@@ -180,7 +198,7 @@ static char *no_kinds(Words *w) {
       if (a >= i || (top_class(w, c, n, q) == q && !face(w, c[q].base))) return 0;
       ASKED(word_at(w, c[q].name));
       bool in = sign(w, a - 1, '(') && sign(w, i + 2, ')') && !sign(w, a - 2, 'a');
-      cut_words(w, in ? a - 1 : a, i + 2 + in, fmt("%s.As%s()", part(w, a, i), word_at(w, i + 1)));
+      cut_words(w, in ? a - 1 : a, i + 2 + in, fmt("%s%sAs%s()", part(w, a, i), asked_so(w, a, i), word_at(w, i + 1)));
       break;
     }
     if (!same_word(w, i, "is")) continue;
@@ -193,7 +211,7 @@ static char *no_kinds(Words *w) {
     if (!sign(w, t + 1, 'a') || in_words(w, t + 1, (const char *const[]){"and", "or", 0})) { /* e is Num: e.AsNum()!=null */
       if (sign(w, t + 1, 'a')) return 0;
       ASKED(T);
-      cut_words(w, i, t + 1, fmt(".As%s()%s=null", T, not_ ? "=" : "!"));
+      cut_words(w, i, t + 1, fmt("%sAs%s()%s=null", asked_so(w, a, i), T, not_ ? "=" : "!"));
       if (w->w[i - 1].to < w->w[i].from) { habits_[nhabits - 1].from = w->w[i - 1].to; }
       break;
     }
@@ -215,10 +233,10 @@ static char *no_kinds(Words *w) {
     bool simple = true; /* what stands in front of it in the condition must not decide whether e is there */
     for (int k = s; k < a; k++) if (pair(w, k, "&&") || pair(w, k, "||") || sign(w, k, '?')) simple = false;
     for (int k = a; k < i; k++) if (sign(w, k, '(') && !simple) return 0;
-    char *safe = simple ? fmt("var %s=%s.As%s();", now, of, T) : 0;
+    char *safe = simple ? fmt("var %s=%s%sAs%s();", now, of, asked_so(w, a, i), T) : 0;
     if (!simple) { /* a!=null&&a.L is Num n: the path in front of the last . can be null */
       Words p = words_of(fmt("%s", of));
-      if (p.n == 1) safe = fmt("var %s=%s.As%s();", now, of, T);
+      if (p.n == 1) safe = fmt("var %s=%s%sAs%s();", now, of, asked_so(w, a, i), T);
       else {
         Buf t_ = {0};
         put(&t_, fmt("%s %s=null;if(", T, now));

@@ -138,6 +138,8 @@ static char *taking_out(Words *w);
 static char *array_ways(Words *w);
 static char *angles_in_texts(Words *w);
 static char *library_ways(Words *w);
+static char *operator_gives(Words *w, char *T, int at);
+static int path_start(Words *w, int k);
 static char *no_bangs(Words *w);
 static char *exception_words(Words *w);
 static char *text_ways(Words *w);
@@ -1515,7 +1517,7 @@ static char *whole_tables(Words *w) { /* int[,] a: a.Length counts every cell, a
     for (int k = from; k < to; k++) {
       int at = -1;
       if (same_word(w, k, x) && sign(w, k + 1, '.') && same_word(w, k + 2, "Length") && !sign(w, k + 3, '(')) at = w->w[k].to;
-      if (same_word(w, k, x) && sign(w, k + 1, ')') && same_word(w, k - 1, "in") && sign(w, k - 2, 'a')) at = w->w[k].to;
+      if (same_word(w, k, x) && sign(w, k + 1, ')') && (same_word(w, k - 1, "in") || of_it(w, k))) { int p = of_it(w, k) ? path_start(w, k - 1) : k; if (p > 1 && same_word(w, p - 1, "in") && sign(w, p - 2, 'a')) at = w->w[k].to; } /* in a, in o.a */
       bool there = false;
       if (at >= 0) { for (int q = 0; q < nhabits; q++) there |= habits_[q].from == at; if (!there) { Habit h = {at, at, cells}; ADD(habits_, nhabits, h); } }
       if (sign(w, k, '"') && w->s[w->w[k].from] == '$') for (int c = w->w[k].from + 2; c + (int)n + 7 < w->w[k].to; c++) if (!strncmp(w->s + c, x, n) && !strncmp(w->s + c + n, ".Length", 7) && !name_sign(w->s[c - 1]) && !name_sign(w->s[c + n + 7])) {
@@ -1740,7 +1742,7 @@ static char *from_the_top(Words *w) { /* foreach(var x in stack), string.Join(",
           while (name_sign(w->s[z])) z++;
           int back = c - 1;
           while (w->s[back] == ' ') back--;
-          bool joined = w->s[e] == ')' && (w->s[back] == ',' || (w->s[back] == '(' && w->s[back - 1] == '>')), some = false;
+          bool joined = w->s[e] == ')' && (w->s[back] == ',' || (w->s[back] == '(' && (w->s[back - 1] == '>' || (back > 6 && !strncmp(w->s + back - 6, "Concat", 6))))), some = false;
           if (w->s[e] == '.' && w->s[z] == '(') { char *f = slice(w->s, e + 1, z); for (int q = 0; all_[q]; q++) some |= eq(all_[q], f); }
           if (joined || some) { Habit h = {e, e, ".toReversed()"}; ADD(habits_, nhabits, h); }
         }
@@ -1752,7 +1754,8 @@ static char *from_the_top(Words *w) { /* foreach(var x in stack), string.Join(",
       int first = sign(w, k - 1, '.') && !same_word(w, k - 2, "this") ? value_start(w, k - 1) : k - 2 * sign(w, k - 1, '.');
       bool gone = sign(w, k + 1, '.') && in_words(w, k + 2, all_) && sign(w, k + 3, '('), over = sign(w, k + 1, ')') && same_word(w, first - 1, "in"), made = sign(w, k + 1, ')') && sign(w, first - 1, '(') && sign(w, first - 2, '>');
       bool joined = false;
-      if (sign(w, k + 1, ')') && sign(w, first - 1, ',')) { int o = first - 1, d = 0; for (; o > 0; o--) { if (sign(w, o, ')')) d++; if (sign(w, o, '(') && d-- == 0) break; } joined = same_word(w, o - 1, "Join") || same_word(w, o - 1, "Concat"); }
+      if (sign(w, k + 1, ')') && sign(w, first - 1, ',')) { int o = first - 1, d = 0; for (; o > 0; o--) { if (sign(w, o, ')')) d++; if (sign(w, o, '(') && d-- == 0) break; } joined = same_word(w, o - 1, "Join") || same_word(w, o - 1, "Concat") || same_word(w, o - 1, "InsertRange") || same_word(w, o - 1, "Zip"); }
+      if (sign(w, k + 1, ')') && sign(w, first - 1, '(')) joined |= in_words(w, first - 2, (const char *const[]){"Concat", "AddRange", "SequenceEqual", "Zip", "Union", "Except", "Intersect", 0}); /* string.Concat(stack) */
       if (gone || over || made || joined) { Habit h = {w->w[k].to, w->w[k].to, ".toReversed()"}; ADD(habits_, nhabits, h); }
     }
   }
@@ -2660,6 +2663,30 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strchr(text, '=') && strstr(text, "class ") && (without = put_in_call(&w))) return without;
+  if (strchr(text, '=') && strstr(text, "class ") && (without = defaults_by_class(&w))) return without;
+  if (strstr(text, "out ") && strstr(text, " is ") && strstr(text, "class ") && (without = outs_asked(&w))) return without;
+  if (strstr(text, "new(") && strchr(text, '?') && strstr(text, "class ") && (without = new_in_choice(&w))) return without;
+  if ((strstr(text, "<(") || strstr(text, ")[]")) && strstr(text, "class ") && (without = tuples_alike(&w))) return without;
+  if (strstr(text, "Exception") && strstr(text, "class ") && (without = never_thrown(&w))) return without;
+  if ((strstr(text, "new Dictionary<") || strstr(text, "new HashSet<")) && strstr(text, "class ") && (without = more_of(&w))) return without;
+  if (strstr(text, "CompareTo((") && (without = pairs_compared(&w))) return without;
+  if (strstr(text, "GroupBy(") && strstr(text, "class ") && (without = groups_walked(&w))) return without;
+  if (strstr(text, ".Select(") && strstr(text, ".OrderBy") && strstr(text, "class ") && (without = rows_sorted(&w))) return without;
+  if (strstr(text, "var (") && strstr(text, "class ") && (without = var_pairs(&w))) return without;
+  if (strstr(text, "case ") && strstr(text, "TryGetValue") && strstr(text, "Func<") && (without = found_in_case(&w))) return without;
+  if (strstr(text, "Stack<") && strstr(text, "class ") && (without = stacks_given(&w))) return without;
+  if (strstr(text, " is var ") && strstr(text, "while") && (without = asked_in_while(&w))) return without;
+  if (strstr(text, "default") && strstr(text, "class ") && (without = asked_for_default(&w))) return without;
+  if (strstr(text, "Func<") && strstr(text, "Math.") && strstr(text, "class ") && (without = named_in_pairs(&w))) return without;
+  if (strstr(text, "=>") && strstr(text, "Dictionary<") && strstr(text, "].") && strstr(text, "class ") && (without = tables_by_keys(&w))) return without;
+  if (strstr(text, "$\"") && strstr(text, "=>") && strstr(text, "class ") && (without = lambda_calls_first(&w))) return without;
+  if (strstr(text, "tring.Compare") && (without = compared_parts(&w))) return without;
+  if (strchr(text, '[') && strstr(text, "class ") && (without = marked_parameters(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, "&&") && strstr(text, "class ") && (without = kinds_of_calls(&w))) return without;
+  if (strstr(text, "++]") && strstr(text, "$\"") && (without = stepped_in_text(&w))) return without;
+  if (strstr(text, "ToLookup(") && strstr(text, "class ") && (without = lookup_both_ways(&w))) return without;
+  if (strstr(text, "record Made") && (strstr(text, "record Pair") || strstr(text, "record Triple") || strstr(text, "record Four")) && (without = one_of_both(&w))) return without;
   if (strstr(text, ");") && strstr(text, "class ") && (without = made_for_nothing(&w))) return without;
   if (strstr(text, ".own__") && strstr(text, "StringBuilder") && strstr(text, "class ") && (without = builders_own(&w))) return without;
   if ((strstr(text, "CancellationToken") || strstr(text, "Task.Yield")) && strstr(text, "class ") && (without = no_tokens(&w))) return without;
@@ -2669,11 +2696,13 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "Dictionary<") && strstr(text, ".Value.") && strstr(text, "class ") && (without = inner_table_ways(&w))) return without;
   if (strstr(text, "Dictionary<") && strstr(text, "class ") && (without = tables_in_tables(&w))) return without;
   if (strstr(text, "Regex") && strstr(text, ".Replace(") && strstr(text, "class ") && (without = put_by_way(&w))) return without;
+  if (strstr(text, ".Groups[") && strstr(text, "].Success") && (without = groups_taken(&w))) return without;
   if (strstr(text, ".Groups[") && strstr(text, "class ") && (without = groups_said(&w))) return without;
   if ((strstr(text, ".AsReadOnly()") || strstr(text, ".Add)") || strstr(text, ".Add,") || strstr(text, ".Push)") || strstr(text, ".Enqueue)")) && strstr(text, "class ") && (without = lists_handed_on(&w))) return without;
   if (strstr(text, "enum ") && strstr(text, "class ") && (without = ways_beside_cases(&w))) return without;
   if (strstr(text, " is ") && strstr(text, "$\"") && strstr(text, "class ") && (without = asked_in_texts(&w))) return without;
   if ((strstr(text, "(in ") || strstr(text, ", in ") || strstr(text, ",in ")) && strstr(text, "class ") && (without = no_in(&w))) return without;
+  if (strstr(text, "static readonly") && strstr(text, "class ") && (without = class_values(&w))) return without;
   if (strstr(text, "static readonly") && strstr(text, "class ") && (without = constants_with_fields(&w))) return without;
   if (strstr(text, " Add(") && strstr(text, "class ") && (without = added_by_one(&w))) return without;
   if (strstr(text, "base.") && strstr(text, "class ") && (without = base_values(&w))) return without;
@@ -2748,7 +2777,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, ").Last()") || strstr(text, ").First()") || strstr(text, ").ElementAt(")) && strstr(text, "class ") && (without = last_of_call(&w))) return without;
   if (strstr(text, "IGrouping<") && strstr(text, "class ") && (without = groups_given(&w))) return without;
   if (strstr(text, "<T") && strstr(text, "class ") && (without = general_names(&w))) return without;
-  if (strstr(text, "By(") && strstr(text, "class ") && (without = named_ways(&w))) return without;
+  if ((strstr(text, "By(") || strstr(text, ".Max(") || strstr(text, ".Min(") || strstr(text, ".Sum(") || strstr(text, ".Average(")) && strstr(text, "class ") && (without = named_ways(&w))) return without;
   if ((strstr(text, "RemoveAll(") || strstr(text, "RemoveWhere(")) && strstr(text, "class ") && (without = how_many_went(&w))) return without;
   if (strstr(text, ".RemoveWhere(") && strstr(text, "class ") && (without = set_without(&w))) return without;
   if (strstr(text, "this[") && strstr(text, "class ") && (without = filled_by_place(&w))) return without;
@@ -2840,6 +2869,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "Deconstruct") && (without = deconstructed(&w))) return without;
   if (strstr(text, "GetEnumerator") && (without = own_lists(&w))) return without;
   if (strstr(text, ".Cast<") && strstr(text, "class ") && (without = cells_cast(&w))) return without;
+  if (strstr(text, ".Cast<") && strstr(text, "class ") && (without = cells_all(&w))) return without;
   if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "class ") && (without = yield_in_place(&w))) return without;
   if (strstr(text, "yield ") && (without = as_many(&w))) return without;
   if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "throw ") && strstr(text, "class ") && (without = no_yield(&w))) return without; /* and then a Result can hold it */

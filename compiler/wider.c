@@ -3817,13 +3817,13 @@ static char *delegates_plain(Words *w) { /* delegate string Handler(string a);: 
       put(&b, fmt("%s%s", n ? "," : "", part(w, a, e)));
       a = z + 1;
     }
-    for (int k = 0; k + 1 < w->n && well; k++) if (k != t && same_word(w, k, N) && (of_it(w, k) || !(sign(w, k + 1, 'a') || strchr(">[],?)", w->w[k + 1].k)))) well = false;
+    for (int k = 0; k + 1 < w->n && well; k++) if (k != t && same_word(w, k, N) && !(same_word(w, k - 1, N) || (of_it(w, k) && !sign(w, k + 1, 'a'))) && (of_it(w, k) || !(sign(w, k + 1, 'a') || strchr(">[],?)", w->w[k + 1].k)))) well = false;
     if (!well) continue;
     bool none = eq(R, "void");
     char *F = none ? n ? fmt("Action<%s>", b.p) : "Action" : fmt("Func<%s%s%s>", b.p, n ? "," : "", R);
     nhabits = 0;
     cut_words(w, header_start(w, i), c + 2, "");
-    for (int k = 0; k < w->n; k++) if ((k < i || k > c) && same_word(w, k, N)) cut_words(w, k, k + 1, F);
+    for (int k = 0; k < w->n; k++) if ((k < i || k > c) && same_word(w, k, N) && !same_word(w, k - 1, N) && !of_it(w, k)) cut_words(w, k, k + 1, F); /* (string M,Handler Handler): the second one is a name */
     return with_habits(w->s);
   }
   return 0;
@@ -4131,9 +4131,15 @@ static char *general_names(Words *w) { /* public T Add<T>(T item) of a class of 
   }
   return 0;
 }
+static bool declared_way(Words *w, char *F) { /* int F(...){...} */
+  static Thrower f[400];
+  for (int k = 0, n = functions_of(w, f, 400); k < n; k++) if (!f[k].maker && same_word(w, f[k].name, F)) return true;
+  return false;
+}
 static char *named_ways(Words *w) { /* xs.GroupBy(char.ToLower): xs.GroupBy(each_=>char.ToLower(each_)) */
   for (int i = 1; i + 3 < w->n; i++) {
-    if (!in_words(w, i, (const char *const[]){"GroupBy", "ToDictionary", "ToLookup", "DistinctBy", "MinBy", "MaxBy", "CountBy", "ThenBy", "ThenByDescending", 0}) || !of_it(w, i) || !sign(w, i + 1, '(')) continue;
+    if (!in_words(w, i, (const char *const[]){"GroupBy", "ToDictionary", "ToLookup", "DistinctBy", "MinBy", "MaxBy", "CountBy", "ThenBy", "ThenByDescending", "Max", "Min", "Sum", "Average", 0}) || !of_it(w, i) || !sign(w, i + 1, '(')) continue;
+    if (in_words(w, i, (const char *const[]){"Max", "Min", "Sum", "Average", 0}) && (sign(w, i + 2, ')') || same_word(w, i - 2, "Math") || !declared_way(w, word_at(w, closing(w, i + 1, w->n) - 1)))) continue; /* d[s].Max(DepthOf) */
     int c = closing(w, i + 1, w->n), z = next_comma(w, i + 2, c);
     if (!plain_path(w, i + 2, z) || !isupper((unsigned char)*word_at(w, z - 1))) continue;
     char *x = free_name(w, "each_");
@@ -5993,6 +5999,7 @@ static char *asked_in_turn(Words *w) { /* return p.Length==2&&DateTime.TryParse(
 /* an iterator that prints, throws or changes something is no list: what it does stands between what the foreach does */
 static bool throws_too_; /* all of it is made at once: what it throws comes out either way */
 static bool among(int *all, int n, int x) { for (int k = 0; k < n; k++) if (all[k] == x) return true; return false; }
+static bool the_library_s(Words *w, int k) { return of_it(w, k) && in_words(w, k - 2, (const char *const[]){"int", "long", "double", "float", "decimal", "bool", "char", "byte", "short", "uint", "ulong", "DateTime", "DateOnly", "TimeSpan", "Enum", "Guid", "string", "Math", "Regex", "Version", 0}) && !of_it(w, k - 2); } /* int.Parse(s), where the program has a Parse too */
 static bool loud_in(Words *w, Thrower *f, int n, int a, int b, int deep) {
   static int asked[10]; /* the functions that are gone through now: one that calls itself is asked once */
   if (deep > 8) return true;
@@ -6004,7 +6011,7 @@ static bool loud_in(Words *w, Thrower *f, int n, int a, int b, int deep) {
     if (throws_too_ && same_word(w, k, "throw")) continue;
     if (in_words(w, k, (const char *const[]){"Console", "File", "Directory", "throw", 0}) && !of_it(w, k)) return true;
     if (catches && same_word(w, k, "Parse") && of_it(w, k)) return true;
-    if (sign(w, k + 1, '(') && !same_word(w, k - 1, "new")) for (int g = 0; g < n; g++) if (same_word(w, k, word_at(w, f[g].name)) && !(a > f[g].open && a < f[g].end) && k != f[g].name && !among(asked, deep + 1, f[g].open) && loud_in(w, f, n, f[g].open, f[g].end, deep + 1)) return true;
+    if (sign(w, k + 1, '(') && !same_word(w, k - 1, "new")) for (int g = 0; g < n; g++) if (!the_library_s(w, k) && same_word(w, k, word_at(w, f[g].name)) && !(a > f[g].open && a < f[g].end) && k != f[g].name && !among(asked, deep + 1, f[g].open) && loud_in(w, f, n, f[g].open, f[g].end, deep + 1)) return true;
     if (!changes_after(w, k) || same_word(w, k - 1, "var") || (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "await", "else", "in", 0})) || shuts_type(w, k - 1)) continue;
     if (one_of_several(w, k, a - 1)) continue; /* int x=r+1,y=c+1; */
     int s = k;
@@ -6042,7 +6049,7 @@ static bool used_whole(Words *w, Thrower *f, int n, int a, int c) { /* Gen(3).Wh
   return same_word(w, o - 1, "Join") && same_word(w, o - 3, "string");
 }
 static bool names_it(Words *w, Thrower *f, int n, int g, int k) { /* Read at k is f[g], and not the Read of another class */
-  if (!same_word(w, k, word_at(w, f[g].name)) || k == f[g].name) return false;
+  if (!same_word(w, k, word_at(w, f[g].name)) || k == f[g].name || the_library_s(w, k)) return false;
   int same = 0;
   char *C = class_around(w, f[g].name);
   for (int q = 0; q < n; q++) { same += same_word(w, k, word_at(w, f[q].name)); if (k == f[q].name) return false; }
@@ -6625,7 +6632,7 @@ static char *cells_cast(Words *w) { /* cells.Cast<bool>().Count(c=>c) of a bool[
     char *E = part(w, i + 2, e - 1);
     bool cells = false; /* bool[,] cells   var cells=new bool[3,3] */
     for (int k = 3; k + 1 < w->n; k++) if (same_word(w, k, word_at(w, i - 2)) && ((sign(w, k - 1, ']') && sign(w, k - 2, ',')) || (sign(w, k + 1, '=') && same_word(w, k + 2, "new") && sign(w, k + 4, '[') && next_comma(w, k + 5, closing(w, k + 4, w->n)) < closing(w, k + 4, w->n)))) cells = true;
-    if (!cells || !plain_path(w, a, i - 1)) continue;
+    if (!cells || !plain_path(w, a, i - 1) || (i - 1 != a + 1 && !same_word(w, a, "this"))) continue; /* o.cells: cells_all */
     int s = its_statement(w, i), v = s < 0 ? arrow_member(w, i) : 0;
     char *x = free_name(w, "each_"), *y = free_name(w, "one_"), *fill = fmt("var %s=new List<%s>();foreach(var %s in %s)%s.Add(%s);", x, E, y, part(w, a, i - 1), x, y);
     if (s >= 0) {
@@ -8998,4 +9005,744 @@ static char *made_for_nothing(Words *w) { /* new Lexer(s).Tokens().ToList();: _=
     i = c;
   }
   return nhabits ? with_habits(w->s) : 0;
+}
+static char *lookup_both_ways(Words *w) { /* var by=xs.ToLookup(x=>x.K);...by[1]...by.OrderBy(g=>g.Key)...: var items=xs.ToList();var by=items.ToLookup(x=>x.K); and items.GroupBy(x=>x.K).OrderBy(g=>g.Key) */
+  for (int i = 4; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "ToLookup") || !of_it(w, i) || !sign(w, i + 1, '(')) continue;
+    int c = closing(w, i + 1, w->n), s = its_statement(w, i), a = value_start(w, i - 1);
+    if (s < 0 || a != s + 3 || !same_word(w, s, "var") || !sign(w, s + 2, '=') || !sign(w, c + 1, ';') || next_comma(w, i + 2, c) < c || bare_place(w, s)) continue;
+    char *N = word_at(w, s + 1);
+    static Thrower f[400];
+    int n = functions_of(w, f, 400), g = around_it(f, n, i);
+    if (g < 0) continue;
+    bool by_key = false, by_all = false;
+    for (int k = c + 1; k + 2 < f[g].end; k++) {
+      if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, N)) by_key = true;
+      if (!same_word(w, k, N) || of_it(w, k)) continue;
+      by_key |= sign(w, k + 1, '[');
+      by_all |= sign(w, k + 1, '.') && in_words(w, k + 2, (const char *const[]){"Select", "Where", "OrderBy", "OrderByDescending", "SelectMany", "Max", "Min", "Sum", "MaxBy", "MinBy", "ToDictionary", "First", "Any", "All", 0}) && sign(w, k + 3, '(');
+    }
+    if (!by_key || !by_all) continue;
+    char *items = free_name(w, fmt("%sItems", N));
+    nhabits = 0;
+    cut_words(w, s, s, fmt("var %s=%s.ToList();", items, part(w, a, i - 1)));
+    cut_words(w, a, i - 1, items);
+    for (int k = c + 1; k + 2 < f[g].end; k++) if (same_word(w, k, N) && !of_it(w, k) && sign(w, k + 1, '.') && sign(w, k + 3, '(') && !in_words(w, k + 2, (const char *const[]){"Contains", "Count", 0})) cut_words(w, k, k + 1, fmt("%s.GroupBy(%s)", items, part(w, i + 2, c)));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static bool same_file(const char *a, const char *b);
+static char *one_of_both(Words *w) { /* record Made2(int X,int Y); and record Pair(int X,int Y);, both made here: they are one */
+  for (int i = 0; i + 3 < w->n; i++) {
+    if (!same_word(w, i, "record") || strncmp(word_at(w, i + 1), "Made", 4) || !isdigit((unsigned char)word_at(w, i + 1)[4]) || !sign(w, i + 2, '(')) continue;
+    int c = closing(w, i + 2, w->n);
+    if (!sign(w, c + 1, ';')) continue;
+    char *has = close_up(part(w, i + 2, c + 1));
+    for (int k = 0; k + 3 < w->n; k++) {
+      if (k == i || !same_word(w, k, "record") || !in_words(w, k + 1, (const char *const[]){"Pair", "Pair2", "Pair3", "Triple", "Triple2", "Triple3", "Four", "Four2", 0}) || !sign(w, k + 2, '(')) continue;
+      int z = closing(w, k + 2, w->n);
+      if (!sign(w, z + 1, ';') || !same_file(close_up(part(w, k + 2, z + 1)), has)) continue; /* X and x: small letters come next */
+      char *to = word_at(w, k + 1), *was = word_at(w, i + 1), *left = fmt("%s%s", slice(w->s, 0, w->w[i].from), w->s + w->w[c + 1].to);
+      Words y = words_of(left);
+      return all_anew(&y, was, to);
+    }
+  }
+  return 0;
+}
+static bool way_of_its(Words *w, int i) { /* graph.Order(): of the class of the program, and none of LINQ. i: the dot */
+  char *F = word_at(w, i + 1); /* the class may have it with a small letter already */
+  int a = value_start(w, i);
+  char *T = a < 0 ? 0 : guess(w, a, i);
+  if (!T) return declared_way(w, F) || declared_way(w, small_name(F)); /* it is known later */
+  T = no_ask(T);
+  int c = class_named(w, strchr(T, '<') ? slice(T, 0, (int)(strchr(T, '<') - T)) : T);
+  if (c < 0 && !strpbrk(T, "<[")) return declared_way(w, F) || declared_way(w, small_name(F)); /* a bool has no Order: that was a guess at Add */
+  return c >= 0 && (a_way_of(w, c, F) || a_way_of(w, c, small_name(F)));
+}
+static char *stepped_in_text(Words *w) { /* sb.Add($"{s[i++]}");: sb.Add($"{s[i]}");i++; */
+  for (int i = 3; i + 2 < w->n; i++) {
+    if (!sign(w, i, '"') || w->s[w->w[i].from] != '$') continue;
+    char *t = word_at(w, i), *at = strstr(t, "++]");
+    if (!at || at == t || !name_sign(at[-1])) continue;
+    int v = (int)(at - t), s = its_statement(w, i), e = s < 0 ? -1 : statement_end(w, s, w->n);
+    while (v > 0 && name_sign(t[v - 1])) v--;
+    if (e < 0 || t[v - 1] != '[' || in_words(w, s, (const char *const[]){"return", "if", "while", "for", "foreach", "switch", "var", "throw", "do", "else", "case", "yield", "using", "try", 0}) || find_sign(w, s, e, ';') != e - 1) continue;
+    char *N = slice(t, v, (int)(at - t));
+    bool well = true;
+    for (int k = s; k < e; k++) if (k != i && (same_word(w, k, N) || (sign(w, k, '"') && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, N)) || pair(w, k, "&&") || pair(w, k, "||") || pair(w, k, "=>") || sign(w, k, '?'))) well = false;
+    char *now = fmt("%s%s", slice(t, 0, (int)(at - t)), at + 2);
+    for (const char *q = now + 2; (q = strstr(q, N)); q++) if (q != now + v && !name_sign(q[-1]) && !name_sign(q[strlen(N)])) well = false;
+    if (!well) continue;
+    bool bare = bare_place(w, s);
+    nhabits = 0;
+    if (bare) cut_words(w, s, s, "{");
+    cut_words(w, i, i + 1, now);
+    cut_words(w, e, e, fmt("%s++;%s", N, bare ? "}" : ""));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *kinds_of_calls(Words *w) { /* if(a&&o.Get(k) is N n&&b)...else...: N? n=null;if(a)n=o.Get(k) as N;if(n!=null&&b)...else... */
+  for (int i = 4; i + 2 < w->n; i++) {
+    if (!same_word(w, i, "is") || !sign(w, i + 1, 'a') || in_words(w, i + 1, (const char *const[]){"not", "null", "var", 0})) continue;
+    int s = its_statement(w, i), k = class_named(w, word_at(w, i + 1)), a = chain_start(w, i);
+    if (s < 0 || k < 0 || a < s + 4 || !same_word(w, s, "if") || !pair(w, a - 2, "&&") || plain_path(w, a, i) || a_value(w, word_at(w, i + 1))) continue;
+    int c = closing(w, s + 1, w->n), e = statement_end(w, s, w->n), p = i + 2;
+    if (i > c || e <= c) continue;
+    char *T = word_at(w, i + 1), *N = 0;
+    if (sign(w, p, 'a') && !in_words(w, p, (const char *const[]){"and", "or", "when", 0})) N = word_at(w, p++);
+    if (p != c && !pair(w, p, "&&")) continue;
+    bool well = true;
+    for (int q = s + 2; q < c && well; q++) { if (strchr("([{", w->w[q].k)) { q = closing(w, q, c); continue; } well = !pair(w, q, "||") && !sign(w, q, '?'); }
+    for (int q = s + 2; q < a && well; q++) if (sign(w, q, 'a') && sign(w, q + 1, 'a') && same_word(w, q - 1, "is")) for (int m = p; m < e; m++) well &= !anywhere(w, m, m + 1, word_at(w, q + 1)); /* what the front names is not there behind it */
+    if (!well) continue;
+    while (same_word(w, e, "else")) { int x = statement_end(w, e + 1, w->n); if (x <= e) break; e = x; }
+    char *rest = part(w, p, e), *to = N ? N : free_name(w, "asked");
+    if (N && (anywhere(w, 0, i, N) || anywhere(w, e, w->n, N))) { to = free_name(w, fmt("%sOne", N)); rest = named_anew(rest, N, to); }
+    bool bare = bare_place(w, s);
+    nhabits = 0;
+    cut_words(w, s, e, fmt("%s%s %s=null;if(%s)%s=%s as %s;if(%s!=null%s%s", bare ? "{" : "", T, to, part(w, s + 2, a - 2), to, part(w, a, i), T, to, rest, bare ? "}" : ""));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *compared_parts(Words *w) { /* string.CompareOrdinal(s,i,"null",0,4)==0: string.CompareOrdinal(s.Substring(i,Math.Min(4,s.Length-i)),...)==0 */
+  for (int i = 2; i + 3 < w->n; i++) {
+    if (!in_words(w, i, (const char *const[]){"Compare", "CompareOrdinal", 0}) || !of_it(w, i) || !in_words(w, i - 2, (const char *const[]){"string", "String", 0}) || !sign(w, i + 1, '(')) continue;
+    int c = closing(w, i + 1, w->n), at[8], n = 0;
+    for (int a = i + 2; a < c && n < 8; a = next_comma(w, a, c) + 1) at[n++] = a;
+    if (n < 5) continue;
+    bool zero = (pair(w, c + 1, "==") || pair(w, c + 1, "!=")) && same_word(w, c + 3, "0"), ord = same_word(w, i, "CompareOrdinal"), small = false, well = n < 7;
+    char *p[8];
+    for (int k = 0; k < n; k++) p[k] = part(w, at[k], next_comma(w, at[k], c));
+    if (n == 6) {
+      if (strstr(p[5], "IgnoreCase") || eq(p[5], "true")) small = true;
+      ord |= strstr(p[5], "Ordinal") != 0;
+      well &= strstr(p[5], "StringComparison.") || eq(p[5], "true") || eq(p[5], "false");
+    }
+    for (int k = 0; k < 5; k++) for (int q = at[k]; q < next_comma(w, at[k], c); q++) well &= !strchr("({=", w->w[q].k) && !pair(w, q, "++") && !pair(w, q, "--");
+    nhabits = 0;
+    if (!well || !(zero || ord)) { cut_words(w, i, i + 1, "CompareOfParts"); return with_habits(w->s); } /* refused, and not taken for two texts */
+    const char *up = small ? ".ToUpperInvariant()" : "";
+    char *l = fmt("%s.Substring(%s,Math.Min(%s,%s.Length-(%s)))%s", p[0], p[1], p[4], p[0], p[1], up), *r = fmt("%s.Substring(%s,Math.Min(%s,%s.Length-(%s)))%s", p[2], p[3], p[4], p[2], p[3], up);
+    if (sign(w, at[2], '"') && at[3] == at[2] + 2 && eq(p[3], "0") && atoi(p[4]) == (int)strlen(p[2]) - 2 && !strchr(p[2], '\\')) r = fmt("%s%s", p[2], up);
+    if (zero) cut_words(w, i - 2, c + 4, fmt("(%s%s%s)", l, pair(w, c + 1, "==") ? "==" : "!=", r));
+    else cut_words(w, i, c + 1, fmt("CompareOrdinal(%s,%s)", l, r));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *marked_parameters(Words *w) { /* bool TryGet(K key,[MaybeNullWhen(false)] out V value): what stands in [ ] says nothing to the program */
+  nhabits = 0;
+  for (int i = 2; i + 3 < w->n; i++) {
+    if (!sign(w, i, '[') || !strchr("(,", w->w[i - 1].k) || !sign(w, i + 1, 'a') || !isupper((unsigned char)*word_at(w, i + 1))) continue;
+    int c = closing(w, i, w->n);
+    if (c + 2 >= w->n || !sign(w, c + 1, 'a') || !(sign(w, c + 2, 'a') || strchr("<[?", w->w[c + 2].k)) || in_words(w, c + 1, (const char *const[]){"is", "as", "switch", "with", "in", 0})) continue;
+    cut_words(w, i, c + 1, "");
+    i = c;
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *lambda_calls_first(Words *w) { /* Write($"{n}: {c.Get(n,k=>"x"+k)}");: var got_=c.Get(n,k=>"x"+k);Write($"{n}: {got_}"); */
+  for (int i = 2; i + 2 < w->n; i++) {
+    if (!sign(w, i, '"') || w->s[w->w[i].from] != '$' || !strstr(word_at(w, i), "=>")) continue;
+    int s = its_statement(w, i);
+    if (s < 0 || in_words(w, s, (const char *const[]){"if", "while", "for", "foreach", "switch", "do", "else", "case", "using", "try", 0})) continue;
+    bool plain_ = true;
+    for (int k = s; k < i && plain_; k++) plain_ = !pair(w, k, "=>") && !pair(w, k, "&&") && !pair(w, k, "||") && !sign(w, k, '?') && !(sign(w, k, '(') && k + 1 < i && !same_word(w, k - 1, "WriteLine") && !same_word(w, k - 1, "Write") && !same_word(w, k - 1, "Add") && !same_word(w, k - 1, "AppendLine") && !same_word(w, k - 1, "Append"));
+    if (!plain_) continue;
+    char *t = word_at(w, i);
+    for (int a = 2; t[a]; a++) {
+      if (t[a] == '{' && t[a + 1] == '{') { a++; continue; }
+      if (t[a] != '{') continue;
+      int cut = -1, e = hole_end(t, a, &cut);
+      if (e < 0) break;
+      char *x = slice(t, a + 1, cut);
+      Words y = words_of(fmt("%s", x));
+      int c = y.n - 1, o = sign(&y, c, ')') ? opens_at(&y, c) : -1;
+      if (o < 1 && c > 0 && sign(&y, c, ')')) o = opens_at(&y, c - 1);
+      bool arrow = false;
+      for (int k = o + 1; o > 0 && k < c; k++) arrow |= pair(&y, k, "=>");
+      if (arrow && closing(&y, o, y.n) == c && sign(&y, o - 1, 'a') && plain_path(&y, 0, o) && declared_way(w, word_at(&y, o - 1))) {
+        char *got = free_name(w, "got_");
+        bool bare = bare_place(w, s);
+        nhabits = 0;
+        cut_words(w, s, s, fmt("%svar %s=%s;", bare ? "{" : "", got, x));
+        cut_words(w, i, i + 1, fmt("%s%s%s", slice(t, 0, a + 1), got, t + cut));
+        if (bare) { int z = statement_end(w, s, w->n); cut_words(w, z, z, "}"); }
+        return with_habits(w->s);
+      }
+      if (y.n != 1 || (sign(&y, 0, 'a') && !told_before(w, i, x))) break; /* what stands in front of it is asked first */
+      a = e;
+    }
+  }
+  return 0;
+}
+static bool never_changed(Words *w, int c, int deep) { /* nobody changes what an object of the class at c holds */
+  if (c < 1 || deep > 6 || !(same_word(w, c - 1, "class") || same_word(w, c - 1, "record"))) return false;
+  static Thrower f[400];
+  int n = functions_of(w, f, 400), o = find_sign(w, c, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : 0;
+  char *C = word_at(w, c);
+  for (int k = o + 1; k < z; k++) {
+    if (sign(w, k, '(') || sign(w, k, '{') || sign(w, k, '[')) { k = closing(w, k, z); continue; }
+    if (sign(w, k, '=')) { k = find_sign(w, k, z, ';'); continue; } /* =1; =>x+1; */
+    if (!sign(w, k, 'a') || !(strchr("=;,", w->w[k + 1].k) || (sign(w, k + 1, '{') && in_words(w, k + 2, (const char *const[]){"get", "init", "set", "private", 0}))) || pair(w, k + 1, "=>")) continue;
+    int h = header_start(w, k);
+    if (word_in(w, h, k, "static") || word_in(w, h, k, "const") || word_in(w, h, k, "event")) continue;
+    for (int m = h; m < k; m++) if (strchr("<[", w->w[m].k)) return false; /* a list in it can grow */
+    char *F = word_at(w, k);
+    for (int q = 1; q + 1 < w->n; q++) {
+      if (q == k || !same_word(w, q, F) || !(changes_after(w, q) || pair(w, q - 2, "++") || pair(w, q - 2, "--"))) continue;
+      if (!of_it(w, q) && strchr("{,", w->w[q - 1].k) && sign(w, q + 1, '=')) continue; /* new K{V=1} */
+      bool maker = false;
+      for (int g = 0; g < n; g++) maker |= f[g].maker && q > f[g].open && q < f[g].end && same_word(w, f[g].name, C);
+      if (!maker) return false;
+    }
+  }
+  int b = base_of(w, c);
+  return b < 1 || same_word(w, b - 1, "interface") || never_changed(w, b, deep + 1);
+}
+static char *class_values(Words *w) { /* class K{public static readonly K One=new(1);} and another class asks for K.One: a function gives it, K.One() */
+  int m = -1;
+  for (int i = 1; i + 1 < w->n && m < 0; i++) if (same_word(w, i, "Main") && sign(w, i + 1, '(')) m = i;
+  char *home = m < 0 ? 0 : class_around(w, m);
+  if (!home) return 0;
+  for (int i = 1; i + 5 < w->n; i++) {
+    if (!same_word(w, i, "static") || !same_word(w, i + 1, "readonly") || !sign(w, i + 2, 'a') || !sign(w, i + 3, 'a') || !sign(w, i + 4, '=') || !same_word(w, i + 5, "new")) continue;
+    char *C = class_around(w, i), *X = word_at(w, i + 3), *T = sign(w, i + 6, 'a') ? word_at(w, i + 6) : word_at(w, i + 2);
+    int at = C ? class_named(w, C) : -1, t = class_named(w, T), z = find_sign(w, i, w->n, ';');
+    if (at < 1 || t < 1 || z >= w->n || eq(C, home) || same_word(w, at - 1, "struct") || class_named(w, X) >= 0) continue;
+    int o = find_sign(w, at, w->n, '{'), c = closing(w, o, w->n);
+    bool elsewhere = false, well = true;
+    for (int k = 2; k < w->n; k++) if (sign(w, k, 'a') && same_word(w, k - 1, "class") && base_of(w, k) == at && z + 1 == c && i <= o + 2) well = false; /* nothing else is in it, and the ones that are made of it still need it */
+    for (int k = 1; k + 1 < w->n && well; k++) {
+      if (!same_word(w, k, X) || k == i + 3) continue;
+      bool its = of_it(w, k) && same_word(w, k - 2, C) && !of_it(w, k - 2);
+      if (!its && !(k > o && k < c && !of_it(w, k))) continue;
+      elsewhere |= !eq(class_around(w, k) ? class_around(w, k) : "", home);
+      int a = its ? k - 2 : k;
+      if (sign(w, k + 1, '(') || changes_after(w, k) || pair(w, a - 2, "==") || pair(w, a - 2, "!=") || pair(w, k + 1, "==") || pair(w, k + 1, "!=")) well = false; /* which object it is matters */
+      if (sign(w, a - 1, '(') && in_words(w, a - 2, (const char *const[]){"Contains", "IndexOf", "Equals", "Remove", "ContainsKey", "ReferenceEquals", "TryGetValue", 0})) well = false;
+      if (same_word(w, a - 1, "case") || same_word(w, a - 1, "is")) well = false;
+      if (!its && (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "await", "else", 0}))) well = false; /* another one with this name */
+    }
+    if (!elsewhere || !well || !never_changed(w, t, 0)) continue;
+    char *made = sign(w, i + 6, 'a') ? part(w, i + 5, z) : fmt("new %s%s", T, part(w, i + 6, z));
+    nhabits = 0;
+    for (int k = 1; k < w->n; k++) {
+      if (k == i) { k = z; continue; }
+      if (same_word(w, k, X) && ((of_it(w, k) && same_word(w, k - 2, C) && !of_it(w, k - 2)) || (k > o && k < c && !of_it(w, k)))) cut_words(w, k, k + 1, fmt("%s()", X));
+      else if (sign(w, k, '"') && w->s[w->w[k].from] == '$') { char *x = path_anew(word_at(w, k), fmt("%s.%s", C, X), fmt("%s.%s()", C, X)); if (x) cut_words(w, k, k + 1, x); }
+    }
+    cut_words(w, i, z + 1, fmt("static %s %s(){return %s;}", word_at(w, i + 2), X, made));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static bool one_of_pair(Words *w, int a, int e) { /* (p.Key,p.Value): each has its name from there */
+  if (!strchr("(,", w->w[a - 1].k) || !strchr(",)", w->w[e].k)) return false;
+  int o = opens_at(w, a - 1);
+  return sign(w, o, '(') && !sign(w, o - 1, 'a') && !sign(w, o - 1, '>') + (o > 1 && pair(w, o - 2, "=>")) > 0 && next_comma(w, o + 1, closing(w, o, w->n)) < closing(w, o, w->n);
+}
+static char *tables_by_keys(Words *w) { /* seen.SelectMany(a=>e[a].Where(p=>p.Key!=x).Select(p=>p.Value)): e[a].Keys.Where(p=>p!=x).Select(p=>e[a][p]) */
+  static const char *const goes[] = {"Where", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Take", "Skip", "TakeWhile", "SkipWhile", 0}, *const ends[] = {"Select", "Sum", "Max", "Min", "Average", "Any", "All", "Count", 0};
+  for (int i = 3; i + 5 < w->n; i++) {
+    if (!in_words(w, i, goes) && !in_words(w, i, ends)) continue;
+    if (!of_it(w, i) || !sign(w, i + 1, '(')) continue;
+    int a = value_start(w, i - 1);
+    if (a < 3 || !sign(w, i - 2, ']') || same_word(w, a - 1, "new")) continue;
+    char *T = guess(w, a, i - 1);
+    if (!T || !(has_front(no_ask(T), "Dictionary<") || has_front(no_ask(T), "SortedDictionary<"))) continue;
+    char *D = part(w, a, i - 1);
+    bool well = true, done = false;
+    nhabits = 0;
+    cut_words(w, i, i, "Keys.");
+    for (int c = i; well && !done;) {
+      int o = c + 1, z = closing(w, o, w->n);
+      if (z >= w->n) { well = false; break; }
+      done = in_words(w, c, ends);
+      if (in_words(w, c, (const char *const[]){"Take", "Skip", 0}) || (done && z == o + 1)) { /* no lambda */ }
+      else if (sign(w, o + 1, 'a') && pair(w, o + 2, "=>") && next_comma(w, o + 1, z) == z) {
+        char *P = word_at(w, o + 1);
+        for (int k = o + 4; k < z && well; k++) {
+          if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, P)) { well = false; break; }
+          if (!same_word(w, k, P) || of_it(w, k)) continue;
+          if (sign(w, k + 1, '.') && same_word(w, k + 2, "Key")) cut_words(w, k, k + 3, one_of_pair(w, k, k + 3) ? fmt("Key:%s", P) : P);
+          else if (sign(w, k + 1, '.') && same_word(w, k + 2, "Value")) cut_words(w, k, k + 3, fmt("%s%s[%s]", one_of_pair(w, k, k + 3) ? "Value:" : "", D, P));
+          else well = false;
+        }
+      } else well = false;
+      if (done) break;
+      if (!sign(w, z + 1, '.') || !(in_words(w, z + 2, goes) || in_words(w, z + 2, ends)) || !sign(w, z + 3, '(')) { well = false; break; }
+      c = z + 2;
+    }
+    if (well && done) return with_habits(w->s);
+  }
+  return 0;
+}
+static char *asked_for_default(Words *w) { /* best==default, where best is a (char Key,int Value): best==('\0',0) */
+  for (int i = 3; i + 1 < w->n; i++) {
+    if (!same_word(w, i, "default") || !strchr(");,&|?", w->w[i + 1].k) || !(pair(w, i - 2, "==") || pair(w, i - 2, "!="))) continue;
+    int a = value_start(w, i - 2);
+    char *T = a < 0 ? 0 : guess(w, a, i - 2), *D = T ? default_of(w, T) : 0;
+    if (!D || eq(D, "default")) continue;
+    if (!eq(D, "null") && class_named(w, no_ask(T)) >= 0 && !a_value(w, no_ask(T)) && strncmp(no_ask(T), "Made", 4)) D = "null";
+    nhabits = 0;
+    cut_words(w, i, i + 1, D);
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *named_in_pairs(Words *w) { /* ["^"]=(3,true,Math.Pow): (3,true,(a_,b_)=>Math.Pow(a_,b_)) */
+  nhabits = 0;
+  for (int i = 3; i + 3 < w->n; i++) {
+    if (!same_word(w, i, "Math") || !sign(w, i + 1, '.') || !sign(w, i + 2, 'a') || !strchr(",)", w->w[i + 3].k) || !strchr(",(", w->w[i - 1].k)) continue;
+    int o = opens_at(w, i - 1);
+    if (o < 1 || !sign(w, o, '(') || !strchr("=,({", w->w[o - 1].k) || next_comma(w, o + 1, closing(w, o, w->n)) >= closing(w, o, w->n)) continue;
+    bool two = in_words(w, i + 2, (const char *const[]){"Pow", "Max", "Min", "Atan2", 0});
+    cut_words(w, i, i + 3, fmt(two ? "(a_,b_)=>Math.%s(a_,b_)" : "a_=>Math.%s(a_)", word_at(w, i + 2)));
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *asked_in_while(Words *w) { /* while(a&&F(x) is var op&&op.N>1){...}: while(true){if(!(a))break;var op=F(x);if(!(op.N>1))break;...} */
+  for (int i = 5; i + 3 < w->n; i++) {
+    if (!same_word(w, i, "is") || !same_word(w, i + 1, "var") || !sign(w, i + 2, 'a')) continue;
+    int s = its_statement(w, i), a = chain_start(w, i);
+    if (s < 0 || !same_word(w, s, "while") || a <= s + 1) continue;
+    int c = closing(w, s + 1, w->n), e = statement_end(w, c + 1, w->n);
+    if (i > c || e <= c || (a != s + 2 && !pair(w, a - 2, "&&")) || (i + 3 != c && !pair(w, i + 3, "&&"))) continue;
+    bool well = true;
+    for (int k = s + 2; k < c && well; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, c); continue; } well = !pair(w, k, "||") && !sign(w, k, '?'); }
+    if (!well) continue;
+    nhabits = 0;
+    char *front = a == s + 2 ? "" : fmt("if(!(%s))break;", part(w, s + 2, a - 2)), *behind = i + 3 == c ? "" : fmt("if(!(%s))break;", part(w, i + 5, c));
+    cut_words(w, s, e, fmt("while(true){%svar %s=%s;%s%s}", front, word_at(w, i + 2), part(w, a, i), behind, part(w, c + 1, e)));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static bool any_row(char *T) { return T && (has_front(no_ask(T), "IEnumerable<") || has_front(no_ask(T), "IReadOnlyCollection<") || has_front(no_ask(T), "ICollection<")); }
+static char *stacks_given(Words *w) { /* F(stack), return stack; and IEnumerable<int> e=stack;, where what takes it knows of no Stack: stack.ToArray(), the last one first */
+  static Thrower f[400];
+  int n = functions_of(w, f, 400);
+  for (int k = 2; k + 1 < w->n; k++) {
+    if (!sign(w, k, 'a') || !strchr(";,)]", w->w[k + 1].k)) continue;
+    bool spread = pair(w, k - 2, "..");
+    int a = spread ? k : of_it(w, k) ? path_start(w, k - 1) : k;
+    if (a < 2) continue;
+    if (!spread && pair(w, a - 2, "..")) spread = true;
+    bool back = same_word(w, a - 1, "return"), arrow = pair(w, a - 2, "=>"), put_ = sign(w, a - 1, '=') && sign(w, a - 2, 'a'), given = sign(w, a - 1, '(') || sign(w, a - 1, ',');
+    if (!(spread || back || arrow || put_ || given)) continue;
+    char *T = guess(w, a, k + 1);
+    if (!T || !a_stack(T)) continue;
+    bool other = spread;
+    if (back || arrow) {
+      int g = around_it(f, n, k);
+      if (g >= 0 && (back || pair(w, f[g].c + 1, "=>"))) other = any_row(part(w, f[g].type, f[g].name));
+      else if (arrow && sign(w, a - 3, 'a') && !sign(w, a - 4, '(')) { int h = header_start(w, a - 3); while (in_words(w, h, (const char *const[]){"public", "private", "internal", "protected", "static", "readonly", "override", "virtual", 0})) h++; other = any_row(part(w, h, a - 3)); }
+    }
+    if (put_ && sign(w, k + 1, ';')) {
+      int st = its_statement(w, k);
+      other = any_row(guess(w, a - 2, a - 1)) || (st >= 0 && st < a - 2 && whole_type(w, st, w->n) == a - 2 && any_row(part(w, st, a - 2)));
+    }
+    if (given && strchr(",)", w->w[k + 1].k)) {
+      int o = opens_at(w, a - 1), at = 0;
+      if (o < 1 || !sign(w, o - 1, 'a') || !sign(w, o, '(')) continue;
+      for (int q = o + 1; (q = next_comma(w, q, a)) < a; q++) at++;
+      for (int g = 0; g < n && !other; g++) if (same_word(w, f[g].name, word_at(w, o - 1))) {
+        int q = f[g].o + 1;
+        for (int left = at; left > 0 && q < f[g].c; left--) q = comma_between(w, q, f[g].c) + 1;
+        if (same_word(w, q, "this")) continue;
+        other = q < f[g].c && any_row(part(w, q, whole_type(w, q, f[g].c)));
+      }
+    }
+    if (!other) continue;
+    nhabits = 0;
+    cut_words(w, k + 1, k + 1, ".ToArray()");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *var_pairs(Words *w) { /* p switch{...,var (a,b)=>a+b}: (var a,var b)=>a+b */
+  nhabits = 0;
+  for (int i = 1; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "var") || !sign(w, i + 1, '(') || !(strchr("{,", w->w[i - 1].k) || same_word(w, i - 1, "case") || same_word(w, i - 1, "or"))) continue;
+    int c = closing(w, i + 1, w->n);
+    if (!(pair(w, c + 1, "=>") || same_word(w, c + 1, "when") || (sign(w, c + 1, ':') && same_word(w, i - 1, "case")))) continue;
+    bool well = true;
+    for (int k = i + 2; k < c; k += 2) well &= sign(w, k, 'a') && strchr(",)", w->w[k + 1].k);
+    if (!well) continue;
+    cut_words(w, i, i + 1, "");
+    for (int k = i + 2; k < c; k += 2) if (!same_word(w, k, "_")) cut_words(w, k, k, "var ");
+    i = c;
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *found_in_case(Words *w) { /* case K.M when d.TryGetValue(k,out var f):return f(1);: case K.M when d.ContainsKey(k):{var f=d[k];return f(1);} */
+  for (int i = 3; i + 6 < w->n; i++) {
+    if (!same_word(w, i, "TryGetValue") || !of_it(w, i) || !sign(w, i + 1, '(')) continue;
+    int c = closing(w, i + 1, w->n), m = next_comma(w, i + 2, c), a = value_start(w, i - 1), s = a - 1;
+    if (a < 3 || m >= c || !same_word(w, m + 1, "out") || !sign(w, c - 1, 'a') || c - 1 <= m + 2 || !plain_path(w, a, i - 1) || !plain_path(w, i + 2, m) || !sign(w, c + 1, ':')) continue;
+    if (!same_word(w, s, "when") && !pair(w, s - 1, "&&")) continue;
+    while (s > 0 && !strchr(";{}", w->w[s].k) && !same_word(w, s, "case")) s--;
+    if (!same_word(w, s, "case")) continue;
+    char *T = guess(w, a, i - 1);
+    if (!T || !strstr(T, "Func<")) continue; /* another step has the plain ones */
+    int e = c + 2;
+    while (e < w->n && !same_word(w, e, "case") && !same_word(w, e, "default") && !sign(w, e, '}')) { if (strchr("([{", w->w[e].k)) e = closing(w, e, w->n); e++; }
+    char *D = part(w, a, i - 1), *K = part(w, i + 2, m);
+    nhabits = 0;
+    cut_words(w, i, c + 1, fmt("ContainsKey(%s)", K));
+    cut_words(w, c + 1, e, fmt(":{var %s=%s[%s];%s}", word_at(w, c - 1), D, K, part(w, c + 2, e)));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *operator_gives(Words *w, char *T, int at) { /* new Const(2)+3, where the class behind Const has the +: what that one gives */
+  for (int c = class_named(w, T), deep = 0; c >= 0 && deep < 6; c = base_of(w, c), deep++) {
+    int o = find_sign(w, c, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : 0;
+    for (int k = o + 2; k + 1 < z; k++) {
+      if (same_word(w, k, "operator") && sign(w, k + 1, *word_at(w, at)) && sign(w, k - 1, 'a')) return class_named(w, word_at(w, k - 1)) >= 0 ? word_at(w, k - 1) : T;
+      if (sign(w, k, '{')) k = closing(w, k, z);
+    }
+  }
+  return T;
+}
+static bool order_within(Words *w, int a, int b) { /* ...g.OrderBy(w=>w)..., also in a text */
+  for (int k = a; k < b; k++) {
+    if (in_words(w, k, (const char *const[]){"OrderBy", "OrderByDescending", 0}) && of_it(w, k) && sign(w, k + 1, '(')) return true;
+    if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && (strstr(word_at(w, k), ".OrderBy(") || strstr(word_at(w, k), ".OrderByDescending("))) return true;
+  }
+  return false;
+}
+static char *rows_sorted(Words *w) { /* var r=xs.Select(g=>string.Join(",",g.OrderBy(x=>x)));: var rows=new List<string>();foreach(var g in xs)rows.Add(...);var r=rows; */
+  for (int i = 2; i + 5 < w->n; i++) {
+    if (!same_word(w, i, "Select") || !of_it(w, i) || !sign(w, i + 1, '(') || !sign(w, i + 2, 'a') || !pair(w, i + 3, "=>")) continue;
+    int c = closing(w, i + 1, w->n), a = value_start(w, i - 1), b = i + 5;
+    if (c >= w->n || a < 1 || anywhere(w, a, i, "GroupBy") || sign(w, b, '{') || !order_within(w, b, c)) continue;
+    int s = its_statement(w, a);
+    if (s < 0 || a <= s || bare_place(w, s) || in_words(w, s, (const char *const[]){"while", "for", "else", "do", "case", "using", "lock", 0}) || !before_plain(w, s, a)) continue;
+    char *T = sign(w, b, '"') && c == b + 1 ? "string" : guess(w, b, c);
+    if (!T || *T == '(') continue;
+    char *rows = free_name(w, "rows"), *g = word_at(w, i + 2);
+    char *B = part(w, b, c);
+    if (told_before(w, s, g)) { char *x = free_name(w, "row_"); B = named_anew(B, g, x); g = x; } /* its name is another one's there */
+    nhabits = 0;
+    cut_words(w, s, s, fmt("var %s=new List<%s>();foreach(var %s in %s){%s.Add(%s);}", rows, T, g, part(w, a, i - 1), rows, B));
+    cut_words(w, a, c + 1, rows);
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *groups_walked(Words *w) { /* foreach(var g in xs.GroupBy(...).ToList()): the groups are all there before the first round anyway */
+  for (int i = 4; i + 5 < w->n; i++) {
+    if (!in_words(w, i, (const char *const[]){"ToList", "ToArray", 0}) || !of_it(w, i) || !sign(w, i + 1, '(') || !sign(w, i + 2, ')') || !sign(w, i + 3, ')') || !sign(w, i - 2, ')')) continue;
+    int o = opens_at(w, i - 3), h = opens_at(w, i + 2);
+    if (o < 1 || h < 1 || !same_word(w, o - 1, "GroupBy") || !same_word(w, h - 1, "foreach")) continue;
+    nhabits = 0;
+    cut_words(w, i - 1, i + 3, "");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *cells_all(Words *w) { /* a.SequenceEqual(o.m.Cast<double>()) of a double[,]: a function gives them */
+  for (int i = 2; i + 5 < w->n; i++) {
+    if (!same_word(w, i, "Cast") || !of_it(w, i) || !sign(w, i + 1, '<')) continue;
+    int e = angle_end(w, i), a = value_start(w, i - 1);
+    if (a < 0 || !sign(w, e, '(') || !sign(w, e + 1, ')') || !sign(w, i + 2, 'a') || e != i + 4) continue;
+    char *E = word_at(w, i + 2), *F = fmt("%c%sCells", toupper((unsigned char)*E), E + 1), *t;
+    bool cells = false; /* double[,] m   var m=new double[3,3] */
+    for (int k = 3; k + 1 < w->n; k++) if (same_word(w, k, word_at(w, i - 2)) && ((sign(w, k - 1, ']') && sign(w, k - 2, ',')) || (sign(w, k + 1, '=') && same_word(w, k + 2, "new") && sign(w, k + 4, '[') && next_comma(w, k + 5, closing(w, k + 4, w->n)) < closing(w, k + 4, w->n)))) cells = true;
+    if (!cells) continue;
+    bool there = class_named(w, F) >= 0;
+    nhabits = 0;
+    cut_words(w, a, e + 2, fmt("%s.All%s(%s)", F, F, part(w, a, i - 1)));
+    t = with_habits(w->s);
+    return there ? t : fmt("%s\nstatic class %s{public static List<%s> All%s(%s[,] all){var some=new List<%s>();foreach(var one in all){some.Add(one);}return some;}}\n", t, F, E, F, E, E);
+  }
+  return 0;
+}
+static char *pairs_compared(Words *w) { /* (Y,X).CompareTo((o.Y,o.X)): (Y.CompareTo(o.Y)!=0?Y.CompareTo(o.Y):X.CompareTo(o.X)) */
+  for (int i = 4; i + 5 < w->n; i++) {
+    if (!same_word(w, i, "CompareTo") || !of_it(w, i) || !sign(w, i - 2, ')') || !sign(w, i + 1, '(') || !sign(w, i + 2, '(')) continue;
+    int o = opens_at(w, i - 3), c = closing(w, i + 2, w->n), n = 0, m = 0, p[8], q[8];
+    if (o < 1 || sign(w, o - 1, 'a') * !in_words(w, o - 1, (const char *const[]){"return", "case", "in", 0}) || c >= w->n || !sign(w, c + 1, ')')) continue;
+    bool well = true;
+    for (int k = o + 1; k < i - 2 && n < 8; k = next_comma(w, k, i - 2) + 1) p[n++] = k;
+    for (int k = i + 3; k < c && m < 8; k = next_comma(w, k, c) + 1) q[m++] = k;
+    if (n != m || n < 2 || n > 7) continue;
+    for (int k = o + 1; k < c; k++) well &= k == i - 2 || k == i + 1 || k == i + 2 || !strchr("({", w->w[k].k); /* what is called twice may do something twice */
+    if (!well) continue;
+    char *all = 0;
+    for (int k = n - 1; k >= 0; k--) {
+      int pe = next_comma(w, p[k], i - 2), qe = next_comma(w, q[k], c);
+      bool down = sign(w, p[k], '-') && sign(w, q[k], '-') && plain_path(w, p[k] + 1, pe) && plain_path(w, q[k] + 1, qe); /* (-S).CompareTo(-o.S): o.S.CompareTo(S) */
+      char *one = down ? fmt("%s.CompareTo(%s)", part(w, q[k] + 1, qe), part(w, p[k] + 1, pe)) : fmt(plain_path(w, p[k], pe) ? "%s.CompareTo(%s)" : "(%s).CompareTo(%s)", part(w, p[k], pe), part(w, q[k], qe));
+      all = all ? fmt("(%s!=0?%s:%s)", one, one, all) : one;
+    }
+    nhabits = 0;
+    cut_words(w, o, c + 2, fmt("%s%s", sign(w, o - 1, 'a') ? " " : "", all));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *never_thrown(Words *w) { /* class LowException:Exception{...} that nothing throws and nothing catches: away with it */
+  for (int i = 1; i + 4 < w->n; i++) {
+    if (!same_word(w, i, "class") || !sign(w, i + 1, 'a') || !sign(w, i + 2, ':') || !sign(w, i + 3, 'a') || !sign(w, i + 4, '{')) continue;
+    size_t n = strlen(word_at(w, i + 3));
+    if (n < 9 || strcmp(word_at(w, i + 3) + n - 9, "Exception")) continue;
+    int c = closing(w, i + 4, w->n), a = i;
+    if (c >= w->n) continue;
+    bool used = false;
+    for (int k = 0; k < w->n && !used; k++) {
+      if (k == i) { k = c; continue; }
+      used = same_word(w, k, word_at(w, i + 1)) || (sign(w, k, '"') && w->s[w->w[k].from] == '$' && strstr(word_at(w, k), word_at(w, i + 1)));
+    }
+    if (used) continue;
+    while (a > 0 && in_words(w, a - 1, (const char *const[]){"public", "internal", "private", "protected", "sealed", 0})) a--;
+    nhabits = 0;
+    cut_words(w, a, c + 1, "");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *tuples_alike(Words *w) { /* (int dx,int dy)[] ways, List<(int X,int Y)> path and Dictionary<(int,int),int> seen: one type in C#, whatever its parts are called. all of them get the names that are asked for */
+  static Several k_[24];
+  static Place at[200];
+  int nk = 0, np = 0;
+  for (int i = 1; i + 3 < w->n; i++) {
+    Several s;
+    if (!sign(w, i, '(') || !several_type(w, i, &s)) continue;
+    int r = 0, c = closing(w, i, w->n);
+    for (int q = i + 1; q < c; q++) if (sign(w, q, '(')) return 0;
+    while (r < nk && !same_several(&k_[r], &s, true)) r++;
+    if (np == 200 || (r == nk && nk == 24)) return 0;
+    if (r == nk) k_[nk++] = s;
+    at[np++] = (Place){i, c, r};
+  }
+  for (int r = 0; r < nk; r++) {
+    bool bare = true, well = true;
+    int like[24], n = 0, best = -1, most = -1, asked[24] = {0};
+    for (int k = 0; k < k_[r].n; k++) bare &= !k_[r].names[k];
+    for (int q = 0; q < nk && bare; q++) if (q != r && same_several(&k_[q], &k_[r], false)) like[n++] = q;
+    if (!bare || n < 2) continue; /* with one of them no_tuples knows by itself */
+    for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) for (int x = 0; x < k_[r].n; x++) for (int y = 0; y < k_[r].n; y++) {
+      if (!k_[like[a]].names[x] || !k_[like[b]].names[y]) well = false;
+      else if (x != y && eq(k_[like[a]].names[x], k_[like[b]].names[y])) well = false; /* (A,B) and (B,A) */
+    }
+    if (!well) continue;
+    for (int a = 0; a < n; a++) {
+      for (int i = 1; i < w->n; i++) for (int x = 0; x < k_[r].n; x++) {
+        char *N = k_[like[a]].names[x];
+        asked[a] += same_word(w, i, N) && sign(w, i - 1, '.');
+        if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), fmt(".%s", N))) asked[a]++;
+        if (same_word(w, i, N) && sign(w, i + 1, ':') && strchr("(,", w->w[i - 1].k)) asked[a]++;
+      }
+      if (asked[a] > most) { most = asked[a]; best = a; }
+    }
+    for (int a = 0; a < n; a++) if (a != best && asked[a]) { /* nobody may ask for the names that go */
+      for (int x = 0; x < k_[r].n; x++) well &= eq(k_[like[a]].names[x], k_[like[best]].names[x]);
+    }
+    if (!well) continue;
+    Several *to = &k_[like[best]];
+    Buf type = {0};
+    put(&type, "(");
+    for (int x = 0; x < to->n; x++) put(&type, fmt("%s%s %s", x ? "," : "", to->types[x], to->names[x]));
+    put(&type, ")");
+    nhabits = 0;
+    for (int p = 0; p < np; p++) if (at[p].rec != like[best] && same_several(&k_[at[p].rec], to, false)) cut_words(w, at[p].o, at[p].c + 1, fmt("%s%s", type.p, sign(w, at[p].c + 1, 'a') ? " " : ""));
+    if (nhabits) return with_habits(w->s);
+  }
+  return 0;
+}
+static char *outs_asked(Words *w) { /* if(Find(s,out var m) is int at): var found_=Find(s,out var m);if(found_ is int at) */
+  for (int i = 5; i + 2 < w->n; i++) {
+    if (!same_word(w, i, "is") || !sign(w, i - 1, ')')) continue;
+    int o = opens_at(w, i - 2), a = value_start(w, i);
+    if (o < 1 || a < 3 || !word_in(w, o, i, "out") || !sign(w, a - 1, '(') || !same_word(w, a - 2, "if") || its_statement(w, a) != a - 2 || bare_place(w, a - 2)) continue;
+    char *x = free_name(w, "found_");
+    nhabits = 0;
+    cut_words(w, a - 2, a - 2, fmt("var %s=%s;", x, part(w, a, i)));
+    cut_words(w, a, i, fmt("%s ", x));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *new_in_choice(Words *w) { /* List<int>? xs=c?new():null;  return c?new():F();: new List<int>() */
+  static Thrower f[400];
+  int n = -1;
+  for (int i = 3; i + 2 < w->n; i++) {
+    if (!same_word(w, i, "new") || !sign(w, i + 1, '(') || !strchr("?:", w->w[i - 1].k)) continue;
+    int s = its_statement(w, i), e = s < 0 ? -1 : whole_type(w, s, w->n), deep = 0;
+    if (s < 0) continue;
+    e += sign(w, e, '?');
+    char *T = 0;
+    bool choice = false;
+    for (int k = i - 1; k > s; k--) { if (strchr(")]}", w->w[k].k)) deep++; if (strchr("([{", w->w[k].k) && --deep < 0) break; choice |= !deep && sign(w, k, '?'); }
+    if (deep < 0 || !choice) continue;
+    if (sign(w, e, 'a') && sign(w, e + 1, '=') && !same_word(w, s, "var") && !same_word(w, s, "return")) T = part(w, s, e);
+    else if (same_word(w, s, "return")) {
+      if (n < 0) n = functions_of(w, f, 400);
+      int g = around_it(f, n, i);
+      bool lambda = false;
+      for (int k = g < 0 ? s : f[g].open; k < s; k++) lambda |= pair(w, k, "=>") && sign(w, k + 2, '{') && closing(w, k + 2, w->n) > i;
+      if (g >= 0 && !lambda) T = part(w, f[g].type, f[g].name);
+    }
+    if (!T || !*T || strchr(T, '(') || eq(T, "var")) continue;
+    nhabits = 0;
+    cut_words(w, i, i + 1, fmt("new %s", no_ask(T)));
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *defaults_by_class(Words *w) { /* string Show(int v,int n=1) of T, and N has a Show of three values: t.Show(3) says all of them, t.Show(3,1). with_defaults cannot tell the two apart */
+  static Thrower f[400];
+  int n = functions_of(w, f, 400);
+  for (int g = 0; g < n; g++) {
+    char *F = word_at(w, f[g].name), *C = class_around(w, f[g].name);
+    int asks = 0, others = 0, first = -1;
+    if (f[g].maker || !C || in_words(w, f[g].o + 1, (const char *const[]){"this", 0})) continue;
+    char *values[12] = {0};
+    int cuts[12][2];
+    bool well = true;
+    for (int a = f[g].o + 1; a < f[g].c && asks < 12; asks++) {
+      int e = comma_between(w, a, f[g].c), q = find_sign(w, a, e, '=');
+      if (q < e) { if (first < 0) first = asks; values[asks] = part(w, q + 1, e); cuts[asks][0] = q; cuts[asks][1] = e; well &= e == q + 2 || (e == q + 3 && sign(w, q + 1, '-')); }
+      well &= !in_words(w, a, (const char *const[]){"params", "out", "ref", 0});
+      a = e + 1;
+    }
+    if (first < 0 || asks >= 12 || !well || in_words(w, f[g].type - 1, (const char *const[]){"override", "virtual", "abstract", 0})) continue;
+    for (int k = 1; k + 1 < w->n; k++) { /* also the ones without a body */
+      if (!same_word(w, k, F) || k == f[g].name || !sign(w, k + 1, '(') || of_it(w, k) || !(sign(w, k - 1, 'a') || strchr(">]?", w->w[k - 1].k)) || in_words(w, k - 1, (const char *const[]){"return", "new", "await", "in", "else", 0})) continue;
+      int c = closing(w, k + 1, w->n), many = 0;
+      if (!strchr("{;=", w->w[c + 1].k)) continue;
+      for (int a = k + 2; a < c; a = comma_between(w, a, c) + 1) many++;
+      if (class_around(w, k) && eq(class_around(w, k), C)) well = false;
+      others += many != asks;
+    }
+    if (!others || !well) continue;
+    nhabits = 0;
+    for (int k = 1; k + 1 < w->n && well; k++) {
+      if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && strstr(word_at(w, k), fmt("%s(", F))) well = false;
+      if (!same_word(w, k, F) || !sign(w, k + 1, '(') || k == f[g].name) continue;
+      int c = closing(w, k + 1, w->n), given = 0;
+      if (!of_it(w, k) && (sign(w, k - 1, 'a') || strchr(">]?", w->w[k - 1].k)) && strchr("{;=", w->w[c + 1].k) && !in_words(w, k - 1, (const char *const[]){"return", "new", "await", "in", "else", 0})) continue; /* another one is defined there */
+      for (int a = k + 2; a < c; a = next_comma(w, a, c) + 1) { given++; well &= !(sign(w, a, 'a') && sign(w, a + 1, ':')); }
+      char *O = class_around(w, k);
+      if (of_it(w, k)) { int s = value_start(w, k - 1); if (s > 0 && same_word(w, s - 1, "new")) s--; O = s < 0 ? 0 : s == k - 2 && same_word(w, s, "this") ? O : s == k - 2 && class_named(w, word_at(w, s)) >= 0 ? word_at(w, s) : guess(w, s, k - 1); }
+      if (!O) well = false;
+      else if (eq(no_ask(O), C) && given < asks) {
+        Buf b = {0};
+        put(&b, "");
+        for (int a = given; a < asks; a++) { well &= values[a] != 0; put(&b, fmt("%s%s", a ? "," : "", values[a] ? values[a] : "")); }
+        cut_words(w, c, c, b.p);
+      }
+    }
+    if (!well) continue;
+    for (int a = first; a < asks; a++) if (values[a]) cut_words(w, cuts[a][0], cuts[a][1], "");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *plain_pattern(char *t) { /* what stands between the quotes, as the pattern is */
+  Buf b = {0};
+  bool raw = t[0] == '@';
+  put(&b, "");
+  for (int i = raw ? 2 : 1; t[i] && t[i + 1]; i++) {
+    if (raw && t[i] == '"' && t[i + 1] == '"') i++;
+    else if (!raw && t[i] == '\\' && (t[i + 1] == '\\' || t[i + 1] == '"')) i++;
+    put_n(&b, t + i, 1);
+  }
+  return b.p;
+}
+static int group_end(const char *p, int o) { /* the ) of the ( at o. -1: there is none */
+  for (int i = o, d = 0; p[i]; i++) {
+    if (p[i] == '\\' && p[i + 1]) { i++; continue; }
+    if (p[i] == '[') { i++; if (p[i] == '^') i++; if (p[i] == ']') i++; while (p[i] && p[i] != ']') i += 1 + (p[i] == '\\' && p[i + 1]); if (!p[i]) return -1; continue; }
+    if (p[i] == '(') d++;
+    if (p[i] == ')' && --d == 0) return i;
+  }
+  return -1;
+}
+static bool takes_some(const char *p, int a, int b) { /* p[a..b) cannot match nothing: each of its ways has something in it that has to be there */
+  bool some = false;
+  for (int i = a; i < b; i++) {
+    if (p[i] == '|') { if (!some) return false; some = false; continue; }
+    bool one = !strchr("^$", p[i]);
+    int e = i + 1;
+    if (p[i] == '\\') { one = !strchr("bBAzZG", p[i + 1]); e = i + 2; }
+    else if (p[i] == '[') { e = i + 1; if (p[e] == '^') e++; if (p[e] == ']') e++; while (e < b && p[e] != ']') e += 1 + (p[e] == '\\'); e++; }
+    else if (p[i] == '(') {
+      int z = group_end(p, i), in = i + 1;
+      if (z < 0 || z >= b) return false;
+      if (p[in] == '?') { if (p[in + 1] == ':') in += 2; else if (p[in + 1] == '<' && p[in + 2] != '=' && p[in + 2] != '!') { while (p[in] != '>') in++; in++; } else in = z; }
+      one = in < z && takes_some(p, in, z);
+      e = z + 1;
+    }
+    if (e < b && (strchr("*?", p[e]) || (p[e] == '{' && p[e + 1] == '0'))) one = false;
+    if (e < b && strchr("*?+", p[e])) { e++; if (e < b && strchr("?+", p[e])) e++; }
+    else if (e < b && p[e] == '{' && isdigit((unsigned char)p[e + 1])) { while (e < b && p[e] != '}') e++; e++; if (e < b && p[e] == '?') e++; }
+    some |= one;
+    i = e - 1;
+  }
+  return some;
+}
+static bool group_told(Words *w, char *which) { /* "" says that the group took no part: in every pattern of the program that has it, it cannot match nothing. which: 2, or "key" */
+  bool found = false;
+  for (int k = 1; k < w->n; k++) {
+    char *t = word_at(w, k);
+    if (!sign(w, k, '"') || *t == '$' || !strchr(t, '(')) continue;
+    char *p = plain_pattern(t);
+    int n = 0;
+    for (int i = 0; p[i]; i++) {
+      if (p[i] == '\\' && p[i + 1]) { i++; continue; }
+      if (p[i] == '[') { i++; if (p[i] == '^') i++; if (p[i] == ']') i++; while (p[i] && p[i] != ']') i += 1 + (p[i] == '\\' && p[i + 1]); if (!p[i]) break; continue; }
+      if (p[i] != '(') continue;
+      bool named = p[i + 1] == '?' && p[i + 2] == '<' && p[i + 3] != '=' && p[i + 3] != '!';
+      if (p[i + 1] == '?' && !named) continue;
+      n++;
+      int in = i + 1, z = group_end(p, i);
+      if (z < 0) break;
+      if (named) while (p[in - 1] != '>') in++;
+      if (*which == '"' ? !(named && eq(slice((char *)p, i + 3, in - 1), slice(which, 1, (int)strlen(which) - 1))) : atoi(which) != n) continue;
+      if (!takes_some(p, in, z)) return false;
+      found = true;
+    }
+  }
+  return found;
+}
+static char *groups_taken(Words *w) { /* m.Groups[1].Success: m.Groups[1].Value!="", where the group cannot match nothing. what is not known is refused */
+  nhabits = 0;
+  for (int i = 2; i + 1 < w->n; i++) {
+    if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), ".Groups[")) {
+      char *t = word_at(w, i), *at = strstr(t, ".Groups["), *e = strchr(at, ']');
+      if (e && !strncmp(e + 1, ".Success", 8)) { Habit h = {w->w[i].from + (int)(e - t) + 2, w->w[i].from + (int)(e - t) + 9, "GroupTookPart"}; ADD(habits_, nhabits, h); }
+      continue;
+    }
+    if (!same_word(w, i, "Groups") || !of_it(w, i) || !sign(w, i + 1, '[')) continue;
+    int e = closing(w, i + 1, w->n), a = value_start(w, i - 1);
+    if (e + 2 >= w->n || a < 1 || !sign(w, e + 1, '.') || !same_word(w, e + 2, "Success")) continue;
+    if (same_word(w, i + 2, "0")) { cut_words(w, i - 1, e + 1, ""); continue; }
+    if (e != i + 3 || !strchr("0\"", w->w[i + 2].k) || !group_told(w, word_at(w, i + 2))) { cut_words(w, e + 2, e + 3, "GroupTookPart"); continue; }
+    bool not_ = sign(w, a - 1, '!');
+    cut_words(w, a - not_, e + 3, fmt("(%s.Value%s\"\")", part(w, a, e + 1), not_ ? "==" : "!="));
+    i = e;
+  }
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *put_in_call(Words *w) { /* all.Add(c,next=new Node());: next=new Node();all.Add(c,next); */
+  for (int i = 3; i + 3 < w->n; i++) {
+    if (!sign(w, i, 'a') || !sign(w, i + 1, '=') || strchr("=>", w->w[i + 2].k) || !strchr("(,", w->w[i - 1].k)) continue;
+    int o = opens_at(w, i - 1), s = o < 2 ? -1 : its_statement(w, i), c = o < 2 ? 0 : closing(w, o, w->n), e = c ? next_comma(w, i, c) : 0;
+    if (s < 0 || !sign(w, o, '(') || !sign(w, o - 1, 'a') || in_words(w, o - 1, (const char *const[]){"if", "while", "for", "foreach", "switch", "using", "lock", "return", 0}) || !sign(w, c + 1, ';') || !told_before(w, s, word_at(w, i)) || !before_plain(w, s, i)) continue;
+    if (path_start(w, o) != s && !(of_it(w, o - 1) && value_start(w, o - 2) == s)) continue;
+    bool bare = bare_place(w, s);
+    nhabits = 0;
+    cut_words(w, s, s, fmt("%s%s;", bare ? "{" : "", part(w, i, e)));
+    cut_words(w, i, e, word_at(w, i));
+    if (bare) cut_words(w, c + 2, c + 2, "}");
+    return with_habits(w->s);
+  }
+  return 0;
 }

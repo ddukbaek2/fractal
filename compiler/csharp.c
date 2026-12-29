@@ -206,14 +206,19 @@ static char *one_time_order(Words *w) { /* var top=m.OrderByDescending(kv=>kv.Va
 }
 static char *more_of(Words *w) { /* var ys=new List<int>(xs){1,2};: var ys=new List<int>(xs);ys.Add(1);ys.Add(2); */
   for (int i = 1; i + 6 < w->n; i++) {
-    if (!same_word(w, i, "new") || !same_word(w, i + 1, "List") || !sign(w, i - 1, '=') || !sign(w, i - 2, 'a')) continue;
+    if (!same_word(w, i, "new") || !in_words(w, i + 1, (const char *const[]){"List", "HashSet", "Dictionary", 0}) || !sign(w, i - 1, '=') || !sign(w, i - 2, 'a')) continue;
     int o = type_end(w, i + 1, w->n), c = sign(w, o, '(') ? closing(w, o, w->n) : w->n;
     if (c >= w->n || c == o + 1 || !sign(w, c + 1, '{')) continue;
+    if (!same_word(w, i + 1, "List") && (word_in(w, o, c, "StringComparer") || sign(w, o + 1, '0'))) continue;
     int z = closing(w, c + 1, w->n);
     if (z >= w->n || !sign(w, z + 1, ';') || z == c + 2) continue;
     Buf b = {0};
     put(&b, "");
-    for (int k = c + 2; k < z; k = next_comma(w, k, z) + 1) put(&b, fmt("%s.Add(%s);", word_at(w, i - 2), part(w, k, next_comma(w, k, z))));
+    for (int k = c + 2; k < z; k = next_comma(w, k, z) + 1) {
+      int e = next_comma(w, k, z);
+      bool keyed = sign(w, k, '[') && sign(w, closing(w, k, z) + 1, '=') && same_word(w, i + 1, "Dictionary"), two = sign(w, k, '{');
+      put(&b, fmt(keyed ? "%s%s;" : "%s.Add(%s);", word_at(w, i - 2), two ? part(w, k + 1, e - 1) : part(w, k, e)));
+    }
     nhabits = 0;
     cut_words(w, c + 1, z + 2, fmt(";%s", b.p));
     return with_habits(w->s);
@@ -254,7 +259,7 @@ static char *own_pairs(Words *w) { /* new KeyValuePair<string,int>(a,b): a recor
       if (!same_word(w, k, "KeyValuePair") || !sign(w, k + 1, '<')) continue;
       int z = type_end(w, k, w->n);
       if (z <= k) return 0;
-      if (strcmp(part(w, k, z), type)) continue;
+      if (strcmp(close_up(part(w, k, z)), close_up(type))) continue; /* <string, J> is <string,J> */
       if (sign(w, k - 1, '(') && same_word(w, k - 2, "foreach")) {
         int in = z + 2, p = in;
         while (p < w->n && !sign(w, p, ')') && !sign(w, p, '.')) p++;

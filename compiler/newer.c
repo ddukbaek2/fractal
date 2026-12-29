@@ -202,7 +202,7 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
             for (int q = 0; q < n && O; q++) {
               if (!same_word(w, f[q].name, word_at(w, o - 1)) || !class_around(w, f[q].name) || !eq(class_around(w, f[q].name), no_ask(O))) continue;
               int asks = 0;
-              for (int a = f[q].o + 1; a < f[q].c; a = comma_between(w, a, f[q].c) + 1) asks++;
+              for (int a = f[q].o + 1; a < f[q].c; a = comma_between(w, a, f[q].c) + 1) asks += asks < given || find_sign(w, a, comma_between(w, a, f[q].c), '=') >= comma_between(w, a, f[q].c); /* the last ones may have a value of their own */
               if (asks == given) { k = q; many++; }
             }
           }
@@ -325,6 +325,16 @@ static char *no_newer(Words *w) {
     return with_habits(w->s);
   }
   if (strstr(w->s, "StringWriter") && !strstr(w->s, "TextWriter")) { /* a StringBuilder does the same */
+    for (int i = 0; i + 1 < w->n; i++) {
+      if (same_word(w, i, "using") && (sign(w, i + 1, 'a') || sign(w, i + 1, '('))) { /* there is nothing to close */
+        int p = i + 1 + sign(w, i + 1, '('), z = p + 5, c = p > i + 1 ? closing(w, i + 1, w->n) : w->n;
+        if (sign(w, p + 1, 'a') && sign(w, p + 2, '=') && same_word(w, p + 3, "new") && same_word(w, p + 4, "StringWriter") && sign(w, z, '(') && sign(w, z + 1, ')')) {
+          if (p == i + 1) cut_words(w, i, i + 1, "");
+          else if (sign(w, c + 1, '{')) { cut_words(w, i, i + 2, "{"); cut_words(w, c, c + 2, ";"); }
+        }
+      }
+    }
+    if (nhabits) return with_habits(w->s);
     for (int i = 0; i + 1 < w->n; i++) {
       if (same_word(w, i, "StringWriter")) { cut_words(w, i, i + 1, "StringBuilder"); continue; }
       if (!sign(w, i, '.') || !in_words(w, i + 1, (const char *const[]){"Write", "WriteLine", 0}) || !sign(w, i + 2, '(')) continue;

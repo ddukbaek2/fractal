@@ -134,7 +134,7 @@ static char *asked_one(Words *w, int a, int b, const char *of, bool *any) { /* w
 static char *no_shapes_asked(Words *w) { /* if(n is {V:1,Next:null}): if((n!=null&&n.V==1&&n.Next==null)) */
   for (int i = 1; i + 6 < w->n; i++) if (sign(w, i, '.') && same_word(w, i + 1, "OfType") && sign(w, i + 2, '<') && sign(w, i + 4, '>') && sign(w, i + 5, '(') && sign(w, i + 6, ')') && class_named(w, word_at(w, i + 3)) >= 0) { /* all.OfType<Adult>() */
     nhabits = 0;
-    cut_words(w, i, i + 7, fmt(".Select(it_=>it_ as %s).Where(it_=>it_!=null)", word_at(w, i + 3)));
+    cut_words(w, i, i + 7, fmt("%s.Select(it_=>it_ as %s).Where(it_=>it_!=null)", anywhere(w, 0, w->n, "null") ? ".Where(it_=>it_!=null)" : "", word_at(w, i + 3)));
     return with_habits(w->s);
   }
   for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, "is") && sign(w, i + 1, 'a') && sign(w, i + 2, '{') && class_named(w, word_at(w, i + 1)) >= 0) { /* p is Child {Age:>6} kid: p is Child kid&&kid is {Age:>6} */
