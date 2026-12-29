@@ -90,6 +90,7 @@ static bool date_like(const char *x) { /* yyyy-MM-dd, HH:mm, hh\:mm: letters tha
   return false;
 }
 static bool date_format(Words *w, int i, int e) { /* "yyyy-MM-dd", or the name of a constant that is one */
+  if (e == i + 2 && sign(w, i, '@') && sign(w, i + 1, '"')) i++;
   if (e != i + 1) return false;
   if (sign(w, i, '"')) return w->s[w->w[i].from] != '$' && date_like(word_at(w, i));
   if (sign(w, i, 'a')) for (int d = 1; d + 2 < w->n; d++) if (same_word(w, d, word_at(w, i)) && sign(w, d + 1, '=') && sign(w, d + 2, '"') && sign(w, d + 3, ';') && date_like(word_at(w, d + 2))) return true;

@@ -117,7 +117,7 @@ static char *no_char_ints(Words *w) { /* int code;code='\'';  k=z>5?'q':3; */
     if (sign(w, i, '=') && sign(w, i - 1, 'a') && sign(w, i + 1, 'a') && !sign(w, i + 2, 'a')) { /* int code;code=t[1];  code=c; */
       int z = path_end(w, i + 1), a = first_of(w, i - 1);
       bool at = sign(w, z + 1, '['), it = (!sign(w, a - 1, 'a') || same_word(w, a - 1, "else")) && !sign(w, a - 1, '.') && sign(w, at ? closing(w, z + 1, w->n) + 1 : z + 1, ';');
-      if (it && !in_words(w, i + 1, (const char *const[]){"null", "true", "false", "this", 0}) && has_type(w, a, i, "int") && !has_type(w, a, i, "char") && !has_type(w, a, i, "string") && has_type(w, i + 1, z + 1, at ? "string" : "char")) cut_words(w, i + 1, i + 1, "(int)");
+      if (it && !in_words(w, i + 1, (const char *const[]){"null", "true", "false", "this", 0}) && has_type(w, a, i, "int") && !has_type(w, a, i, "char") && !has_type(w, a, i, "string") && has_type(w, i + 1, z + 1, at ? "string" : "char") && !(at && guess(w, i + 1, z + 1) && strncmp(guess(w, i + 1, z + 1), "string", 6)) && !(at && guess(w, i + 1, z + 1) && strchr(guess(w, i + 1, z + 1), 91))) cut_words(w, i + 1, i + 1, "(int)");
       continue;
     }
     if (!sign(w, i, '\'')) continue;

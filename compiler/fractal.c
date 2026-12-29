@@ -491,7 +491,7 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
       }
       space |= wordy && (S(p, "]") || S(p, ")") || S(p, "}"));
     }
-    if (S(t, "-") && S(p, "-")) space = true;
+    if (S(t, "-") && S(p, "-")) space = !(p->end == t->at && (i < 2 || (L.t[i - 2].k == K_SYM && !S(&L.t[i - 2], ")") && !S(&L.t[i - 2], "]")) || W(&L.t[i - 2], "return"))); /* --x stays, and is refused */
     if (space && !line) put(b, " ");
     line = false;
     if (t->k == K_INTERP) { put(b, "$\""); look_text(b, f, t, open); put(b, "\""); }
@@ -980,6 +980,7 @@ static Node *postfix(Lex *L) {
 static Node *unary(Lex *L) {
   int at = cur(L)->at;
   if (got(L, "-")) {
+    if (is(L, "-") && L->t[L->p].at == L->t[L->p - 1].end) fail(L->f, L->t[L->p - 1].at, "write x=x-1; first: --x is no value. - -x is x"); /* what it would mean here is not what is meant */
     Node *a = unary(L);
     if (a->k == N_INT) {
       if (a->s) a->s = eq(a->s, big_text(0, 1ull << 63)) ? 0 : fmt("(i128)(0 - (u128)%s)", a->s);
@@ -1472,6 +1473,7 @@ static void mend_whole(Node *n);
 static char *small_name(const char *s);
 static void mend_join(Node *n);
 static void mend_reversed(Node *n, bool text);
+static void mend_same_things(Node *n);
 static void mend_bound(int at, const char *name, bool list);
 static bool read_behind(int at, const char *name);
 static void mend_since(Node *n);

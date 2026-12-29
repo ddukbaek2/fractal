@@ -10815,3 +10815,568 @@ class V { public double Num; public static V Number(double n) => new V { Num = n
 --- ../expected
 3/2!
 4/1
+=== of C#: objects, copies and lists as programs have them q1 (2)
+--- main.fractal
+record T(string Name, DateOnly? Due, int? N, string? S); class Program { static void Main() { var today = new DateOnly(2026, 5, 1); var ts = new List<T> { new("a", new DateOnly(2026, 4, 1), 3, null), new("b", null, null, "x"), new("c", new DateOnly(2026, 6, 1), 1, "yy") }; Console.WriteLine(ts.Count(t => t.Due is DateOnly d && d < today)); Console.WriteLine(ts.Count(t => t.N is int n && n > 2)); Console.WriteLine(ts.Any(t => t.S is string s && s.Length > 1)); foreach (var t in ts.Where(t => t.Due is DateOnly d && d.Month == 6)) Console.WriteLine(t.Name); var l = ts.Select(t => t.N is int k ? $"<{k}>" : "-").ToList(); Console.WriteLine(string.Join(",", l)); } }
+--- ../expected
+1
+1
+true
+c
+<3>,-,<1>
+=== of C#: objects, copies and lists as programs have them q1 (1)
+--- main.fractal
+class Program { static void Main() { var xs = new List<int> { 1, 2 }; foreach (var x in xs.Append(9)) Console.WriteLine(x); foreach (var x in xs.Prepend(0)) Console.WriteLine(x); var all = xs.Append(5).ToList(); Console.WriteLine(all.Count + xs.Count); Console.WriteLine(string.Join("|", new[] { "h" }.Concat(new[] { "a", "b" }).Append("t"))); var sb = new System.Text.StringBuilder(); sb.Append("a").Append(1); sb.Append('c'); Console.WriteLine(sb); int[] arr = { 4 }; Console.WriteLine(arr.Append(1).Max()); Console.WriteLine(xs.Append(7).Sum()); } }
+--- ../expected
+1
+2
+9
+0
+1
+2
+5
+h|a|b|t
+a1c
+4
+10
+=== of C#: objects, copies and lists as programs have them q3 (2)
+--- main.fractal
+class Program { static void Main() { var m = new Dictionary<string, int> { ["a"] = 1 }; var r = new[] { "a", "b" }.Select(s => { if (m.TryGetValue(s, out var v)) return v; return -1; }).ToArray(); Console.WriteLine(r[0] + r[1]); } }
+--- ../expected
+0
+=== of C#: objects, copies and lists as programs have them q3 (1)
+--- main.fractal
+class Program { static int Go(List<string> xs) { return xs.Where(x => { var t = x.Trim(); return t.Length > 0 && t[0] != '#'; }).Count(); } static void Main() { Console.WriteLine(Go(new() { "a", " ", "#x", " b" })); } }
+--- ../expected
+2
+=== of C#: objects, copies and lists as programs have them q3 (3)
+--- main.fractal
+class Program { static void Main() { var r = new[] { "a", "b" }.Select(s => { if (s == "a") return 5; return -1; }).ToArray(); Console.WriteLine(r[0] + r[1]); } }
+--- ../expected
+4
+=== of C#: objects, copies and lists as programs have them q5 (1)
+--- main.fractal
+class Program { static readonly SortedDictionary<string, (int Count, long Total)> sums = new(StringComparer.Ordinal); static void Add(string key, long total) { var old = sums.TryGetValue(key, out var s) ? s : (0, 0L); sums[key] = (old.Item1 + 1, old.Item2 + total); } static void Main() { Add("a", 5); Add("a", 6); Add("b", 1); foreach (var (c, s) in sums) Console.WriteLine($"{c}: {s.Count} {s.Total}"); var ts = new List<int> { 1, 2 }.Select(x => { var y = x * 2L; return (Rate: x, Amount: y); }).ToList(); Console.WriteLine(ts.Sum(t => t.Amount)); } }
+--- ../expected
+a: 2 11
+b: 1 1
+6
+=== of C#: objects, copies and lists as programs have them q5 (2)
+--- main.fractal
+class J { public Dictionary<string, J> Fields = new(); public int N; public J Get(string k) => Fields[k]; } class Product { public string Name = "p"; } class Program { static void Main() { var root = new J(); root.Fields["t"] = new J(); root.Get("t").Fields["x"] = new J(); root.Get("t").Fields["x"].Fields["y"] = new J { N = 4 }; foreach (var pair in root.Get("t").Fields) { foreach (var rate in pair.Value.Fields) Console.WriteLine($"{pair.Key} {rate.Key} {rate.Value.N}"); } foreach (var (k, v) in root.Get("t").Fields) Console.WriteLine(k + v.N); } }
+--- ../expected
+x y 4
+x0
+=== of C#: objects, copies and lists as programs have them q5 (3)
+--- main.fractal
+class Product { public string Name = "p"; public override string ToString() => Name; } class Program { static void Main() { var p = new Product(); var ls = new List<int> { 1 }.Select(x => { var y = x * 2; return (Product: p, Quantity: y); }).ToList(); foreach (var l in ls) Console.WriteLine($"{l.Product.Name} {l.Quantity}"); Console.WriteLine(ls[0]); } }
+--- ../expected
+p 2
+(p, 2)
+=== of C#: objects, copies and lists as programs have them q7 (4)
+--- main.fractal
+class T { public string Name = ""; } class Program { static readonly Dictionary<string, T> Tables = new(); static bool Same(string? a, string b) { if (!Tables.TryGetValue(a, out var t)) return false; return t.Name == b; } static void Main() { Tables["k"] = new T { Name = "v" }; Console.WriteLine(Same("k", "v")); } }
+--- ../expected
+true
+=== of C#: objects, copies and lists as programs have them q7 (3)
+--- main.fractal
+class T { public string Name = ""; } class Program { static readonly Dictionary<string, T> Tables = new(); static bool Same(string? a, string b) { return a != null && Tables.TryGetValue(a, out var t) && t.Name == b; } static void Main() { Tables["k"] = new T { Name = "v" }; Console.WriteLine(Same("k", "v")); } }
+--- ../expected
+true
+=== of C#: objects, copies and lists as programs have them q7 (1)
+--- main.fractal
+class T { public string Name = ""; } class Program { static readonly Dictionary<string, T> tables = new(); static void Main() { tables["k"] = new T { Name = "v" }; Console.WriteLine(tables.Count); } }
+--- ../expected
+1
+=== of C#: objects, copies and lists as programs have them q9 (1)
+--- main.fractal
+class Item { public List<string> Tags = new(); public int N; } class Store { public List<Item> Items = new(); } class Program { static void Add(Store s, string t) { var i = new Item(); i.Tags.Add(t); s.Items.Add(i); } static int Count(Store s) => s.Items.Count(i => i.N == 0); static bool Any(Store s) { return s.Items.Any(i => i.Tags.Count > 0); } static void Main() { var s = new Store(); Add(s, "a"); Program.Add(s, "b"); Console.WriteLine(Count(s)); Console.WriteLine(Any(s)); Console.WriteLine($"{s.Items.Count}"); } }
+--- ../expected
+2
+true
+2
+=== of C#: objects, copies and lists as programs have them q9 (3)
+--- main.fractal
+class Program { static int Max(int a, int b) => a > b ? a : b; static string Join(List<string> xs) => string.Join("-", xs); static List<int> Sort(List<int> xs) { var c = new List<int>(xs); c.Sort(); return c; } static void Main() { var xs = new List<int> { 3, 1 }; Console.WriteLine(Max(xs.Max(), 2)); Console.WriteLine(Join(new() { "a", "b" })); Console.WriteLine(Sort(xs)[0]); Console.WriteLine($"{Max(1, 9)}"); } }
+--- ../expected
+3
+a-b
+1
+9
+=== of C#: objects, copies and lists as programs have them q11 (1)
+--- main.fractal
+class Program { static void Main() { var group = new List<string> { "a  ", "b" }; var pieces = group.Select((l, k) =>
+   k < group.Count - 1 && l.EndsWith("  ", StringComparison.Ordinal)
+      ? l.Trim() + "\u0002"
+      : l.Trim());
+ var html = string.Join("\n", pieces).Replace("\u0002", "<br>"); Console.WriteLine(html); } }
+--- ../expected
+a<br>
+b
+=== of C#: objects, copies and lists as programs have them q11 (2)
+--- main.fractal
+class Program { static void Main() { var l = "a "; var p = l.Length > 1 ? l.Trim() + "\u0002" : l.Trim(); var q = l + "\u0041"; var r = l + "\u0041b" + l; Console.WriteLine(p.Length + q + r + "."); } }
+--- ../expected
+2a Aa Aba .
+=== of C#: objects, copies and lists as programs have them q13 (3)
+--- main.fractal
+class Program { static (int A, string B)? F(int n) { return n > 1 ? (n, "x" + n) : null; } static (int, string)? G(int n) => n > 1 ? (n, "y") : null; static (int A, int B) H(int n) => n > 2 ? (n, 1) : (0, n); static void Main() { var f = F(2); if (f != null) Console.WriteLine(f.Value.A + f.Value.B); Console.WriteLine(F(1) == null); if (F(3) is { } g) Console.WriteLine(g.B); Console.WriteLine(H(1).B); var (a, b) = H(4); Console.WriteLine(a + b); } }
+--- ../expected
+2x2
+true
+x3
+1
+5
+=== of C#: objects, copies and lists as programs have them q13 (2)
+--- main.fractal
+class H { readonly List<(int Level, string Id, string Html)> _hs = new(); readonly Dictionary<string, int> _ids = new(); public void Go() { _hs.Add((1, "a", "b")); _ids["a"] = 2; foreach (var (l, i, h) in _hs) Console.WriteLine(l + i + h); } } class Program { static void Main() { new H().Go(); } }
+--- ../expected
+1ab
+=== of C#: objects, copies and lists as programs have them q13 (1)
+--- main.fractal
+class H { readonly List<(int Level, string Id, string Html)> _hs = new(); public void Go() { _hs.Add((1, "a", "b")); foreach (var (l, i, h) in _hs) Console.WriteLine(l + i + h); } } class Program { static void Main() { new H().Go(); } }
+--- ../expected
+1ab
+=== of C#: objects, copies and lists as programs have them r1 (1)
+--- main.fractal
+class M { static string Escape(char c) => c switch { '&' => "&amp;", '"' => "&quot;", _ => c.ToString() }; static string Escape(string s) { var sb = new System.Text.StringBuilder(); foreach (var c in s) sb.Append(Escape(c)); return sb.ToString(); } public string Go(string src, char one) => $"<a href=\"{Escape(src)}\">{Escape(one)}</a>"; } class Program { static void Main() { Console.WriteLine(new M().Go("a&b\"", '&')); } }
+--- ../expected
+<a href="a&amp;b&quot;">&amp;</a>
+=== of C#: objects, copies and lists as programs have them r2 (1)
+--- main.fractal
+static class Log { static readonly List<string> lines = new(); static int count; public static void Add(string s) { lines.Add($"{count}: {s}"); count++; } public static int Count => count; public static void Show() { foreach (var l in lines) Console.WriteLine(l); } } class Program { static void Work(int n) { for (int i = 0; i < n; i++) Log.Add("w" + i); } static void Main() { Log.Add("start"); Work(2); Log.Show(); Console.WriteLine($"{Log.Count} lines"); } }
+--- ../expected
+0: start
+1: w0
+2: w1
+3 lines
+=== of C#: objects, copies and lists as programs have them r2 (4)
+--- main.fractal
+static class Cache { public static readonly Dictionary<int, long> Seen = new(); public static int Hits; } class Program { static long Fib(int n) { if (n < 2) return n; if (Cache.Seen.TryGetValue(n, out var v)) { Cache.Hits++; return v; } var r = Fib(n - 1) + Fib(n - 2); Cache.Seen[n] = r; return r; } static void Main() { Console.WriteLine(Fib(40)); Console.WriteLine(Cache.Hits); Console.WriteLine($"{Cache.Seen.Count}"); } }
+--- ../expected
+102334155
+37
+39
+=== of C#: objects, copies and lists as programs have them r2 (2)
+--- main.fractal
+static class Ids { static int next = 1; public static int New() => next++; } class Item { public int Id; public string Name; public Item(string name, int id) { Name = name; Id = id; } } class Program { static void Main() { var a = new Item("a", Ids.New()); var b = new Item("b", Ids.New()); Console.WriteLine($"{a.Name}{a.Id} {b.Name}{b.Id}"); } }
+--- ../expected
+a1 b2
+=== of C#: objects, copies and lists as programs have them r3 (1)
+--- main.fractal
+class M { static string Escape(char c) => c switch { '&' => "&amp;", _ => c.ToString() }; static string Escape(string s) { var sb = new StringBuilder(); foreach (var c in s) sb.Append(Escape(c)); return sb.ToString(); } static int Code(List<string> lines, int i, List<string> output) { var code = new StringBuilder(); while (i < lines.Count && lines[i] != "```") { code.Append(Escape(lines[i])).Append('\n'); i++; } output.Add($"<pre>{code}</pre>"); return i; } public void Go() { var o = new List<string>(); Console.WriteLine(Code(new() { "a", "&b", "```" }, 0, o)); Console.WriteLine(o[0]); } } class Program { static void Main() { new M().Go(); } }
+--- ../expected
+2
+<pre>a
+&amp;b
+</pre>
+=== of C#: objects, copies and lists as programs have them r3 (2)
+--- main.fractal
+class M { static string? Align(string cell) { if (cell.StartsWith(":")) return "left"; return null; } static List<string> Cells(string s) => s.Split('|').ToList(); public void Go() { var aligns = Cells(":a|b").Select(Align).ToList(); foreach (var a in aligns) Console.WriteLine(a ?? "none"); } } class Program { static void Main() { new M().Go(); } }
+--- ../expected
+left
+none
+=== of C#: objects, copies and lists as programs have them r4 (6)
+--- main.fractal
+class V { public int N; } class Program { static void Main() { var vs = new List<V> { new V { N = 1 }, new V { N = 2 }, new V { N = 3 } }; var t = vs.Skip(1).ToList(); t[0].N = 20; Console.WriteLine(vs[1].N); var g = vs.GetRange(0, 2); g[0].N = 10; Console.WriteLine(vs[0].N); var r = Enumerable.Reverse(vs).ToList(); r[0].N = 30; Console.WriteLine(vs[2].N); var c = vs.Concat(t).ToList(); c[0].N = 11; Console.WriteLine(vs[0].N); var o = vs.OrderBy(v => v.N).ToArray(); o[0].N = 5; Console.WriteLine(vs.Min(v => v.N)); } }
+--- ../expected
+20
+10
+30
+11
+5
+=== of C#: objects, copies and lists as programs have them r4 (3)
+--- main.fractal
+class V { public int N; } class Program { static V[] Of(List<V> xs) { return xs.ToArray(); } static void Main() { var vs = new List<V> { new V { N = 1 } }; var a = Of(vs); a[0].N = 9; Console.WriteLine(vs[0].N); var d = new Dictionary<string, List<int>> { ["a"] = new List<int> { 1 } }; var e = new Dictionary<string, List<int>>(d); e["a"].Add(2); Console.WriteLine(d["a"].Count); var f = d.Values.ToList(); f[0].Add(3); Console.WriteLine(d["a"].Count); } }
+--- ../expected
+9
+2
+3
+=== of C#: objects, copies and lists as programs have them r4 (8)
+--- main.fractal
+class V { public int N; } class Program { static void Main() { var d = new Dictionary<string, V> { ["a"] = new V { N = 1 } }; var e = new Dictionary<string, V>(d); e["a"].N = 4; Console.WriteLine(d["a"].N); var q = new Queue<V>(d.Values); q.Peek().N = 6; Console.WriteLine(d["a"].N); var f = d.ToDictionary(p => p.Key, p => p.Value); f["a"].N = 7; Console.WriteLine(d["a"].N); var vs = d.Values.ToArray(); vs[0].N = 8; Console.WriteLine(d["a"].N); } }
+--- ../expected
+4
+6
+7
+8
+=== of C#: objects, copies and lists as programs have them r5 (9)
+--- main.fractal
+struct V2 { public double X, Y; public V2(double x, double y) { X = x; Y = y; } } enum K { A, B } struct M { public int Id { get; set; } public bool On; public string S; public K Kind; public V2 At; public int? Opt; public long Big { get; init; } } class H { public V2 P { get; set; } } class Program { static void Main() { var v = new V2(); Console.WriteLine(v.X + v.Y); V2 d = default; Console.WriteLine(d.X); var m = new M { Id = 3 }; Console.WriteLine($"{m.Id} {m.S == null} {m.Kind} {m.At.X} {m.Opt == null} {m.Big}"); Console.WriteLine(m.On ? "on" : "off"); var h = new H(); Console.WriteLine(h.P.Y); var a = new V2[2]; a[0].X = 5; Console.WriteLine(a[0].X + a[1].X); } }
+--- ../expected
+0
+0
+3 true A 0 true 0
+off
+0
+5
+=== of C#: objects, copies and lists as programs have them r5 (6)
+--- main.fractal
+struct V2 { public double X, Y; public V2(double x, double y) { X = x; Y = y; } public void Move(double d) { X += d; } } class Body { public V2 Pos; public V2 Vel; public string Name = ""; } class Program { static void Main() { var bs = new List<Body> { new Body { Pos = new V2(1, 2), Vel = new V2(1, 1), Name = "a" } }; foreach (var b in bs) { var old = b.Pos; b.Pos.X += b.Vel.X; b.Pos.Move(2); Console.WriteLine($"{old.X} {b.Pos.X}"); } var s = bs[0].Vel; s.X = 100; Console.WriteLine(bs[0].Vel.X); var fresh = new Body(); fresh.Pos.X = 3; Console.WriteLine(fresh.Pos.X + fresh.Pos.Y); } }
+--- ../expected
+1 4
+1
+3
+=== of C#: objects, copies and lists as programs have them r5 (4)
+--- main.fractal
+struct Q { public int X; public int Y; } class Program { static void Bump(Q q) { q.X++; Console.WriteLine(q.X); } static void Main() { var a = new Q[] { new Q { X = 1 }, new Q { X = 2 } }; var p = a[0]; p.X = 9; Console.WriteLine(a[0].X); Bump(a[1]); Console.WriteLine(a[1].X); var xs = new List<Q> { p }; var z = xs[0]; z.Y = 4; Console.WriteLine(xs[0].Y); xs[0] = z; z.Y = 7; Console.WriteLine(xs[0].Y); a[1] = p; p.X = 3; Console.WriteLine(a[1].X); Q r = p; r.X = 77; Console.WriteLine(p.X); } }
+--- ../expected
+1
+3
+2
+0
+4
+9
+3
+=== of C#: objects, copies and lists as programs have them r6 (1)
+--- main.fractal
+struct Cell { public char Ch; public bool Open; public int Near; } class Board { Cell[] cells; int n; public Board(int n) { this.n = n; cells = new Cell[n * n]; for (int i = 0; i < cells.Length; i++) cells[i].Ch = '.'; } public void Open(int r, int c) { cells[r * n + c].Open = true; cells[r * n + c].Near++; } public Cell At(int r, int c) => cells[r * n + c]; public string Row(int r) { var sb = new StringBuilder(); for (int c = 0; c < n; c++) sb.Append(At(r, c).Open ? 'o' : At(r, c).Ch); return sb.ToString(); } } class Program { static void Main() { var b = new Board(3); b.Open(1, 1); var x = b.At(1, 1); x.Near = 50; Console.WriteLine(b.Row(1) + b.At(1, 1).Near); } }
+--- ../expected
+.o.1
+=== of C#: objects, copies and lists as programs have them r6 (3)
+--- main.fractal
+struct Item { public string Name; public int Qty; public Item(string n, int q) { Name = n; Qty = q; } public override string ToString() => $"{Name}x{Qty}"; } class Program { static Item[] Scaled(Item[] xs, int k) { var r = new Item[xs.Length]; for (int i = 0; i < xs.Length; i++) { r[i] = xs[i]; r[i].Qty *= k; } return r; } static void Main() { var a = new[] { new Item("a", 1), new Item("b", 2) }; var b = Scaled(a, 3); Console.WriteLine(string.Join(",", a) + " " + string.Join(",", b)); var t = a[0]; a[0] = a[1]; a[1] = t; a[0].Qty = 7; Console.WriteLine(string.Join(",", a)); } }
+--- ../expected
+ax1,bx2 ax3,bx6
+bx7,ax1
+=== of C#: objects, copies and lists as programs have them r6 (6)
+--- main.fractal
+class Ls { public List<V> Items { get; } = new(); } enum K { N, L } readonly record struct V(K Kind, double Num, Ls? List) { public static V Of(Ls l) => new V(K.L, 0, l); public static V Of(double d) => new V(K.N, d, null); } class Program { static List<V> Made(V a) { var made = new List<V>(); made.Add(a); made.Add(V.Of(2)); return made; } static void Main() { var l = new Ls(); var v = V.Of(l); var args = Made(v).ToArray(); args[0].List!.Items.Add(args[1]); Console.WriteLine(l.Items.Count); var w = v; w.List!.Items.Add(V.Of(3)); Console.WriteLine(l.Items.Count); } }
+--- ../expected
+1
+2
+=== of C#: objects, copies and lists as programs have them r7 (2)
+--- main.fractal
+class E { public int[] Keys = {}; public string Out = ""; } sealed class C(bool[] desc) : IComparer<E> { public int Compare(E? a, E? b) { for (var i = 0; i < desc.Length; i++) { var c = a!.Keys[i].CompareTo(b!.Keys[i]); if (desc[i]) c = -c; if (c != 0) return c; } return 0; } } class Program { static void Main() { var xs = new List<E> { new E { Keys = new[] { 1, 2 }, Out = "p" }, new E { Keys = new[] { 1, 3 }, Out = "q" }, new E { Keys = new[] { 0, 9 }, Out = "r" } }; var d = new List<bool> { false, true }; var s = xs.OrderBy(e => e, new C(d.Select(k => k).ToArray())).ToList(); foreach (var e in s) Console.Write(e.Out); Console.WriteLine(); } }
+--- ../expected
+rqp
+=== of C#: objects, copies and lists as programs have them r7 (1)
+--- main.fractal
+class P { public string N = ""; public int A; } sealed class ByAge : IComparer<P> { public int Compare(P? x, P? y) { if (x is null || y is null) return 0; int c = x.A.CompareTo(y.A); return c != 0 ? c : string.CompareOrdinal(x.N, y.N); } } class Program { static void Main() { var xs = new List<P> { new P { N = "b", A = 2 }, new P { N = "a", A = 2 }, new P { N = "z", A = 1 } }; xs.Sort(new ByAge()); Console.WriteLine(string.Join(",", xs.Select(p => p.N))); var ys = xs.OrderByDescending(p => p, new ByAge()).ToList(); Console.WriteLine(ys[0].N); } }
+--- ../expected
+z,a,b
+b
+=== of C#: objects, copies and lists as programs have them r7 (4)
+--- main.fractal
+class P { public int A; public string N = ""; } class Shop { Dictionary<string, int> rank = new() { ["a"] = 2, ["b"] = 1 }; public void Go(int sign) { var xs = new List<P> { new P { N = "a", A = 1 }, new P { N = "b", A = 2 } }; xs.Sort((x, y) => sign * x.A.CompareTo(y.A)); Console.WriteLine(xs[0].N); xs.Sort((x, y) => { int c = rank[x.N] - rank[y.N]; return c; }); Console.WriteLine(xs[0].N); xs.Sort((x, y) => rank[y.N] - rank[x.N]); Console.WriteLine(xs[0].N); } } class Program { static void Main() { new Shop().Go(-1); new Shop().Go(1); } }
+--- ../expected
+b
+b
+a
+a
+b
+a
+=== of C#: objects, copies and lists as programs have them r8 (1)
+--- main.fractal
+enum VKind { Null, Num, Text } readonly record struct Value(VKind Kind, double N, string S) { public static readonly Value Nil = new(VKind.Null, 0, ""); public static Value Of(double d) => new(VKind.Num, d, ""); public static Value Of(string s) => new(VKind.Text, 0, s); public static Value Of(bool? b) => b is bool x ? new Value(VKind.Num, x ? 1 : 0, "") : Nil; } class Program { static bool? And(bool? a, bool? b) { if (a == false || b == false) return false; if (a is null || b is null) return null; return true; } static bool? Truth(Value v) => v.Kind == VKind.Null ? null : v.N != 0; static string Show(Value v) => v.Kind switch { VKind.Null => "NULL", VKind.Num => v.N.ToString("R", CultureInfo.InvariantCulture), _ => v.S }; static void Main() { var x = Value.Of(2.5); var y = Value.Of("a"); Console.WriteLine(Show(x) + Show(y)); Console.WriteLine(Show(Value.Of(x.N * 2)) + Show(Value.Of(And(Truth(x), Truth(Value.Nil)))) + Show(Value.Of(x.N > 2))); bool? t = Truth(x); Console.WriteLine(Show(t is null ? Value.Nil : Value.Of(!t.Value))); string op = "+"; Console.WriteLine(Show(op == "/" ? Value.Nil : op switch { "+" => Value.Of(x.N + 1), _ => Value.Of(Show(y).ToUpperInvariant()) })); bool m = true; Console.WriteLine(Show(Value.Of(op == "+" ? !m : m))); Console.WriteLine(Show(Value.Of(op switch { "+" => x.N > 1, _ => false }))); } }
+--- ../expected
+2.5a
+5NULL1
+0
+3.5
+0
+1
+=== of C#: objects, copies and lists as programs have them r8 (5)
+--- main.fractal
+class P { public int A; public string N = ""; } class Shop { Dictionary<string, int> rank = new() { ["a"] = 2, ["b"] = 1 }; public void Go() { var xs = new List<P> { new P { N = "a", A = 1 }, new P { N = "b", A = 2 } }; xs.Sort((x, y) => { int c = rank[x.N] - rank[y.N]; if (c != 0) return c; return x.A - y.A; }); Console.WriteLine(xs[0].N); } } class Program { static void Main() { new Shop().Go(); var d = new Dictionary<string, int> { ["a"] = 5, ["b"] = 1 }; var ks = d.Keys.ToList(); ks.Sort((a, b) => { int c = d[a] - d[b]; return c != 0 ? c : string.CompareOrdinal(a, b); }); Console.WriteLine(ks[0]); } }
+--- ../expected
+b
+b
+=== of C#: objects, copies and lists as programs have them r8 (2)
+--- main.fractal
+class Q { public List<(string Table, int On)> Joins { get; } = new(); public List<(int E, bool Desc)> By { get; } = new(); } class Program { static int Cond() => 4; static void Main() { var q = new Q(); var t = "a"; q.Joins.Add((t, Cond())); q.By.Add((1, true)); q.By.Add((2, false)); foreach (var (table, on) in q.Joins) Console.WriteLine(table + on); foreach (var j in q.Joins) Console.WriteLine(j.Table + j.On); Console.WriteLine(q.Joins[0].On + q.By.Count(b => b.Desc)); var names = q.Joins.Select(j => j.Table).ToList(); Console.WriteLine(names.Count); } }
+--- ../expected
+a4
+a4
+5
+1
+=== of C#: objects, copies and lists as programs have them r9 (1)
+--- main.fractal
+class M { public int H, S, Max; public static M Of(char kind) { var m = new M(); (m.H, m.S) = kind switch { 'r' => (2, 1), 'o' => (9, 3), _ => (4, 2), }; m.Max = m.H; return m; } } class Program { static void Walk(char dir) { var (dr, dc) = dir switch { 'n' => (-1, 0), 's' => (1, 0), _ => (0, -1), }; Console.WriteLine(dr + " " + dc); } static void Main() { Walk('n'); Walk('x'); var m = M.Of('o'); Console.WriteLine(m.H + m.S + m.Max); string s = "b"; (string name, int size) = s switch { "a" => ("one", 1), "b" => ("two", 2), _ => throw new ArgumentException("x") }; Console.WriteLine(name + size); } }
+--- ../expected
+-1 0
+0 -1
+21
+two2
+=== of C#: objects, copies and lists as programs have them rb (1)
+--- main.fractal
+abstract record Expr(string Text); sealed record ColE(string Text, string Name) : Expr(Text); sealed record TableRef(string Name, string Qual); class Query { public List<(TableRef Table, Expr On)> Joins { get; } = new(); public List<(Expr E, bool Desc)> OrderBy { get; } = new(); public TableRef From = null!; } class Parser { int n; TableRef Table() { n++; return new TableRef("t" + n, "q" + n); } Expr Cond() => new ColE("c", "n"); public Query Parse() { var q = new Query(); q.From = Table(); while (n < 3) { var t = Table(); q.Joins.Add((t, Cond())); } q.OrderBy.Add((Cond(), true)); return q; } } class Program { static void Main() { var q = new Parser().Parse(); foreach (var j in q.Joins) Console.WriteLine(j.Table.Name + j.On.Text); var refs = new List<TableRef> { q.From }; refs.AddRange(q.Joins.Select(j => j.Table)); Console.WriteLine(refs.Count); var keys = new List<(int Alias, Expr? E, bool Desc)>(); foreach (var (e, desc) in q.OrderBy) { if (n(e)) keys.Add((3, null, desc)); keys.Add((-1, e, desc)); } Console.WriteLine(keys.Count(k => k.E is null)); } static bool n(Expr e) => e is ColE; }
+--- ../expected
+t2c
+t3c
+3
+1
+=== of C#: objects, copies and lists as programs have them rb (2)
+--- main.fractal
+class Program { static (string? Name, int? N) F(int k) => k > 0 ? ("a", k) : (null, null); static void Main() { var xs = new List<(int A, string? B)> { (1, null), (2, "b") }; foreach (var (a, b) in xs) Console.WriteLine(a + (b ?? "-")); (int, double?) p = (1, 2.5); Console.WriteLine(p.Item2); var q = F(3); Console.WriteLine(q.Name + q.N); var z = F(0); Console.WriteLine(z.Name is null && z.N is null); } }
+--- ../expected
+1-
+2b
+2.5
+a3
+true
+=== of C#: objects, copies and lists as programs have them rd (4)
+--- main.fractal
+class T { public DateOnly? Due; public int? N; public string S = ""; } class Program { static void Main() { var xs = new List<T> { new T { N = 3, S = "a" }, new T { S = "b" }, new T { N = 9, Due = new DateOnly(2026, 1, 2) } }; foreach (var t in xs) { if (t.S != "z" && t.N is int n && n < 5) Console.WriteLine($"small {n}"); else if (t.N != 4 && t.Due is DateOnly d && d.Year > 2000) Console.WriteLine(d.Year + 1); else Console.WriteLine("none"); } } }
+--- ../expected
+small 3
+none
+2027
+=== of C#: objects, copies and lists as programs have them rd (1)
+--- main.fractal
+class Program { static bool? And(int a) => a == 0 ? null : a > 1; static void Main() { for (int k = 0; k < 3; k++) { var result = And(k); if (k > 0 && result is bool flag) { result = !flag; } Console.WriteLine(result == null ? "null" : result == true ? "yes" : "no"); } } }
+--- ../expected
+null
+yes
+no
+=== of C#: objects, copies and lists as programs have them rd (2)
+--- main.fractal
+class Program { static bool? And(int a) => a == 0 ? null : a > 1; static void Main() { for (int k = 0; k < 3; k++) { var result = And(k); if (result is bool flag) { result = !flag; } Console.WriteLine(result == null ? "null" : result == true ? "yes" : "no"); } } }
+--- ../expected
+null
+yes
+no
+=== of C#: objects, copies and lists as programs have them rf (1)
+--- main.fractal
+enum VKind { Null, Num, Text } readonly record struct Value(VKind Kind, double N, string S) { public static readonly Value Nil = new(VKind.Null, 0, ""); public static Value Of(double d) => new(VKind.Num, d, ""); public static Value Of(string s) => new(VKind.Text, 0, s); public static Value Of(bool? b) => b is bool x ? new Value(VKind.Num, x ? 1 : 0, "") : Nil; } abstract class Expr; sealed class LitE(Value v) : Expr { public Value V { get; } = v; } class Program { static Value F(int k) { if (k > 2) return Value.Nil; return Value.Of(k > 1 ? null : k > 0); } static void Main() { Console.WriteLine(F(1).N + F(2).N + "" + F(3).S); var l = new LitE(Value.Nil); Console.WriteLine(l.V.Kind == VKind.Null); Console.WriteLine(Value.Of("x").S + Value.Of(2.5).N); } }
+--- ../expected
+1
+true
+x2.5
+=== of C#: objects, copies and lists as programs have them rf (2)
+--- main.fractal
+class Program { static int By(string a, string b) => Math.Sign(string.CompareOrdinal(a, b)); static void Main() { Console.WriteLine(By("a", "b") + By("c", "b") + By("b", "b")); double d = -2.5; Console.WriteLine(Math.Sign(d) + Math.Sign(7)); int k = 3; Console.WriteLine(Math.Sign(k - 3)); } }
+--- ../expected
+0
+0
+0
+=== of C#: objects, copies and lists as programs have them rh (1)
+--- main.fractal
+class T { public int Id; public DateOnly? Due; public int? N; public string? S; public double? D; } class Program { static void Main() { var xs = new List<T> { new T { Id = 1, Due = new DateOnly(2026, 1, 5), N = 4, S = "b", D = 1.5 }, new T { Id = 2 }, new T { Id = 3, Due = new DateOnly(2025, 1, 5), N = 2, S = "a", D = 0.5 }, new T { Id = 4 } }; Console.WriteLine(string.Join(",", xs.OrderBy(t => t.Due is null).ThenBy(t => t.Due).ThenBy(t => t.Id).Select(t => t.Id))); Console.WriteLine(string.Join(",", xs.OrderBy(t => t.Due).Select(t => t.Id))); Console.WriteLine(string.Join(",", xs.OrderBy(t => t.N).ThenByDescending(t => t.Id).Select(t => t.Id))); Console.WriteLine(string.Join(",", xs.OrderByDescending(t => t.S).Select(t => t.Id))); Console.WriteLine(string.Join(",", xs.OrderBy(t => t.D).Select(t => t.Id))); } }
+--- ../expected
+3,1,2,4
+2,4,3,1
+4,2,3,1
+1,3,2,4
+2,4,3,1
+=== of C#: objects, copies and lists as programs have them ri (1)
+--- main.fractal
+class Program { static Regex Made(string t) { return new Regex(t); } static void Main() { int n = 2; var pattern = n == 0 ? @"^-?(\d+)$" : @"^-?(\d+)(\.\d{1," + n + "})?$"; foreach (var v in new[] { "12.34", "1.234", "-7", "x" }) { var m = Regex.Match(v, pattern); if (!m.Success) { Console.WriteLine("no " + v); continue; } Console.WriteLine(m.Groups[1].Length + " " + m.Groups[1].Value + " " + m.Value); } Console.WriteLine(Regex.IsMatch("abc", "b" + "c")); Console.WriteLine(Regex.Replace("a1b22", "[0-9]{" + n + "}", "#")); var word = "a.b"; var rx = new Regex("^" + Regex.Escape(word) + "$"); Console.WriteLine(rx.IsMatch("a.b") + " " + rx.IsMatch("axb")); foreach (Match k in Regex.Matches("x1y22", "[0-9]+" + "")) Console.WriteLine(k.Value + k.Index); } }
+--- ../expected
+2 12 12.34
+no 1.234
+1 7 -7
+no x
+true
+a1b#
+true false
+11
+223
+=== of C#: objects, copies and lists as programs have them ri (2)
+--- main.fractal
+class Program { static void Main() { var t = "a+b (c) #1 {x} [y] ^$ \\ z|?*\t."; Console.WriteLine(Regex.Escape(t)); Console.WriteLine(Regex.IsMatch("q " + t + " q", Regex.Escape(t))); Console.WriteLine(Regex.Matches("the cat, the hat", @"\b" + Regex.Escape("the") + @"\b").Count); } }
+--- ../expected
+a\+b\ \(c\)\ \#1\ \{x}\ \[y]\ \^\$\ \\\ z\|\?\*\t\.
+true
+2
+=== of C#: objects, copies and lists as programs have them rj (4)
+--- main.fractal
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+class BadLine(int line, string text) : Exception($"line {line}: bad line {text}");
+
+record City(string Name)
+{
+    public List<double> Amounts { get; } = new();
+    public double Average => Amounts.Average();
+}
+
+static class Program
+{
+    static List<City> ReadCities(string[] lines)
+    {
+        var cities = new Dictionary<string, City>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var parts = lines[i].Split(',');
+            if (parts.Length != 2 || !double.TryParse(parts[1], out var amount)) throw new BadLine(i + 1, lines[i]);
+            if (!cities.TryGetValue(parts[0], out var city)) cities[parts[0]] = city = new City(parts[0]);
+            city.Amounts.Add(amount);
+        }
+        return cities.Values.OrderByDescending(c => c.Average).ThenBy(c => c.Name).ToList();
+    }
+
+    static int Main()
+    {
+        File.WriteAllText("a.txt", "Oslo,1.5\nRome,3\nOslo,2.5\nLima,3\n"); var args = new[] { "a.txt" };
+        try
+        {
+            foreach (var (city, i) in ReadCities(File.ReadAllLines(args[0])).Select((c, i) => (c, i)))
+                Console.WriteLine($"{i + 1,3}. {city.Name,-12}{city.Average,9:F1}{city.Amounts.Max(),9:F1}");
+            return 0;
+        }
+        catch (IOException) { Console.Error.WriteLine($"cannot read {args[0]}"); return 1; }
+        catch (BadLine e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
+}
+--- ../expected
+  1. Lima              3.0      3.0
+  2. Rome              3.0      3.0
+  3. Oslo              2.0      2.5
+=== of C#: objects, copies and lists as programs have them rj (2)
+--- main.fractal
+record City(string Name) { public List<double> Amounts { get; } = new(); } class Program { static void Main() { var d = new Dictionary<string, City>(); if (!d.TryGetValue("a", out var c)) d["a"] = c = new City("a"); c.Amounts.Add(1); Console.WriteLine(d["a"].Amounts.Count); } }
+--- ../expected
+1
+=== of C#: objects, copies and lists as programs have them rj (3)
+--- main.fractal
+class City(string name) { public string Name = name; public int N; } class Program { static void Main() { City c, e; var d = new Dictionary<string, City>(); d["a"] = c = new City("a"); c.N = 3; e = c = new City("b"); Console.WriteLine(d["a"].N + e.Name + c.Name); } }
+--- ../expected
+3bb
+=== of C#: objects, copies and lists as programs have them rk (7)
+--- main.fractal
+record P(int X, int Y) { public int W { get; } = X * Y; public int Z = 1; public bool Big => W > 10; } class Program { static P Made(int n) => new(n, n + 1); static void Main() { var p = new P(1, 2); Console.WriteLine(p.W + p.Z); var xs = new List<P> { new(3, 4), Made(5) }; foreach (var x in xs) Console.WriteLine(x.W + " " + x.Big); xs[0].Z = 7; Console.WriteLine(string.Join(",", xs.Select(x => x.Z))); } }
+--- ../expected
+3
+12 true
+30 true
+7,1
+=== of C#: objects, copies and lists as programs have them rk (6)
+--- main.fractal
+record P { public int X { get; init; } public int Y { get; init; } public int Z { get; set; } = 5; public int W { get; } public P(int x, int y) { X = x; Y = y; W = x + y; } } class Program { static void Main() { var p = new P(1, 2); p.Z++; Console.WriteLine(p.Z + p.W); Console.WriteLine(p == new P(1, 2) { Z = 6 }); Console.WriteLine(p); P r = new(3, 4); Console.WriteLine(r.Z); } }
+--- ../expected
+9
+true
+P { X = 1, Y = 2, Z = 6, W = 3 }
+5
+=== of C#: objects, copies and lists as programs have them rk (4)
+--- main.fractal
+record City { public string Name { get; init; } = ""; public List<double> Amounts { get; } = new(); public int N; public double Average => Amounts.Average(); } class Program { static void Main() { var a = new City { Name = "x" }; var b = new City { Name = "y", N = 3 }; a.Amounts.Add(2); a.N++; Console.WriteLine(a.N + " " + b.N + " " + b.Amounts.Count + " " + a.Average); } }
+--- ../expected
+1 3 0 2
+=== of C#: objects, copies and lists as programs have them rl (1)
+--- main.fractal
+class Program { static void Main() { var t = new DateTime(2024, 2, 28); Console.WriteLine(t.DayOfWeek); } }
+--- ../expected
+Wednesday
+=== of C#: objects, copies and lists as programs have them rm (1)
+--- main.fractal
+record P(int X, string S) { public int Two => X * 2; } class C { public int X; } class Program { static void Main() { var p = new P(1, "a"); var q = p with { X = 9 }; Console.WriteLine(p == new P(1, "a")); Console.WriteLine(q); Console.WriteLine(q.Two); var c = new C { X = 1 }; var d = new C { X = 1 }; Console.WriteLine(c == d); } }
+--- ../expected
+true
+P { X = 9, S = a, Two = 18 }
+18
+false
+=== of C#: objects, copies and lists as programs have them rm (2)
+--- main.fractal
+record P(int X, List<int> Xs, int[] A) { public int Two => X * 2; private int Three => 3; public string Say() => "s"; } class Program { static void Main() { Console.WriteLine(new P(1, new List<int> { 1 }, new[] { 2 })); } }
+--- ../expected
+P { X = 1, Xs = System.Collections.Generic.List`1[System.Int32], A = System.Int32[], Two = 2 }
+=== of C#: objects, copies and lists as programs have them rn (1)
+--- main.fractal
+class N { public int V; public N? Next; } class Program { static void Main() { var a = new N { V = 1 }; var b = new N { V = 1 }; Console.WriteLine(a == b); Console.WriteLine(a != b); var c = a; Console.WriteLine(c == a); N? z = null; Console.WriteLine(z == a); Console.WriteLine(a.Next == z); a.Next = b; Console.WriteLine(a.Next == b); var xs = new List<N> { a, b }; Console.WriteLine(xs.IndexOf(b) + " " + xs.Contains(new N { V = 1 }) + " " + xs.Contains(b)); xs.Remove(b); Console.WriteLine(xs.Count + " " + (xs[0] == a)); Console.WriteLine(xs.Remove(b)); Console.WriteLine(ReferenceEquals(a, c) + " " + object.ReferenceEquals(a, b)); foreach (var q in new[] { a, b }) if (q != a) Console.WriteLine("other"); } }
+--- ../expected
+false
+true
+true
+false
+true
+true
+1 false true
+1 true
+false
+true false
+other
+=== of C#: objects, copies and lists as programs have them rn (2)
+--- main.fractal
+abstract class S { public int V; public abstract int F(); } class A : S { public override int F() => 1; } class B : S { public override int F() => 2; } class Program { static int At(List<S> xs, S s) { for (int i = 0; i < xs.Count; i++) if (xs[i] == s) return i; return -1; } static void Main() { S a = new A(), b = new A(), c = new B(); var xs = new List<S> { a, b, c }; Console.WriteLine(At(xs, b) + " " + At(xs, c) + " " + At(xs, a)); Console.WriteLine(xs.IndexOf(c) + xs.Count(x => x != a)); } }
+--- ../expected
+1 2 0
+4
+=== of C#: objects, copies and lists as programs have them rn (4)
+--- main.fractal
+record P(int X); struct Q { public int A; } class C { public int X; public override bool Equals(object? o) => o is C c && c.X == X; public override int GetHashCode() => X; } class Program { static void Main() { Console.WriteLine(new P(1) == new P(1)); var xs = new List<P> { new(1), new(2) }; Console.WriteLine(xs.Contains(new P(2)) + " " + xs.IndexOf(new P(2))); var cs = new List<C> { new C { X = 3 } }; Console.WriteLine(cs.Contains(new C { X = 3 })); } }
+--- ../expected
+true
+true 1
+true
+=== of C#: objects, copies and lists as programs have them ro (4)
+--- main.fractal
+class Node { public string Name; public List<Node> To = new(); public Node(string n) { Name = n; } } class Graph { public Dictionary<Node, List<Node>> Next = new(); readonly HashSet<Node> _seen = new(); public void Link(Node a, Node b) { if (!Next.TryGetValue(a, out var l)) { l = new List<Node>(); Next[a] = l; } l.Add(b); } public int Reach(Node a) { if (!_seen.Add(a)) return 0; int n = 1; if (Next.ContainsKey(a)) foreach (var b in Next[a]) n += Reach(b); return n; } } class Program { static void Main() { var a = new Node("a"); var b = new Node("b"); var c = new Node("a"); var g = new Graph(); g.Link(a, b); g.Link(b, c); g.Link(c, a); Console.WriteLine(g.Reach(a)); var dist = new Dictionary<Node, int> { [a] = 0 }; var q = new Queue<Node>(); q.Enqueue(a); while (q.Count > 0) { var x = q.Dequeue(); foreach (var y in g.Next[x]) if (!dist.ContainsKey(y)) { dist[y] = dist[x] + 1; q.Enqueue(y); } } foreach (var (k, v) in dist.OrderBy(p => p.Value)) Console.WriteLine(k.Name + " " + v); foreach (var kv in dist) Console.WriteLine($"{kv.Key.Name}={kv.Value}"); Console.WriteLine(dist.Values.Max() + " " + dist.Keys.Count + " " + dist.Count); dist.Remove(b); dist[b] = 9; Console.WriteLine(string.Join(",", dist.Keys.Select(k => k.Name + dist[k]))); dist[a]++; dist[a] += 4; Console.WriteLine(dist[a] + " " + dist.GetValueOrDefault(new Node("q"), -1)); var s = new HashSet<Node>(g.Next.Keys); s.Remove(a); Console.WriteLine(s.Count + " " + s.Any(x => x.Name == "a")); foreach (var x in s) Console.WriteLine(x.Name); s.Clear(); Console.WriteLine(s.Count + " " + s.Contains(b)); } }
+--- ../expected
+3
+a 0
+b 1
+a 2
+a=0
+b=1
+a=2
+2 3 3
+a0,b9,a2
+5 -1
+2 true
+b
+a
+0 false
+=== of C#: objects, copies and lists as programs have them ro (5)
+--- main.fractal
+class P { public string N = ""; } class Program { static Dictionary<P, HashSet<P>> Made(List<P> ps) { var d = new Dictionary<P, HashSet<P>>(); foreach (var p in ps) d[p] = new HashSet<P>(); for (int i = 1; i < ps.Count; i++) { d[ps[i - 1]].Add(ps[i]); d[ps[i]].Add(ps[0]); } return d; } static void Main() { var ps = new List<P> { new P { N = "x" }, new P { N = "x" }, new P { N = "y" } }; var d = Made(ps); foreach (var p in ps) Console.WriteLine(p.N + d[p].Count + string.Join("", d[p].Select(q => q.N))); Console.WriteLine(ps.Distinct().Count() + " " + d.Count); } }
+--- ../expected
+x1x
+x2xy
+y1x
+3 3
+=== of C#: objects, copies and lists as programs have them ro (2)
+--- main.fractal
+class N { public string Name = ""; public int D; } class Program { static void Main() { var a = new N { Name = "a" }; var b = new N { Name = "b" }; var d = new Dictionary<N, int> { [a] = 1, [b] = 2 }; a.D = 5; d[a] += 10; Console.WriteLine(d[a] + " " + d.Count + " " + d.ContainsKey(new N { Name = "b" })); foreach (var (k, v) in d) Console.WriteLine(k.Name + v); b.D = 7; Console.WriteLine(d.TryGetValue(b, out var x) ? x : -1); } }
+--- ../expected
+11 2 false
+a11
+b2
+2
+=== of C#: objects, copies and lists as programs have them rp (2)
+--- main.fractal
+class M { public List<int> Held = new(); public int Find(string? k) => k == "a" ? 0 : -1; public bool TryAt(string? k, out int v) { int at = Find(k); if (at < 0) { v = 0; return false; } v = Held[at]; return true; } public int AtOr(string? k, int other = 0) { int at = Find(k); return at < 0 ? other : Held[at]; } } class Program { static void Main() { var d = new M(); d.Held.Add(7); if (!d.TryAt("a", out var y)) { y = 5; } Console.WriteLine(y + d.AtOr("q")); } }
+--- ../expected
+7
+=== of C#: objects, copies and lists as programs have them rp (1)
+--- main.fractal
+class M { public List<int> Held = new(); public int Find(string? k) => k == "a" ? 0 : -1; public bool TryAt(string? k, out int v) { int at = Find(k); if (at < 0) { v = 0; return false; } v = Held[at]; return true; } } class Program { static void Main() { var d = new M(); d.Held.Add(7); Console.WriteLine(d.TryAt("b", out var x) ? x : -1); if (d.TryAt("a", out var y)) Console.WriteLine(y); } }
+--- ../expected
+-1
+7
+=== of C#: objects, copies and lists as programs have them rp (3)
+--- main.fractal
+class M { public List<List<int>> Held = new(); public bool TryAt(string? k, out List<int> v) { int at = k == "a" ? 0 : -1; if (at < 0) { v = null; return false; } v = Held[at]; return true; } } class Program { static void Main() { var d = new M(); d.Held.Add(new List<int> { 1 }); if (!d.TryAt("a", out var y)) { y = new List<int>(); } Console.WriteLine(y.Count); } }
+--- ../expected
+1
+=== of C#: objects, copies and lists as programs have them rq (4)
+--- main.fractal
+class Item { public int Id; public bool Done; } class Program { static Item? Find(List<Item> xs, int id) { foreach (var x in xs) if (x.Id == id) return x; return null; } static void Main() { var xs = new List<Item> { new Item { Id = 1 }, new Item { Id = 2 } }; var a = Find(xs, 2); if (a is not null && a != xs[0]) a.Done = true; Console.WriteLine(xs[1].Done); Item? best = null; foreach (var x in xs) { if (x == best) continue; best = x; } Console.WriteLine(best!.Id); xs.RemoveAll(x => x == best); Console.WriteLine(xs.Count); int k = xs.FindIndex(x => x == a); Console.WriteLine(k); switch (a) { case null: Console.WriteLine("null"); break; default: Console.WriteLine("some"); break; } } }
+--- ../expected
+true
+2
+1
+-1
+some
+=== of C#: objects, copies and lists as programs have them rq (6)
+--- main.fractal
+class M { readonly Dictionary<string, int> _d = new() { ["a"] = 1, ["b"] = 2 }; public bool Known(string s, out int v) { v = 0; if (s.Length > 1) return false; return _d.TryGetValue(s, out v); } public void Say(int least) { var xs = new List<string> { "a", "b", "c", "dd" }; Console.WriteLine(xs.FirstOrDefault(x => Known(x, out var n) && n >= least) ?? "none"); Console.WriteLine(string.Join(",", xs.Where(x => Known(x, out _)))); var many = xs.Count(x => Known(x, out var n) && n > 0); Console.WriteLine(many); if (xs.Any(x => Known(x, out var n) && n == 9)) Console.WriteLine("nine"); } } class Program { static void Main() { var m = new M(); m.Say(2); m.Say(3); } }
+--- ../expected
+b
+a,b
+2
+none
+a,b
+2
+=== of C#: objects, copies and lists as programs have them rq (2)
+--- main.fractal
+class Store { Dictionary<string, int> _d = new(); public void Put(string k, int v) => _d[k] = v; public bool TryGet(string k, out int v) => _d.TryGetValue(k, out v); } class Names { List<string> _n = new() { "x" }; public bool TryGet(string k, out string v) { foreach (var n in _n) if (n == k) { v = n + "!"; return true; } v = ""; return false; } } class Program { static void Main() { var s = new Store(); s.Put("a", 3); var n = new Names(); if (s.TryGet("a", out int v)) Console.WriteLine(v); if (!s.TryGet("b", out v)) Console.WriteLine("none " + v); if (n.TryGet("x", out var t)) Console.WriteLine(t); Console.WriteLine(n.TryGet("y", out var u) ? u : "-"); } }
+--- ../expected
+3
+none 0
+x!
+-

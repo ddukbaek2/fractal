@@ -37,6 +37,7 @@ static bool several_type(Words *w, int i, Several *s) { /* is the ( at i the sta
   s->n = 0;
   for (int a = i + 1; a < c;) {
     int z = comma_between(w, a, c), e = type_end(w, a, z);
+    if (e > a && e < z) e += sign(w, e, '?');
     if (s->n == 8 || e <= a || (e != z && !(e + 1 == z && sign(w, e, 'a')))) return false;
     s->types[s->n] = part(w, a, e);
     s->names[s->n++] = e < z ? word_at(w, e) : 0;
@@ -70,6 +71,7 @@ static int rec_of_path(Words *w, int v, int s) { /* rows[0], q.Dequeue(), Div(1,
   return rec;
 }
 static bool against(Words *w, int a, int z, const char *type) { /* 3 is no string */
+  if (type && *type && type[strlen(type) - 1] == '?') type = slice(type, 0, (int)strlen(type) - 1);
   bool number = eq(type, "int") || eq(type, "long") || eq(type, "double");
   if (a + 1 == z) {
     if (sign(w, a, '"')) return !eq(type, "string") && !eq(type, "object");
@@ -88,17 +90,44 @@ static bool not_that(Words *w, const char *want, char *has) { return want && has
 static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
   int c = closing(w, i, w->n), n = 0, at[9], fit = -1, fits = 0;
   for (int a = i + 1; a < c; n++) { int z = next_comma(w, a, c); if (n == 8) return -1; at[n] = a; a = z + 1; }
+  int from_ = i - 1; /* return c?(1,2):null; */
+  for (; from_ > 0 && !strchr(";{}", w->w[from_].k) && !same_word(w, from_, "return") && !pair(w, from_ - 1, "=>"); from_--) {
+    if (strchr("([", w->w[from_].k)) { from_ = 0; break; }
+    if (strchr(")]", w->w[from_].k)) { int d = 0; for (; from_ > 0; from_--) { if (strchr(")]", w->w[from_].k)) d++; if (strchr("([", w->w[from_].k) && --d == 0) break; } }
+  }
+  bool gives_ = same_word(w, from_, "return"), arrow_ = from_ > 1 && pair(w, from_ - 1, "=>") && sign(w, from_ - 2, ')');
+  if (arrow_) for (int k = 0; k < nplaces; k++) { /* static (int A,int B)? F(int n)=>n>1?(n,n):null; */
+    int m = places_[k].c + 1 + sign(w, places_[k].c + 1, '?');
+    if (m + 1 < i && sign(w, m, 'a') && sign(w, m + 1, '(') && closing(w, m + 1, w->n) == from_ - 2 && tuples_[places_[k].rec].n == n) return places_[k].rec;
+  }
+  if (gives_) { /* what the function says it gives */
+    for (int k = 0; k < nplaces; k++) {
+      int m = places_[k].c + 1 + sign(w, places_[k].c + 1, '?');
+      if (m + 1 >= i || !sign(w, m, 'a') || !sign(w, m + 1, '(') || tuples_[places_[k].rec].n != n) continue;
+      int o = closing(w, m + 1, w->n) + 1;
+      if (o >= i || !sign(w, o, '{') || closing(w, o, w->n) < i) continue;
+      bool lambda = false;
+      for (int q = o; q < i; q++) lambda |= pair(w, q, "=>") && sign(w, q + 2, '{') && closing(w, q + 2, w->n) > i;
+      if (!lambda) return places_[k].rec;
+    }
+  }
   at[n] = c + 1;
   for (int r = 0; r < ntuples; r++) {
     if (tuples_[r].n != n) continue;
     bool bad = false;
-    for (int k = 0; k < n && !bad; k++) { int a = at[k]; if (sign(w, a, 'a') && sign(w, a + 1, ':')) { if (tuples_[r].names[k] && !eq(tuples_[r].names[k], word_at(w, a))) bad = true; a += 2; } bad |= against(w, a, at[k + 1] - 1, tuples_[r].types[k]) || not_that(w, tuples_[r].types[k], guess(w, a, at[k + 1] - 1)); }
+    for (int k = 0; k < n && !bad; k++) { int a = at[k]; if (sign(w, a, 'a') && sign(w, a + 1, ':')) { if (tuples_[r].names[k] && !eq(tuples_[r].names[k], word_at(w, a))) bad = true; a += 2; } if (same_word(w, a, "null") && at[k + 1] - 1 == a + 1) { char *T = tuples_[r].types[k]; bad |= T && (number_rank(T) || eq(T, "bool")); continue; } bad |= against(w, a, at[k + 1] - 1, tuples_[r].types[k]) || not_that(w, tuples_[r].types[k], guess(w, a, at[k + 1] - 1)); }
     if (!bad) { fit = r; fits++; }
   }
   if (fits < 2) return fit;
   int s = header_start(w, i), r = -1;
   for (int k = 0; k < nplaces; k++) if (places_[k].o >= s && places_[k].c < i && tuples_[places_[k].rec].n == n) r = places_[k].rec; /* (int,int) p=(1,2);   new List<(int,int)>{(1,2)} */
   if (r >= 0) return r;
+  if (sign(w, i - 1, '{') || sign(w, i - 1, ',')) { /* new List<(int,string)>{(1,null),(2,"b")} */
+    int o = i - 1;
+    for (int deep = 0; o > 0; o--) { if (strchr(")]}", w->w[o].k)) deep++; if (strchr("([{", w->w[o].k) && deep-- == 0) break; }
+    if (sign(w, o, '{')) for (int k = 0, h = header_start(w, o); k < nplaces; k++) if (places_[k].o >= h && places_[k].c < o && tuples_[places_[k].rec].n == n) r = places_[k].rec;
+    if (r >= 0) return r;
+  }
   int d = 0, k = i - 1;
   if (sign(w, k, '(') || sign(w, k, '[') || sign(w, k, ',')) { /* rows.Add((1,2))  seen[(1,2)] */
     for (; k > s; k--) { if (strchr(")]}", w->w[k].k)) d++; if (strchr("([{", w->w[k].k) && d-- == 0) break; }
@@ -108,6 +137,17 @@ static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
     if (r >= 0 && tuples_[r].n == n) return r;
   }
   if (sign(w, i - 1, '=') && sign(w, i - 2, 'a') && (r = held_by(word_at(w, i - 2))) >= 0) return r;
+  if (sign(w, i - 1, '=') && sign(w, i - 2, ']')) { int b = value_start(w, i - 1); if (b >= 0 && (r = rec_of_path(w, b, i - 1)) >= 0 && tuples_[r].n == n) return r; } /* sums[key]=(1,2); */
+  if (sign(w, i - 1, ':') || pair(w, i - 2, "??")) { /* there?s:(0,0)  s??(0,0) */
+    int b = sign(w, i - 1, ':') ? value_start(w, i - 1) : value_start(w, i - 2), e = sign(w, i - 1, ':') ? i - 1 : i - 2;
+    if (b >= 0 && (r = rec_of_path(w, b, e)) >= 0 && tuples_[r].n == n) return r;
+    if (b >= 0 && b + 1 == e) for (int k = b - 1; k > 4; k--) { /* all.TryGetValue(key,out var s)?s:(0,0) */
+      if (strchr(";{}", w->w[k].k)) break;
+      if (!same_word(w, k, "TryGetValue") || !sign(w, k - 1, '.') || !sign(w, k + 1, '(')) continue;
+      int z = closing(w, k + 1, w->n), v = value_start(w, k - 1);
+      if (z < w->n && same_word(w, z - 1, word_at(w, b)) && v >= 0 && (r = rec_of_path(w, v, k - 1)) >= 0 && tuples_[r].n == n) return r;
+    }
+  }
   Thrower f[256];
   int nf = functions_of(w, f, 256), in = around_it(f, nf, i);
   if ((same_word(w, i - 1, "return") || (in >= 0 && i == f[in].open + 2)) && in >= 0) return held_by(word_at(w, f[in].name));
@@ -201,6 +241,7 @@ static char *no_tuples(Words *w) {
   for (int k = 0; k < nof; k++) hold(of_them[k], moved[now[which_[k]]]);
   for (int k = 0; k < nplaces; k++) {
     int q = brackets_after(w, places_[k].c + 1), d = 0, s = header_start(w, places_[k].o);
+    if (same_word(w, places_[k].o - 2, "PriorityQueue")) for (int deep = 1; q < w->n && deep > 0; q++) deep += sign(w, q, '<') - sign(w, q, '>'); /* PriorityQueue<(int,int),int> q */
     for (; q < w->n && !(sign(w, q, 'a') && !d) && !strchr("(){};=", w->w[q].k); q++) { if (sign(w, q, '<')) d++; }
     for (; q < w->n && strchr(">[],?", w->w[q].k); q++);
     if (sign(w, q, 'a') && !in_words(w, q, (const char *const[]){"in", "is", "as", 0})) { hold(word_at(w, q), places_[k].rec); said_of(word_at(w, q), anywhere(w, s, places_[k].o, "Dictionary") || anywhere(w, s, places_[k].o, "SortedDictionary"), sign(w, places_[k].c + 1, '?')); }
@@ -209,6 +250,7 @@ static char *no_tuples(Words *w) {
   for (int round = 0; round < 3; round++) for (int i = 0; i + 4 < w->n; i++) {
     if (same_word(w, i, "var") && sign(w, i + 1, 'a') && (sign(w, i + 2, '=') || same_word(w, i + 2, "in"))) {
       int s = same_word(w, i + 2, "in") ? closing(w, i - 1, w->n) : find_sign(w, i, w->n, ';'), r = rec_of_path(w, i + 3, s);
+      if (r < 0 && s < w->n && sign(w, s - 1, ')') && sign(w, i + 2, '=')) for (int k = i + 4; k < s; k++) if (sign(w, k, '(') && closing(w, k, w->n) == s - 1) { if (several_value(w, k) && (sign(w, k - 1, ':') || pair(w, k - 2, "??"))) r = rec_of_value(w, k); break; } /* var old=there?s:(0,0); */
       if (r >= 0) hold(word_at(w, i + 1), r);
     } else if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && !in_words(w, i + 1, (const char *const[]){"Zip", 0})) { /* rows.OrderBy(t=>t.K) */
       int b = i, z = sign(w, i + 3, '(') ? closing(w, i + 3, w->n) : i + 3;
@@ -368,7 +410,7 @@ static char *no_tuples(Words *w) {
   for (int r = 0; r < ntuples; r++) { put(&recs, fmt("record %s(", tuples_[r].name)); for (int k = 0; k < tuples_[r].n; k++) put(&recs, fmt("%s%s %s", k ? "," : "", tuples_[r].types[k], tuple_field(&tuples_[r], k))); 
     Buf more = {0};
     put(&more, "");
-    if (said) { put(&more, "public override string ToString(){return $\"("); for (int k = 0; k < tuples_[r].n; k++) put(&more, fmt("%s{%s}", k ? ", " : "", tuple_field(&tuples_[r], k))); put(&more, ")\";}"); }
+    if (said) { put(&more, "public override string ToString(){return $\"("); for (int k = 0; k < tuples_[r].n; k++) put(&more, fmt("%s{this.%s}", k ? ", " : "", tuple_field(&tuples_[r], k))); put(&more, ")\";}"); }
     bool order = ordered;
     for (int k = 0; k < tuples_[r].n; k++) { const char *t = tuples_[r].types[k]; order &= eq(t, "int") || eq(t, "long") || eq(t, "double") || eq(t, "char"); }
     if (order) { put(&more, fmt("public int CompareTo(%s other){", tuples_[r].name)); for (int k = 0; k < tuples_[r].n; k++) { char *f = tuple_field(&tuples_[r], k); put(&more, fmt("if(%s!=other.%s){return %s<other.%s?-1:1;}", f, f, f, f)); } put(&more, "return 0;}"); }

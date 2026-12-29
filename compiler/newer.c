@@ -158,6 +158,9 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       else if (k < 0 && pair(w, i - 2, "=>") && sign(w, i - 3, 'a')) { int s = type_before(w, i - 3); if (s >= 0) T = close_up(part(w, s, i - 3)); } /* public static P Zero=>new(0,0); */
     } else if (sign(w, i - 1, '=') && sign(w, i - 2, 'a') && !pair(w, i - 2, "==") && !sign(w, i - 3, '.') && type_before(w, i - 2) >= 0 && (sign(w, closing(w, i + 1, w->n) + 1, ';') || sign(w, closing(w, i + 1, w->n) + 1, '{'))) { /* static readonly DateTime Last=new(2099,12,31); */
       T = close_up(part(w, type_before(w, i - 2), i - 2));
+    } else if (sign(w, i - 1, '=') && sign(w, i - 2, '}') && opens_at(w, i - 3) > 1 && same_word(w, opens_at(w, i - 3) + 1, "get")) { /* List<P> Items{get;}=new(); */
+      int o = opens_at(w, i - 3) - 1, s = sign(w, o, 'a') ? type_before(w, o) : -1;
+      if (s >= 0) T = close_up(part(w, s, o));
     } else {
       int o = i - 1;
       for (int d = 0; o > 0; o--) { if (strchr(")}]", w->w[o].k)) d++; if (strchr("({[", w->w[o].k) && d-- == 0) break; }

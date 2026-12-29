@@ -66,6 +66,7 @@ static char *kept_types(char *text) { /* one type gets its name, everywhere. 0: 
   }
   return 0;
 }
+static bool kept_deep(Words *w, int d) { if (same_word(w, d - 1, "var") && sign(w, d + 1, '=') && same_word(w, d + 2, "new")) { d += 3; while (d < w->n && !strchr("({;", w->w[d].k)) d++; } return sign(w, d - 1, '>') && (sign(w, d - 2, '>') || sign(w, d - 2, ']')); } /* Dictionary<string,List<F>> m: what comes out of it is a list */
 static int kept_type_(Words *w, Thrower *f, int n, int d);
 static int kept_type(Words *w, Thrower *f, int n, int d) { static int deep; if (deep > 6) return -1; deep++; int k = kept_type_(w, f, n, d); deep--; return k; }
 static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that is declared at d keeps a function. -1: no. 100+k: a list or a Map of them */
@@ -77,7 +78,7 @@ static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that
     int o = d - 2;
     for (int deep = 0; o > 0; o--) { if (sign(w, o, ')')) deep++; if (sign(w, o, '(') && deep-- == 0) break; }
     if (!same_word(w, o - 1, "TryGetValue") || !sign(w, o - 3, 'a')) return -1;
-    for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, o - 3))) { int t = kept_type(w, f, n, q); if (t >= 100) return t - 100; }
+    for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, o - 3))) { int t = kept_type(w, f, n, q); if (t >= 100) return kept_deep(w, q) ? t : t - 100; }
     return -1;
   }
   int a = d + 2, z = same_word(w, d + 1, "in") ? closing(w, d - 2, w->n) : find_sign(w, d, w->n, ';');
@@ -88,7 +89,7 @@ static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that
   if (sign(w, e + 1, '(') && closing(w, e + 1, w->n) == z - 1) { for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, e))) { k = kept_named(w, f[q].type); int m = kept_among(w, f[q].type, f[q].name); return k >= 0 || m < 0 ? k : 100 + m; } return -1; }
   bool one = sign(w, e + 1, '[') && closing(w, e + 1, w->n) == z - 1;
   if (!one && e + 1 != z) return -1;
-  for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, e)) && !of_it(w, q)) { int t = kept_type(w, f, n, q); if (t >= 0) return one || same_word(w, d + 1, "in") ? (t >= 100 ? t - 100 : -1) : t; }
+  for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, e)) && !of_it(w, q)) { int t = kept_type(w, f, n, q); if (t >= 0) return one && kept_deep(w, q) && !same_word(w, d + 1, "in") ? t : one || same_word(w, d + 1, "in") ? (t >= 100 ? t - 100 : -1) : t; }
   return -1;
 }
 static int kept_name(Words *w, Thrower *f, int n, int i) { /* what the variable or field at i keeps */
@@ -180,6 +181,45 @@ static char *kept_box(Words *w, Thrower *g, int d, char *T) { /* int sum=0;Each(
   }
   return with_habits(w->s);
 }
+static char *owner_named(Words *w, Thrower *f, int n, int g, int from, int at, int to, char **own, int nown) { /* xs.Sort((x,y)=>By(y,x)) in a function of an object: Shop owner=this; first, and owner.By(y,x) */
+  char *C = g < 0 ? 0 : class_around(w, f[g].name);
+  if (!C || !sign(w, f[g].open, '{')) return 0;
+  char *owner = free_name(w, "owner");
+  nhabits = 0;
+  cut_words(w, f[g].open + 1, f[g].open + 1, fmt("%s %s=this;", C, owner));
+  for (int m = at; m < to; m++) {
+    bool text = sign(w, m, '"') && w->s[w->w[m].from] == '$';
+    if (same_word(w, m, "this")) { cut_words(w, m, m + 1, owner); continue; }
+    if (text) {
+      char *x = word_at(w, m), *now = x;
+      for (int in = 0, p = 2; x[p]; p++) {
+        if (x[p] == '{') in++;
+        if (x[p] == '}') in--;
+        if (in <= 0 || !name_sign(x[p]) || isdigit((unsigned char)x[p]) || name_sign(x[p - 1]) || x[p - 1] == '.') continue;
+        int e = p;
+        while (name_sign(x[e])) e++;
+        char *N = slice(x, p, e);
+        bool known = false, fun = false;
+        for (int q = 0; q < nown; q++) known |= eq(own[q], N);
+        for (int q = 0; q < n; q++) fun |= same_word(w, f[q].name, N) && !anywhere(w, header_start(w, f[q].name), f[q].name, "static");
+        if (eq(N, "this")) now = named_anew(now, N, owner);
+        else if (!known && declared_near(w, &f[g], from, N) < 0 && ((fun && x[e] == '(') || kept_field(w, N)) && !strstr(now, fmt("%s.%s", owner, N))) now = named_anew(now, N, fmt("%s.%s", owner, N));
+        p = e - 1;
+      }
+      if (now != x) cut_words(w, m, m + 1, now);
+      continue;
+    }
+    if (!sign(w, m, 'a') || of_it(w, m)) continue;
+    char *N = word_at(w, m);
+    bool known = false, fun = false;
+    for (int q = 0; q < nown; q++) known |= eq(own[q], N);
+    for (int q = at; q < m; q++) known |= same_word(w, q, N) && (sign(w, q - 1, 'a') || shuts_type(w, q - 1)) && !in_words(w, q - 1, (const char *const[]){"return", "in", "is", "not", "and", "or", "else", 0});
+    if (known || declared_near(w, &f[g], from, N) >= 0) continue;
+    for (int q = 0; q < n; q++) fun |= same_word(w, f[q].name, N) && !anywhere(w, header_start(w, f[q].name), f[q].name, "static");
+    if ((fun && sign(w, m + 1, '(') && !same_word(w, m - 1, "new")) || (kept_field(w, N) && !(sign(w, m + 1, '=') && strchr("{,", w->w[m - 1].k)))) cut_words(w, m, m, fmt("%s.", owner));
+  }
+  return nhabits > 1 ? with_habits(w->s) : 0;
+}
 static char *kept_lambda(char *text) { /* the first lambda that is kept, or the first name of a function that is: 0: none is left */
   Words w_ = words_of(text), *w = &w_;
   static Thrower f[400];
@@ -221,7 +261,15 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
       k = kept_place(w, f, n, i);
       if (kept_no) return 0;
       if (k < 0) continue;
-      if (q < n && !anywhere(w, header_start(w, f[q].name), f[q].name, "static")) { kept_no = true; return 0; }
+      if (q < n && !anywhere(w, header_start(w, f[q].name), f[q].name, "static")) { /* xs.Sort(By), a function of the object: (a0,a1)=>By(a0,a1) */
+        if (around_it(f, n, i) < 0 || e != i) { kept_no = true; return 0; }
+        Buf l = {0};
+        put(&l, "");
+        for (int p = 0; p < kept_[k].n; p++) put(&l, fmt("%sa%d", p ? "," : "", p));
+        nhabits = 0;
+        cut_words(w, i, e + 1, fmt("(%s)=>%s(%s)", l.p, part(w, i, e + 1), l.p));
+        return with_habits(w->s);
+      }
       to = e + 1;
       Buf b = {0};
       put(&b, fmt(eq(kept_[k].gives, "void") ? "{%s(" : "{return %s(", part(w, i, e + 1)));
@@ -243,7 +291,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
     if (arrow) for (int m = i + 2; m < to; m++) {
       char *names[16];
       int nn = 0;
-      if (same_word(w, m, "this")) { kept_no = true; return 0; }
+      if (same_word(w, m, "this")) { char *now = owner_named(w, f, n, g, from, i + 2, to, own, nown); if (now) { t->kinds--; return now; } kept_no = true; return 0; }
       if (sign(w, m, 'a') && !of_it(w, m)) names[nn++] = word_at(w, m);
       if (sign(w, m, '"') && w->s[w->w[m].from] == '$') { char *x = word_at(w, m); for (int in = 0, p = 2; x[p]; p++) { if (x[p] == '{') in++; if (x[p] == '}') in--; if (in > 0 && name_sign(x[p]) && !isdigit((unsigned char)x[p]) && !name_sign(x[p - 1]) && x[p - 1] != '.') { int q = p; while (name_sign(x[q])) q++; if (nn < 16) names[nn++] = slice(x, p, q); p = q - 1; } } }
       for (int q = 0; q < nn; q++) {
@@ -256,7 +304,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
           if (g >= 0 && !anywhere(w, header_start(w, f[g].name), f[g].name, "static")) {
             bool fun = false, still = false;
             for (int p = 0; p < n; p++) if (same_word(w, f[p].name, names[q])) { fun = true; still |= anywhere(w, header_start(w, f[p].name), f[p].name, "static"); }
-            if ((fun && !still && sign(w, m + 1, '(') && !same_word(w, m - 1, "new")) || (kept_field(w, names[q]) && !(sign(w, m + 1, '=') && strchr("{,", w->w[m - 1].k)))) { kept_no = true; return 0; }
+            if ((fun && !still && sign(w, m + 1, '(') && !same_word(w, m - 1, "new")) || (kept_field(w, names[q]) && !(sign(w, m + 1, '=') && strchr("{,", w->w[m - 1].k)))) { char *now = owner_named(w, f, n, g, from, i + 2, to, own, nown); if (now) { t->kinds--; return now; } kept_no = true; return 0; }
           }
           continue;
         }

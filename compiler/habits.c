@@ -544,7 +544,7 @@ static int added_up(Words *w, int i, int end) {
     else if (to[k] == from[k] + 1 && (x[0] == '"' || (x[0] == '\'' && len > 2))) {
       if (!strcmp(x, "'\"'")) x = "'\\\"'", len = 4;
       if (!strcmp(x, "'\\''")) x = "'''", len = 3;
-      for (size_t j = 1; j + 1 < len; j++) { if (x[j] == '\\' && x[j + 1] == 'u') { while (j + 1 < len && x[j] != '}') put_n(&b, x + j++, 1); } else if (x[j] == '\\') put_n(&b, x + j++, 1); else if (filled && (x[j] == '{' || x[j] == '}')) put_n(&b, x + j, 1); put_n(&b, x + j, 1); }
+      for (size_t j = 1; j + 1 < len; j++) { if (x[j] == '\\' && x[j + 1] == 'u' && x[j + 2] == '{') { while (j + 1 < len && x[j] != '}') put_n(&b, x + j++, 1); } else if (x[j] == '\\') put_n(&b, x + j++, 1); else if (filled && (x[j] == '{' || x[j] == '}')) put_n(&b, x + j, 1); put_n(&b, x + j, 1); }
     } else put(&b, fmt("{%s}", bare_(w, from[k], to[k])));
   }
   put(&b, "\"");
@@ -565,7 +565,7 @@ static char *other_escapes(char *text) { /* "\x1b[1m" "\u00e9" "\b": \u{...}. 0:
     if (text[i] == '/' && text[i + 1] == '*') { char *e = strstr(text + i + 2, "*/"); if (!e) break; i = (int)(e - text) + 2; continue; }
     if (text[i] == '\n') in = false;
     if (text[i] == '"' && !(i && text[i - 1] == '\'' && text[i + 1] == '\'')) in = !in;
-    if (text[i] == '`' && !in) return 0; /* first that */
+    if (text[i] == '`' && !in && !(i && text[i - 1] == '\'' && text[i + 1] == '\'')) return 0; /* first that */
     if (text[i] != '\\') { i++; continue; }
     int c = -1, n = 2;
     switch (text[i + 1]) {
@@ -3088,7 +3088,7 @@ static int made_start(Words *w, int p) { /* new List<int>{1,2}  new List<int>(xs
     if (e-- <= 0) return -1;
   }
   for (int k = e; k > 0 && k > e - 40; k--) {
-    if (same_word(w, k, "new")) return k < e && type_end(w, k + 1, w->n) == e + 1 ? k : -1;
+    if (same_word(w, k, "new")) return k < e && (type_end(w, k + 1, w->n) == e + 1 || (sign(w, k + 1, '[') && e == k + 2)) ? k : -1;
     if (!strchr("a.,<>[]?", w->w[k].k)) return -1;
   }
   return -1;
@@ -3103,6 +3103,7 @@ static int value_start(Words *w, int dot) { /* where the value in front of this 
       if (p > 0 && ((sign(w, p - 1, 'a') && !same_word(w, p - 1, "return") && !same_word(w, p - 1, "in")) || strchr(")]", w->w[p - 1].k) || (sign(w, p - 1, '"') && sign(w, p, '[')))) p--;
       else return p;
     }
+    if (p > 0 && sign(w, p, '}')) return made_start(w, p); /* new[]{1,2}.Concat(xs) */
     if (p < 0 || !strchr("a0\"'", w->w[p].k)) return -1;
     if (!sign(w, p - 1, '.') || pair(w, p - 2, "..")) return p;
   }
@@ -3280,7 +3281,13 @@ static void mend_pieces(Node *n, bool puts) { /* s.Remove(2,3): $"{s[0..2]}{s[2+
 }
 static bool plain_or_long(Words *w, int from, int to) { /* a.b.c, and a.parts.length() */
   if (to > from + 4 && same_word(w, to - 3, "length") && sign(w, to - 4, '.') && sign(w, to - 2, '(') && sign(w, to - 1, ')')) to -= 4;
-  return plain_path(w, from, to);
+  if (from >= to || !sign(w, from, 'a')) return false;
+  for (int i = from + 1; i < to;) { /* a.keys[i].n */
+    if (sign(w, i, '.') && sign(w, i + 1, 'a')) i += 2;
+    else if (sign(w, i, '[') && (sign(w, i + 1, 'a') || sign(w, i + 1, '0')) && sign(w, i + 2, ']') && i + 2 < to) i += 3;
+    else return false;
+  }
+  return true;
 }
 static void mend_compare(Node *n) { /* a.CompareTo(b)>0: a>b */
   Words w = words_at(F, n->at);
@@ -3454,6 +3461,14 @@ static void mend_reversed(Node *n, bool text) { /* xs.reversed(): [xs[xs.length(
   for (int k = 2; word_in(&w, 0, w.n, each); k++) each = fmt("i%d", k);
   if (text) put_right(F, w.w[name].from, w.w[name + 2].to, "chars().reversed().text()");
   else if (plain_path(&w, a, name - 1)) put_right(F, w.w[a].from, w.w[name + 2].to, fmt("[%s[%s.length()-1-%s] for %s in 0..%s.length()]", of, of, each, each, of));
+}
+static void mend_same_things(Node *n) { /* xs.ToList() where things that change are in it: the same things in a new list, [x for x in xs]. xs.clone() copies them too */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at), name = sign(&w, i, '.') ? i + 1 : path_end(&w, i), a = value_start(&w, name - 1);
+  if (a < 0 || !sign(&w, name - 1, '.') || !same_word(&w, name, n->s) || !sign(&w, name + 1, '(') || !sign(&w, name + 2, ')')) return;
+  char *of = part(&w, a, name - 1), *each = "each";
+  for (int k = 2; word_in(&w, 0, w.n, each); k++) each = fmt("each%d", k);
+  put_right(F, w.w[a].from, w.w[name + 2].to, sign(&w, a, '[') && closing(&w, a, w.n) == name - 2 ? of : fmt("[%s for %s in %s]", each, each, of));
 }
 static void mend_two_lists(int at) { /* xs+[y]: xs.concatenate([y]) */
   Words w = words_at(F, at);

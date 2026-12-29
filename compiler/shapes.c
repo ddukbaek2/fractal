@@ -1,8 +1,18 @@
 /* shapes of C# that become what the other steps know. they ask guess() for the types */
 static int opens_at(Words *w, int i) { for (int d = 0; i > 0; i--) { if (strchr(")]}", w->w[i].k)) d++; if (strchr("([{", w->w[i].k) && d-- == 0) return i; } return 0; } /* the ( [ { that i stands in. i is behind it */
 static char *guess_text(Words *w, int i, const char *expr) { /* the type of a text that stands in the $"{}" at i */
-  Words z = words_of(fmt("%s(%s)%s", slice(w->s, 0, w->w[i].from), expr, w->s + w->w[i].from));
-  return guess(&z, i + 1, closing(&z, i, z.n));
+  size_t long_ = strlen(w->s); /* the words of expr stand in front of i, and their letters behind all others: to read the whole program again for each { } took most of the time */
+  Words z = {.s = fmt("%s(%s)", w->s, expr)}, in = words_within(z.s, (int)long_, (int)strlen(z.s));
+  z.n = w->n + in.n;
+  z.w = need(sizeof *z.w * (size_t)(z.n + 1));
+  memcpy(z.w, w->w, sizeof *z.w * (size_t)i);
+  memcpy(z.w + i, in.w, sizeof *z.w * (size_t)in.n);
+  memcpy(z.w + i + in.n, w->w + i, sizeof *z.w * (size_t)(w->n - i));
+  free(in.w);
+  char *T = guess(&z, i + 1, closing(&z, i, z.n)); /* a type of its own, no place in z */
+  free(z.s);
+  free(z.w);
+  return T;
 }
 static char *no_enum_words(Words *w) { /* Enum.TryParse<Level>(s,true,out var l)  Enum.Parse<Level>(s) */
   for (int i = 0; i + 4 < w->n; i++) {

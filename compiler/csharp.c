@@ -266,8 +266,9 @@ static char *own_pairs(Words *w) { /* new KeyValuePair<string,int>(a,b): a recor
 /* static int next=1; that changes: there are no variables outside of functions. All of them are the fields of one object, and the functions that need it get it:
      class State{public int next=1;}   static int Take(State state){state.next++;return state.next;}   static void Main(){var state=new State();Take(state);} */
 typedef struct { int name, a, end; bool uses; } Stat; /* a static function, from a to end */
-static bool changes_there(Words *w, int i) { /* n=1; n++; n.Add(1); n[0]=1; */
-  if (sign(w, i - 1, '.') && !same_word(w, i - 2, "this")) return false;
+static bool changes_after(Words *w, int i);
+static bool changes_there(Words *w, int i) { return !(sign(w, i - 1, '.') && !same_word(w, i - 2, "this")) && changes_after(w, i); }
+static bool changes_after(Words *w, int i) { /* n=1; n++; n.Add(1); n[0]=1; */
   if (sign(w, i + 1, '=') && !pair(w, i + 1, "==") && !pair(w, i + 1, "=>")) return true;
   if (pair(w, i + 1, "++") || pair(w, i + 1, "--") || pair(w, i - 2, "++") || pair(w, i - 2, "--")) return true;
   if (sign(w, i + 2, '=') && strchr("+-*/%|&^", w->w[i + 1].k)) return true;
@@ -384,7 +385,7 @@ static char *in_state(Words *w) {
     char *it = word_at(w, name[q]);
     for (int k = in; k < over; k++) {
       if (k == name[q] || !same_word(w, k, it)) continue;
-      if ((sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "is", "and", "or", "not", "out", "ref", "else", "case", "new", "await", "when", 0})) || sign(w, k - 1, '>') || (sign(w, k - 1, ']') && sign(w, k - 2, '['))) { if (sign(w, k + 1, '=') || strchr(",;)", w->w[k + 1].k)) return 0; }
+      if ((sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "is", "and", "or", "not", "out", "ref", "else", "case", "new", "await", "when", 0})) || (sign(w, k - 1, '>') && !pair(w, k - 2, "=>")) || (sign(w, k - 1, ']') && sign(w, k - 2, '['))) { if (sign(w, k + 1, '=') || strchr(",;)", w->w[k + 1].k)) return 0; }
       if (sign(w, k, 'a') && pair(w, k + 1, "=>")) return 0;
     }
   }

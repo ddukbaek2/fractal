@@ -17,7 +17,10 @@ static bool any_function(Words *w, int i, Thrower *f) { /* also a method, and a 
   for (int k = f->type; k < i; k++) if (in_words(w, k, (const char *const[]){"record", "class", "struct", "interface", 0})) return false; /* record Pair(int A,int B){...} */
   bool said = false;
   while (in_words(w, f->type, with)) { f->type++; said = true; }
-  if (type_end(w, f->type, w->n) != i && !(f->type == i && said)) return false;
+  int t = type_end(w, f->type, w->n);
+  if (sign(w, f->type, '(') && said) { t = closing(w, f->type, w->n) + 1; if (next_comma(w, f->type + 1, t - 1) >= t - 1) return false; } /* static (int A,int B) F() */
+  if (t > f->type) t += sign(w, t, '?');
+  if (t != i && !(f->type == i && said)) return false;
   f->end = sign(w, f->open, '{') ? closing(w, f->open, w->n) + 1 : find_sign(w, f->open, w->n, ';') + 1;
   return f->end <= w->n;
 }

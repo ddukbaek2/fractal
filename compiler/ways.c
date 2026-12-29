@@ -33,8 +33,18 @@ static bool only_ways(Words *w, const char *name, const char *const *ways) { /* 
   for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, name) && !of_it(w, i) && sign(w, i + 1, '.') && !in_words(w, i + 2, ways)) return false;
   return true;
 }
-static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern is made while the program runs: Patterns.Of("^"+name).IsMatch(s) */
+static int told_before(Words *w, int i, const char *N);
+static bool made_text(Words *w, int i) { /* is the name at i a variable of this function whose text is put together while the program runs? */
+  int d = told_before(w, i, word_at(w, i));
+  if (d < 1 || same_word(w, d - 2, "const")) return false;
+  if (!sign(w, d + 1, '=')) return same_word(w, d - 1, "string") && (sign(w, d + 1, ',') || sign(w, d + 1, ')'));
+  int e = find_sign(w, d, w->n, ';'), a = d + 2 + sign(w, d + 2, '@');
+  return e > a + 1 || !sign(w, a, '"');
+}
+static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern is made while the program runs: Patterns.MadePattern("^"+name).IsMatch(s) */
   static const char *const its[] = {"IsMatch", "Match", "Matches", "Replace", "Split", 0};
+  bool there = anywhere(w, 0, w->n, "made_pattern");
+  const char *of = there ? "made_pattern" : "Patterns.MadePattern";
   if (anywhere(w, 0, w->n, "Patterns")) return 0;
   nhabits = 0;
 #define WRITTEN(a, b) ((b) == (a) + 1 && sign(w, a, '"') && !(w->s[w->w[a].from] == '$' && strchr(word_at(w, a), '{')))
@@ -42,20 +52,21 @@ static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern
     if (same_word(w, i, "new") && same_word(w, i + 1, "Regex") && sign(w, i + 2, '(')) {
       int c = closing(w, i + 2, w->n), y = next_comma(w, i + 3, c);
       if (c >= w->n || WRITTEN(i + 3, y) || (sign(w, i + 3, '@') && y == i + 5) || y < c) continue;
-      cut_words(w, i, i + 2, "Patterns.Of");
+      cut_words(w, i, i + 2, of);
       continue;
     }
     if (!same_word(w, i, "Regex") || !sign(w, i + 1, '.') || !in_words(w, i + 2, its) || !sign(w, i + 3, '(')) continue;
     int c = closing(w, i + 3, w->n), z = next_comma(w, i + 4, c), y = z < c ? next_comma(w, z + 1, c) : c, u = y < c ? next_comma(w, y + 1, c) : c;
     bool new_ = same_word(w, i + 2, "Replace");
-    if (z >= c || WRITTEN(z + 1, y) || sign(w, z + 1, '@') || (sign(w, z + 1, 'a') && y == z + 2) || u < c || (new_ ? y >= c : y < c)) continue; /* a constant with the text of it is known */
-    cut_words(w, i, c + 1, fmt("Patterns.Of(%s).%s(%s%s)", part(w, z + 1, y), word_at(w, i + 2), part(w, i + 4, z), new_ ? part(w, y, c) : ""));
+    if (z >= c || WRITTEN(z + 1, y) || (sign(w, z + 1, '@') && y == z + 3) || (sign(w, z + 1, 'a') && y == z + 2 && !made_text(w, z + 1)) || u < c || (new_ ? y >= c : y < c)) continue; /* a constant with the text of it is known */
+    cut_words(w, i, c + 1, fmt("%s(%s).%s(%s%s)", of, part(w, z + 1, y), word_at(w, i + 2), part(w, i + 4, z), new_ ? part(w, y, c) : ""));
     i = c;
   }
   if (!nhabits) return 0;
+  if (there) return with_habits(w->s);
   int top = 0;
   for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
-  cut_words(w, top, top, "static class Patterns{public static Regex Of(string text){match(pattern.parse(text)){Ok(made){return made;}Err(problem){Console.Error.WriteLine($\"Unhandled exception. System.Text.RegularExpressions.RegexParseException: {problem}\");Environment.Exit(134);}}}}\n");
+  cut_words(w, top, top, "static class Patterns{public static Regex MadePattern(string text){match(pattern.parse(text)){Ok(made){return made;}Err(problem){Console.Error.WriteLine($\"Unhandled exception. System.Text.RegularExpressions.RegexParseException: {problem}\");Environment.Exit(134);}}}}\n");
   return with_habits(w->s);
 }
 static bool has_type(Words *w, int from, int to, const char *T);
@@ -194,6 +205,7 @@ static char *shared_ones(Words *w) { /* class Sheet{static readonly Regex Num=..
     char *X = word_at(w, t), *in = class_around(w, i);
     if (t <= y || !sign(w, t, 'a') || !sign(w, t + 1, '=') || z >= w->n || eq(in, word_at(w, o - 1)) || !*in) continue;
     if ((same_word(w, y, "Dictionary") || same_word(w, y, "HashSet")) && sign(w, z - 1, '}')) continue; /* a function gives it: fixed_values */
+    if (same_word(w, y, "Random")) continue; /* it changes */
     if (same_word(w, y, in) || anywhere(w, t + 2, z, in)) continue; /* one of its own kind */
     for (int k = 1; k + 1 < w->n; k++) many += same_word(w, k, X) && (sign(w, k - 1, 'a') || sign(w, k - 1, '>') || sign(w, k - 1, ']')) && !same_word(w, k - 1, "return") && !same_word(w, k - 1, "in") && strchr("=;,){", w->w[k + 1].k);
     if (!stays_whole(w, X)) continue;

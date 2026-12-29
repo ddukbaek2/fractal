@@ -105,6 +105,29 @@ static char *dec_wholes(Words *w) { /* what C# makes a decimal by itself: decima
   int n = functions_of(w, f, 400);
   nhabits = 0;
 #define WHOLE(a, b) do { int a_ = a, b_ = b; char *x_ = dec_whole(w, a_, b_); if (x_) cut_words(w, a_, b_, x_); } while (0)
+  for (int i = 0; i < w->n; i++) { /* $"{s.Place(1).Id}": 1m */
+    if (!sign(w, i, '"') || w->s[w->w[i].from] != '$' || !strchr(word_at(w, i), '(')) continue;
+    char *t = word_at(w, i);
+    for (int k = 0; k < n; k++) {
+      char *F = fmt("%s(", word_at(w, f[k].name)), *at = strstr(t, F);
+      if (!at || at == t || name_sign(at[-1])) continue;
+      int nth = 0, deep = 0;
+      for (char *x = t; x < at; x++) deep += *x == '{' ? 1 : *x == '}' ? -1 : 0;
+      if (deep < 1) continue;
+      for (int p = f[k].o + 1, x = (int)(at - t) + (int)strlen(F); p < f[k].c; p = comma_between(w, p, f[k].c) + 1, nth++) {
+        int e = x;
+        for (int d = 0; t[e] && !(d == 0 && strchr(",)", t[e])); e++) d += strchr("([", t[e]) ? 1 : strchr(")]", t[e]) ? -1 : 0;
+        if (!t[e]) break;
+        int b = x + (t[x] == '-');
+        while (isdigit((unsigned char)t[b])) b++;
+        if (same_word(w, p, "decimal") && b == e && isdigit((unsigned char)t[e - 1])) { t = fmt("%sm%s", slice(t, 0, e), t + e); e++; }
+        if (t[e] == ')') break;
+        x = e + 1;
+        while (t[x] == ' ') x++;
+      }
+    }
+    if (strcmp(t, word_at(w, i))) cut_words(w, i, i + 1, t);
+  }
   for (int i = 1; i + 2 < w->n; i++) {
     if (sign(w, i, '?') && !strchr(".[?", w->w[i + 1].k) && !sign(w, i - 1, '?') && !strchr(",)=;>", w->w[i + 1].k)) { /* n.HasValue?n.Value:0 */
       int m = i + 1, e, d = 0;
@@ -154,6 +177,11 @@ static char *dec_wholes(Words *w) { /* what C# makes a decimal by itself: decima
         if (sign(w, o, '{') && sign(w, k, 'a') && same_word(w, k - 1, "new")) T = member_type(w, word_at(w, k), word_at(w, s), false);
       }
       if (is_dec(T)) WHOLE(i + 1, z);
+      continue;
+    }
+    if ((same_word(w, i, "Math") || same_word(w, i, "Decimal") || same_word(w, i, "decimal")) && sign(w, i + 1, '.') && (same_word(w, i + 2, "Max") || same_word(w, i + 2, "Min")) && sign(w, i + 3, '(')) { /* Math.Max(0,p-Off) */
+      int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c);
+      if (m < c) { if (is_dec(guess(w, m + 1, c))) WHOLE(i + 4, m); else if (is_dec(guess(w, i + 4, m))) WHOLE(m + 1, c); }
       continue;
     }
     if (sign(w, i, 'a') && sign(w, i + 1, '(')) {

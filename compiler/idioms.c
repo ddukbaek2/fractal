@@ -183,7 +183,7 @@ static char *default_of(Words *w, char *T) { /* what default is of a type. 0: no
         if (!each) return 0;
         put(&b, fmt("%s%s", each, e < c ? "," : ""));
         o = e + 1;
-      } else for (o = find_sign(w, o, w->n, '{'), c = closing(w, o, w->n); o < c; o++) if (same_word(w, o, T) && sign(w, o + 1, '(') && !same_word(w, o - 1, "new")) return 0;
+      }
       put(&b, ")");
       return b.p;
     }
@@ -1096,7 +1096,7 @@ static char *new_ones_shown(Words *w) { /* Console.WriteLine(p with{X=2})  $"{ne
       int e = closing(w, q + 2, w->n);
       if (sign(w, q + 2, '(') && sign(w, e + 1, '{')) e = closing(w, e + 1, w->n);
       bool alone = sign(w, q - 1, '(') && sign(w, e + 1, ')') && in_words(w, q - 2, (const char *const[]){"WriteLine", "Write", 0});
-      bool added = (sign(w, e + 1, '+') && !strchr("+=", w->w[e + 2].k) && is_text(w, e + 2, value_end(w, e + 2, w->n))) || (sign(w, q - 1, '+') && !sign(w, q - 2, '+') && is_text(w, value_start(w, q - 1), q - 1)); /* a text on the other side: an operator+ of its own stays */
+      bool added = (sign(w, e + 1, '+') && !strchr("+=", w->w[e + 2].k) && is_text(w, e + 2, value_end(w, e + 2, w->n))) || (sign(w, q - 1, '+') && !sign(w, q - 2, '+') && !sign(w, e + 1, '.') && is_text(w, value_start(w, q - 1), q - 1)); /* a text on the other side: an operator+ of its own stays */
       if (e + 1 < w->n && (alone || added)) {
         nhabits = 0;
         cut_words(w, q, e + 1, fmt("(%s).ToString()", part(w, q, e + 1)));
@@ -1130,7 +1130,18 @@ static char *new_ones_shown(Words *w) { /* Console.WriteLine(p with{X=2})  $"{ne
   }
   return 0;
 }
+static char *known_type(Words *w, int at, int a, int b, char *text) { /* guess(w,a,b), or guess_text at a: asked once for each place, and not again for each record. at -1: it is another program now */
+  static char **said;
+  static size_t many;
+  size_t n = strlen(w->s) + 1;
+  if (at < 0) { if (n > many) { free(said); said = need(sizeof *said * n); many = n; } else memset(said, 0, sizeof *said * n); return 0; }
+  if (!said[at]) { char *T = text ? guess_text(w, a, text) : guess(w, a, b); said[at] = T ? T : ""; }
+  return *said[at] ? said[at] : 0;
+}
+static char *more_shown(Words *w, int o, int c);
+static char *type_shown(Words *w, char *T);
 static char *records_shown(Words *w) { /* Console.WriteLine(p) of a record: P { X = 1, Name = a } */
+  known_type(w, -1, 0, 0, 0);
   for (int i = 0; i + 3 < w->n; i++) {
     if (!same_word(w, i, "record")) continue;
     int k = i + 1 + in_words(w, i + 1, (const char *const[]){"class", "struct", 0});
@@ -1141,12 +1152,12 @@ static char *records_shown(Words *w) { /* Console.WriteLine(p) of a record: P { 
     if (sign(w, o, '{') && anywhere(w, o, closing(w, o, w->n), "ToString")) continue;
     bool shown = false;
     for (int q = 0; q + 4 < w->n && !shown; q++) {
-      if (same_word(w, q, "Console") && in_words(w, q + 2, (const char *const[]){"WriteLine", "Write", 0}) && sign(w, q + 3, '(')) { int e = closing(w, q + 3, w->n); shown = holds_record(w, guess(w, q + 4, comma_between(w, q + 4, e)), P); for (int y = q + 4; y < e && !shown; y++) if (same_word(w, y, "with") && sign(w, y + 1, '{')) shown = holds_record(w, guess(w, q + 4, y), P); }
-      else if (same_word(w, q, "Join") && sign(w, q + 1, '(')) { int e = closing(w, q + 1, w->n), m = comma_between(w, q + 2, e); char *T = m < e ? guess(w, m + 1, comma_between(w, m + 1, e)) : 0; shown = T && each_of(T) && holds_record(w, each_of(T), P); }
-      else if (sign(w, q, '.') && same_word(w, q + 1, "ToString") && sign(w, q + 2, '(')) { int s = value_start(w, q); shown = s >= 0 && holds_record(w, guess(w, s, q), P); }
+      if (same_word(w, q, "Console") && in_words(w, q + 2, (const char *const[]){"WriteLine", "Write", 0}) && sign(w, q + 3, '(')) { int e = closing(w, q + 3, w->n); shown = holds_record(w, known_type(w, w->w[q].from, q + 4, comma_between(w, q + 4, e), 0), P); for (int y = q + 4; y < e && !shown; y++) if (same_word(w, y, "with") && sign(w, y + 1, '{')) shown = holds_record(w, guess(w, q + 4, y), P); }
+      else if (same_word(w, q, "Join") && sign(w, q + 1, '(')) { int e = closing(w, q + 1, w->n), m = comma_between(w, q + 2, e); char *T = m < e ? known_type(w, w->w[q].from, m + 1, comma_between(w, m + 1, e), 0) : 0; shown = T && each_of(T) && holds_record(w, each_of(T), P); }
+      else if (sign(w, q, '.') && same_word(w, q + 1, "ToString") && sign(w, q + 2, '(')) { int s = value_start(w, q); shown = s >= 0 && holds_record(w, known_type(w, w->w[q].from, s, q, 0), P); }
       else if (sign(w, q, '"') && w->s[w->w[q].from] == '$') { /* $"{p}" */
         char *t = word_at(w, q);
-        for (int a = 2; t[a] && !shown; a++) if (t[a] == '{') { if (t[a + 1] == '{') { a++; continue; } int e = a + 1; while (t[e] && (name_sign(t[e]) || t[e] == '.')) e++; if (!strncmp(t + a + 1, "new ", 4) && !strncmp(t + a + 5, P, strlen(P)) && t[a + 5 + strlen(P)] == '(') shown = true; else if (e > a + 1 && strchr("},:", t[e])) shown = holds_record(w, guess_text(w, q, slice(t, a + 1, e)), P); }
+        for (int a = 2; t[a] && !shown; a++) if (t[a] == '{') { if (t[a + 1] == '{') { a++; continue; } int e = a + 1; while (t[e] && (name_sign(t[e]) || t[e] == '.')) e++; if (!strncmp(t + a + 1, "new ", 4) && !strncmp(t + a + 5, P, strlen(P)) && t[a + 5 + strlen(P)] == '(') shown = true; else if (e > a + 1 && strchr("},:", t[e])) shown = holds_record(w, known_type(w, w->w[q].from + a, q, 0, slice(t, a + 1, e)), P); }
       }
     }
     if (!shown) continue;
@@ -1154,8 +1165,10 @@ static char *records_shown(Words *w) { /* Console.WriteLine(p) of a record: P { 
     put(&b, fmt("public override string ToString()=>$\"%s {{ ", P));
     for (int p = k + 2; p < c; p = comma_between(w, p, c) + 1) {
       int z = comma_between(w, p, c), y = find_sign(w, p, z, '='), name = (y < z ? y : z) - 1;
-      put(&b, fmt("%s%s = {%s}", p > k + 2 ? ", " : "", word_at(w, name), word_at(w, name)));
+      char *as_ = type_shown(w, part(w, p, name));
+      put(&b, as_ ? fmt("%s%s = %s", p > k + 2 ? ", " : "", word_at(w, name), as_) : fmt("%s%s = {%s}", p > k + 2 ? ", " : "", word_at(w, name), word_at(w, name)));
     }
+    if (sign(w, o, '{')) put(&b, more_shown(w, o, closing(w, o, w->n)));
     put(&b, " }}\";");
     nhabits = 0;
     if (sign(w, o, ';')) cut_words(w, o, o + 1, fmt("{%s}", b.p));

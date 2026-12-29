@@ -17,13 +17,26 @@ static bool anywhere(Words *w, int a, int b, const char *name) { /* word_in, and
   }
   return false;
 }
-typedef struct { int name, o, c, type, open, end, nin, nout, count, first; char *outs[6], *types[6], *is; } Outs; /* open: its {, or its => */
+typedef struct { int name, o, c, type, open, end, nin, nout, count, first; char *outs[6], *types[6], *is; int twin; } Outs; /* open: its {, or its => */
+static bool only_said(Words *w, int i) { /* bool TryNext(out int v); of an interface, or an abstract one: it has no body */
+  int h = header_start(w, i);
+  if (h >= i) return false;
+  if (word_in(w, h, i, "abstract")) return true;
+  int o = i - 1;
+  for (int d = 0; o > 0; o--) { if (sign(w, o, '}')) d++; if (sign(w, o, '{') && d-- == 0) break; }
+  return o > 0 && word_in(w, header_start(w, o), o, "interface");
+}
+static bool same_outs(Words *w, Outs *a, Outs *b) { /* both give the same */
+  bool same = a->nout == b->nout && a->nin == b->nin && eq(part(w, a->type, a->name), part(w, b->type, b->name));
+  for (int k = 0; k < a->nout && same; k++) same = eq(close_up(a->types[k]), close_up(b->types[k]));
+  return same;
+}
 static bool outs_of(Words *w, int i, Outs *f) { /* is i the name of such a function? */
-  static const char *const with[] = {"public", "private", "internal", "protected", "static", 0};
-  *f = (Outs){.name = i, .o = i + 1};
+  static const char *const with[] = {"public", "private", "internal", "protected", "static", "abstract", "virtual", "override", 0};
+  *f = (Outs){.name = i, .o = i + 1, .twin = -1};
   if (!sign(w, i, 'a') || !sign(w, i + 1, '(') || in_words(w, i, calls_no_)) return false;
   f->c = closing(w, f->o, w->n);
-  if (f->c + 1 >= w->n || !(sign(w, f->c + 1, '{') || pair(w, f->c + 1, "=>"))) return false;
+  if (f->c + 1 >= w->n || !(sign(w, f->c + 1, '{') || pair(w, f->c + 1, "=>") || (sign(w, f->c + 1, ';') && only_said(w, i)))) return false;
   f->open = f->c + 1;
   f->type = header_start(w, i);
   while (in_words(w, f->type, with)) f->type++;
@@ -32,13 +45,14 @@ static bool outs_of(Words *w, int i, Outs *f) { /* is i the name of such a funct
     bool out = same_word(w, k, "out");
     if (same_word(w, k, "ref") || same_word(w, k, "params") || same_word(w, k, "this")) return false;
     int t = type_end(w, k + out, f->c);
+    if (t > k + out) t += sign(w, t, '?');
     if (t <= k + out || !sign(w, t, 'a')) return false;
     if (out) { if (f->nout == 6) return false; if (!f->nout) f->first = k; f->types[f->nout] = part(w, k + 1, t); f->outs[f->nout++] = word_at(w, t); }
     else { if (f->nout) return false; f->nin++; }
     f->count++;
     k = find_sign(w, t, f->c, ',');
   }
-  f->end = sign(w, f->open, '{') ? closing(w, f->open, w->n) + 1 : find_sign(w, f->open, w->n, ';') + 1;
+  f->end = sign(w, f->open, '{') ? closing(w, f->open, w->n) + 1 : sign(w, f->open, ';') ? f->open + 1 : find_sign(w, f->open, w->n, ';') + 1;
   return f->nout > 0 && f->end <= w->n;
 }
 static int next_comma(Words *w, int k, int c) { /* also behind new Dictionary<string,int>() */
@@ -55,6 +69,7 @@ static int call_start(Words *w, int i) { while (sign(w, i - 1, '.') && sign(w, i
 static int its_statement(Words *w, int i) { /* where the statement begins that i is in. -1: in the head of a for, in a lambda, in a list */
   int k = i;
   for (; k > 0; k--) {
+    if (sign(w, k - 1, '}') && k <= i) { int n = made_start(w, k - 1); if (n >= 0) { k = n + 1; continue; } } /* new[]{1,2}.Select(...) */
     if (strchr(";{}", w->w[k - 1].k)) break;
     if (sign(w, k - 1, ':') && ends_label(w, k - 1)) break;
     if (same_word(w, k - 1, "else")) break;
@@ -155,15 +170,16 @@ static char *no_refs(Words *w) { /* static int Term(string s,ref int at){...}  T
   return with_habits(w->s);
 }
 static char *no_outs(Words *w) {
-  Outs f[24];
+  Outs f[48];
   int nf = 0;
   nhabits = 0;
-  for (int i = 0; i + 1 < w->n && nf < 24; i++) if (outs_of(w, i, &f[nf])) nf++;
+  for (int i = 0; i + 1 < w->n && nf < 48; i++) if (outs_of(w, i, &f[nf])) nf++;
   if (!nf) return 0;
-  for (int i = 0; i < nf; i++) for (int j = 0; j < i; j++) if (f[i].count == f[j].count && same_word(w, f[i].name, word_at(w, f[j].name))) return 0;
+  for (int i = 0; i < nf; i++) for (int j = 0; j < i; j++) if (f[i].count == f[j].count && same_word(w, f[i].name, word_at(w, f[j].name))) { if (!same_outs(w, &f[i], &f[j])) return 0; if (f[i].twin < 0) f[i].twin = j; }
   /* an own name for the result of each */
   for (int i = 0; i < nf; i++) {
     if (same_word(w, f[i].type, "void") && f[i].nout == 1) continue;
+    if (f[i].twin >= 0) { f[i].is = f[f[i].twin].is; continue; }
     char *own = fmt("%s", word_at(w, f[i].name));
     if (!capital_of(own)) return 0;
     for (int q = 0;; q++) {
@@ -180,7 +196,7 @@ static char *no_outs(Words *w) {
     if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) continue;
     int c = closing(w, i + 1, w->n), count = 0;
     for (int q = 0; q < nf; q++) {
-      if (i == f[q].name || !same_word(w, i, word_at(w, f[q].name))) continue;
+      if (i == f[q].name || f[q].twin >= 0 || !same_word(w, i, word_at(w, f[q].name))) continue;
       count = count ? count : arguments_of(w, i + 1, c);
       if (count != f[q].count || !same_word(w, nth_argument(w, i + 1, c, f[q].nin), "out")) continue;
       if (n == 128) return 0;
@@ -189,7 +205,7 @@ static char *no_outs(Words *w) {
     }
   }
   for (int q = 0; q < nf; q++) { /* =>m.TryGetValue(k,out row); */
-    if (sign(w, f[q].open, '{')) continue;
+    if (sign(w, f[q].open, '{') || sign(w, f[q].open, ';')) continue;
     if (same_word(w, f[q].type, "void")) return 0;
     cut_words(w, f[q].open, f[q].open + 2, "{return ");
     cut_words(w, f[q].end, f[q].end, "}");
@@ -270,7 +286,7 @@ static char *no_outs(Words *w) {
     cut_words(w, g->type, g->name, g->is ? fmt("%s ", g->is) : fmt("%s ", g->types[0]));
     cut_words(w, g->nin ? g->first - 1 : g->first, g->c, "");
 #define MADE(V) (!g->is ? made.p : void_ ? fmt("new %s(%s)", g->is, made.p) : fmt("new %s(%s,%s)", g->is, V, made.p))
-    {
+    if (!sign(w, g->open, ';')) {
       cut_words(w, g->open + 1, g->open + 1, vars_.p);
       for (int k = g->open + 1; k < g->end - 1; k++) {
         if (pair(w, k, "=>") && sign(w, k + 2, '{')) { k = closing(w, k + 2, g->end); continue; }
@@ -292,7 +308,7 @@ static char *no_outs(Words *w) {
       while (last > g->open + 1 && !strchr(";{}", w->w[last - 1].k)) last--;
       if (void_ && !same_word(w, last, "return")) cut_words(w, g->end - 1, g->end - 1, fmt("return %s;", MADE("")));
     }
-    if (g->is) {
+    if (g->is && g->twin < 0) {
       int at = -1; /* in front of the class that it is in */
       for (int k = 0, d = 0; k < g->name; k++) { if (sign(w, k, '{')) { if (!d++) at = header_start(w, k); } if (sign(w, k, '}')) d--; }
       if (at < 0) return 0;
@@ -338,6 +354,7 @@ static bool static_function(Words *w, int i, Named *f) {
     if (same_word(w, k, "this") || same_word(w, k, "params")) return false;
     while (in_words(w, k, (const char *const[]){"out", "ref", "in", 0})) k++;
     int t = type_end(w, k, c);
+    if (t > k) t += sign(w, t, '?');
     if (t <= k || !sign(w, t, 'a')) return false;
     f->most++;
     if (!sign(w, t + 1, '=')) f->least++;

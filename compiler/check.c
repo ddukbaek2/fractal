@@ -1358,6 +1358,11 @@ static void peeks(Node *n) { /* q.Peek(): what comes next is the first one of a 
 static void other_form(Node *n, const char *space) { /* the same for the functions that belong to one type or codespace. "-": called without any */
   if (space && eq(space, "list") && eq(n->s, "peek")) peeks(n);
   if (n->i && n->n == 1 && n->kids[0]->t && (eq(n->s, "reversed") || eq(n->s, "toReversed"))) { int k = core(n->kids[0]->t)->k; if (k == T_LIST || k == T_TEXT) mend_reversed(n, k == T_TEXT); }
+  if (space && eq(space, "list") && n->i && n->n == 1 && one_of(" copy to_list toList ToList to_array toArray ToArray ", n->s)) { /* these make a new list, and not new things in it */
+    Type *of = core(n->kids[0]->t);
+    TKind k = of->k == T_LIST ? core(of->of)->k : T_INT;
+    if (k == T_LIST || k == T_MAP || k == T_SET || k == T_STRUCT || k == T_OPEN) mend_same_things(n);
+  }
   if (space && (eq(n->s, "clear") || eq(n->s, "Clear")) && n->n == 1) mend_clear(n, space);
   if (space && eq(space, "string") && one_of(" index_of indexOf IndexOf ", n->s)) mend_place(n, false);
   if (space && eq(space, "string") && one_of(" last_index_of lastIndexOf LastIndexOf ", n->s)) mend_place(n, true);

@@ -99,6 +99,20 @@ static char *no_same_names(Words *w) {
           Words y = words_within(s, x, w->w[i].to - 1);
           int z = closing(&y, 1, y.n), count = z < y.n ? arguments_of(&y, 1, z) : -1, meant = -1, many = 0;
           for (int q = 0; q < m; q++) if (count >= of[q].least && count <= of[q].most) { meant = q; many++; }
+          if (many > 1 && z < y.n) { /* $"{Escape(src)}": by the type of src */
+            int fits = 0, which = -1;
+            for (int q = 0; q < m; q++) {
+              if (count < of[q].least || count > of[q].most) continue;
+              bool all = true;
+              for (int a = 2, k_ = 0; a < z && all; a = next_comma(&y, a, z) + 1, k_++) {
+                int e = next_comma(&y, a, z);
+                char *T = sign(&y, a, '"') && e == a + 1 ? "string" : sign(&y, a, '\'') && e == a + 1 ? "char" : sign(&y, a, '0') && e == a + 1 ? (strchr(word_at(&y, a), '.') ? "double" : "int") : sign(&y, a, 'a') && e == a + 1 ? of_named(w, i, word_at(&y, a)) : 0;
+                all = T && k_ < of[q].n && over_fits(w, of[q].types[k_], T);
+              }
+              if (all) { fits++; which = q; }
+            }
+            if (fits == 1) { many = 1; meant = which; }
+          }
           if (s[x - 1] == '.') { int v = x - 1; while (v > w->w[i].from && name_sign(s[v - 1])) v--; char *T = eq(slice(s, v, x - 1), "this") || eq(slice(s, v, x - 1), own) ? own : of_named(w, i, slice(s, v, x - 1)); if (T && !eq(no_ask(T), own)) continue; if (!T) clear = false; }
           else if (i < in || i > end) continue;
           if (many != 1) clear = false;

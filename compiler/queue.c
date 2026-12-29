@@ -45,7 +45,7 @@ static char *filled_all(Words *w) { /* Array.Fill(d,9);  default(int)  long b=de
 static char *no_queue(Words *w) {
   for (int i = 0; i + 4 < w->n; i++) {
     if (!same_word(w, i, "PriorityQueue") || !sign(w, i + 1, '<')) continue;
-    int z = type_end(w, i, w->n) - 1, m = comma_between(w, i + 2, z);
+    int z = whole_type(w, i, w->n) - 1, m = comma_between(w, i + 2, z);
     if (z <= i + 1 || !sign(w, z, '>') || m >= z) return 0;
     char *T = part(w, i + 2, m), *P = part(w, m + 1, z), *all = part(w, i, z + 1), *before = earlier(w, P, "key", "keys[up]"), *less = earlier(w, P, "keys[child]", "keys[least]"), *stop = earlier(w, P, "keys[least]", "key"), *name = 0;
     while (*P == ' ') P++;
@@ -55,7 +55,7 @@ static char *no_queue(Words *w) {
     nhabits = 0;
     for (int k = 0; k + 4 < w->n; k++) {
       if (!same_word(w, k, "PriorityQueue")) continue;
-      int e = type_end(w, k, w->n);
+      int e = whole_type(w, k, w->n);
       if (e <= k + 1 || !eq(part(w, k, e), all)) continue;
       if (sign(w, e, '(') && !sign(w, e + 1, ')')) return 0; /* with an order of its own, or filled */
       cut_words(w, k, e, fmt("%s%s", name, sign(w, e, 'a') ? " " : ""));

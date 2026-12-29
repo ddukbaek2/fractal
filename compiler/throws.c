@@ -1,6 +1,6 @@
 /* throw new InvalidOperationException("no") of C#: the exceptions of its library get a class of the program, class InvalidOperationException:Exception{...},
    and no_throw and as_results do the rest. A throw that nobody catches: Main says it and ends, as there */
-static const char *const its_own_[] = {"Exception", "DecoderFallbackException", "ApplicationException", "SystemException", "ArgumentException", "InvalidOperationException", "FormatException", "NotSupportedException", "NotImplementedException", "KeyNotFoundException", "InvalidDataException", "DivideByZeroException", "OverflowException", "ArithmeticException", "InvalidCastException", "TimeoutException", "IOException", "FileNotFoundException", "DirectoryNotFoundException", "UnauthorizedAccessException", 0};
+static const char *const its_own_[] = {"Exception", "DecoderFallbackException", "ApplicationException", "SystemException", "ArgumentException", "InvalidOperationException", "FormatException", "NotSupportedException", "NotImplementedException", "KeyNotFoundException", "InvalidDataException", "DivideByZeroException", "OverflowException", "ArithmeticException", "InvalidCastException", "TimeoutException", "IOException", "FileNotFoundException", "DirectoryNotFoundException", "UnauthorizedAccessException", "ArgumentNullException", "ArgumentOutOfRangeException", "IndexOutOfRangeException", "EndOfStreamException", "ObjectDisposedException", 0};
 static bool own_exception(Words *w, const char *name) { for (int i = 0; i + 3 < w->n; i++) if (same_word(w, i, "class") && same_word(w, i + 1, name) && (sign(w, i + 2, ':') || sign(w, i + 2, '('))) return true; return false; }
 static const char *caught_; /* the one class of exceptions, where there is only one */
 static const char *only_kind_; /* 0: every throw counts */
@@ -95,7 +95,7 @@ static char *throw_first(Words *w) { /* a throw in a value: a statement in front
   return 0;
 }
 static bool is_kind_of(Words *w, const char *T, const char *base) { /* DivideByZeroException is an ArithmeticException */
-  static const char *const under[][2] = {{"DecoderFallbackException", "ArgumentException"}, {"DivideByZeroException", "ArithmeticException"}, {"OverflowException", "ArithmeticException"}, {"FileNotFoundException", "IOException"}, {"DirectoryNotFoundException", "IOException"}, {"ArgumentNullException", "ArgumentException"}, {"ArgumentOutOfRangeException", "ArgumentException"}, {0, 0}};
+  static const char *const under[][2] = {{"DecoderFallbackException", "ArgumentException"}, {"DivideByZeroException", "ArithmeticException"}, {"OverflowException", "ArithmeticException"}, {"FileNotFoundException", "IOException"}, {"DirectoryNotFoundException", "IOException"}, {"ArgumentNullException", "ArgumentException"}, {"ArgumentOutOfRangeException", "ArgumentException"}, {"EndOfStreamException", "IOException"}, {"ObjectDisposedException", "InvalidOperationException"}, {0, 0}};
   for (int q = 0; q < 12; q++) {
     if (eq(T, base) || eq(base, "Exception") || (eq(base, "SystemException") && !own_exception(w, T))) return true;
     const char *up = 0;

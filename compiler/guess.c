@@ -41,7 +41,7 @@ static char *both_numbers(char *x, char *y) { /* int and double: double */
 }
 static char *one_type(char *x, char *y) { return !x ? y : !y ? x : eq(x, y) ? x : both_numbers(x, y) ? both_numbers(x, y) : x; }
 static int class_named(Words *w, const char *T) { /* where its class, struct, record or enum stands: the name. -1 */
-  for (int k = 0; k + 1 < w->n; k++) if (in_words(w, k, (const char *const[]){"class", "struct", "record", "interface", "enum", 0}) && same_word(w, k + 1, T)) return k + 1;
+  for (int k = 0; k + 1 < w->n; k++) if (same_word(w, k + 1, T) && in_words(w, k, (const char *const[]){"class", "struct", "record", "interface", "enum", 0})) return k + 1;
   return -1;
 }
 static char *member_type(Words *w, const char *T, const char *name, bool call) { /* of a field, a property or a function that a class of the program has */
@@ -98,6 +98,7 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   static const char *const one[] = {"First", "FirstOrDefault", "Last", "LastOrDefault", "Single", "SingleOrDefault", "ElementAt", "ElementAtOrDefault", "Pop", "Peek", "Dequeue", "Find", "FindLast", "MaxBy", "MinBy", 0};
   bool ask = t[strlen(t) - 1] == '?';
   t = no_ask(t);
+  if (same_word(w, m, "clone")) return t;
   if (ask && !call && same_word(w, m, "Value")) return t;
   if (same_word(w, m, "ToString")) return "string";
   char *own = member_type(w, t, word_at(w, m), call), *e = each_of(t);
@@ -259,6 +260,18 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
     if (same_word(w, s - 1, "out")) {
       int o = s - 2;
       for (int deep = 0; o > 0; o--) { if (sign(w, o, ')')) deep++; if (sign(w, o, '(') && deep-- == 0) break; }
+      if (sign(w, o - 1, 'a') && sign(w, o, '(') && (!of_it(w, o - 1) || !in_words(w, o - 1, (const char *const[]){"TryParse", "TryGetValue", "TryPop", "TryDequeue", "TryPeek", 0}))) { /* Known(s,out var n), where Known is a function of the program: what stands there in it */
+        int nth = 0, c = closing(w, o, w->n);
+        for (int k = o + 1; k < s; k++) { if (strchr("([{", w->w[k].k)) k = closing(w, k, c); else if (sign(w, k, ',')) nth++; }
+        for (int k = 1; k + 2 < w->n; k++) {
+          if (!same_word(w, k, word_at(w, o - 1)) || !sign(w, k + 1, '(') || of_it(w, k) || !(sign(w, k - 1, 'a') || shuts_type(w, k - 1)) || in_words(w, k - 1, (const char *const[]){"return", "in", "is", "and", "or", "not", "else", "await", 0})) continue;
+          int z = closing(w, k + 1, w->n), p = k + 2;
+          for (int m = 0; m < nth && p < z; m++) p = comma_between(w, p, z) + 1;
+          if (p >= z || !same_word(w, p, "out")) continue;
+          int e = whole_type(w, p + 1, z);
+          return e > p + 1 ? close_up(part(w, p + 1, e + sign(w, e, '?'))) : 0;
+        }
+      }
       if (!sign(w, o - 1, 'a') || !of_it(w, o - 1)) return 0;
       if (same_word(w, o - 1, "TryParse")) return number_rank(word_at(w, o - 3)) ? word_at(w, o - 3) : 0;
       int v = value_start(w, o - 2);

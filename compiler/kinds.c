@@ -203,7 +203,9 @@ static char *no_kinds(Words *w) {
     for (int k = f[g].open; k < f[g].end; k++) if (k != t + 1 && same_word(w, k, name) && sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "and", "or", "not", "case", "is", "throw", 0})) others++;
     char *now = name;
     if (others) { for (int d = 2; ; d++) { now = fmt("%s%d", name, d); if (!anywhere(w, f[g].o, f[g].end, now)) break; } }
-    if (!same_word(w, s, "if") && !same_word(w, s, "return") && !(others == 0 && plain_before(w, s, a))) return 0;
+    bool quiet = plain_path(w, a, i) && !in_words(w, s, (const char *const[]){"for", "foreach", "while", "do", "switch", "lock", "using", 0}); /* var h=x.Alias??(x.E is ColE c?c.Name:x.Text); */
+    for (int k = s; k < a && quiet; k++) quiet = !(sign(w, k, '(') && (sign(w, k - 1, 'a') || sign(w, k - 1, '>'))) && !pair(w, k, "++") && !pair(w, k, "--") && !pair(w, k, "=>") && !sign(w, k, '{');
+    if (!same_word(w, s, "if") && !same_word(w, s, "return") && !(others == 0 && (quiet || plain_before(w, s, a)))) return 0;
     if (same_word(w, s, "while")) return 0;
     char *of = part(w, a, i);
     int from = a;
