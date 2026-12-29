@@ -1913,6 +1913,12 @@ static Type *check_(Node *n) {
         for (int k = 0; k < ndefs && !theirs; k++) if (defs[k]->k == D_ENUM && !defs[k]->f->lib) for (int j = 0; j < defs[k]->nfields; j++) if (eq(defs[k]->fields[j].name, n->s)) theirs = &defs[k]->fields[j];
         if (!theirs) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), fail(F, n->at, "%s is a field: write this.%s", small_name(n->s), small_name(n->s));
       }
+      if (!there && !F->lib && written && written->k == D_STRUCT && !strchr(n->s, '.') && find_var("this") && !field_of(written, small_name(n->s))) { /* return a.Start<End; where End is a function of the struct: not the End of a key */
+        Def *own = member_of(written, small_name(n->s));
+        bool theirs = false;
+        for (int k = 0; k < ndefs && !theirs; k++) if (defs[k]->k == D_ENUM && !defs[k]->f->lib) for (int j = 0; j < defs[k]->nfields; j++) theirs |= eq(defs[k]->fields[j].name, n->s) != 0;
+        if (own && own->k == D_FUNCTION && !theirs) mend_name(n->at, n->s, fmt("this.%s()", small_name(n->s))), fail(F, n->at, "%s belongs to %s: write this.%s()", small_name(n->s), written->name, small_name(n->s));
+      }
       Field *one = there ? 0 : find_case(F, n->at, n->s, &owner);
       if ((!one || owner->f->lib) && !there && written && written->k == D_STRUCT && field_of(written, small_name(n->s))) mend_name(n->at, n->s, fmt("this.%s", small_name(n->s))), one = 0; /* class Point{int X;}: X is its field, not the key X */
       if (one && one->nsub) fail(F, n->at, "%s holds values: write %s(...)", n->s, n->s);

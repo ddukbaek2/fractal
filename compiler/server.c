@@ -1887,6 +1887,7 @@ static char *ordered_by_one(Words *w) { /* nodes.Sort((a,b)=>{...}); where what 
 static char *many_name, *many_type;
 static int many_before; /* how many parameters stand in front of it */
 static bool many_bad, many_static;
+static char *many_only; /* two classes have one: only J.List(...) is meant */
 static char *many_calls(char *text) { /* total("a",1,2) of int total(string name,params int[] xs): total("a",new int[]{1,2}) */
   Words w = words_of(text);
   Buf b = {0};
@@ -1900,6 +1901,7 @@ static char *many_calls(char *text) { /* total("a",1,2) of int total(string name
       if (!same_word(&w, o - 1, many_name)) continue;
       put_n(&b, text + done, (size_t)(w.w[i].from - done)); done = w.w[i + 1 < w.n ? i + 1 : i].from; continue; }
     if (!same_word(&w, i, many_name)) continue;
+    if (many_only && !(sign(&w, i - 1, '.') && same_word(&w, i - 2, many_only))) continue;
     if (sign(&w, i - 1, '.')) { /* xs.Sum() is of the library, Tools.Sum(1,2) is this one */
       bool type = sign(&w, i - 2, 'a') && isupper((unsigned char)*word_at(&w, i - 2)) && !in_words(&w, i - 2, (const char *const[]){"String", "Console", "Math", "Enumerable", "Array", "File", "Path", 0});
       if (many_static ? !type : same_word(&w, i - 2, "string") || (!type && !sign(&w, i - 2, 'a') && !same_word(&w, i - 2, "this"))) continue;
@@ -1917,11 +1919,16 @@ static char *many_calls(char *text) { /* total("a",1,2) of int total(string name
       bool single = w.w[at].k == '0' || w.w[at].k == '"' || w.w[at].k == '\'' || w.w[at].k == '-' || (same_word(&w, at, "new") && sign(&w, at + 1, 'a') && sign(&w, at + 2, '(') && closing(&w, at + 2, w.n) == c - 1);
       if (!single) {
         bool list = same_word(&w, at, "new") && (sign(&w, at + 1, '[') || sign(&w, at + 2, '['));
+        char *T = list ? 0 : guess(&w, at, c);
+        if (T) T = no_ask(close_up(T));
+        if (T && eq(T, fmt("%s[]", many_type))) list = true; /* J.List(all.ToArray()) */
+        if (T && !list && eq(T, many_type)) goto one_;
         if (!list) many_bad = true;
         (void)e;
         continue;
       }
     }
+  one_:;
     char *in = at < c ? part(&w, at, c) : "", *more = at < c ? many_calls(fmt("%s", in)) : 0;
     put_n(&b, text + done, (size_t)(w.w[at < c ? at : c].from - done));
     put(&b, at < c ? fmt("new %s[] { %s }", many_type, more ? more : in) : fmt("%snew %s[0]", many_before ? ", " : "", many_type));
@@ -1943,9 +1950,17 @@ static char *many_given(Words *w) { /* int total(params int[] xs). 0: there is n
     many_before = 0;
     for (int k = o + 1; k < i; k++) if (sign(w, k, '<')) { while (k < i && !sign(w, k, '>')) k++; } else many_before += sign(w, k, ',');
     for (int k = 1; k + 1 < w->n; k++) others += same_word(w, k, many_name) && sign(w, k + 1, '(') && (sign(w, k - 1, ']') || (sign(w, k - 1, '>') && !pair(w, k - 2, "=>")) || (sign(w, k - 1, 'a') && !in_words(w, k - 1, (const char *const[]){"return", "in", "else", "new", "await", 0})));
-    if (others != 1) continue; /* there is another one with this name */
     many_static = false;
     for (int k = o - 2; k > 0 && !strchr("{};", w->w[k].k); k--) many_static |= same_word(w, k, "static");
+    many_only = 0;
+    if (others != 1) { /* there is another one with this name: in another class? */
+      char *C = class_around(w, o - 1);
+      bool bare = false;
+      int own = 0;
+      for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, many_name) && sign(w, k + 1, '(') && !of_it(w, k) && class_around(w, k) && C && eq(class_around(w, k), C)) { own++; bare |= !(sign(w, k - 1, 'a') || strchr("]>", w->w[k - 1].k)) || in_words(w, k - 1, (const char *const[]){"return", "in", "else", "await", 0}); }
+      if (!many_static || !C || bare || own != 1) continue;
+      many_only = C;
+    }
     many_bad = false;
     char *now = many_calls(w->s);
     if (now && !many_bad) return now;
@@ -2645,6 +2660,22 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, ");") && strstr(text, "class ") && (without = made_for_nothing(&w))) return without;
+  if (strstr(text, ".own__") && strstr(text, "StringBuilder") && strstr(text, "class ") && (without = builders_own(&w))) return without;
+  if ((strstr(text, "CancellationToken") || strstr(text, "Task.Yield")) && strstr(text, "class ") && (without = no_tokens(&w))) return without;
+  if (strstr(text, "void ") && strstr(text, "=>") && strstr(text, "class ") && (without = set_by_arrow(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, "class ") && (without = patterns_of_calls(&w))) return without;
+  if ((strstr(text, "].TryGetValue(") || strstr(text, ".TryParse(")) && strstr(text, "class ") && (without = asked_by_place(&w))) return without;
+  if (strstr(text, "Dictionary<") && strstr(text, ".Value.") && strstr(text, "class ") && (without = inner_table_ways(&w))) return without;
+  if (strstr(text, "Dictionary<") && strstr(text, "class ") && (without = tables_in_tables(&w))) return without;
+  if (strstr(text, "Regex") && strstr(text, ".Replace(") && strstr(text, "class ") && (without = put_by_way(&w))) return without;
+  if (strstr(text, ".Groups[") && strstr(text, "class ") && (without = groups_said(&w))) return without;
+  if ((strstr(text, ".AsReadOnly()") || strstr(text, ".Add)") || strstr(text, ".Add,") || strstr(text, ".Push)") || strstr(text, ".Enqueue)")) && strstr(text, "class ") && (without = lists_handed_on(&w))) return without;
+  if (strstr(text, "enum ") && strstr(text, "class ") && (without = ways_beside_cases(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, "$\"") && strstr(text, "class ") && (without = asked_in_texts(&w))) return without;
+  if ((strstr(text, "(in ") || strstr(text, ", in ") || strstr(text, ",in ")) && strstr(text, "class ") && (without = no_in(&w))) return without;
+  if (strstr(text, "static readonly") && strstr(text, "class ") && (without = constants_with_fields(&w))) return without;
+  if (strstr(text, " Add(") && strstr(text, "class ") && (without = added_by_one(&w))) return without;
   if (strstr(text, "base.") && strstr(text, "class ") && (without = base_values(&w))) return without;
   if (strstr(text, "KeyValuePair<") && strstr(text, "class ") && (without = pairs_handed_out(&w))) return without;
   if (strstr(text, "=>") && strstr(text, "class ") && (without = sets_and_gives(&w))) return without;

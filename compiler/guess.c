@@ -130,14 +130,14 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   if (a_map(t)) {
     if (same_word(w, m, "Keys")) return fmt("IEnumerable<%s>", type_arg(t, 0));
     if (same_word(w, m, "Values")) return fmt("IEnumerable<%s>", type_arg(t, 1));
-    if (same_word(w, m, "GetValueOrDefault")) return type_arg(t, 1);
+    if (same_word(w, m, "GetValueOrDefault") || same_word(w, m, "get")) return type_arg(t, 1);
   }
   if ((has_front(t, "KeyValuePair<") || has_front(t, "IGrouping<")) && same_word(w, m, "Key")) return type_arg(t, 0);
   if (has_front(t, "KeyValuePair<")) return same_word(w, m, "Value") ? type_arg(t, 1) : 0;
   if (in_words(w, m, counts_)) return "int";
   if (in_words(w, m, asks)) return "bool";
   if (eq(t, "StringBuilder")) return "StringBuilder";
-  if (eq(t, "Match") || eq(t, "Group")) return same_word(w, m, "Value") ? "string" : same_word(w, m, "Success") ? "bool" : same_word(w, m, "Index") ? "int" : 0;
+  if (eq(t, "Match") || eq(t, "Group")) return same_word(w, m, "Value") || same_word(w, m, "named") ? "string" : same_word(w, m, "Success") ? "bool" : same_word(w, m, "Index") ? "int" : 0;
   if (!e || !call) return 0;
   if (in_words(w, m, same)) return fmt("IEnumerable<%s>", e);
   if (in_words(w, m, one)) return e;

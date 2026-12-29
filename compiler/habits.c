@@ -3032,6 +3032,11 @@ static void small_habits(Words *w, int from, int end) { /* words and signs that 
       for (int k = a; same && k < o; k++) same = !sign(w, k, '^') && (!sign(w, k, '(') || (same_word(w, k - 1, "length") && sign(w, k + 1, ')')));
       if (same) { cut_words(w, i, i + 1, fmt("%s.length()-", part(w, a, o))); continue; }
     }
+    if (!begins && !ends && same_word(w, i, "or") && i > from + 2 && strchr("\"'0", w->w[i - 1].k)) { /* s?.Trim() is "a" or "b": after is, both are of one question, and it waits until its left side is clear */
+      int q = i - 2;
+      while (q > from + 1 && same_word(w, q, "or") && strchr("\"'0", w->w[q - 1].k)) q -= 2;
+      if (same_word(w, q, "is") || (same_word(w, q, "not") && same_word(w, q - 1, "is"))) continue;
+    }
     if (!begins && !ends && (same_word(w, i, "and") || same_word(w, i, "or")) && !strchr(".(", w->w[i - 1].k) && !strchr(".=[", w->w[i + 1].k)) { cut_words(w, i, i + 1, same_word(w, i, "and") ? "&&" : "||"); continue; }
     if ((begins || same_word(w, i - 1, "and") || same_word(w, i - 1, "or") || same_word(w, i - 1, "if") || same_word(w, i - 1, "else")) && same_word(w, i, "not") && i + 1 < end && strchr("a(\"", w->w[i + 1].k)) {
       int k = i + 1;
@@ -3836,6 +3841,7 @@ static void mend_truth(Node *n) { /* if(!s): if(s=="")  if(xs): if(xs.length()>0
   if (number && !null) while (e < w.n && strchr("+-*/%", w.w[e].k)) e = value_end(&w, e + 1, w.n);
   if (e <= i || i < 1 || !(strchr("(!&|", w.w[i - 1].k) || same_word(&w, i - 1, "if")) || !strchr(")&|;?],", w.w[e].k)) return;
   if (!sign(&w, i - 1, '!') && !only_asked(&w, i, e)) return;
+  if (e == i + 1 && strchr("\"'0", w.w[i].k) && (strchr("&|", w.w[i - 1].k) || strchr("&|", w.w[e].k))) return; /* s=="a"||"b": it is not that "b" is not empty */
   bool not_ = sign(&w, i - 1, '!'), path = plain_path(&w, i, e), empty = text || number || many;
   char *x = part(&w, i, e), *is = text ? fmt("%s%s\"\"", x, not_ ? "==" : "!=") : many ? fmt("%s.length()%s0", x, not_ ? "==" : ">") : fmt("%s%s0", x, not_ ? "==" : "!="), *there = fmt("%s%snull", x, not_ ? "==" : "!=");
   if (many && path) null = !(n->k == N_NAME && n->slot && n->slot->by && n->slot->by->k == N_SET && n->slot->by->b && (n->slot->by->b->k == N_LIST || n->slot->by->b->k == N_COMP)); /* the type of an object does not say whether it may be null */

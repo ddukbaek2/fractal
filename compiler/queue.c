@@ -58,7 +58,7 @@ static char *no_queue(Words *w) {
     for (int k = 0; k + 4 < w->n; k++) {
       if (!same_word(w, k, "PriorityQueue")) continue;
       int e = whole_type(w, k, w->n);
-      if (e <= k + 1 || !eq(part(w, k, e), all)) continue;
+      if (e <= k + 1 || !eq(close_up(part(w, k, e)), close_up(fmt("%s", all)))) continue;
       if (sign(w, e, '(') && !sign(w, e + 1, ')')) return 0; /* with an order of its own, or filled */
       cut_words(w, k, e, fmt("%s%s", name, sign(w, e, 'a') ? " " : ""));
       if (same_word(w, k - 1, "new") && 0) return 0;

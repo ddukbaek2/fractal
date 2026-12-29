@@ -1061,7 +1061,7 @@ static char *own_and_library(Words *w) { /* static void Add(Store s,string t) of
     if (!clash && !in_words(w, f[q].name, known)) continue;
     for (int i = 2; i + 1 < w->n && !other; i++) {
       if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && !eq(named_anew(word_at(w, i), N, "?"), word_at(w, i))) other = true;
-      if (!same_word(w, i, N)) continue;
+      if (!same_word(w, i, N) || (sign(w, i + 1, '<') && !of_it(w, i))) continue; /* List<int> is a type */
       if (sign(w, i - 1, '.') && !same_word(w, i - 2, C)) {
         int v = value_start(w, i - 1);
         char *T = v < 0 ? 0 : guess(w, v, i - 1);
@@ -1083,7 +1083,7 @@ static char *own_and_library(Words *w) { /* static void Add(Store s,string t) of
     nhabits = 0;
     char *said;
     for (int i = 1; i + 1 < w->n; i++) if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && (said = path_anew(word_at(w, i), fmt("%s.%s", C, N), fmt("%s.%s", C, to)))) cut_words(w, i, i + 1, said); /* $"{E.Sum(t)}" */
-    for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i, N)) {
+    for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i, N) && !(sign(w, i + 1, '<') && !of_it(w, i))) {
       if (sign(w, i - 1, '.') ? same_word(w, i - 2, C) && !sign(w, i - 3, '.') : class_around(w, i) && eq(class_around(w, i), C) && !sign(w, i + 1, ':') && !sign(w, i + 1, '=')) cut_words(w, i, i + 1, to);
       else if (sign(w, i + 1, '=') && pair(w, i + 1, "=>") && f[q].name == i) cut_words(w, i, i + 1, to);
     }
@@ -1593,6 +1593,14 @@ static char *like_a_class(Words *w) { /* TableRef Table(){...} of a parser, wher
       nhabits = 0;
     }
     for (int i = 1; i + 1 < w->n && well; i++) {
+      if (sign(w, i, '"') && w->s[w->w[i].from] == '$') for (const char *at = word_at(w, i), *of = fmt(".%s", N); (at = strstr(at, of)); at++) { /* $"{when.DayOfWeek,-9}": its () come later */
+        const char *z = at + strlen(of);
+        int v = (int)(at - word_at(w, i));
+        if (name_sign(*z) || *z == '(') continue;
+        while (v > 0 && (name_sign(word_at(w, i)[v - 1]) || word_at(w, i)[v - 1] == '.')) v--;
+        char *R = slice(word_at(w, i), v, (int)(at - word_at(w, i))), *T = *R ? guess_text(w, i, R) : 0;
+        if (!T || eq(no_ask(T), C)) well = false;
+      }
       if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), fmt("%s(", N))) { /* $"{a.Shown(2)}" */
         char *t = word_at(w, i), *from = fmt("%s(", N), *at = t, *was = t;
         while (well && (at = strstr(at, from))) {
@@ -2146,7 +2154,7 @@ static char *exception_words(Words *w) { /* new ArgumentException("bad",nameof(n
 }
 static char *text_ways(Words *w) { /* what C# does with a text as if it were a list of char, and Split with a number */
   static const char *const as_list[] = {"Distinct", "First", "Last", "FirstOrDefault", "LastOrDefault", "Skip", "Take", "SkipWhile", "TakeWhile", "Max", "Min", "Zip", "Reverse", "Append", "Prepend", "Chunk", "Single", "SequenceEqual", "SkipLast", "TakeLast", "ToHashSet", 0};
-  bool split = false, any = false;
+  bool split = false, any = false, full = false;
   nhabits = 0;
   for (int i = 1; i + 3 < w->n; i++) {
     if (sign(w, i, '(') && same_word(w, i + 1, "char") && sign(w, i + 2, '.') && sign(w, i + 3, 'a') && has_front(word_at(w, i + 3), "Is") && sign(w, i + 4, ')') && in_words(w, i - 1, (const char *const[]){"Count", "Any", "All", "First", "FirstOrDefault", "Last", "SkipWhile", "TakeWhile", 0}) && of_it(w, i - 1)) {
@@ -2188,6 +2196,12 @@ static char *text_ways(Words *w) { /* what C# does with a text as if it were a l
     if (first) { if (m < c) continue; any = true; cut_words(w, s, c + 1, fmt("TextWaysAny.PlaceOfAny(%s,%s)", part(w, s, i), part(w, i + 3, c))); i = c; continue; }
     char *N = guess(w, m + 1, m2);
     bool trim = m2 < c && c == m2 + 4 && same_word(w, c - 1, "TrimEntries");
+    if (N && eq(N, "int") && m2 < c && c == m2 + 4 && same_word(w, c - 1, "RemoveEmptyEntries")) {
+      cut_words(w, s, c + 1, fmt("SplitFull.Into(%s,%s%s,%s)", part(w, s, i), sign(w, i + 3, '\'') ? "\"\"+" : "", part(w, i + 3, m), part(w, m + 1, m2)));
+      full = true;
+      i = c;
+      continue;
+    }
     if (!N || !eq(N, "int") || (m2 < c && !trim && !(c == m2 + 4 && same_word(w, c - 1, "None")))) continue;
     split = true;
     cut_words(w, s, c + 1, fmt("TextWaysSplit.SplitInto(%s,%s%s,%s,%s)", part(w, s, i), sign(w, i + 3, '\'') ? "\"\"+" : "", part(w, i + 3, m), part(w, m + 1, m2), trim ? "true" : "false"));
@@ -2196,10 +2210,12 @@ static char *text_ways(Words *w) { /* what C# does with a text as if it were a l
   if (!nhabits) return 0;
   split &= !anywhere(w, 0, w->n, "SplitInto") && !anywhere(w, 0, w->n, "split_into");
   any &= !anywhere(w, 0, w->n, "PlaceOfAny") && !anywhere(w, 0, w->n, "place_of_any");
-  if (split || any) {
+  full &= class_named(w, "SplitFull") < 0;
+  if (split || any || full) {
     int top = 0;
     for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
-    cut_words(w, top, top, fmt("%s%s",
+    cut_words(w, top, top, fmt("%s%s%s",
+      full ? "static class SplitFull{public static string[] Into(string text,string at,int most){var made=new List<string>();string rest=text;while(made.Count+1<most){int k=rest.IndexOf(at);if(k<0)break;if(k>0)made.Add(rest.Substring(0,k));rest=rest.Substring(k+at.Length);}while(most>1&&rest.StartsWith(at))rest=rest.Substring(at.Length);if(rest!=\"\")made.Add(rest);return made.ToArray();}}\n" : "",
       split ? "static class TextWaysSplit{public static string[] SplitInto(string text,string at,int most,bool trim){var made=new List<string>();string rest=text;while(made.Count+1<most){int k=rest.IndexOf(at);if(k<0)break;made.Add(rest.Substring(0,k));rest=rest.Substring(k+at.Length);}made.Add(rest);if(trim){for(int i=0;i<made.Count;i++)made[i]=made[i].Trim();}return made.ToArray();}}\n" : "",
       any ? "static class TextWaysAny{public static int PlaceOfAny(string text,char[] any){for(int i=0;i<text.Length;i++){foreach(char c in any){if(text[i]==c)return i;}}return -1;}}\n" : ""));
   }
@@ -2541,6 +2557,17 @@ static char *calls_with(char *t, const char *F, const char *x) { /* {F(1)} in a 
 }
 static char *new_of_a_type(Words *w);
 static bool counted_in_text(Words *w, const char *x);
+static bool a_field_at(Words *w, int q);
+static bool other_thing(Words *w, int k) { /* Kind.List, Text.Length, List<int>, beside functions List() and Text() of the program */
+  if (sign(w, k + 1, '(')) return false;
+  if (sign(w, k + 1, '<') && !of_it(w, k)) return in_words(w, k, (const char *const[]){"List", "Stack", "Queue", 0});
+  int e = of_it(w, k) && sign(w, k - 2, 'a') && !of_it(w, k - 2) ? class_named(w, word_at(w, k - 2)) : -1;
+  if (e > 0 && same_word(w, e - 1, "enum")) return true;
+  if (in_words(w, k - 1, (const char *const[]){"enum", 0})) return true;
+  if (strchr("{,", w->w[k - 1].k) && strchr("},=", w->w[k + 1].k)) { int o = opens_at(w, k - 1); if (sign(w, o, '{') && sign(w, o - 1, 'a') && same_word(w, o - 2, "enum")) return true; } /* a case, where they are said */
+  for (int q = 1; q + 1 < w->n; q++) if (same_word(w, q, word_at(w, k)) && a_field_at(w, q)) return true;
+  return false;
+}
 static bool called_outside(Words *w, const char *home) { /* CallActionJob(f,x), that was made for all, stands in the class of Main and another class calls it */
   for (int k = 1; k + 1 < w->n; k++) if (sign(w, k + 1, '(') && sign(w, k, 'a') && !of_it(w, k) && !strncmp(word_at(w, k), "Call", 4) && class_around(w, k) && !eq(class_around(w, k), home)) {
     char *N = word_at(w, k);
@@ -2603,8 +2630,20 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     int a = header_start(w, i), e = sign(w, i + 1, '{') ? closing(w, i + 1, w->n) : find_sign(w, i, w->n, ';');
     bool mine = false;
     for (int q = 0; q < n && C; q++) for (int k = i + 2; k < e; k++) if (same_word(w, k, k_[q].name) && (of_it(w, k) ? same_word(w, k - 2, k_[q].C) : eq(C, k_[q].C))) mine = true;
+    if (!mine && C) { /* public bool Odd=>!GetIsNil(); where GetIsNil needs it */
+      static Thrower g[400];
+      int ng = functions_of(w, g, 400);
+      for (int k = i + 2; k < e && !mine; k++) for (int h = 0; h < ng && !mine; h++) if (sign(w, k + 1, '(') && !of_it(w, k) && same_word(w, k, word_at(w, g[h].name)) && class_around(w, g[h].name) && eq(class_around(w, g[h].name), C)) for (int x = g[h].open; x < g[h].end; x++) for (int q = 0; q < n; q++) if (same_word(w, x, k_[q].name) && (of_it(w, x) ? same_word(w, x - 2, k_[q].C) : eq(C, k_[q].C))) mine = true;
+    }
     if (!mine) continue;
-    if (!word_in(w, a, i, "static") || e >= w->n) return 0;
+    bool one_ = word_in(w, a, i, "static");
+    if (e >= w->n) return 0;
+    if (!one_) { /* public bool IsNull=>this==Null; of an object: one property has this name, and each .IsNull means it */
+      if (word_in(w, a, i, "override") || word_in(w, a, i, "virtual") || word_in(w, a, i, "abstract") || (sign(w, i + 1, '{') && !same_word(w, i + 2, "get")) || word_in(w, i + 1, e, "set")) return 0;
+      int cn = class_named(w, C);
+      if (cn < 1 || sign(w, cn + 1, ':')) return 0;
+      for (int k = 1; k + 1 < w->n; k++) if (k != i && same_word(w, k, P) && !(of_it(w, k) ? true : class_around(w, k) && eq(class_around(w, k), C) && !sign(w, k - 1, 'a') && !sign(w, k + 1, ':') && !(sign(w, k + 1, '=') && !pair(w, k + 1, "==")))) { if (!in_words(w, k - 1, (const char *const[]){"return", "and", "or", "not", "in", "is", 0})) return 0; }
+    }
     char *F = free_name(w, fmt("Get%s", P));
     nhabits = 0;
     if (sign(w, i + 1, '{')) {
@@ -2615,6 +2654,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     cut_words(w, i, i + 1, fmt("%s()", F));
     for (int k = 0; k < w->n; k++) {
       if (k == i || !anywhere(w, k, k + 1, P)) continue;
+      if (!one_) { if (!sign(w, k, '"')) cut_words(w, k, k + 1, fmt("%s()", F)); else if (w->s[w->w[k].from] == '$') { char *t = word_at(w, k); Buf b = {0}; put(&b, ""); int deep = 0; size_t l = strlen(P); for (char *p = t; *p;) { if (*p == '{') deep++; if (*p == '}') deep--; if (deep > 0 && p > t && !strncmp(p, P, l) && !name_sign(p[l]) && !name_sign(p[-1]) && p[l] != '(') { put(&b, fmt("%s()", F)); p += l; continue; } put_n(&b, p++, 1); } if (!eq(b.p, t)) cut_words(w, k, k + 1, b.p); } continue; }
       if (sign(w, k, '"')) { char *x = path_said(word_at(w, k), C, P, fmt("%s.%s()", C, F)); if (!eq(x, word_at(w, k))) cut_words(w, k, k + 1, x); else if (class_around(w, k) && eq(class_around(w, k), C)) return 0; continue; }
       bool in = class_around(w, k) && eq(class_around(w, k), C);
       if (of_it(w, k) ? same_word(w, k - 2, C) && !of_it(w, k - 2) : in) cut_words(w, k, k + 1, fmt("%s()", F));
@@ -2660,7 +2700,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
           if (!need[h]) continue;
           char *N = word_at(w, f[h].name);
           if (text) { yes = strstr(word_at(w, k), fmt("%s(", N)) != 0; continue; }
-          if (!same_word(w, k, N)) continue;
+          if (!same_word(w, k, N) || (!f[h].maker && other_thing(w, k))) continue;
           yes = f[h].maker ? same_word(w, k - 1, "new") : sign(w, k + 1, '(') || of_it(w, k);
         }
         if (same_word(w, k, "base") && f[g].maker && sign(w, k - 1, ':')) yes = false;
@@ -2755,6 +2795,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
       else if (!sign(w, k + 1, '[')) return 0;
       continue;
     }
+    if (other_thing(w, k)) continue;
     if (sign(w, k + 1, '=') || sign(w, k - 1, '<') || (sign(w, k + 1, 'a') && !in_words(w, k + 1, (const char *const[]){"is", "and", "or", 0}))) return 0; /* a variable, a type */
     if (!sign(w, k + 1, '(')) return 0;
     if (told_call(w, k)) { cut_words(w, k + 2, k + 2, sign(w, k + 2, ')') ? "Shared shared" : "Shared shared,"); continue; }
