@@ -13182,3 +13182,850 @@ class Oops : Exception { public Oops(string m) : base("oops " + m) { } } class D
 --- ../expected
 ok
 d oops deep 2
+=== of C#: a type as a key (4)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<Type, List<Action<IM>>> _on = new(); public void On<T>(Action<T> f) where T : IM { if (!_on.TryGetValue(typeof(T), out var l)) _on[typeof(T)] = l = new(); l.Add(m => f((T)m)); } public int Send(IM m) { if (!_on.TryGetValue(m.GetType(), out var l)) return 0; foreach (var f in l) f(m); return l.Count; } } class Program { static void Main() { var b = new Bus(); b.On<P>(m => Console.WriteLine("p " + m.Id)); b.On<Q>(q => Console.WriteLine("q " + q.S)); Console.WriteLine(b.Send(new P(1))); Console.WriteLine(b.Send(new Q("z"))); } }
+--- ../expected
+p 1
+1
+q z
+1
+=== of C#: a type as a key (3)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<Type, List<Action<IM>>> _on = new(); public void On(Type t, Action<IM> f) { if (!_on.ContainsKey(t)) _on[t] = new(); _on[t].Add(f); } public int Send(IM m) { if (!_on.TryGetValue(m.GetType(), out var l)) return 0; foreach (var f in l) f(m); return l.Count; } } class Program { static void Main() { var b = new Bus(); b.On(typeof(P), m => Console.WriteLine("p " + m)); b.On(typeof(P), m => Console.WriteLine("again")); Console.WriteLine(b.Send(new P(1))); Console.WriteLine(b.Send(new Q("z"))); } }
+--- ../expected
+p P { Id = 1 }
+again
+2
+0
+=== of C#: a type as a key (1)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<Type, int> _n = new(); public void See(IM m) { var t = m.GetType(); _n[t] = _n.GetValueOrDefault(t) + 1; } public int Of(Type t) => _n.TryGetValue(t, out var n) ? n : 0; public void Show() { foreach (var (t, n) in _n) Console.WriteLine($"{t.Name}: {n}"); } } class Program { static void Main() { var b = new Bus(); b.See(new P(1)); b.See(new Q("a")); b.See(new P(2)); Console.WriteLine(b.Of(typeof(P))); Type x = typeof(Q); Console.WriteLine(x.Name + (new Q("b").GetType() == x)); b.Show(); } }
+--- ../expected
+2
+Qtrue
+P: 2
+Q: 1
+=== of C#: a type as a key (2)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<Type, int> _n = new(); public void See(IM m) { _n[m.GetType()] = _n.GetValueOrDefault(m.GetType()) + 1; } public int Of<T>() where T : IM => _n.TryGetValue(typeof(T), out var n) ? n : 0; } class Program { static void Main() { var b = new Bus(); b.See(new P(1)); b.See(new Q("a")); b.See(new P(2)); Console.WriteLine(b.Of<P>() + " " + b.Of<Q>()); } }
+--- ../expected
+2 1
+=== of C#: GetType().Name (1)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<string, int> _n = new(); public void See(IM m) { _n[m.GetType().Name] = _n.GetValueOrDefault(m.GetType().Name) + 1; } public int Of(string t) => _n.TryGetValue(t, out var n) ? n : 0; } class Program { static void Main() { var b = new Bus(); b.See(new P(1)); b.See(new Q("a")); b.See(new P(2)); Console.WriteLine(b.Of("P")); } }
+--- ../expected
+2
+=== of C#: GetType().Name (2)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Bus { Dictionary<string, int> _n = new(); public void See(IM m) { _n[m.GetType().Name] = 1; } public int N => _n.Count; } class Program { static void Main() { var b = new Bus(); b.See(new P(1)); b.See(new Q("a")); b.See(new P(2)); Console.WriteLine(b.N); } }
+--- ../expected
+2
+=== of C#: a cast down (4)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Program { static void On(List<Action<IM>> l, Action<Q> f) { l.Add(m => { if (m is Q q) f(q); }); } static void Main() { var l = new List<Action<IM>>(); On(l, q => Console.WriteLine(q.S)); foreach (var f in l) { f(new Q("b")); f(new P(2)); } } }
+--- ../expected
+b
+=== of C#: a cast down (1)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Program { static void G(Q q) => Console.WriteLine(q.S); static void H(IM m) { G((Q)m); } static void Main() { H(new Q("a")); IM m = new P(3); var p = (P)m; Console.WriteLine(p.Id); Console.WriteLine(((P)m).Id); } }
+--- ../expected
+a
+3
+3
+=== of C#: a cast down (3)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Program { static void Main() { var l = new List<Action<IM>>(); Action<Q> g = q => Console.WriteLine(q.S); l.Add(m => g((Q)m)); l.Add(m => Console.WriteLine(((Q)m).S + "!")); foreach (var f in l) f(new Q("b")); } }
+--- ../expected
+b
+b!
+=== of C#: a cast down (2)
+--- main.fractal
+interface IM { } record P(int Id) : IM; record Q(string S) : IM; class Program { static void Main() { Action<Q> g = q => Console.WriteLine(q.S); Action<IM> h = m => g((Q)m); h(new Q("a")); } }
+--- ../expected
+a
+=== of C#: programs of the night (3) (2)
+--- main.fractal
+enum Side { Buy, Sell }
+record Order(int Id, Side Side, int Price, int Qty) { public int Left { get; set; } = Qty; }
+record Trade(int Buyer, int Seller, int Price, int Qty);
+class Book
+{
+    readonly SortedDictionary<int, Queue<Order>> asks = new();
+    readonly SortedDictionary<int, Queue<Order>> bids = new(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+    public List<Trade> Trades { get; } = new();
+    public void Place(Order o)
+    {
+        var other = o.Side == Side.Buy ? asks : bids;
+        while (o.Left > 0 && other.Count > 0)
+        {
+            var (price, q) = other.First();
+            if (o.Side == Side.Buy ? price > o.Price : price < o.Price) break;
+            var top = q.Peek();
+            int n = Math.Min(top.Left, o.Left);
+            top.Left -= n; o.Left -= n;
+            Trades.Add(o.Side == Side.Buy ? new Trade(o.Id, top.Id, price, n) : new Trade(top.Id, o.Id, price, n));
+            if (top.Left == 0) q.Dequeue();
+            if (q.Count == 0) other.Remove(price);
+        }
+        if (o.Left == 0) return;
+        var mine = o.Side == Side.Buy ? bids : asks;
+        if (!mine.TryGetValue(o.Price, out var line)) mine[o.Price] = line = new Queue<Order>();
+        line.Enqueue(o);
+    }
+    public void Print() { foreach (var (p, q) in asks.Reverse()) Console.WriteLine($"  ask {p}: {q.Sum(o => o.Left)}"); foreach (var (p, q) in bids) Console.WriteLine($"  bid {p}: {q.Sum(o => o.Left)}"); }
+}
+class Program
+{
+    static void Main()
+    {
+        var b = new Book(); int id = 0;
+        foreach (var (s, p, q) in new[] { (Side.Sell, 101, 5), (Side.Sell, 100, 3), (Side.Buy, 99, 4), (Side.Buy, 101, 6), (Side.Sell, 99, 1), (Side.Buy, 98, 2) }) b.Place(new Order(++id, s, p, q));
+        foreach (var t in b.Trades) Console.WriteLine(t);
+        b.Print();
+    }
+}
+--- ../expected
+Trade { Buyer = 4, Seller = 2, Price = 100, Qty = 3 }
+Trade { Buyer = 4, Seller = 1, Price = 101, Qty = 3 }
+Trade { Buyer = 3, Seller = 5, Price = 99, Qty = 1 }
+  ask 101: 2
+  bid 99: 3
+  bid 98: 2
+=== of C#: programs of the night (3) (3)
+--- main.fractal
+abstract record Expr;
+record Num(double V) : Expr;
+record Var(string N) : Expr;
+record Bin(char Op, Expr L, Expr R) : Expr;
+static class Calc
+{
+    public static double Eval(this Expr e, IReadOnlyDictionary<string, double> env) => e switch
+    {
+        Num n => n.V,
+        Var v when env.ContainsKey(v.N) => env[v.N],
+        Var v => throw new ArgumentException($"unknown {v.N}"),
+        Bin { Op: '+' } b => b.L.Eval(env) + b.R.Eval(env),
+        Bin { Op: '*' } b => b.L.Eval(env) * b.R.Eval(env),
+        Bin { Op: '/' } b when b.R.Eval(env) == 0 => throw new DivideByZeroException(),
+        Bin { Op: '/' } b => b.L.Eval(env) / b.R.Eval(env),
+        _ => throw new NotSupportedException(e.ToString())
+    };
+    public static Expr Simplify(this Expr e) => e switch
+    {
+        Bin('+', Num(0), var r) => r.Simplify(),
+        Bin('*', Num(1), var r) => r.Simplify(),
+        Bin('*', Num(0), _) => new Num(0),
+        Bin(var op, var l, var r) => new Bin(op, l.Simplify(), r.Simplify()),
+        _ => e
+    };
+    public static string Show(this Expr e) => e switch { Num n => n.V.ToString(), Var v => v.N, Bin b => $"({b.L.Show()} {b.Op} {b.R.Show()})", _ => "?" };
+}
+class Program
+{
+    static void Main()
+    {
+        Expr e = new Bin('+', new Num(0), new Bin('*', new Num(1), new Bin('/', new Var("x"), new Num(4))));
+        Console.WriteLine(e.Show()); Console.WriteLine(e.Simplify().Show());
+        var env = new Dictionary<string, double> { ["x"] = 10 };
+        Console.WriteLine(e.Eval(env));
+        try { new Var("y").Eval(env); } catch (ArgumentException ex) { Console.WriteLine(ex.Message); }
+        try { new Bin('/', new Num(1), new Num(0)).Eval(env); } catch (DivideByZeroException) { Console.WriteLine("zero"); }
+    }
+}
+--- ../expected
+(0 + (1 * (x / 4)))
+(x / 4)
+2.5
+unknown y
+zero
+=== of C#: programs of the night (3) (1)
+--- main.fractal
+interface IShape { double Area(); string Name { get; } }
+class Circle : IShape { readonly double r; public Circle(double r) { this.r = r; } public double Area() => Math.PI * r * r; public string Name => "circle"; }
+class Rect : IShape { readonly double a, b; public Rect(double a, double b) { this.a = a; this.b = b; } public double Area() => a * b; public string Name => "rect"; }
+class Registry
+{
+    private readonly Dictionary<string, Func<double[], IShape>> makers = new();
+    public Registry Register(string key, Func<double[], IShape> maker) { if (makers.ContainsKey(key)) throw new InvalidOperationException($"'{key}' is there"); makers[key] = maker; return this; }
+    public IShape Create(string key, params double[] args) { if (!makers.TryGetValue(key, out var m)) throw new KeyNotFoundException($"no '{key}'"); return m(args); }
+    public IEnumerable<string> Keys => makers.Keys.OrderBy(k => k);
+}
+class Program
+{
+    static void Main()
+    {
+        var reg = new Registry().Register("circle", a => new Circle(a[0])).Register("rect", a => new Rect(a[0], a[1]));
+        var shapes = new List<IShape> { reg.Create("rect", 2, 3.5), reg.Create("circle", 1.5) };
+        foreach (var s in shapes.OrderBy(s => s.Area())) Console.WriteLine($"{s.Name,-8}|{s.Area(),10:F3}|{s.GetType().Name}");
+        Console.WriteLine(string.Join(", ", reg.Keys));
+        try { reg.Create("star", 1); } catch (KeyNotFoundException e) { Console.WriteLine(e.Message); }
+        try { reg.Register("rect", a => new Rect(1, 1)); } catch (InvalidOperationException e) { Console.WriteLine(e.Message); }
+    }
+}
+--- ../expected
+rect    |     7.000|Rect
+circle  |     7.069|Circle
+circle, rect
+no 'star'
+'rect' is there
+=== of C#: programs of the night (3) (4)
+--- main.fractal
+class Row { public string City { get; init; } = ""; public DateTime Day { get; init; } public double Temp { get; init; } public static Row? Parse(string line) { var p = line.Split(';', StringSplitOptions.TrimEntries); return p.Length == 3 && DateTime.TryParseExact(p[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? new Row { City = p[0], Day = d, Temp = t } : null; } }
+class Program
+{
+    static void Main()
+    {
+        string[] lines = { "Oslo; 2024-01-03; -4.5", "Rome; 2024-01-03; 11", "Oslo; 2024-01-04; -7.25", "bad line", "Rome; 2024-13-01; 3", "Rome; 2024-02-01; 12.5", "Oslo; 2024-02-01; 0" };
+        var rows = lines.Select(Row.Parse).Where(r => r != null).Select(r => r!).ToList();
+        Console.WriteLine($"{rows.Count} rows, {lines.Length - rows.Count} bad");
+        foreach (var g in rows.GroupBy(r => new { r.City, r.Day.Month }).OrderBy(g => g.Key.City).ThenBy(g => g.Key.Month))
+            Console.WriteLine($"{g.Key.City,-6}{CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(g.Key.Month)} {g.Average(r => r.Temp).ToString("0.00", CultureInfo.InvariantCulture),8}");
+        var (min, max) = (rows.MinBy(r => r.Temp)!, rows.MaxBy(r => r.Temp)!);
+        Console.WriteLine($"{min.City} {min.Day:dd MMM} {min.Temp:F1} / {max.City} {max.Day:dd MMM} {max.Temp:F1}");
+    }
+}
+--- ../expected
+5 rows, 2 bad
+Oslo  Jan    -5.88
+Oslo  Feb     0.00
+Rome  Jan    11.00
+Rome  Feb    12.50
+Oslo 04 Jan -7.2 / Rome 01 Feb 12.5
+=== of C#: programs of the night (3) (5)
+--- main.fractal
+interface IEntity { int Id { get; } }
+class Repo<T> where T : class, IEntity { readonly Dictionary<int, T> items = new(); public event Action<T>? Added; public void Add(T t) { if (!items.TryAdd(t.Id, t)) throw new ArgumentException($"Duplicate id {t.Id}"); Added?.Invoke(t); } public T? Find(int id) => items.GetValueOrDefault(id); public IEnumerable<T> Where(Func<T, bool> f) => items.Values.Where(f); public int Count => items.Count; }
+class User : IEntity { public int Id { get; init; } public string Name { get; set; } = ""; public override string ToString() => $"#{Id} {Name}"; }
+class Item : IEntity { public int Id { get; init; } public decimal Price { get; init; } }
+class Program
+{
+    static void Main()
+    {
+        var users = new Repo<User>(); var items = new Repo<Item>(); int seen = 0;
+        users.Added += u => { seen++; Console.WriteLine($"added {u}"); };
+        users.Add(new User { Id = 1, Name = "Ann" }); users.Add(new User { Id = 2, Name = "Bob" }); items.Add(new Item { Id = 1, Price = 2.50m });
+        try { users.Add(new User { Id = 2, Name = "Eve" }); } catch (ArgumentException e) { Console.WriteLine(e.Message); }
+        Console.WriteLine($"{seen} {users.Count} {items.Count}"); Console.WriteLine(users.Find(3)?.Name ?? "nobody"); Console.WriteLine(string.Join(",", users.Where(u => u.Name.Contains('o')))); Console.WriteLine(items.Find(1)!.Price * 3);
+    }
+}
+--- ../expected
+added #1 Ann
+added #2 Bob
+Duplicate id 2
+2 2 1
+nobody
+#2 Bob
+7.50
+=== of C#: programs of the night (3) (6)
+--- main.fractal
+enum State { Idle, Walk, Fight, Dead }
+class Hero
+{
+    public State State { get; private set; } = State.Idle; public int Hp { get; private set; } = 10;
+    static readonly Dictionary<(State, string), State> Moves = new() { [(State.Idle, "go")] = State.Walk, [(State.Walk, "stop")] = State.Idle, [(State.Walk, "meet")] = State.Fight, [(State.Fight, "win")] = State.Walk };
+    public bool Do(string what) { if (what == "hit" && State == State.Fight) { Hp -= 6; if (Hp <= 0) State = State.Dead; return true; } if (!Moves.TryGetValue((State, what), out var next)) return false; State = next; return true; }
+}
+class Program { static void Main() { var h = new Hero(); foreach (var w in "go meet hit stop win meet hit go".Split()) Console.WriteLine($"{w,-5}{(h.Do(w) ? "ok" : "no"),-3}{h.State} {h.Hp}"); } }
+--- ../expected
+go   ok Walk 10
+meet ok Fight 10
+hit  ok Fight 4
+stop no Fight 4
+win  ok Walk 4
+meet ok Fight 4
+hit  ok Dead -2
+go   no Dead -2
+=== of C#: sorted by an order of its own (6)
+--- main.fractal
+class R { public string C { get; init; } = ""; public DateTime D { get; init; } public double T { get; init; } } class Program { static void Main() { var rows = new List<R> { new R { C = "b", D = new DateTime(2024, 1, 3), T = 2 }, new R { C = "a", D = new DateTime(2024, 2, 3), T = 4 }, new R { C = "b", D = new DateTime(2024, 1, 9), T = 3 } }; foreach (var g in rows.GroupBy(r => new { r.C, r.D.Month }).OrderBy(g => g.Key.C).ThenBy(g => g.Key.Month)) Console.WriteLine($"{g.Key.C} {g.Key.Month} {g.Average(r => r.T)}"); } }
+--- ../expected
+a 2 4
+b 1 2.5
+=== of C#: sorted by an order of its own (2)
+--- main.fractal
+class B { readonly SortedDictionary<int, int> up = new(); readonly SortedDictionary<int, int> down = new(Comparer<int>.Create((a, b) => b.CompareTo(a))); public void Put(bool u, int k) { var m = u ? up : down; m[k] = m.GetValueOrDefault(k) + 1; } public int Best(bool u) { var m = u ? up : down; return m.Count > 0 ? m.First().Key : -1; } } class Program { static void Main() { var b = new B(); b.Put(true, 3); b.Put(true, 1); b.Put(false, 3); b.Put(false, 8); Console.WriteLine(b.Best(true) + " " + b.Best(false)); } }
+--- ../expected
+1 8
+=== of C#: sorted by an order of its own (9)
+--- main.fractal
+class R { public string C { get; init; } = ""; public static R? Parse(string s) { var p = s.Split(';', StringSplitOptions.TrimEntries); return p.Length == 2 && int.TryParse(p[1], out var n) && n > 0 ? new R { C = p[0] + n } : null; } } class Program { static void Main() { string[] l = { "a; 1", "b", "c;-2", "d;7" }; var rows = l.Select(R.Parse).Where(r => r != null).Select(r => r!).ToList(); Console.WriteLine(rows.Count + rows[1].C); } }
+--- ../expected
+2d7
+=== of C#: sorted by an order of its own (8)
+--- main.fractal
+class R { public string C { get; init; } = ""; public int T { get; init; } } class Program { static void Main() { var rows = new List<R> { new R { C = "b", T = 2 }, new R { C = "a", T = 4 } }; var (min, max) = (rows.MinBy(r => r.T)!, rows.MaxBy(r => r.T)!); Console.WriteLine(min.C + max.C); } }
+--- ../expected
+ba
+=== of C#: sorted by an order of its own (7)
+--- main.fractal
+class Program { static void Main() { Console.WriteLine(CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(3) + " " + CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(12)); Console.WriteLine(CultureInfo.InvariantCulture.DateTimeFormat.GetDayName(DayOfWeek.Friday)); } }
+--- ../expected
+Mar December
+Friday
+=== of C#: sorted by an order of its own (1)
+--- main.fractal
+class Program { static void Main() { var b = new SortedDictionary<int, string>(Comparer<int>.Create((a, b) => b.CompareTo(a))); b[3] = "c"; b[7] = "g"; b[5] = "e"; foreach (var (k, v) in b) Console.Write(k + v + " "); Console.WriteLine(b.First().Key + " " + b.Last().Value + b.Count); } }
+--- ../expected
+7g 5e 3c 7 c3
+=== of C#: patterns in patterns (6)
+--- main.fractal
+abstract record E; record Num(double V) : E; record Var(string S) : E; record Bin(char Op, E L, E R) : E; class Program { static string F(E e) => e switch { Var v when v.S == "x" => "is x", Var v => v.S, Bin { Op: '+' } b => "plus" + F(b.L), Bin { Op: '/' } b when F(b.R) == "0" => "zero", Bin { Op: '/' } b => "div", _ => e is Num n ? n.V.ToString() : "?" }; static void Main() { Console.WriteLine(F(new Var("x")) + F(new Var("y")) + F(new Bin('+', new Num(0), new Num(1))) + F(new Bin('/', new Num(3), new Num(0))) + F(new Bin('/', new Num(0), new Num(1))) + F(new Bin('*', new Num(0), new Num(1)))); } }
+--- ../expected
+is xyplus0zerodiv?
+=== of C#: patterns in patterns (7)
+--- main.fractal
+abstract record E; record Num(double V) : E; record Var(string S) : E; record Bin(char Op, E L, E R) : E; class Program { static E S(E e) => e switch { Bin('+', Num(0), var r) => S(r), Bin('*', Num(0), _) => new Num(0), Bin(var op, var l, var r) => new Bin(op, S(l), S(r)), _ => e }; static string W(E e) => e switch { Num n => n.V.ToString(), Var v => v.S, Bin b => $"({W(b.L)}{b.Op}{W(b.R)})", _ => "?" }; static void Main() { Console.WriteLine(W(S(new Bin('+', new Num(0), new Var("x"))))); Console.WriteLine(W(S(new Bin('*', new Num(0), new Var("x"))))); } }
+--- ../expected
+x
+0
+=== of C#: patterns in patterns (10)
+--- main.fractal
+enum Side { Buy, Sell } record Order(int Id, Side Side, int Qty); class Book { int n; public void Place(Order o) { if (o.Side == Side.Buy) n += o.Qty; else n -= o.Qty; var s = o.Side == Side.Buy ? "b" : "s"; Console.WriteLine(s + n); } } class Program { static void Main() { var b = new Book(); b.Place(new Order(1, Side.Buy, 5)); foreach (var (s, q) in new[] { (Side.Sell, 101), (Side.Buy, 2) }) b.Place(new Order(1, s, q)); } }
+--- ../expected
+b5
+s-96
+b-94
+=== of C#: patterns in patterns (9)
+--- main.fractal
+abstract record E; record Num(double V) : E; record Bin(char Op, E L, E R) : E; class Program { static string S(E e) { if (e is Bin('+', Num(0), var r)) return "r " + r; if (e is Bin { L: Num { V: 1 } } b) return "one " + b.R; return "none"; } static void Main() { Console.WriteLine(S(new Bin('+', new Num(0), new Num(2)))); Console.WriteLine(S(new Bin('-', new Num(1), new Num(2)))); } }
+--- ../expected
+r Num { V = 2 }
+one Num { V = 2 }
+=== of C#: patterns in patterns (3)
+--- main.fractal
+class R { public string C { get; init; } = ""; public static R? Parse(string s) { var p = s.Split(';'); return p.Length == 2 && int.TryParse(p[1], out var n) && n > 0 ? new R { C = p[0] + n } : null; } } class Program { static void Main() { Console.WriteLine(R.Parse("a;1")!.C); Console.WriteLine(R.Parse("a")?.C ?? "no"); } }
+--- ../expected
+a1
+no
+=== of C#: patterns in patterns (8)
+--- main.fractal
+abstract record E; record Num(double V) : E; record Bin(char Op, E L, E R) : E; class Program { static E S(E e) => e switch { Bin('+', var l, var r) => S(r), Bin(var op, var l, var r) => new Bin(op, S(l), S(r)), _ => e }; static void Main() { Console.WriteLine(S(new Bin('+', new Num(0), new Num(2)))); } }
+--- ../expected
+Num { V = 2 }
+=== of C#: patterns in patterns (2)
+--- main.fractal
+class R { public string C { get; init; } = ""; public static R? Parse(string s) { var p = s.Split(';', StringSplitOptions.TrimEntries); return p.Length == 2 ? new R { C = p[0] + p[1] } : null; } } class Program { static void Main() { Console.WriteLine(R.Parse("a; 1")!.C); } }
+--- ../expected
+a1
+=== of C#: patterns in patterns (4)
+--- main.fractal
+enum S { A, B, C } class Program { static readonly Dictionary<(S, string), S> M = new() { [(S.A, "go")] = S.B, [(S.B, "stop")] = S.A }; static void Main() { Console.WriteLine(M[(S.A, "go")]); Console.WriteLine(M.TryGetValue((S.B, "x"), out var n) ? n.ToString() : "none"); } }
+--- ../expected
+B
+none
+=== of C#: a table in a class (2)
+--- main.fractal
+class H { static readonly Dictionary<(int, string), int> M = new() { [(1, "go")] = 5, [(2, "stop")] = 6 }; public int Do(int n, string w) { if (!M.TryGetValue((n, w), out var next)) return -1; return next; } } class Program { static void Main() { var h = new H(); Console.WriteLine(h.Do(1, "go") + h.Do(2, "x")); } }
+--- ../expected
+4
+=== of C#: a table in a class (3)
+--- main.fractal
+class H { static readonly Dictionary<(int, string), int> M = new() { [(1, "go")] = 5, [(2, "stop")] = 6 }; public int Do(int n, string w) { return M.ContainsKey((n, w)) ? M[(n, w)] : 0; } } class Program { static void Main() { var h = new H(); Console.WriteLine(h.Do(1, "go") + h.Do(2, "x")); } }
+--- ../expected
+5
+=== of C#: a table with pairs as keys (4)
+--- main.fractal
+enum Step { A, B, C } class Program { static void Main() { var m = new Dictionary<string, Step> { ["go"] = Step.B }; Console.WriteLine(m.TryGetValue("x", out var n) ? n.ToString() : "none"); if (m.TryGetValue("go", out var k)) Console.WriteLine(k); } }
+--- ../expected
+none
+B
+=== of C#: a table with pairs as keys (3)
+--- main.fractal
+enum Step { A, B, C } class Program { static readonly Dictionary<(Step, string), Step> M = new() { [(Step.A, "go")] = Step.B }; static void Main() { Console.WriteLine(M.TryGetValue((Step.B, "x"), out var n) ? n.ToString() : "none"); } }
+--- ../expected
+none
+=== of C#: groups with two keys (1)
+--- main.fractal
+class R { public string C { get; init; } = ""; public DateTime D { get; init; } public double T { get; init; } public static R? P(string s) { var p = s.Split(';'); return p.Length == 2 ? new R { C = p[0], D = new DateTime(2024, 1, 2), T = 2 } : null; } } class Program { static void Main() { string[] l = { "a;1", "b;2", "x" }; var rows = l.Select(R.P).Where(r => r != null).Select(r => r!).ToList(); foreach (var g in rows.GroupBy(r => new { r.C, r.D.Month }).OrderBy(g => g.Key.C).ThenBy(g => g.Key.Month)) Console.WriteLine($"{g.Key.C} {g.Key.Month} {g.Average(r => r.T)}"); } }
+--- ../expected
+a 1 2
+b 1 2
+=== of C#: groups with two keys (2)
+--- main.fractal
+class R { public string C { get; init; } = ""; public DateTime D { get; init; } public double T { get; init; } } class Program { static void Main() { var rows = new List<R> { new R { C = "b", D = new DateTime(2024, 1, 3), T = 2 } }; foreach (var g in rows.GroupBy(r => new { r.C, r.D.Month }).OrderBy(g => g.Key.C).ThenBy(g => g.Key.Month)) Console.WriteLine($"{g.Key.C,-6}{CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(g.Key.Month)} {g.Average(r => r.T).ToString("0.00", CultureInfo.InvariantCulture),8}"); } }
+--- ../expected
+b     Jan     2.00
+=== of C#: groups with two keys (5)
+--- main.fractal
+class R { public string C { get; init; } = ""; public double T { get; init; } public static R? P(string s) { var p = s.Split(';'); return p.Length == 2 ? new R { C = p[0], T = 2 } : null; } } class Program { static void Main() { string[] l = { "a;1", "b;2", "x" }; var rows = l.Select(s => R.P(s)).Where(r => r != null).ToList(); foreach (var g in rows.GroupBy(r => new { r.C, r.T })) Console.WriteLine($"{g.Key.C} {g.Key.T} {g.Count()}"); } }
+--- ../expected
+a 2 1
+b 2 1
+=== of C#: groups with two keys (7)
+--- main.fractal
+class R { public string C { get; init; } = ""; public double T { get; init; } public static R? P(string s) { var p = s.Split(';'); return p.Length == 2 ? new R { C = p[0], T = 2 } : null; } } class Program { static void Main() { string[] l = { "a;1", "b;2", "x" }; var rows = l.Select(R.P).Where(r => r != null).ToList(); foreach (var g in rows.GroupBy(r => new { r.C, r.T })) Console.WriteLine($"{g.Key.C} {g.Key.T} {g.Count()}"); } }
+--- ../expected
+a 2 1
+b 2 1
+=== of C#: groups with two keys (4)
+--- main.fractal
+class Program { static void Main() { var c = CultureInfo.InvariantCulture; Console.WriteLine(c.DateTimeFormat.GetMonthName(2) + CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(11)); Console.WriteLine(CultureInfo.InvariantCulture.DateTimeFormat.GetDayName(DayOfWeek.Friday)); int m = 4; Console.WriteLine($"{CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m)}!"); } }
+--- ../expected
+FebruaryNov
+Friday
+April!
+=== of C#: groups with two keys (6)
+--- main.fractal
+class R { public string C { get; init; } = ""; public double T { get; init; } } class Program { static void Main() { var l = new List<R?> { new R { C = "a", T = 1 }, null }; var rows = l.Where(r => r != null).Select(r => r!).ToList(); foreach (var g in rows.GroupBy(r => new { r.C, r.T })) Console.WriteLine($"{g.Key.C} {g.Key.T} {g.Count()}"); } }
+--- ../expected
+a 1 1
+=== of C#: groups with two keys (3)
+--- main.fractal
+class R { public string C { get; init; } = ""; public double T { get; init; } } class Program { static void Main() { var rows = new List<R> { new R { C = "b", T = 2 } }; foreach (var g in rows.GroupBy(r => r.C).OrderBy(g => g.Key)) Console.WriteLine($"{g.Key} {g.Average(r => r.T).ToString("0.00", CultureInfo.InvariantCulture),8}"); } }
+--- ../expected
+b     2.00
+=== of C#: a date from a text (3)
+--- main.fractal
+class R { public DateTime D; public double T; public static R? P(string s) { var p = s.Split(';'); return p.Length == 2 && DateTime.TryParseExact(p[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? new R { D = d, T = t } : null; } } class Program { static void Main() { Console.WriteLine(R.P("2024-01-03;4.5")!.T); Console.WriteLine(R.P("3") == null); Console.WriteLine(R.P("3;a") == null); } }
+--- ../expected
+4.5
+true
+true
+=== of C#: a date from a text (4)
+--- main.fractal
+class R { public double T; public int N; public static R? P(string s) { var p = s.Split(';'); return p.Length == 2 && int.TryParse(p[0], out var d) && double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? new R { N = d, T = t } : null; } } class Program { static void Main() { Console.WriteLine(R.P("3;4.5")!.T); Console.WriteLine(R.P("3") == null); Console.WriteLine(R.P("3;a") == null); } }
+--- ../expected
+4.5
+true
+true
+=== of C#: a date from a text (2)
+--- main.fractal
+class R { public DateTime D; public static R? P(string s) { return DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? new R { D = d } : null; } } class Program { static void Main() { Console.WriteLine(R.P("2024-01-03")!.D.Day); Console.WriteLine(R.P("3") == null); } }
+--- ../expected
+3
+true
+=== of C#: a date from a text (1)
+--- main.fractal
+class Program { static void Main() { foreach (var s in new[] { "2024-01-03", "2024-13-01", "x" }) Console.WriteLine(DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("dd MMM yyyy") : "bad"); } }
+--- ../expected
+03 Jan 2024
+bad
+bad
+=== of C#: TryGetValue of an enum (3)
+--- main.fractal
+enum S { A, B, C } class H { public S Now = S.A; static readonly Dictionary<string, S> M = new() { ["go"] = S.B }; public bool Do(string w) { if (!M.TryGetValue(w, out var next)) return false; Now = next; return true; } } class Program { static void Main() { var h = new H(); Console.WriteLine(h.Do("go") + " " + h.Now); } }
+--- ../expected
+true B
+=== of C#: TryGetValue of an enum (4)
+--- main.fractal
+enum S { A, B, C } class H { public S Now = S.A; readonly Dictionary<string, S> M = new() { ["go"] = S.B }; public bool Do(string w) { if (!M.TryGetValue(w, out var next)) return false; Now = next; return true; } } class Program { static void Main() { var h = new H(); Console.WriteLine(h.Do("go") + " " + h.Now); } }
+--- ../expected
+true B
+=== of C#: TryGetValue of an enum (2)
+--- main.fractal
+enum S { A, B, C } class Program { static bool F(Dictionary<string, S> m, string w) { if (!m.TryGetValue(w, out var n)) return false; Console.WriteLine(n); return n == S.A; } static void Main() { var m = new Dictionary<string, S> { ["go"] = S.B }; Console.WriteLine(F(m, "go") || F(m, "x")); } }
+--- ../expected
+B
+false
+=== of C#: TryGetValue of an enum (1)
+--- main.fractal
+enum S { A, B, C } class Program { static void Main() { var m = new Dictionary<string, S> { ["go"] = S.B }; if (!m.TryGetValue("go", out var n)) return; Console.WriteLine(n); } }
+--- ../expected
+B
+=== of C#: iterators that do something (3)
+--- main.fractal
+class Program { static IEnumerable<int> Ints(string s) { foreach (var p in s.Split(',')) { if (!int.TryParse(p, out var n)) throw new FormatException("bad " + p); yield return n; } } static void Main() { try { foreach (var x in Ints("1,2,x,3")) Console.WriteLine(x); } catch (FormatException e) { Console.WriteLine(e.Message); } try { Console.WriteLine(Ints("1,q").Sum()); } catch (FormatException e) { Console.WriteLine(e.Message); } Console.WriteLine(string.Join("+", Ints("4,5"))); } }
+--- ../expected
+1
+2
+bad x
+bad q
+4+5
+=== of C#: iterators that do something (4)
+--- main.fractal
+class Program { static IEnumerable<int> Ints(string s) { foreach (var p in s.Split(',')) { if (!int.TryParse(p, out var n)) throw new FormatException("bad " + p); yield return n; } } static void Main() { foreach (var x in Ints("1,2,x,3")) { if (x == 2) break; Console.WriteLine(x); } Console.WriteLine("ok"); int sum = 0; try { foreach (var x in Ints("1,2,x,3")) { if (x == 1) continue; sum += x; } } catch (FormatException) { Console.WriteLine("sum " + sum); } } }
+--- ../expected
+1
+ok
+sum 2
+=== of C#: iterators that do something (9)
+--- main.fractal
+class Program { static int Find(int n) { foreach (var x in Gen(10)) if (x * x > n) return x; return -1; } static IEnumerable<int> Gen(int n) { int i = 0; while (i < n) { Console.Write(i); yield return i++; } } static void Main() { Console.WriteLine(" " + Find(20)); Console.WriteLine(string.Join(",", Gen(3).Where(x => x > 0).Select(x => x * 2))); foreach (var y in Gen(5).Where(x => x % 2 == 0).Select(x => x + 1).Take(2)) Console.WriteLine(" y" + y); } }
+--- ../expected
+012345 5
+0122,4
+0 y1
+12 y3
+=== of C#: iterators that do something (7)
+--- main.fractal
+class Program { static IEnumerable<string> Pairs(int a, int b) { for (int i = 0; i < a; i++) for (int j = 0; j < b; j++) { if (i + j == 3) yield break; Console.Write("*"); yield return $"{i}{j}"; } Console.WriteLine("never"); } static void Main() { int i = 7; foreach (var p in Pairs(3, 3)) { if (p == "01") continue; if (p == "11") break; Console.WriteLine(p + i); } foreach (var p in Pairs(3, 3)) Console.Write(p); Console.WriteLine(); } }
+--- ../expected
+*007
+**027
+*107
+**00*01*02*10*11
+=== of C#: iterators that do something (10)
+--- main.fractal
+static class Ext { public static IEnumerable<T> Tap<T>(this IEnumerable<T> xs, string name) { foreach (var x in xs) { Console.WriteLine($"{name}: {x}"); yield return x; } } } class Program { static void Main() { foreach (var x in new[] { 1, 2, 3 }.Tap("a")) Console.WriteLine(x); var l = new List<int> { 1, 2, 3 }.Tap("b").Where(x => x > 1).ToList(); Console.WriteLine(l.Count); } }
+--- ../expected
+a: 1
+1
+a: 2
+2
+a: 3
+3
+b: 1
+b: 2
+b: 3
+2
+=== of C#: iterators that do something (2)
+--- main.fractal
+class Program { static IEnumerable<int> Gen(int n) { for (int i = 1; i <= n; i++) { Console.WriteLine("making " + i); yield return i; } } static void Main() { foreach (var x in Gen(5)) { if (x == 3) break; if (x == 1) continue; Console.WriteLine("got " + x); } Console.WriteLine(Gen(4).First()); Console.WriteLine(Gen(2).Sum()); } }
+--- ../expected
+making 1
+making 2
+got 2
+making 3
+making 1
+1
+making 1
+making 2
+3
+=== of C#: iterators that do something (6)
+--- main.fractal
+class Program { static IEnumerable<int> Gen() { Console.Write("a"); yield return 1; Console.Write("b"); yield return 2; Console.Write("c"); } static void Main() { var g = Gen(); Console.Write("-"); foreach (var x in g) Console.Write(x); Console.WriteLine(); var l = Gen().Where(x => x > 1).ToList(); Console.WriteLine(l.Count); } }
+--- ../expected
+-a1b2c
+abc1
+=== of C#: iterators that do something (5)
+--- main.fractal
+class Bag { readonly List<int> l = new() { 3, 1, 2 }; public int Seen; public IEnumerable<int> Each() { foreach (var x in l) { Seen++; yield return x; } } } class Program { static void Main() { var b = new Bag(); foreach (var x in b.Each()) Console.WriteLine(x + " " + b.Seen); } }
+--- ../expected
+3 1
+1 2
+2 3
+=== of C#: iterators that do something (1)
+--- main.fractal
+class Program { static IEnumerable<int> Gen(int n) { Console.WriteLine("start"); for (int i = 1; i <= n; i++) { Console.WriteLine("making " + i); yield return i; } Console.WriteLine("end"); } static void Main() { foreach (var x in Gen(3)) Console.WriteLine("got " + x); } }
+--- ../expected
+start
+making 1
+got 1
+making 2
+got 2
+making 3
+got 3
+end
+=== of C#: what was changed when it was thrown (11)
+--- main.fractal
+class Program { static int? Load(string s) { int line = 0; try { foreach (var x in s.Split('\n')) { line++; if (x == "") return line; int.Parse(x); } return 0; } catch (FormatException e) { Console.WriteLine($"line {line}: {e.Message}"); return null; } } static void Main() { Console.WriteLine(Load("1\n2\nabc") ?? -1); Console.WriteLine(Load("1\n\n3")); Console.WriteLine(Load("5")); } }
+--- ../expected
+line 3: The input string 'abc' was not in a correct format.
+-1
+2
+0
+=== of C#: what was changed when it was thrown (12)
+--- main.fractal
+class Program { static void Main() { string state = "start"; double total = 0; var seen = new List<int>(); try { state = "reading"; foreach (var x in "3 4 0 5".Split(' ')) { int n = int.Parse(x); seen.Add(n); total += 12 / n; } state = "done"; } catch (DivideByZeroException) { Console.WriteLine($"{state}: {total}, {seen.Count}"); } Console.WriteLine(state); } }
+--- ../expected
+reading: 7, 3
+reading
+=== of C#: what was changed when it was thrown (10)
+--- main.fractal
+class Program { static void Main() { int tries = 0, ok = 0; foreach (var s in new[] { "1", "x", "stop", "4" }) { try { tries++; if (s == "stop") break; int n = int.Parse(s); ok += n; } catch (FormatException) { Console.WriteLine($"{s} failed at {tries}"); } finally { Console.WriteLine("done " + tries); } } Console.WriteLine($"{tries} {ok}"); } }
+--- ../expected
+done 1
+x failed at 2
+done 2
+done 3
+3 1
+=== of C#: what was changed when it was thrown (16)
+--- main.fractal
+class Calc { public int Div(int a, int b) { if (b == 0) throw new DivideByZeroException("b is zero"); return a / b; } } class Program { static void Main() { var c = new Calc(); foreach (var (a, b) in new[] { (6, 3), (1, 0) }) try { Console.WriteLine(c.Div(a, b)); } catch (DivideByZeroException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+2
+b is zero
+=== of C#: what was changed when it was thrown (7)
+--- main.fractal
+class C { int total; public int Total => total; public void Run(string[] xs) { foreach (var x in xs) total += int.Parse(x); } } class Program { static void Main() { var c = new C(); try { c.Run(new[] { "1", "2", "z" }); } catch (FormatException e) { Console.WriteLine(e.Message); } Console.WriteLine(c.Total); } }
+--- ../expected
+The input string 'z' was not in a correct format.
+3
+=== of C#: what was changed when it was thrown (8)
+--- main.fractal
+class Program { static int Read(string s, out int good) { good = 0; try { foreach (var x in s.Split(' ')) { int.Parse(x); good++; } return 1; } catch (FormatException) { return -1; } } static void Main() { Console.WriteLine(Read("1 2 q", out var g) + " " + g); Console.WriteLine(Read("1 2", out g) + " " + g); } }
+--- ../expected
+-1 2
+1 2
+=== of C#: what was changed when it was thrown (4)
+--- main.fractal
+class Program { static void Main() { int sum = 0; try { { string s = "1,2,x,3"; foreach (var p in s.Split(',')) { if (!int.TryParse(p, out var n)) throw new FormatException("bad " + p); { int x = n; sum += x; } } } } catch (FormatException) { Console.WriteLine("sum " + sum); } Console.WriteLine(sum); } }
+--- ../expected
+sum 3
+3
+=== of C#: what was changed when it was thrown (2)
+--- main.fractal
+class Program { static void Main() { int sum = 0; try { foreach (var p in "1,2,x,3".Split(',')) { if (!int.TryParse(p, out var n)) throw new FormatException("bad " + p); for (int o = 0; o < 1; o++) { if (n == 1) continue; sum += n; } } } catch (FormatException) { Console.WriteLine("sum " + sum); } } }
+--- ../expected
+sum 2
+=== of C#: what was changed when it was thrown (9)
+--- main.fractal
+class Program { static void Main() { int i = 0; var bad = new List<string>(); while (i < 5) { try { i++; if (i % 2 == 0) throw new InvalidOperationException("even " + i); Console.WriteLine(i); } catch (InvalidOperationException e) { bad.Add(e.Message); } } Console.WriteLine(string.Join(";", bad)); } }
+--- ../expected
+1
+3
+5
+even 2;even 4
+=== of C#: programs with exceptions (1)
+--- main.fractal
+class Stock { readonly Dictionary<string, int> items = new(); public void Add(string n, int q) { if (q <= 0) throw new ArgumentException($"bad quantity {q}"); items[n] = items.GetValueOrDefault(n) + q; } public void Take(string n, int q) { if (!items.TryGetValue(n, out var have)) throw new KeyNotFoundException($"no {n}"); if (have < q) throw new InvalidOperationException($"only {have} {n}"); items[n] = have - q; } } class Program { static void Main() { var s = new Stock(); int ok = 0, failed = 0; var log = new List<string>(); foreach (var (op, n, q) in new[] { ("add", "a", 3), ("take", "a", 2), ("take", "b", 1), ("add", "c", 0), ("take", "a", 5) }) { try { if (op == "add") s.Add(n, q); else s.Take(n, q); ok++; log.Add("ok " + n); } catch (KeyNotFoundException e) { failed++; log.Add(e.Message); } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { failed++; log.Add(e.GetType().Name + ": " + e.Message); } } Console.WriteLine($"{ok}/{failed}"); log.ForEach(Console.WriteLine); } }
+--- ../expected
+2/3
+ok a
+ok a
+no b
+ArgumentException: bad quantity 0
+InvalidOperationException: only 1 a
+=== of C#: programs with exceptions (4)
+--- main.fractal
+class ParseError : Exception { public int Line { get; } public ParseError(int line, string m) : base($"line {line}: {m}") => Line = line; } class Program { static Dictionary<string, string> Parse(string text) { var r = new Dictionary<string, string>(); int no = 0; foreach (var raw in text.Split('\n')) { no++; var line = raw.Trim(); if (line.Length == 0 || line[0] == '#') continue; int eq = line.IndexOf('='); if (eq < 0) throw new ParseError(no, $"no '=' in '{line}'"); r[line[..eq].Trim()] = line[(eq + 1)..].Trim(); } return r; } static void Main() { foreach (var t in new[] { "a = 1\n# c\nb=2", "x=1\n\nbroken" }) { try { var d = Parse(t); Console.WriteLine(string.Join(", ", d.Select(kv => kv.Key + ":" + kv.Value))); } catch (ParseError e) { Console.WriteLine($"{e.Message} ({e.Line})"); } } } }
+--- ../expected
+a:1, b:2
+line 3: no '=' in 'broken' (3)
+=== of C#: programs with exceptions (6)
+--- main.fractal
+class Program { static void Main() { var stack = new Stack<double>(); string input = "3 4 + 0 / 5"; int pos = 0; try { foreach (var t in input.Split(' ')) { pos++; switch (t) { case "+": { var b = stack.Pop(); var a = stack.Pop(); stack.Push(a + b); break; } case "/": { var b = stack.Pop(); var a = stack.Pop(); if (b == 0) throw new DivideByZeroException(); stack.Push(a / b); break; } default: stack.Push(double.Parse(t)); break; } } Console.WriteLine(stack.Peek()); } catch (DivideByZeroException) { Console.WriteLine($"division by zero at {pos}, {stack.Count} left"); } } }
+--- ../expected
+division by zero at 5, 0 left
+=== of C#: programs with exceptions (5)
+--- main.fractal
+class Res : IDisposable { readonly string n; public Res(string n) { this.n = n; Console.WriteLine("open " + n); } public void Use(int x) { if (x > 1) throw new ArgumentOutOfRangeException(nameof(x)); Console.WriteLine("use " + x); } public void Dispose() => Console.WriteLine("close " + n); } class Program { static void Main() { int done = 0; for (int i = 0; i < 3; i++) { try { using var r = new Res("r" + i); r.Use(i); done++; } catch (ArgumentOutOfRangeException e) { Console.WriteLine(e.ParamName + " " + done); } } Console.WriteLine(done); } }
+--- ../expected
+open r0
+use 0
+close r0
+open r1
+use 1
+close r1
+open r2
+close r2
+x 2
+2
+=== of C#: programs with exceptions (3)
+--- main.fractal
+class Program { static void Main() { int attempt = 0; string? result = null; while (result == null && attempt < 5) { attempt++; try { result = Fetch(attempt); } catch (TimeoutException e) when (attempt < 3) { Console.WriteLine($"retry {attempt}: {e.Message}"); } catch (TimeoutException) { Console.WriteLine("giving up"); break; } } Console.WriteLine(result ?? "nothing"); } static string Fetch(int n) { if (n < 4) throw new TimeoutException("slow " + n); return "data"; } }
+--- ../expected
+retry 1: slow 1
+retry 2: slow 2
+giving up
+nothing
+=== of C#: programs with exceptions (2)
+--- main.fractal
+class Program { static int depth = 0; static void Down(int n) { depth++; try { if (n == 0) throw new InvalidOperationException("bottom"); Down(n - 1); } finally { depth--; Console.WriteLine($"leaving {n} at {depth}"); } } static void Main() { try { Down(3); } catch (InvalidOperationException e) { Console.WriteLine(e.Message + depth); } } }
+--- ../expected
+leaving 0 at 3
+leaving 1 at 2
+leaving 2 at 1
+leaving 3 at 0
+bottom0
+=== of C#: programs with iterators (2)
+--- main.fractal
+class Ring<T> { readonly T[] a; int head, count; public Ring(int n) => a = new T[n]; public void Add(T x) { a[(head + count) % a.Length] = x; if (count < a.Length) count++; else head = (head + 1) % a.Length; } public IEnumerable<T> Items() { for (int i = 0; i < count; i++) yield return a[(head + i) % a.Length]; } public T this[int i] => i < 0 || i >= count ? throw new IndexOutOfRangeException() : a[(head + i) % a.Length]; } class Program { static void Main() { var r = new Ring<int>(3); for (int i = 1; i <= 5; i++) r.Add(i); Console.WriteLine(string.Join(" ", r.Items())); Console.WriteLine(r[0] + r[2]); try { Console.WriteLine(r[3]); } catch (IndexOutOfRangeException) { Console.WriteLine("out"); } } }
+--- ../expected
+3 4 5
+8
+out
+=== of C#: programs with iterators (5)
+--- main.fractal
+class Node { public string Name = ""; public List<Node> Kids = new(); public IEnumerable<(Node node, int depth)> Walk(int d = 0) { yield return (this, d); foreach (var k in Kids) foreach (var x in k.Walk(d + 1)) yield return x; } } class Program { static void Main() { var t = new Node { Name = "root", Kids = { new Node { Name = "a", Kids = { new Node { Name = "a1" } } }, new Node { Name = "b" } } }; foreach (var (n, d) in t.Walk()) Console.WriteLine(new string(' ', d * 2) + n.Name); Console.WriteLine(t.Walk().Max(x => x.depth)); } }
+--- ../expected
+root
+  a
+    a1
+  b
+2
+=== of C#: programs with iterators (7)
+--- main.fractal
+class Program { static IEnumerable<int> Read(string s) { foreach (var p in s.Split(' ')) { if (p == "") yield break; if (!int.TryParse(p, out var v)) throw new FormatException("'" + p + "'"); yield return v; } } static int Total(string s) { int t = 0; foreach (var v in Read(s)) { if (v < 0) return -1; t += v; } return t; } static void Main() { foreach (var s in new[] { "1 2 3", "4 -1 x", "5 y", "6  z" }) { try { Console.WriteLine(Total(s)); } catch (FormatException e) { Console.WriteLine("bad " + e.Message); } } } }
+--- ../expected
+6
+-1
+bad 'y'
+6
+=== of C#: programs with iterators (6)
+--- main.fractal
+static class E { public static IEnumerable<List<T>> Batch<T>(this IEnumerable<T> xs, int n) { if (n < 1) throw new ArgumentException("n"); var b = new List<T>(n); foreach (var x in xs) { b.Add(x); if (b.Count == n) { yield return b; b = new List<T>(n); } } if (b.Count > 0) yield return b; } } class Program { static void Main() { foreach (var b in Enumerable.Range(1, 7).Batch(3)) Console.WriteLine(string.Join(",", b)); Console.WriteLine(new[] { "a", "b" }.Batch(1).Count()); } }
+--- ../expected
+1,2,3
+4,5,6
+7
+2
+=== of C#: programs with iterators (8)
+--- main.fractal
+class Log { public List<string> L = new(); } class Program { static IEnumerable<string> Steps(Log log, int n) { for (int i = 0; i < n; i++) { log.L.Add("before " + i); yield return "s" + i; log.L.Add("after " + i); } } static void Main() { var log = new Log(); foreach (var s in Steps(log, 2)) log.L.Add(s); Console.WriteLine(string.Join(",", log.L)); log.L.Clear(); var all = Steps(log, 2).ToArray(); Console.WriteLine(all.Length + string.Join(",", log.L)); } }
+--- ../expected
+before 0,s0,after 0,before 1,s1,after 1
+2before 0,after 0,before 1,after 1
+=== of C#: programs with iterators (3)
+--- main.fractal
+class Program { static IEnumerable<int> Trace(IEnumerable<int> xs, string n) { foreach (var x in xs) { Console.Write($"[{n}{x}]"); yield return x; } } static void Main() { var q = Trace(Trace(new[] { 1, 2, 3, 4 }, "a").Where(x => x % 2 == 0), "b"); foreach (var x in q) Console.Write(x); Console.WriteLine(); Console.WriteLine(Trace(new[] { 5, 6, 7 }, "c").First(x => x > 5)); Console.WriteLine(Trace(new[] { 1, 2 }, "d").Any()); } }
+--- ../expected
+[a1][a2][b2]2[a3][a4][b4]4
+[c5][c6]6
+[d1]true
+=== of C#: programs with iterators (4)
+--- main.fractal
+class Ids { int next = 1; public IEnumerable<int> Take(int n) { for (int i = 0; i < n; i++) yield return next++; } } class Program { static void Main() { var ids = new Ids(); foreach (var i in ids.Take(3)) Console.Write(i + " ."); Console.WriteLine(string.Join(",", ids.Take(2))); var l = ids.Take(2).ToList(); Console.WriteLine(l[0] + l[1]); } }
+--- ../expected
+1 .2 .3 .4,5
+13
+=== of C#: programs with iterators (9)
+--- main.fractal
+class Q { readonly Queue<int> q = new(); public void Push(int n) => q.Enqueue(n); public IEnumerable<int> Drain() { while (q.Count > 0) yield return q.Dequeue(); } } class Program { static void Main() { var q = new Q(); q.Push(1); q.Push(5); foreach (var x in q.Drain()) { Console.WriteLine(x); if (x < 4) q.Push(x + 1); } } }
+--- ../expected
+1
+5
+2
+3
+4
+=== of C#: a try without braces (1)
+--- main.fractal
+class Program { static void Main() { int a = 7, b = 0; try { Console.WriteLine(a * 2 % 4); Console.WriteLine(100 / 7 + 10 * a / (b + 1)); Console.WriteLine(a % b); } catch (ArithmeticException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+2
+84
+Attempted to divide by zero.
+=== of C#: a try without braces (5)
+--- main.fractal
+class Program { static void Main() { var s = "q"; if (s != "") try { Console.WriteLine(int.Parse(s)); } catch (FormatException) { Console.WriteLine("f"); } finally { Console.WriteLine("end"); } else Console.WriteLine("none"); } }
+--- ../expected
+f
+end
+=== of C#: a try without braces (4)
+--- main.fractal
+class Program { static void Main() { foreach (var s in new[] { "1", "x" }) try { Console.WriteLine(int.Parse(s)); } catch (FormatException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+1
+The input string 'x' was not in a correct format.
+=== of C#: a try without braces (3)
+--- main.fractal
+class Program { static void Main() { int a = 7, b = 0; try { Console.WriteLine(a % b); } catch (ArithmeticException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+Attempted to divide by zero.
+=== of C#: names that ours have too (2)
+--- main.fractal
+enum Unit { Month, Week } class Program { static readonly string[] MonthNames = { "jan", "feb" }; static void Main() { Console.WriteLine(Array.IndexOf(MonthNames, "feb")); } }
+--- ../expected
+1
+=== of C#: links and tables (5)
+--- main.fractal
+class Program { static void Main() { var adj = new Dictionary<string, List<int>> { ["a"] = new() { 1 }, ["b"] = new() }; var dist = adj.Keys.ToDictionary(k => k, _ => int.MaxValue); dist["a"] = 0; foreach (var k in dist.Keys.OrderBy(k => k)) Console.WriteLine(k + dist[k]); var prev = new Dictionary<string, string> { ["c"] = "b", ["b"] = "a" }; var path = new List<string> { "c" }; while (prev.TryGetValue(path[^1], out var p)) path.Add(p); path.Reverse(); Console.WriteLine(string.Join(">", path)); } }
+--- ../expected
+a0
+b2147483647
+a>b>c
+=== of C#: links and tables (3)
+--- main.fractal
+class Graph { readonly Dictionary<string, List<(string To, int W)>> adj = new(); public void Edge(string a, string b, int w) { foreach (var (x, y) in new[] { (a, b), (b, a) }) { if (!adj.TryGetValue(x, out var l)) adj[x] = l = new(); l.Add((y, w)); } } public int N(string a) => adj[a].Count; } class Program { static void Main() { var g = new Graph(); g.Edge("a", "b", 1); g.Edge("a", "c", 1); Console.WriteLine(g.N("a")); } }
+--- ../expected
+2
+=== of C#: links and tables (1)
+--- main.fractal
+class Program { static void Main() { var order = new LinkedList<string>(); var n = order.AddFirst("a"); order.AddFirst("b"); order.Remove(n); order.AddFirst(n); Console.WriteLine(order.First!.Value + order.Last!.Value + order.Count); order.RemoveLast(); Console.WriteLine(string.Join(",", order)); } }
+--- ../expected
+ab2
+a
+=== of C#: links and tables (2)
+--- main.fractal
+sealed class Bulk(int from, decimal off) { public decimal Apply(decimal total, int items) => items >= from ? Math.Max(0, total - off) : total; } class Program { static void Main() { Console.WriteLine(new Bulk(5, 3m).Apply(10m, 6)); } }
+--- ../expected
+7
+=== of C#: programs of the night (4) (4)
+--- main.fractal
+enum Priority { Low = 1, Normal = 5, High = 10 }
+record Job(int Id, string Name, Priority Priority, TimeSpan Cost, params int[] After);
+class Scheduler
+{
+    private readonly Dictionary<int, Job> jobs = new(); public void Add(Job j) { if (!jobs.TryAdd(j.Id, j)) throw new ArgumentException($"duplicate job {j.Id}"); }
+    public IReadOnlyList<Job> Order() { var done = new HashSet<int>(); var result = new List<Job>(); while (done.Count < jobs.Count) { var ready = jobs.Values.Where(j => !done.Contains(j.Id) && j.After.All(done.Contains)).OrderByDescending(j => j.Priority).ThenBy(j => j.Id).FirstOrDefault(); if (ready is null) throw new InvalidOperationException("cycle: " + string.Join(",", jobs.Keys.Except(done).OrderBy(x => x))); done.Add(ready.Id); result.Add(ready); } return result; }
+}
+class Program { static void Main() { var s = new Scheduler(); s.Add(new Job(1, "build", Priority.Normal, TimeSpan.FromMinutes(3))); s.Add(new Job(2, "test", Priority.High, TimeSpan.FromMinutes(7.5), 1)); s.Add(new Job(3, "docs", Priority.Low, TimeSpan.FromSeconds(40))); var total = TimeSpan.Zero; foreach (var j in s.Order()) { total += j.Cost; Console.WriteLine($"{j.Id} {j.Name,-6} {j.Priority,-7} {total:mm\\:ss}"); } try { s.Add(new Job(1, "x", Priority.Low, TimeSpan.Zero)); } catch (ArgumentException e) { Console.WriteLine(e.Message); } s.Add(new Job(4, "a", Priority.Low, TimeSpan.Zero, 5)); s.Add(new Job(5, "b", Priority.Low, TimeSpan.Zero, 4)); try { s.Order(); } catch (InvalidOperationException e) { Console.WriteLine(e.Message); } } }
+--- ../expected
+1 build  Normal  03:00
+2 test   High    10:30
+3 docs   Low     11:10
+duplicate job 1
+cycle: 4,5
+=== of C#: programs of the night (4) (2)
+--- main.fractal
+static class Text
+{
+    public static List<string> Wrap(string s, int width) { var lines = new List<string>(); var line = new StringBuilder(); foreach (var word in s.Split(' ', StringSplitOptions.RemoveEmptyEntries)) { if (line.Length > 0 && line.Length + 1 + word.Length > width) { lines.Add(line.ToString()); line.Clear(); } if (line.Length > 0) line.Append(' '); line.Append(word); } if (line.Length > 0) lines.Add(line.ToString()); return lines; }
+    public static string Table(string[] head, List<string[]> rows) { var w = head.Select((h, i) => Math.Max(h.Length, rows.Max(r => r[i].Length))).ToArray(); string Row(string[] c) => "| " + string.Join(" | ", c.Select((x, i) => x.PadRight(w[i]))) + " |"; var sb = new StringBuilder(); sb.AppendLine(Row(head)); sb.AppendLine("|" + string.Join("|", w.Select(n => new string('-', n + 2))) + "|"); foreach (var r in rows) sb.AppendLine(Row(r)); return sb.ToString(); }
+}
+class Program { static void Main() { foreach (var l in Text.Wrap("the quick brown fox jumps over the lazy dog", 12)) Console.WriteLine($"[{l}]"); Console.Write(Text.Table(new[] { "id", "name" }, new List<string[]> { new[] { "1", "alpha" }, new[] { "20", "b" } })); } }
+--- ../expected
+[the quick]
+[brown fox]
+[jumps over]
+[the lazy dog]
+| id | name  |
+|----|-------|
+| 1  | alpha |
+| 20 | b     |
+=== of C#: programs of the night (4) (1)
+--- main.fractal
+class StockChanged : EventArgs { public string Sku { get; } public int Left { get; } public StockChanged(string sku, int left) { Sku = sku; Left = left; } }
+class Inventory
+{
+    private readonly Dictionary<string, int> stock = new(StringComparer.OrdinalIgnoreCase); public event EventHandler<StockChanged>? Changed; public event Action<string>? SoldOut;
+    public void Receive(string sku, int n) { stock.TryGetValue(sku, out var have); stock[sku] = have + n; Changed?.Invoke(this, new StockChanged(sku, have + n)); }
+    public bool Ship(string sku, int n) { if (!stock.TryGetValue(sku, out var have) || have < n) return false; stock[sku] = have - n; Changed?.Invoke(this, new StockChanged(sku, have - n)); if (have == n) SoldOut?.Invoke(sku); return true; }
+}
+class Program { static void Main() { var inv = new Inventory(); int changes = 0; inv.Changed += (s, e) => { changes++; Console.WriteLine($"{e.Sku}: {e.Left}"); }; inv.SoldOut += sku => Console.WriteLine($"{sku} sold out"); inv.Receive("bolt", 5); Console.WriteLine(inv.Ship("BOLT", 3)); Console.WriteLine(inv.Ship("nut", 1)); inv.Ship("bolt", 2); Console.WriteLine(changes); } }
+--- ../expected
+bolt: 5
+BOLT: 2
+true
+false
+bolt: 0
+bolt sold out
+3
+=== of C#: two values in a switch (9)
+--- main.fractal
+class Program { static bool F(Dictionary<string, int> stock, string k, int n) { if (!stock.TryGetValue(k, out var have) || have < n) return false; Console.WriteLine(have); return true; } static void Main() { var stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["a"] = 5 }; Console.WriteLine(F(stock, "A", 3)); Console.WriteLine(F(stock, "A", 9)); } }
+--- ../expected
+5
+true
+false
+=== of C#: two values in a switch (10)
+--- main.fractal
+class I { readonly Dictionary<string, int> stock = new(StringComparer.OrdinalIgnoreCase); public bool Ship(string sku, int n) { if (!stock.TryGetValue(sku, out var have) || have < n) return false; stock[sku] = have - n; return true; } } class Program { static void Main() { var i = new I(); Console.WriteLine(i.Ship("a", 5)); } }
+--- ../expected
+false
+=== of C#: two values in a switch (11)
+--- main.fractal
+class I { readonly Dictionary<string, int> stock = new(StringComparer.OrdinalIgnoreCase); public int Receive(string sku, int n) { stock.TryGetValue(sku, out var have); stock[sku] = have + n; return stock[sku]; } } class Program { static void Main() { var i = new I(); Console.WriteLine(i.Receive("a", 5) + i.Receive("A", 5)); } }
+--- ../expected
+15
+=== of C#: two values in a switch (2)
+--- main.fractal
+abstract record Shape { public abstract string W(); public override string ToString() => W(); } sealed record A(string S) : Shape { public override string W() => S; public override string ToString() => W(); } class Program { static void Main() { Shape j = new A("a"); Console.WriteLine(j); } }
+--- ../expected
+a
+=== of C#: two values in a switch (3)
+--- main.fractal
+abstract record Shape { public abstract string W(); public sealed override string ToString() => W(); } sealed record A(string S) : Shape { public override string W() => S; } class Program { static void Main() { Shape j = new A("a"); Console.WriteLine(j); } }
+--- ../expected
+a
+=== of C#: two values in a switch (12)
+--- main.fractal
+class Program { static int Same(int y) => y; static string Name(string s) => s; static void Main() { int y = 0; Func<int> f = () => y + 1; y++; y += Same(4); string s = "a"; Func<string> g = () => s; s = Name("b"); Console.WriteLine(f() + g() + Same(9)); } }
+--- ../expected
+6b9
+=== of C#: two values in a switch (8)
+--- main.fractal
+class Program { static void Main() { var stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); stock.TryGetValue("a", out var have); stock["a"] = have + 1; stock.TryGetValue("A", out have); Console.WriteLine(have); } }
+--- ../expected
+1
+=== of C#: two values in a switch (5)
+--- main.fractal
+class Program { static int N(int y) => y; static void Main() { bool[] a = { true, false }; for (int y = 0; y < 2; y++) a[y] = (a[y], N(y)) switch { (true, 2 or 3) => true, (false, 1) => true, _ => false }; Console.WriteLine(a[1]); } }
+--- ../expected
+true
+=== of C#: two values in a switch (1)
+--- main.fractal
+abstract record Shape { public abstract string W(); } sealed record A(string S) : Shape { public override string W() => S; } class Program { static void Main() { Shape j = new A("a"); Console.WriteLine(j.W()); } }
+--- ../expected
+a

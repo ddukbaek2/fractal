@@ -1,4 +1,6 @@
 /* yield return, records with{...}, names of arguments, and operators of C# */
+static bool loud_yield(Words *w, Thrower *f, int n, int g);
+static bool loud_uses(Words *w, Thrower *f, int n, int g);
 static char *no_yield(Words *w) { /* IEnumerable<int> Evens(int n){...yield return i;...}: a list that is filled and given back */
   static Thrower f[400];
   int n = functions_of(w, f, 400);
@@ -7,6 +9,7 @@ static char *no_yield(Words *w) { /* IEnumerable<int> Evens(int n){...yield retu
     if (!sign(w, g->open, '{') || !anywhere(w, g->open, g->end, "yield")) continue;
     if (!(same_word(w, g->type, "IEnumerable") || same_word(w, g->type, "IEnumerator") || same_word(w, g->type, "IReadOnlyList") || same_word(w, g->type, "IList")) || !sign(w, g->type + 1, '<')) return 0;
     if (same_word(w, g->type, "IEnumerator") || anywhere(w, g->open, g->end, "try")) return 0;
+    if (loud_yield(w, f, n, k) && loud_uses(w, f, n, k)) return 0;
     for (int i = g->open; i < g->end; i++) { /* one that has no end is taken from as long as somebody asks: that is no list */
       if (((same_word(w, i, "while") && same_word(w, i + 2, "true")) || (same_word(w, i, "for") && sign(w, find_sign(w, i + 2, g->end, ';') + 1, ';')))) {
         int b = closing(w, i + 1, w->n) + 1, e = sign(w, b, '{') ? closing(w, b, w->n) : find_sign(w, b, w->n, ';');

@@ -57,6 +57,7 @@ static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.Conta
     int out = next_comma(w, e + 2, c) + 1;
     if (same_word(w, out, "out") && out < c - 2 && plain_path(w, i, e - 1) && strchr("{};", w->w[i - 1].k)) { /* m.TryGetValue(k,out var v); */
       char *M = no_ask(guess(w, i, e - 1)), *V = M && a_map(M) ? type_arg(M, 1) : 0, *of = part(w, i, e - 1), *key = part(w, e + 2, out - 1), *zero = V ? eq(V, "string") ? "null" : default_of(w, V) : 0;
+      if (zero && out - 1 > e + 3) { char *k_ = free_name(w, "key_"); nhabits = 0; cut_words(w, i, c + 2, fmt("var %s=%s;%s %s=%s;if(%s.ContainsKey(%s)){%s=%s[%s];}", k_, key, V, name, zero, of, k_, name, of, k_)); return with_habits(w->s); }
       if (zero && out - 1 == e + 3) { nhabits = 0; cut_words(w, i, c + 2, fmt("%s %s=%s;if(%s.ContainsKey(%s)){%s=%s[%s];}", V, name, zero, of, key, name, of, key)); return with_habits(w->s); }
     }
     if (!same_word(w, c - 2, "out")) continue;

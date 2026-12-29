@@ -78,6 +78,7 @@ static char *no_kinds(Words *w) {
     if (k == -2) { int a = i - 1; if (sign(w, a, 'a') && sign(w, a - 1, 'a')) a--; k = strchr("{,", w->w[a - 1].k) ? a : -1; }
     if (k > 0 && sign(w, k, 'a')) { int q = class_called(w, c, n, word_at(w, k)); any = q >= 0 && c[q].base && (class_called(w, c, n, c[q].base) >= 0 || face(w, c[q].base)); }
   }
+  for (int k = 0; k < n && !any; k++) if (c[k].record && c[k].open >= 0 && sign(w, c[k].name + 1, '{') && same_word(w, c[k].at - 1, "abstract")) return no_records(w, c, n); /* abstract record Shape{...}: nobody asks, and yet it is no record of ours */
   if (!any) return 0;
   char *flat = no_records(w, c, n);
   if (flat) return flat;

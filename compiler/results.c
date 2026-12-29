@@ -106,13 +106,58 @@ static bool throws_none(Words *w, int from, int to) { /* nothing in it can throw
   }
   return true;
 }
+static bool leaves_try(Words *w, int i, int from, int z) { /* the break or continue at i goes out of from..z */
+  for (int m = from; m < i; m++) if (in_words(w, m, (const char *const[]){"while", "for", "foreach", "switch", "do", 0}) && (sign(w, m + 1, '(') || same_word(w, m, "do"))) {
+    int e = same_word(w, m, "do") ? closing(w, m + 1, z) : statement_end(w, m, z);
+    if (e > i && !(same_word(w, i, "continue") && same_word(w, m, "switch"))) return false;
+  }
+  return true;
+}
+static char *kept_through(Words *w, int t, int z, int h, const char *name, const char *type, bool bare, bool out) { /* int n=0;try{n++;F();}catch(X e){Print(n);}: what n was when F has thrown is in an object */
+  int q = 1;
+  while (anywhere(w, 0, w->n, fmt("AttemptKept%d", q))) q++;
+  char *K = fmt("AttemptKept%d", q), *v = free_name(w, "kept_"), *N = fmt("%c%s", toupper((unsigned char)*name), name + 1), *back = fmt("%s=%s.%s;", name, v, N), *body = part(w, t + 2, z);
+  if (!isalpha((unsigned char)*name)) return 0;
+  Words y = words_of(fmt("%s", body));
+  bool gone = false;
+  nhabits = 0;
+  for (int k = 0; k < y.n; k++) {
+    if (same_word(&y, k, name) && (sign(&y, k + 1, ':') || (sign(&y, k - 1, 'a') && !in_words(&y, k - 1, (const char *const[]){"return", "in", "is", "and", "or", "not", "case", "await", "throw", "else", "when", "out", "ref", "do", 0}))) && !sign(&y, k - 1, '?')) return 0;
+    if (pair(&y, k, "=>") && word_in(&y, k, y.n, "return") && sign(&y, k + 2, '{')) return 0;
+    bool goes = in_words(&y, k, (const char *const[]){"break", "continue", 0}) && leaves_try(&y, k, 0, y.n);
+    if (!goes && !(out && same_word(&y, k, "return"))) continue;
+    int e = find_sign(&y, k, y.n, ';');
+    if (e >= y.n) return 0;
+    cut_words(&y, k, e + 1, fmt("{%s%s}", back, part(&y, k, e + 1)));
+    gone = true;
+    k = e;
+  }
+  if (gone) body = with_habits(y.s);
+  /* the old name stays in what puts it back */
+  char *mark = "Kept_Back_Here_", *now = fmt("%s", body);
+  if (gone) { Buf b = {0}; put(&b, ""); for (char *at = now, *it; ; at = it + strlen(back)) { it = strstr(at, back); put(&b, it ? slice(at, 0, (int)(it - at)) : at); if (!it) break; put(&b, mark); } now = b.p; }
+  now = named_anew(now, name, fmt("%s.%s", v, N));
+  if (gone) { Buf b = {0}; put(&b, ""); for (char *at = now, *it; ; at = it + strlen(mark)) { it = strstr(at, mark); put(&b, it ? slice(at, 0, (int)(it - at)) : at); if (!it) break; put(&b, back); } now = b.p; }
+  int last = last_statement(w, t + 2, z), top = 0;
+  bool ends = last >= 0 && (in_words(w, last, (const char *const[]){"return", "throw", "break", "continue", 0}) || always_leaves(w, t + 2, z));
+  for (int m = 0; m < w->n; m++) if (sign(w, m, '{')) { top = header_start(w, m); break; }
+  nhabits = 0;
+  cut_words(w, top, top, fmt("class %s{public %s %s;}\n", K, type, N));
+  cut_words(w, t, t, fmt("%svar %s=new %s();%s", bare_place(w, t) ? "{" : "", v, K, bare ? "" : fmt("%s.%s=%s;", v, N, name)));
+  cut_words(w, t + 2, z, fmt("%s%s", now, ends ? "" : back));
+  cut_words(w, h + 1, h + 1, back);
+  if (bare_place(w, t)) { int e = closing(w, h, w->n) + 1; cut_words(w, e, e, "}"); }
+  return with_habits(w->s);
+}
 static bool safe_there(Words *w, int i, int from, int z) { /* x=F(); at i: nothing is thrown behind it, so nobody sees an x that is only half of the work */
   int s = i;
   while (s > from && !strchr("{};", w->w[s - 1].k)) s--;
   int e = find_sign(w, i, z, ';') + 1;
   if (!throws_none(w, s, i) || e > z) return false;
+  for (int k = from; k < s; k++) if (in_words(w, k, (const char *const[]){"for", "foreach", "while", "do", 0})) { int b = same_word(w, k, "do") ? find_sign(w, closing(w, k + 1, z), z, ';') : statement_end(w, k, z); if (b > i && !throws_none(w, k + 1, b)) return false; } /* it goes round once more, and then it throws */
   if (throws_none(w, e, z)) return !anywhere(w, e, z, "while") && !anywhere(w, e, z, "for");
   while (e < z && !same_word(w, e, "return") && sign(w, e, 'a') && sign(w, e + 1, '=')) { int q = find_sign(w, e, z, ';') + 1; if (!throws_none(w, e, q)) return false; e = q; }
+  if ((same_word(w, e, "break") || same_word(w, e, "continue")) && leaves_try(w, e, from, z)) return true;
   return same_word(w, e, "return") && throws_none(w, e, find_sign(w, e, z, ';'));
 }
 static bool first_is_set(Words *w, int h, int he, const char *name) { /* catch{x=0;...}: what x had before does not count */
@@ -273,7 +318,13 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
         if (!type && (!(type = guess_text(w, t, names[q])) || *type == 40)) return 0; /* var line=lines[i]; */
         if (set) {
           bool seen = !leaves_ || handed_back(w, &f[g], d) || d < loop_;
-          if ((seen || anywhere(w, h, he, names[q])) && !safe_there(w, i, from, z) && !first_is_set(w, h, he, names[q]) && !(i >= last && same_word(w, last, names[q]) && !handed_back(w, &f[g], d) && !sent)) return 0; /* what it had when it was thrown is seen behind it */
+          if ((seen || anywhere(w, h, he, names[q])) && !safe_there(w, i, from, z) && !first_is_set(w, h, he, names[q]) && !(i >= last && same_word(w, last, names[q]) && !handed_back(w, &f[g], d) && !sent)) { /* what it had when it was thrown is seen behind it */
+            bool bare = sign(w, d + 1, ';');
+            for (int m = d + 2; m < t && bare; m++) bare = !anywhere(w, m, m + 1, names[q]);
+            char *now = kept_through(w, t, z, h, names[q], type, bare, handed_back(w, &f[g], d));
+            if (now) *bad = false;
+            return now;
+          }
           for (int s = 0; s < ns; s++) known |= eq(sets[s], names[q]);
           if (!known) {
             if (ns == 8) return 0;

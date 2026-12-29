@@ -390,7 +390,8 @@ static char *first_makers(Words *w) { /* class Item(string name,int n):Base(n){p
       for (; z < end; z++) {
         if (strchr("([", w->w[z].k)) { z = closing(w, z, end); continue; }
         if (sign(w, z, '{')) { int e = closing(w, z, end); if (sign(w, e + 1, '=') && !pair(w, e + 1, "=>") && !eq_) { eq_ = e + 1; z = find_sign(w, e, end, ';'); break; } z = e; if (!eq_) break; continue; }
-        if (sign(w, z, '=') && !eq_ && !pair(w, z, "=>")) eq_ = z;
+        if (pair(w, z, "=>")) { z = find_sign(w, z, end, ';'); break; } /* int Of(int n)=>n>=from?1:2; */
+        if (sign(w, z, '=') && !eq_) eq_ = z;
         if (sign(w, z, ';')) break;
       }
       bool still = false, uses = false;

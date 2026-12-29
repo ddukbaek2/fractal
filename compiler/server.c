@@ -1226,6 +1226,7 @@ static bool static_ones(Words *w) { /* struct World{... static World load(string
         names[n] = word_at(w, f.name);
         new_[n] = static_name(names[n], word_at(w, p.name));
         n++;
+        if (sign(w, next, ';') && sign(w, next - 1, '}')) next++; /* static Dictionary<string,int> M()=new Dictionary<string,int>(){...}; */
         put(&out, fmt("\n%s", part(w, a, next)));
       } else put(&in_, fmt("%s%s", gap(w, k), part(w, k, next)));
       k = next;
@@ -2455,6 +2456,7 @@ static char *fixed_values(Words *w) { /* static readonly string[] Days={"mon"};:
     for (int k = open + 1; k < close;) { /* a function that needs it asks for it once: var prices=Prices(); */
       Piece in = piece_at(w, k, close, false);
       int z = in.b > k && in.b <= close ? in.b : k + 1;
+      if (k < i && z > i) z = i; /* public int Now{get;private set;}=1; in front of it */
       char *gap_ = slice(w->s, w->w[k - 1].to, w->w[k].from), *was = slice(w->s, w->w[k].from, w->w[z - 1].to), *now = named_anew(was, x, call);
       if (k == i) { put(&t, fmt("%sstatic %s %s(){return %s;}", gap_, type, x, made)); k = s + 1; continue; }
       if (in.k == 'f' && in.open >= 0 && strcmp(was, now)) {
@@ -2631,6 +2633,14 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "params ") && strstr(text, "class ") && (without = many_of_object(&w))) return without;
   if ((strstr(text, "BitConverter.") || strstr(text, "Convert.") || strstr(text, "Coded.")) && strstr(text, "class ") && (without = coded_bytes(&w))) return without;
   if (strstr(text, "OrderBy") && strstr(text, "class ") && (without = orders_apart(&w))) return without;
+  if (strchr(text, ':') && strstr(text, "class ") && (without = casts_down(&w))) return without;
+  if ((strstr(text, "class SortedMap") || strstr(text, "class SortedBag")) && (without = sorted_table_step(&w))) return without;
+  if (strstr(text, ".TryGetValue(") && strstr(text, "class ") && (without = asked_first(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, "class ") && (without = is_with_parts(&w))) return without;
+  if ((strstr(text, "DateTimeFormat") || strstr(text, "NamesOfMonths.")) && strstr(text, "class ") && (without = month_names(&w))) return without;
+  if (strstr(text, "TryParse") && strstr(text, "DateTime") && strstr(text, "class ") && (without = asked_in_turn(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "class ") && (without = pair_first(&w))) return without;
+  if (strstr(text, " is ") && strstr(text, ")?") && strstr(text, "class ") && (without = is_pair(&w))) return without;
   if (strstr(text, "IGrouping<") && strstr(text, "class ") && (without = groups_given(&w))) return without;
   if (strstr(text, "<T") && strstr(text, "class ") && (without = general_names(&w))) return without;
   if (strstr(text, "By(") && strstr(text, "class ") && (without = named_ways(&w))) return without;
@@ -2698,7 +2708,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "? ") && (strchr(text, '<') || strchr(text, '>'))) && (without = null_is_not_less(&w))) return without;
   if ((strstr(text, "HashSet<") || strstr(text, "SortedSet<")) && (without = sets_in_place(&w))) return without;
   if ((strstr(text, "in new ")) && (without = each_once(&w))) return without;
-  if ((strstr(text, ".TryGetValue((")) && (without = asked_of_a_table(&w))) return without;
+  if (strstr(text, ".TryGetValue(") && strstr(text, "static readonly") && (without = asked_of_a_table(&w))) return without;
   if ((strstr(text, "record ")) && (without = family_shown(&w))) return without;
   if (strstr(text, "class ") && (without = one_letter(&w))) return without;
   if ((strstr(text, "(Func<") || strstr(text, "(Predicate<")) && strstr(text, "class ") && (without = own_where(&w))) return without;
@@ -2715,7 +2725,9 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "Task") && strstr(text, "class ") && (without = tasks_at_once(&w))) return without;
   if (strstr(text, "Deconstruct") && (without = deconstructed(&w))) return without;
   if (strstr(text, "GetEnumerator") && (without = own_lists(&w))) return without;
+  if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "class ") && (without = yield_in_place(&w))) return without;
   if (strstr(text, "yield ") && (without = as_many(&w))) return without;
+  if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "throw ") && strstr(text, "class ") && (without = no_yield(&w))) return without; /* and then a Result can hold it */
   if ((strstr(text, "++") || strstr(text, "--")) && strstr(text, "class ") && (without = counted_first(&w))) return without;
   if (strstr(text, "class ") && strchr(text, '+') && (without = numbers_first(&w))) return without;
   if (strstr(text, "class ") && strstr(text, "new ") && (without = made_fields(&w))) return without;
@@ -2751,6 +2763,9 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && strstr(text, "static ") && (without = no_taken_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_classes_within(&w))) return without;
   if (strstr(text, "GetType") && strstr(text, "class ") && (without = no_type_names(&w))) return without;
+  if (strstr(text, "GetType().Name") && strstr(text, "interface ") && (without = no_face_names(&w))) return without;
+  if ((strstr(text, "typeof(") || strstr(text, "GetType()")) && (strstr(text, "Type ") || strstr(text, "Type,") || strstr(text, "Type>")) && strstr(text, "class ") && (without = types_by_name(&w))) return without;
+  if (strstr(text, "class ") && strstr(text, "static ") && (without = handed_ways(&w))) return without;
   if (strstr(text, "class ") && strchr(text, ':') && (without = names_of_families(&w))) return without;
   if (strstr(text, "class ") && (without = no_same_names(&w))) return without;
   if (strstr(text, "class ") && (without = no_many_makers(&w))) return without;
@@ -2863,6 +2878,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "operator") && strstr(text, "static ") && (without = no_operators(&w))) return without;
   if ((strstr(text, "File.") || strstr(text, "Path.") || strstr(text, "Directory.")) && strstr(text, "static ") && (without = with_files(&w))) return without;
   if ((strstr(text, "Encoding.UTF8") || strstr(text, "UTF8Encoding(")) && strstr(text, "class ") && (without = no_encoding(&w))) return without;
+  if (strstr(text, "try") && strstr(text, "class ") && (without = bare_try(&w))) return without;
+  if (strstr(text, "try") && strstr(text, "catch") && strstr(text, "class ") && (strchr(text, '/') || strchr(text, '%')) && (without = divides_throw(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, ".Parse(") && (without = parse_throws(&w))) return without;
   if (strstr(text, "record Made") && strstr(text, ".Item") && (without = item_names(&w))) return without;
   if (strstr(text, "enum ") && (without = kind_itself(&w))) return without;
@@ -2921,6 +2938,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "const ") || strstr(text, "static readonly ")) && (without = named_constants(&w))) return without;
   if ((text[0] == '[' || strstr(text, "\n[") || strstr(text, " [")) && (without = no_notes(&w))) return without;
   if ((strstr(text, "SortedDictionary<") || strstr(text, "SortedSet<")) && (without = kept_sorted(&w))) return without;
+  if ((strstr(text, "SortedDictionary<") || strstr(text, "SortedSet<")) && strstr(text, "class ") && (without = sorted_tables(&w))) return without;
   if ((strstr(text, " is <") || strstr(text, " is >") || strstr(text, " or >") || strstr(text, " or <") || strstr(text, " is not <") || strstr(text, " is not >")) && (without = in_range(text))) return without;
   if ((strstr(text, "new()") || strstr(text, "new(")) && (without = new_of_a_type(&w))) return without;
   if (strstr(text, "StringBuilder ") && (without = shared_builders(&w))) return without;

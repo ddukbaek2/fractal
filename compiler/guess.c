@@ -105,6 +105,8 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   char *own = member_type(w, t, word_at(w, m), call), *e = each_of(t);
   if (own) return own;
   if (class_named(w, t) >= 0) return 0;
+  if (has_front(t, "LinkedList<") && e && (in_words(w, m, (const char *const[]){"AddFirst", "AddLast", "AddBefore", "AddAfter", "Find", "FindLast", 0}) || (!call && in_words(w, m, (const char *const[]){"First", "Last", 0})))) return fmt("LinkedListNode<%s>", e);
+  if (has_front(t, "LinkedListNode<") && !call) { char *T = fmt("%s", t + 15); T[strlen(T) - 1] = 0; if (same_word(w, m, "Value")) return T; if (in_words(w, m, (const char *const[]){"Next", "Previous", 0})) return t; }
   if (eq(t, "DateTime") || eq(t, "DateOnly")) {
     if (in_words(w, m, (const char *const[]){"Year", "Month", "Day", "Hour", "Minute", "Second", "DayOfYear", "DayNumber", 0})) return "int";
     if (in_words(w, m, (const char *const[]){"DayOfWeek", 0})) return "DayOfWeek";
