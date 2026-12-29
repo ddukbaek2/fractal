@@ -6,6 +6,23 @@ static const char *caught_; /* the one class of exceptions, where there is only 
 static const char *only_kind_; /* 0: every throw counts */
 static char *out_name[400], *out_call[400]; /* of the functions: name and name( */
 static bool out_seen[400];
+static bool may_be_called(Words *w, Thrower *f, int n, int i, int k) { /* Book(..) of this function, and h.Book(..) of another class: not the same */
+  int own = -1;
+  if (!of_it(w, i)) for (int q = 0; q < n; q++) if (same_word(w, i, word_at(w, f[q].name)) && f[q].name != i) for (int g = 0; g < n; g++) if (g != q && f[q].name > f[g].open && f[q].name < f[g].end && i > f[g].open && i < f[g].end) own = q;
+  if (own >= 0) return own == k;
+  char *C = class_around(w, f[k].name), *O = 0;
+  if (!C) return true;
+  if (!of_it(w, i)) O = class_around(w, i);
+  else {
+    int a = value_start(w, i - 1);
+    if (a < 0) return true;
+    O = same_word(w, a, "this") && a == i - 2 ? class_around(w, i) : guess(w, a, i - 1);
+    if (O) O = no_ask(O);
+  }
+  if (!O || eq(O, C) || class_named(w, O) < 0) return true;
+  for (int c = 0; c + 2 < w->n; c++) if (in_words(w, c, (const char *const[]){"class", "interface", "record", "struct", 0}) && (same_word(w, c + 1, O) || same_word(w, c + 1, C))) { int o = c + 2; while (o < w->n && !strchr("{;:", w->w[o].k)) o = sign(w, o, '(') ? closing(w, o, w->n) + 1 : o + 1; if (sign(w, o, ':')) return true; } /* one may stand for the other */
+  return false;
+}
 static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, bool risky) { /* does something throw in there? risky: could something of the library? */
   if (!deep) for (int k = 0; k < n; k++) { out_name[k] = word_at(w, f[k].name); out_call[k] = fmt("%s(", out_name[k]); out_seen[k] = false; }
   for (int i = from; i < to; i++) {
@@ -27,7 +44,8 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
     bool name = sign(w, i, 'a');
     if (name && !(sign(w, i + 1, '(') || sign(w, i + 1, ')') || sign(w, i + 1, ','))) continue;
     char *text = name ? 0 : word_at(w, i);
-    for (int k = 0; k < n; k++) if (!out_seen[k] && (name ? same_word(w, i, out_name[k]) && i != f[k].name : strstr(text, out_call[k]) != 0) && !(from >= f[k].open && to <= f[k].end)) { out_seen[k] = true; if (comes_out(w, f, n, f[k].open, f[k].end, deep + 1, risky)) return true; }
+    if (name && i > 1 && !sign(w, i + 1, '(') && of_it(w, i) && sign(w, i - 2, 'a')) { bool value = false; for (int k = 0; k + 1 < w->n && !value; k++) value = same_word(w, k, "enum") && same_word(w, k + 1, word_at(w, i - 2)); if (value) continue; } /* Kind.B, and a function B */
+    for (int k = 0; k < n; k++) if (!out_seen[k] && (name ? same_word(w, i, out_name[k]) && i != f[k].name && !library_call(w, i) && may_be_called(w, f, n, i, k) : strstr(text, out_call[k]) != 0) && !(from >= f[k].open && to <= f[k].end)) { out_seen[k] = true; if (comes_out(w, f, n, f[k].open, f[k].end, deep + 1, risky)) return true; }
   }
   return false;
 }
@@ -186,7 +204,15 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
       char *T = "Exception", *name = 0, *only = 0;
       if (sign(w, o, '(')) { vz = closing(w, o, w->n); T = word_at(w, o + 1); if (vz == o + 3) name = word_at(w, o + 2); else if (vz != o + 2) return 0; o = vz + 1; }
       int wo = 0, wz = 0;
-      if (same_word(w, o, "when")) { wo = o + 1; wz = closing(w, wo, w->n); if (!name) return 0; o = wz + 1; for (int x = wo + 1; x < wz; x += 3) { if (!same_word(w, x, name) || !same_word(w, x + 1, "is") || !sign(w, x + 2, 'a')) return 0; if (x + 3 < wz) { if (!pair(w, x + 3, "||")) return 0; x += 2; } } only = ""; }
+      char *guard = 0; /* when(e.Code!=7): the kind stays for the ones behind it */
+      if (same_word(w, o, "when")) {
+        wo = o + 1; wz = closing(w, wo, w->n); o = wz + 1; only = "";
+        for (int x = wo + 1; x < wz && only; x += 3) { if (!name || !same_word(w, x, name) || !same_word(w, x + 1, "is") || !sign(w, x + 2, 'a')) only = 0; else if (x + 3 < wz) { if (!pair(w, x + 3, "||")) only = 0; x += 2; } }
+        if (!only) {
+          for (int x = wo + 1; x < wz; x++) if (in_words(w, x, (const char *const[]){"InnerException", "is", "out", "await", 0}) || pair(w, x, "=>") || (sign(w, x, '(') && sign(w, x - 1, 'a') && anywhere(w, 0, w->n, "finally"))) return 0;
+          guard = part(w, wo + 1, wz);
+        }
+      }
       int c = closing(w, o, w->n);
       if (c >= w->n) return 0;
       bool known = eq(T, "Exception") || in_words(w, k + 2, its_own_) || in_words(w, k + 2, quiet) || own_exception(w, T);
@@ -200,8 +226,7 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
         bool it = left[q] && is_kind_of(w, types[q], T);
         if (it && only) { it = false; for (int x = wo + 1; x < wz; x += 5) it |= is_kind_of(w, types[q], word_at(w, x + 2)); }
         if (!it) continue;
-        left[q] = false;
-        nleft--;
+        if (!guard) { left[q] = false; nleft--; }
         put(&cond, fmt("%s%s.%s==\"%s\"", hits++ ? "||" : "", e_, K, types[q]));
       }
       if (hits && open_) {
@@ -223,7 +248,8 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
           body = now_.p;
         }
         if (name) body = named_anew(body, name, e_);
-        if (hits == before) { put(&b, some ? fmt("else{%s}", body) : body); open_ = false; }
+        if (guard) cond.p = fmt("(%s)&&(%s)", cond.p, name ? named_anew(guard, name, e_) : guard);
+        if (hits == before && !guard) { put(&b, some ? fmt("else{%s}", body) : body); open_ = false; }
         else put(&b, fmt("%sif(%s){%s}", some ? "else " : "", cond.p, body));
         some++;
       }

@@ -781,7 +781,7 @@ static int choice_in(Words *x, int a, int b, int *from, int *other, int *to) { /
   }
   return b;
 }
-static const char *const pure_[] = {"length", "parse_int", "parse_float", "contains", "Contains", "ContainsKey", "contains_key", "includes", "has", "get", "find", "starts", "ends", "StartsWith", "EndsWith", "startsWith", "endsWith", "trim", "Trim", "upper", "lower", "ToUpper", "ToLower", "ToString", "is_digit", "is_letter", "is_space", "Abs", "Max", "Min", "absolute", "maximum", "minimum", "join", "repeat", "chars", "split", "sorted", "reversed", 0};
+static const char *const pure_[] = {"length", "parse_int", "parse_float", "contains", "Contains", "ContainsKey", "contains_key", "includes", "has", "get", "find", "starts", "ends", "StartsWith", "EndsWith", "startsWith", "endsWith", "trim", "Trim", "upper", "lower", "ToUpper", "ToLower", "ToString", "is_digit", "is_letter", "is_space", "Abs", "Max", "Min", "absolute", "maximum", "minimum", "join", "repeat", "chars", "split", "sorted", "reversed", "sum", 0};
 static bool calls_in(Words *w, int a, int b) { for (int i = a; i + 1 < b; i++) if (sign(w, i, 'a') && sign(w, i + 1, '(') && !(in_words(w, i, pure_) && (sign(w, i - 1, '.') || same_word(w, i, "ContainsKey"))) && !(sign(w, i - 1, '.') && (same_word(w, i - 2, "math") || same_word(w, i - 2, "Math") || same_word(w, i - 2, "bits"))) && !same_word(w, i, "if") && !same_word(w, i, "return") && closing(w, i + 1, b) < b) return true; return false; } /* that are over before b */
 static bool reads_in(Words *w, int a, int b) { for (int i = a; i < b; i++) if (sign(w, i, '.') || sign(w, i, '[') || (sign(w, i, 'a') && sign(w, i + 1, '('))) return true; return false; }
 static int value_end(Words *w, int i, int end);
@@ -1759,7 +1759,7 @@ static int lambdas(Words *w, int dot, int end) { /* cards.map(c=>c.price): [c.pr
   else if (in_words(w, name, every)) new_ = fmt("[%s for %s in %s if !(%s)].length()==0", x, x, of, e);
   else if (in_words(w, name, firsts)) new_ = fmt("%s[0]", those);
   else if (in_words(w, name, lasts)) new_ = fmt("%s.pop()", those);
-  else if (in_words(w, name, means) && plain_path(w, start, dot)) { new_ = fmt("1.0*%s.sum()/%s.length()", these, of); if (!stands_alone(w, start, c + 1)) new_ = fmt("(%s)", new_); }
+  else if (in_words(w, name, means) && place_path(w, start, dot)) { new_ = fmt("1.0*%s.sum()/%s.length()", these, of); if (!stands_alone(w, start, c + 1)) new_ = fmt("(%s)", new_); }
   if (!new_) return 0;
   cut_words(w, start, c + 1, (in_words(w, name, any) || in_words(w, name, every)) && !stands_alone(w, start, c + 1) ? fmt("(%s)", new_) : new_);
   return c;
@@ -1921,7 +1921,12 @@ static bool orders(Words *w, int from, int end) { /* ys=xs.OrderBy(x=>x.a).ThenB
         if (stop > z) { int x, y, body; if (!same_word(w, z + 1, "key") || !one_value(w, z, stop, &x, &y, &body) || y) continue; o = z; n = 1; }
       }
     } else { of = part(w, a, i); n = c > o + 1; down[0] = in_words(w, i + 1, down_); }
+    int over = c;
+    while (!python && sign(w, over + 1, '.') && in_words(w, over + 2, then_) && sign(w, over + 3, '(') && closing(w, over + 3, end) < end) over = closing(w, over + 3, end);
+    quiet_ = !python && plain_path(w, a, i);
+    for (int k = o; k < over && quiet_; k++) if (sign(w, k, 'a') && sign(w, k + 1, '(') && !in_words(w, k, then_) && calls_in(w, k, closing(w, k + 1, end) + 2)) quiet_ = false; /* a.S.sorted()...+b.T.sorted()...: to sort changes nothing */
     int start = statement_before(w, from, a);
+    quiet_ = false;
     if (start < 0 || !*of) continue;
     int dot = e;
     while (!python && n && n < 6 && sign(w, dot, '.') && in_words(w, dot + 1, then_) && sign(w, dot + 2, '(') && closing(w, dot + 2, end) < end) { down[n++] = in_words(w, dot + 1, down_); e = dot = closing(w, dot + 2, end) + 1; }
@@ -2136,6 +2141,16 @@ static bool searches(Words *w, int from, int end) { /* y=xs.find(x=>x.id==3);: y
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, searches)) return true;
     static const char *const parts_[] = {"Take", "take", "Skip", "skip", "drop", "Last", "last", "average", "mean", "reversed", "toReversed", 0};
+    if (sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"average", "mean", "Average", 0}) && sign(w, i + 2, '(') && sign(w, i + 3, ')') && sign(w, i - 1, ']')) { /* [x.t for x in groups.get(g)].average(), where no statement can stand in front */
+      int o = opens_at(w, i - 2), m = o + 1;
+      if (o >= from && sign(w, o, '[') && !(o && (strchr("a)]", w->w[o - 1].k) && !in_words(w, o - 1, (const char *const[]){"return", "in", "if", "else", 0})))) {
+        while (m < i && !same_word(w, m, "for")) m = strchr("([{", w->w[m].k) ? closing(w, m, i) + 1 : m + 1;
+        bool only = m < i && same_word(w, m + 2, "in");
+        for (int k = m + 3; k < i - 1 && only; k++) only = !same_word(w, k, "if") && !same_word(w, k, "for") && !(sign(w, k, '(') && !same_word(w, k - 1, "get"));
+        for (int k = o + 1; k < m && only; k++) only = !sign(w, k, '(');
+        if (only) { cut_words(w, o, i + 4, fmt("(1.0*%s.sum()/%s.length())", part(w, o, i), part(w, m + 3, i - 1))); return true; }
+      }
+    }
     static const char *const pads_[] = {"PadLeft", "PadRight", "padStart", "padEnd", "ljust", "rjust", 0};
     if (sign(w, i, '.') && (in_words(w, i + 1, parts_) || (in_words(w, i + 1, pads_) && find_sign(w, i + 3, end, ',') < closing(w, i + 2, end))) && sign(w, i + 2, '(') && closing(w, i + 2, end) < end && !one_value(w, i + 2, closing(w, i + 2, end), &(int){0}, &(int){0}, &(int){0})) { /* what comes in front is used twice: it gets a name */
       int a = value_start(w, i), start;

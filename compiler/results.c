@@ -396,6 +396,20 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
 }
 static bool library_call(Words *w, int i) { /* the Sqrt of Math.Sqrt(x), where the program has a Sqrt of its own */
   static const char *const known[] = {"Math", "MathF", "Console", "Convert", "File", "Path", "Array", "Enumerable", "Char", "String", "Int32", "Int64", "Double", "char", "string", "int", "long", "double", "float", "bool", "BigInteger", "Environment", "Regex", 0};
+  static const char *const lists_[] = {"Sum", "Max", "Min", "Average", "First", "Last", "Count", "Any", "All", "Add", "Remove", "Contains", "Insert", "Push", "Pop", "Peek", "Find", "Reverse", "Sort", "Append", "Clear", "Select", "Where", "Take", "Skip", "Enqueue", "Dequeue", "Split", "Trim", "Replace", 0};
+  if (of_it(w, i) && in_words(w, i, lists_) && sign(w, i + 1, '(')) { /* xs.Sum(), where the program has a Sum too */
+    static const char *of_;
+    static int at_;
+    static size_t long_;
+    static bool was_;
+    if (of_ == w->s && at_ == i && long_ == strlen(w->s)) return was_;
+    int a = value_start(w, i - 1);
+    char *T = a < 0 ? 0 : guess(w, a, i - 1);
+    T = T ? no_ask(T) : 0;
+    of_ = w->s, at_ = i, long_ = strlen(w->s);
+    was_ = T && (strchr(T, '<') || strchr(T, '[') || eq(T, "string") || eq(T, "StringBuilder")) && class_named(w, T) < 0;
+    if (was_) return true;
+  }
   if (!of_it(w, i) || !in_words(w, i - 2, known) || of_it(w, i - 2)) return false;
   for (int k = 0; k + 1 < w->n; k++) if (in_words(w, k, (const char *const[]){"class", "struct", "enum", 0}) && same_word(w, k + 1, word_at(w, i - 2))) return false;
   return true;

@@ -15,6 +15,11 @@ static char *numbers_in(Words *w, int o) { /* {1,-2.5}: double. 0: not only numb
   }
   return !any || c >= w->n ? 0 : part_ ? "double" : "int";
 }
+static char *guess(Words *w, int a, int b);
+static char *guess_said(Words *w, int a, int b) { /* var day=DateTime.On(2024,7,1); */
+  char *T = guess(w, a, b);
+  return T && *T != '(' && !eq(T, "var") && !eq(T, "null") ? T : 0;
+}
 static char *type_said(Words *w, Thrower *f, int n, int d, int g) { /* type_known, and var parts=s.Split(',') */
   char *type = type_known(w, d, g);
   if (type || !same_word(w, d - 1, "var")) return type;
@@ -50,7 +55,7 @@ static char *type_said(Words *w, Thrower *f, int n, int d, int g) { /* type_know
     char *last = word_at(w, o - 1);
     bool plain = sign(w, o - 2, '.');
     for (int k = v; k < o && plain; k++) if (strchr("+-*/?&|<>", w->w[k].k)) plain = false;
-    if (!plain) return 0;
+    if (!plain) return guess_said(w, v, s);
     if (eq(last, "Split") || eq(last, "ReadAllLines")) return "string[]";
     if (eq(last, "ToCharArray")) return "char[]";
     if (eq(last, "Trim") || eq(last, "ToString") || eq(last, "Substring") || eq(last, "Replace") || eq(last, "ToLower") || eq(last, "ToUpper") || eq(last, "ReadAllText") || eq(last, "ReadToEnd") || eq(last, "Join")) return "string";
@@ -61,7 +66,7 @@ static char *type_said(Words *w, Thrower *f, int n, int d, int g) { /* type_know
   if (sign(w, v, '"')) { for (int k = v; k < s; k++) if (!sign(w, k, '"') && !sign(w, k, '+') && !sign(w, k, 'a')) return 0; return "string"; }
   if (sign(w, v, '-') && sign(w, v + 1, '0') && v + 2 == s) return strpbrk(word_at(w, v + 1), ".eEfFdDmMlLuUxX") ? 0 : "int";
   if (sign(w, v, '0') && v + 1 == s && strchr(word_at(w, v), '.') && !strpbrk(word_at(w, v), "fFmM")) return "double";
-  return 0;
+  return guess_said(w, v, s);
 }
 static bool inner_kept(Words *w, int i, Inner *in) { /* Func<int,int> twice=x=>x*2;   Action<string> say=s=>{...};   also Func<int,int> f=null;f=n=>f(n-1); */
   bool func = same_word(w, i, "Func"), action = same_word(w, i, "Action");

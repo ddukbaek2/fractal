@@ -97,6 +97,18 @@ static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that
 static int kept_name(Words *w, Thrower *f, int n, int i) { /* what the variable or field at i keeps */
   int g = around_it(f, n, i), d = of_it(w, i) ? -1 : -2;
   if (d == -2 && g >= 0) { d = declared_near(w, &f[g], i, word_at(w, i)); if (d > 0) return kept_type(w, f, n, d); }
+  if (of_it(w, i)) { /* r.Added, where another class has an Added too */
+    int a = value_start(w, i - 1);
+    char *O = a < 0 ? 0 : guess(w, a, i - 1);
+    int c = O ? class_named(w, no_ask(O)) : -1, o = c < 0 ? -1 : find_sign(w, c, w->n, '{');
+    for (int q = o + 1; o > 0 && q < closing(w, o, w->n); q++) {
+      if (sign(w, q, '{') && !(sign(w, q - 1, 'a') && same_word(w, q + 1, "get"))) { q = closing(w, q, w->n); continue; }
+      if (sign(w, q, '(')) { q = closing(w, q, w->n); continue; }
+      if (!same_word(w, q, word_at(w, i)) || of_it(w, q) || !(strchr("=;", w->w[q + 1].k) || (sign(w, q + 1, '{') && same_word(w, q + 2, "get"))) || pair(w, q + 1, "=>")) continue;
+      int t = kept_type(w, f, n, q);
+      if (t >= 0) return t;
+    }
+  }
   for (int own = !of_it(w, i); own >= 0; own--) for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, i)) && !of_it(w, q) && in_class_of(w, q, i) >= own && (strchr("=;,)", w->w[q + 1].k) || (sign(w, q + 1, '{') && same_word(w, q + 2, "get"))) && !pair(w, q + 1, "==") && !same_word(w, q - 1, "var")) { int t = kept_type(w, f, n, q); if (t >= 0) return t; }
   return -1;
 }

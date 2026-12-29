@@ -2220,6 +2220,7 @@ static char *library_ways(Words *w) { /* ways of the library of C# that can be s
       for (int k = 0; most[k][0] && !done; k++) if (eq(fmt("%s.%s", word_at(w, i - 1), word_at(w, i + 1)), most[k][0])) { cut_words(w, i - 1, i + 2, (char *)most[k][1]); done = true; }
       if (done) { i++; continue; }
       if (same_word(w, i - 1, "Enumerable") && same_word(w, i + 1, "Empty") && sign(w, i + 2, '<')) { int e = whole_type(w, i + 1, w->n); if (e > i + 2 && sign(w, e, '(')) { cut_words(w, i - 1, e, fmt("new List%s", part(w, i + 2, e))); i = e; continue; } }
+      if (same_word(w, i - 1, "Array") && same_word(w, i + 1, "Empty") && sign(w, i + 2, '<')) { int e = whole_type(w, i + 1, w->n); if (e > i + 2 && sign(w, e, '(') && sign(w, e + 1, ')')) { cut_words(w, i - 1, e + 2, fmt("new %s[0]", part(w, i + 3, e - 1))); i = e + 1; continue; } }
       if (same_word(w, i - 1, "Math") && same_word(w, i + 1, "DivRem") && sign(w, i + 2, '(')) {
         int c = closing(w, i + 2, w->n), m = next_comma(w, i + 3, c);
         if (m < c && next_comma(w, m + 1, c) >= c && !strchr(part(w, i + 3, c), '(')) { char *a = part(w, i + 3, m), *b = part(w, m + 1, c); cut_words(w, i - 1, c + 1, fmt("((%s)/(%s),(%s)%%(%s))", a, b, a, b)); i = c; continue; }

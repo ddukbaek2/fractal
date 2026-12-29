@@ -236,10 +236,20 @@ static char *no_events(Words *w) { /* public event Action<int> Changed;  x.Chang
     char *T = part(w, i + 1, e), *N = word_at(w, n);
     int z = find_sign(w, n, w->n, ';');
     bool drops = anywhere(w, 0, w->n, fmt("Drop%s", N)); /* a handler may take itself away */
+    int many = 0;
+    char *C = class_around(w, i);
+    for (int k = 0; k + 2 < w->n; k++) if (same_word(w, k, "event") || same_word(w, k, "List")) { int t = same_word(w, k, "event") ? k + 1 : k, z_ = type_end(w, t, w->n); z_ += sign(w, z_, '?'); many += z_ > t && same_word(w, z_, N) && class_around(w, k); }
+    if (many > 1 && !C) return 0;
     nhabits = 0;
     cut_words(w, i, z, fmt("List<%s> %s=new List<%s>()", T, N, T));
     for (int k = 1; k + 2 < w->n; k++) {
       if (!same_word(w, k, N) || k == n) continue;
+      if (many > 1) { /* another class has one with this name */
+        int a = of_it(w, k) ? value_start(w, k - 1) : k;
+        char *O = a == k || (a == k - 2 && same_word(w, a, "this")) ? class_around(w, k) : a < 0 ? 0 : guess(w, a, k - 1);
+        if (!O) return 0;
+        if (!eq(no_ask(O), C)) continue;
+      }
       if (sign(w, k + 1, '-') && sign(w, k + 2, '=')) return 0;
       if (sign(w, k + 1, '.') && same_word(w, k + 2, "RemoveAt") && drops) continue;
       int s = first_of(w, k);

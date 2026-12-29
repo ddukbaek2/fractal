@@ -21,15 +21,15 @@ static const char *const date_parts_[][2] = {
   {"DayOfWeek", "public DayOfWeek DayOfWeek{get{long n=(Ticks/864000000000+1)%7;if(n==0)return DayOfWeek.Sunday;if(n==1)return DayOfWeek.Monday;if(n==2)return DayOfWeek.Tuesday;if(n==3)return DayOfWeek.Wednesday;if(n==4)return DayOfWeek.Thursday;if(n==5)return DayOfWeek.Friday;return DayOfWeek.Saturday;}}"},
   {"Date", "public %D Date=>new %D(Ticks-Ticks%864000000000);"},
   {"TimeOfDay", "public TimeSpan TimeOfDay=>new TimeSpan(Ticks%864000000000);"},
-  {"", "static %D Moved(long ticks){if(ticks<0||ticks>3155378975999999999)%A return new %D(ticks);}"},
+  {"", "static %D Moved(long ticks){if(ticks<0||ticks>3155378975999999999)%U return new %D(ticks);}"},
   {"AddTicks", "public %D AddTicks(long n){return Moved(Ticks+n);}"},
   {"AddDays", "public %D AddDays(double n){return Moved(Ticks+(long)n*864000000000+(long)((n-(long)n)*864000000000.0));}"},
   {"AddHours", "public %D AddHours(double n){return Moved(Ticks+(long)n*36000000000+(long)((n-(long)n)*36000000000.0));}"},
   {"AddMinutes", "public %D AddMinutes(double n){return Moved(Ticks+(long)n*600000000+(long)((n-(long)n)*600000000.0));}"},
   {"AddSeconds", "public %D AddSeconds(double n){return Moved(Ticks+(long)n*10000000+(long)((n-(long)n)*10000000.0));}"},
   {"AddMilliseconds", "public %D AddMilliseconds(double n){return Moved(Ticks+(long)n*10000+(long)((n-(long)n)*10000.0));}"},
-  {"AddMonths", "public %D AddMonths(int n){int at=Of(Ticks,0)*12+Of(Ticks,1)-1+n;int year=at/12;int month=at%12+1;if(at<12||year>9999)%A return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
-  {"AddYears", "public %D AddYears(int n){int year=Of(Ticks,0)+n;int month=Of(Ticks,1);if(year<1||year>9999)%A return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
+  {"AddMonths", "public %D AddMonths(int n){int at=Of(Ticks,0)*12+Of(Ticks,1)-1+n;int year=at/12;int month=at%12+1;if(at<12||year>9999)%U return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
+  {"AddYears", "public %D AddYears(int n){int year=Of(Ticks,0)+n;int month=Of(Ticks,1);if(year<1||year>9999)%U return new %D(DaysTo(year,month,Math.Min(Of(Ticks,2),DaysOf(year,month)))*864000000000+Ticks%864000000000);}"},
   {"", "public int CompareTo(%D b){return Ticks<b.Ticks?-1:Ticks>b.Ticks?1:0;}"},
   {"%Compare", "public static int Compare(%D a,%D b){return a.CompareTo(b);}"},
   {"", "public static bool operator<(%D a,%D b){return a.Ticks<b.Ticks;}"},
@@ -47,6 +47,9 @@ static const char *const date_parts_[][2] = {
   {"%Guess", "static bool Guess(string text,out %D made){made=new %D(0);string s=text.Trim();foreach(string day in new[]{\"yyyy-M-d\",\"yyyy/M/d\",\"M/d/yyyy\",\"yyyy-M\"})foreach(string time in new[]{\"\",\" H:m\",\" H:m:s\",\"TH:m\",\"TH:m:s\"})if(Scan(s,day+time,out made))return true;return false;}"},
   {"TryParse", "public static bool TryParse(string text,out %D made){if(text==null){made=new %D(0);return false;}return Guess(text,out made);}"},
   {"Parse", "public static %D Parse(string text){if(!Guess(text,out %D made))%B return made;}"},
+  {"%FromTime", "public static DateOnly FromDateTime(DateTime t){return new DateOnly(t.Ticks-t.Ticks%864000000000);}"},
+  {"FromDayNumber", "public static %D FromDayNumber(int n){return Moved(n*864000000000);}"},
+  {"%ToTime", "public DateTime ToDateTime(TimeOfClock t){return new DateTime(Ticks+t.Ticks);}"},
   {"%Written", "static string Padded(int n,int width){return n.ToString().PadLeft(width,'0');}"},
   {"%Names", "static string MonthName(int n){if(n==1)return \"January\";if(n==2)return \"February\";if(n==3)return \"March\";if(n==4)return \"April\";if(n==5)return \"May\";if(n==6)return \"June\";if(n==7)return \"July\";if(n==8)return \"August\";if(n==9)return \"September\";if(n==10)return \"October\";if(n==11)return \"November\";return \"December\";}"},
   {"%Names", "static string WeekdayName(long n){if(n==0)return \"Sunday\";if(n==1)return \"Monday\";if(n==2)return \"Tuesday\";if(n==3)return \"Wednesday\";if(n==4)return \"Thursday\";if(n==5)return \"Friday\";return \"Saturday\";}"},
@@ -116,6 +119,32 @@ static char *days_said_in(char *x) { /* $"{d.ToString("yyyy-MM-dd")}": Written, 
   }
   return any ? b.p : 0;
 }
+static char *dated(char *x);
+static char *dated_in(char *x) { /* a hole with a text in it: {(back is {} b?$"back {b:MM/dd}":"out")}. 0: there is none */
+  Buf b = {0};
+  bool any = false;
+  put(&b, "");
+  for (int i = 0; x[i];) {
+    if (x[i] != '"') { put(&b, slice(x, i, i + 1)); i++; continue; }
+    int e = i + 1, in = 0;
+    bool holes = i && x[i - 1] == '$';
+    for (; x[e]; e++) {
+      if (x[e] == '\\' && x[e + 1]) { e++; continue; }
+      if (holes && x[e] == '{') { if (!in && x[e + 1] == '{') e++; else in++; continue; }
+      if (holes && x[e] == '}' && in) { in--; continue; }
+      if (x[e] != '"') continue;
+      if (!in) break;
+      for (e++; x[e] && x[e] != '"'; e++) if (x[e] == '\\' && x[e + 1]) e++; /* a text in a hole of it */
+      if (!x[e]) return 0;
+    }
+    if (!x[e]) return 0;
+    char *own = slice(x, i, e + 1), *now = holes ? dated(own) : 0;
+    any |= now != 0;
+    put(&b, now ? now : own);
+    i = e + 1;
+  }
+  return any ? b.p : 0;
+}
 static char *dated(char *x) { /* $"{d:yyyy-MM-dd} {d,12:HH:mm}": $"{d.Written("yyyy-MM-dd")} {d.Written("HH:mm"),12}". 0: there is none */
   Buf b = {0};
   bool any = false;
@@ -136,7 +165,7 @@ static char *dated(char *x) { /* $"{d:yyyy-MM-dd} {d,12:HH:mm}": $"{d.Written("y
     }
     if (!x[e]) return 0;
     char *how = colon > 0 ? slice(x, colon + 1, e) : "";
-    if (colon < 0 || !date_like(how)) { put(&b, slice(x, i, e + 1)); i = e + 1; continue; }
+    if (colon < 0 || !date_like(how)) { char *own = slice(x, i, e + 1), *now = strstr(own, "$\"") ? dated_in(own) : 0; any |= now != 0; put(&b, now ? now : own); i = e + 1; continue; }
     any = true;
     int end = comma > 0 && comma < colon ? comma : colon;
     char *V = slice(x, i + 1, end);
@@ -157,16 +186,20 @@ static char *no_dates(Words *w) {
     span |= same_word(w, i, "TimeSpan") || (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), "TimeSpan.From"));
     caught |= same_word(w, i, "catch");
   }
-  if ((day && only) || (!span && !only && (!day || all))) return 0; /* the other step has these two */
+  if (!span && !only && (!day || all)) return 0;
   const char *D = only ? "DateOnly" : "DateTime";
-  bool at = false, of = false, now = false, compare = false;
+  bool both = day && only;
+  bool at = false, of = false, now = false, compare = false, loose = anywhere(w, 0, w->n, "DaysInMonth");
   nhabits = 0;
   for (int i = 1; i + 1 < w->n; i++) {
     if (sign(w, i, '"') && w->s[w->w[i].from] == '$') { char *y = days_said_in(word_at(w, i)), *x = dated(y ? y : word_at(w, i)); if (!x) x = y; if (x) { cut_words(w, i, i + 1, fmt("$%s", *x == '$' ? x + 1 : x)); written = true; } continue; }
+    if (both) D = same_word(w, i, "DateOnly") ? "DateOnly" : "DateTime";
     bool its = same_word(w, i, D);
     if (its && sign(w, i + 1, '(') && same_word(w, i - 1, "new")) { /* new DateTime(2024,1,5) */
       int c = closing(w, i + 1, w->n), many = 0;
       for (int a = i + 2; a < c; a = next_comma(w, a, c) + 1) many++;
+      static const int top_[] = {9999, 12, 28, 23, 59, 59};
+      for (int a = i + 2, k = 0; a < c && k < 6; a = next_comma(w, a, c) + 1, k++) if (next_comma(w, a, c) != a + 1 || !sign(w, a, '0') || atoi(word_at(w, a)) > top_[k] || (k < 3 && atoi(word_at(w, a)) < 1)) loose = true; /* a date that may be none */
       if (many == 3) cut_words(w, i - 1, i + 1, fmt("%s.On", D));
       else if (many == 6) { cut_words(w, i - 1, i + 1, fmt("%s.At", D)); at = true; }
       else if (!many) cut_words(w, i + 2, i + 2, "0");
@@ -181,7 +214,7 @@ static char *no_dates(Words *w) {
       continue;
     }
     if ((its || same_word(w, i, "TimeSpan")) && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"MinValue", "MaxValue", "Zero", "UnixEpoch", 0})) {
-      const char *n = same_word(w, i + 2, "MaxValue") ? its ? only ? "3155378112000000000" : "3155378975999999999" : "9223372036854775807" : same_word(w, i + 2, "UnixEpoch") ? "621355968000000000" : its || same_word(w, i + 2, "Zero") ? "0" : 0;
+      const char *n = same_word(w, i + 2, "MaxValue") ? its ? eq(D, "DateOnly") ? "3155378112000000000" : "3155378975999999999" : "9223372036854775807" : same_word(w, i + 2, "UnixEpoch") ? "621355968000000000" : its || same_word(w, i + 2, "Zero") ? "0" : 0;
       if (!n) return 0;
       cut_words(w, i, i + 3, fmt("new %s(%s)", its ? D : "TimeSpan", n));
       i += 2;
@@ -209,6 +242,7 @@ static char *no_dates(Words *w) {
       continue;
     }
     if (its && sign(w, i + 1, '.') && same_word(w, i + 2, "Compare")) compare = true;
+    if (its && sign(w, i + 1, '.') && eq(D, "DateOnly") && in_words(w, i + 2, (const char *const[]){both ? "FromDateTime" : "FromDayNumber", "FromDayNumber", 0})) { i += 2; continue; }
     if (its && sign(w, i + 1, '.') && in_words(w, i + 2, (const char *const[]){"FromDateTime", "FromDayNumber", "SpecifyKind", "FromFileTime", "FromOADate", 0})) return 0;
     if (same_word(w, i, "ToString") && sign(w, i - 1, '.') && sign(w, i + 1, '(')) { /* d.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) */
       int c = closing(w, i + 1, w->n), e = next_comma(w, i + 2, c);
@@ -233,7 +267,7 @@ static char *no_dates(Words *w) {
   bool subtracts = false; /* DateTime - DateTime is a TimeSpan */
   for (int i = 1; i < w->n; i++) subtracts |= sign(w, i, '-') && !sign(w, i + 1, '-') && !sign(w, i + 1, '=') && !sign(w, i - 1, '-') && strchr("a)]", w->w[i - 1].k);
   bool with_span = day && (span || anywhere(w, 0, w->n, "TimeOfDay") || (subtracts && (anywhere(w, 0, w->n, "Days") || anywhere(w, 0, w->n, "TotalDays") || anywhere(w, 0, w->n, "TotalHours") || anywhere(w, 0, w->n, "TotalMinutes") || anywhere(w, 0, w->n, "TotalSeconds"))));
-  if (only && anywhere(w, 0, w->n, "TimeOfDay")) return 0;
+  if (only && !day && anywhere(w, 0, w->n, "TimeOfDay")) return 0;
   asks = anywhere(w, 0, w->n, "TryParse") || anywhere(w, 0, w->n, "Parse");
   bool times = false; /* span*2 */
   for (int i = 1; i < w->n && !times; i++) times = (sign(w, i, '*') || sign(w, i, '/')) || (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strpbrk(word_at(w, i), "*/"));
@@ -243,18 +277,30 @@ static char *no_dates(Words *w) {
   put(&own, "");
   if (anywhere(w, 0, w->n, "DayOfWeek")) put(&own, "enum DayOfWeek{Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday}\n");
 #define OUT_(kind, said) (caught ? "throw new " kind "(\"" said "\");" : "{Console.Error.WriteLine(\"Unhandled exception. System." kind ": " said "\");Environment.Exit(134);}")
-  const char *wrong = OUT_("ArgumentOutOfRangeException", "Year, Month, and Day parameters describe an un-representable DateTime."), *bad = OUT_("FormatException", "String was not recognized as a valid DateTime.");
-  for (int t = 0; t < 2; t++) {
-    if (t ? !(span || with_span) : !(day || only)) continue;
+  const char *bad = OUT_("FormatException", "String was not recognized as a valid DateTime.");
+  bool named_ = caught; /* d.AddDays(n) stands in properties and in texts: that it leaves the years 1 to 9999 is thrown only where somebody waits for that */
+  caught = named_ && loose;
+  const char *wrong = OUT_("ArgumentOutOfRangeException", "Year, Month, and Day parameters describe an un-representable DateTime.");
+  caught = false;
+  for (int i = 0; i + 2 < w->n; i++) caught |= named_ && same_word(w, i, "ArgumentOutOfRangeException");
+  const char *far_off = OUT_("ArgumentOutOfRangeException", "The added or subtracted value results in an un-representable DateTime.");
+  caught = named_;
+  for (int turn = 0; turn < 3; turn++) { /* the DateOnly of a program that has a DateTime too is the last one */
+    int t = turn == 1;
+    if (t ? !(span || with_span) : turn ? !both : !(day || only)) continue;
+    if (both) D = turn ? "DateOnly" : "DateTime";
+    only = eq(D, "DateOnly");
     put(&own, t ? "struct TimeSpan{" : fmt("struct %s{", D));
     for (int q = 0; (t ? span_parts_ : date_parts_)[q][1]; q++) {
       const char *name = (t ? span_parts_ : date_parts_)[q][0], *p = (t ? span_parts_ : date_parts_)[q][1];
       bool it = !*name || (*name != '%' && anywhere(w, 0, w->n, name));
-      if (eq(name, "%At")) it = at;
+      if (eq(name, "%At")) it = at && !only;
+      if (eq(name, "%FromTime")) it = both && only && anywhere(w, 0, w->n, "FromDateTime");
+      if (eq(name, "%ToTime")) it = both && only && class_named(w, "TimeOfClock") >= 0 && anywhere(w, 0, w->n, "ToDateTime");
       if (eq(name, "%Of")) it = of;
-      if (eq(name, "%Now")) it = now;
+      if (eq(name, "%Now")) it = now && !only;
       if (eq(name, "%Compare")) it = compare;
-      if (eq(name, "%Span")) it = with_span;
+      if (eq(name, "%Span")) it = with_span && !only;
       if (eq(name, "%SpanTimes")) it = times;
       if (eq(name, "%SpanMore")) it = with_span && !only;
       if (eq(name, "%Scan")) it = asks || anywhere(w, 0, w->n, "TryParseExact") || anywhere(w, 0, w->n, "ParseExact");
@@ -264,12 +310,14 @@ static char *no_dates(Words *w) {
       if (eq(name, "%Names")) it = names;
       if (!it && *name != '%') for (int k = 0; k < w->n && !it; k++) it = sign(w, k, '"') && w->s[w->w[k].from] == '$' && strstr(word_at(w, k), fmt(".%s", name)) != 0;
       if (!it) continue;
+      if (both && only && !t && eq(name, "TimeOfDay")) continue;
       for (const char *c = p; *c;) {
         const char *m = strchr(c, '%');
         if (!m) { put(&own, c); break; }
         put(&own, slice(c, 0, (int)(m - c)));
         if (m[1] == 'D') put(&own, D);
         else if (m[1] == 'A') put(&own, wrong);
+        else if (m[1] == 'U') put(&own, far_off);
         else if (m[1] == 'B') put(&own, bad);
         else if (m[1] == 'S') put(&own, only ? "Written(\"MM/dd/yyyy\")" : "Written(\"MM/dd/yyyy HH:mm:ss\")");
         else if (m[1] == 'M') put(&own, names ? "else if(c=='M')sb.Append(n==3?MonthName(this.Month).Substring(0,3):MonthName(this.Month));" : "");

@@ -899,6 +899,7 @@ static int nhabits;
 static void cut_words(Words *w, int a, int b, char *text) {
   size_t n = strlen(text);
   if (n && b < w->n && name_sign(text[n - 1]) && strchr("a0", w->w[b].k)) text = fmt("%s ", text);
+  if (n && b > a && a < w->n && w->w[a].from > 0 && name_sign(*text) && name_sign(w->s[w->w[a].from - 1]) && !name_sign(w->s[w->w[a].from])) text = fmt(" %s", text); /* in[..]: in list */
   Habit k = {w->w[a].from, b < w->n ? w->w[b].from : w->w[b - 1].to, text}; ADD(habits_, nhabits, k); }
 static int type_end(Words *w, int i, int end) { /* behind int, Map<string,int>, string[]. i: no type */
   static const char *const none[] = {"u128", "UInt128", "BigInteger", "BigInt", 0}; /* leaving them out would make another number of it */
@@ -2600,6 +2601,24 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "=>") && strstr(text, "$\"") && (without = wide_holes(&w))) return without;
   if (strstr(text, "TryGetValue") && strstr(text, "while") && (without = keys_asked(&w))) return without;
   if (strstr(text, "in ") && strstr(text, "new") && strstr(text, "class ") && (without = deeper_call(&w))) return without;
+  if (strstr(text, "scapeDataString(") && strstr(text, "class ") && class_named(&w, "Uri") < 0 && (without = web_texts(&w, 0, w.n))) return without;
+  if (strstr(text, "typeof(") && strstr(text, "class ") && (without = types_named(&w, 0, w.n))) return without;
+  if (strstr(text, "switch") && (strstr(text, "++]") || strstr(text, "--]")) && strstr(text, "class ") && (without = chosen_by_step(&w))) return without;
+  if (strstr(text, "TryAdd(") && strstr(text, "class ") && (without = added_first(&w))) return without;
+  if (strstr(text, "LinkedList<") && strstr(text, "IEnumerable<") && strstr(text, "class ") && (without = linked_given(&w))) return without;
+  if (strstr(text, "$\"") && strstr(text, "Func<") && strstr(text, "class ") && (without = shown_ways(&w))) return without;
+  if (strstr(text, "TryParse(") && strstr(text, "class ") && (without = tried_value(&w))) return without;
+  if (strstr(text, ".ToString(\"") && strstr(text, "$\"") && strstr(text, "class ") && (without = formats_shown(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, ".Select(") && strstr(text, "class ") && (without = thrown_in_select(&w))) return without;
+  if (strstr(text, "enum ") && strstr(text, "class ") && (without = named_as_kind(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "switch") && strstr(text, "class ") && (without = throwing_pick_first(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "picked_=") && strstr(text, " switch") && strstr(text, "class ") && (without = switch_throws(&w))) return without;
+  if (strstr(text, "new ") && strstr(text, "class ") && (without = made_then_asked(&w))) return without;
+  if (strstr(text, "IGrouping<") && strstr(text, "class ") && (without = groups_given(&w))) return without;
+  if (strstr(text, "<T") && strstr(text, "class ") && (without = general_names(&w))) return without;
+  if (strstr(text, "By(") && strstr(text, "class ") && (without = named_ways(&w))) return without;
+  if ((strstr(text, "RemoveAll(") || strstr(text, "RemoveWhere(")) && strstr(text, "class ") && (without = how_many_went(&w))) return without;
+  if (strstr(text, "this[") && strstr(text, "class ") && (without = filled_by_place(&w))) return without;
   if (strstr(text, "<(") && strstr(text, "class ") && (without = pair_of_pairs(&w))) return without;
   if (strstr(text, "out var") && strstr(text, "=>") && strstr(text, "class ") && (without = chosen_in_lambda(&w))) return without;
   if (strstr(text, "params ") && (without = many_packed(&w))) return without;

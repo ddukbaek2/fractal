@@ -703,6 +703,7 @@ static char *groups_kept(Words *w) { /* var gs=xs.GroupBy(x=>x.K).OrderByDescend
     char *V = word_at(w, a - 2), *x = word_at(w, i + 3);
     bool chained_ = false;
     for (int k = p; k + 3 < w->n; k++) chained_ |= same_word(w, k, V) && !of_it(w, k) && sign(w, k + 1, '.') && in_words(w, k + 2, (const char *const[]){"Select", "SelectMany", "Where", "Max", "Min", "Sum", "Any", "All", "First", "FirstOrDefault", "Count", "MaxBy", "MinBy", "Skip", "Take", 0}) && sign(w, k + 3, '(') && !sign(w, k + 4, ')');
+    for (int k = p; k + 1 < w->n; k++) chained_ |= same_word(w, k, V) && !of_it(w, k) && sign(w, k + 1, '['); /* gs[0].Count() */
     if (!chained_) continue;
     char *L = guess(w, a, i), *T = L ? each_of(L) : 0, *K = lambda_gives(w, i + 3, c);
     if (!T || !K || *T == '(' || *K == '(' || has_front(T, "GroupOf")) continue;

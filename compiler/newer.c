@@ -193,6 +193,19 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
           if (n < 0) n = functions_of(w, f, 400);
           int k = -1, many = 0;
           for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) { k = q; many++; }
+          if (many > 1) { /* users.Add(new(1,"a")), and posts has an Add too: the one of its class, with as many arguments */
+            int s = of_it(w, o - 1) ? value_start(w, o - 2) : -1, given = 0;
+            char *O = of_it(w, o - 1) ? s < 0 ? 0 : same_word(w, s, "this") && s == o - 3 ? class_around(w, i) : guess(w, s, o - 2) : class_around(w, i);
+            if (O && of_it(w, o - 1) && class_named(w, no_ask(O)) < 0 && s == o - 3 && class_named(w, word_at(w, s)) >= 0) O = word_at(w, s);
+            for (int a = o + 1; a < closing(w, o, w->n); a = next_comma(w, a, closing(w, o, w->n)) + 1) given++;
+            many = 0;
+            for (int q = 0; q < n && O; q++) {
+              if (!same_word(w, f[q].name, word_at(w, o - 1)) || !class_around(w, f[q].name) || !eq(class_around(w, f[q].name), no_ask(O))) continue;
+              int asks = 0;
+              for (int a = f[q].o + 1; a < f[q].c; a = comma_between(w, a, f[q].c) + 1) asks++;
+              if (asks == given) { k = q; many++; }
+            }
+          }
           if (many == 1 && f[k].name != o - 1) { int p = f[k].o + 1; for (int q = 0; q < at && p < f[k].c; q++) p = next_comma(w, p, f[k].c) + 1; if (p < f[k].c) { int e = type_end(w, p, f[k].c); if (e > p) T = close_up(part(w, p, e)); } }
           int c = class_named(w, word_at(w, o - 1));
           if (!T && same_word(w, o - 2, "new") && c >= 0 && sign(w, c + 1, '(')) { int z = closing(w, c + 1, w->n), p = c + 2; for (int q = 0; q < at && p < z; q++) p = next_comma(w, p, z) + 1; if (p < z) { int e = type_end(w, p, z); if (e > p) T = close_up(part(w, p, e)); } }
