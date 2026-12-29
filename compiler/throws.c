@@ -17,7 +17,7 @@ static bool may_be_called(Words *w, Thrower *f, int n, int i, int k) { /* Book(.
   else {
     int a = value_start(w, i - 1);
     if (a < 0) return true;
-    O = same_word(w, a, "this") && a == i - 2 ? class_around(w, i) : guess(w, a, i - 1);
+    O = same_word(w, a, "this") && a == i - 2 ? class_around(w, i) : a == i - 2 && same_word(w, a, C) ? C : guess(w, a, i - 1);
     if (O) O = no_ask(O);
   }
   if (!O || eq(O, C) || class_named(w, O) < 0) return true;
@@ -40,6 +40,7 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
     }
     if (!risky && same_word(w, i, "throw") && (!only_kind_ || !same_word(w, i + 1, "new") || same_word(w, i + 2, only_kind_))) return true;
     if (risky && sign(w, i, '.') && same_word(w, i + 1, "Parse") && sign(w, i + 2, '(') && sign(w, i + 3, ')')) continue; /* new Parser(s).Parse() is its own */
+    if (risky && sign(w, i, '.') && same_word(w, i + 1, "Parse") && sign(w, i - 1, 'a') && !of_it(w, i - 1) && class_named(w, word_at(w, i - 1)) >= 0) continue; /* and so is Parser.Parse(s) */
     if (risky && ((sign(w, i, '.') && in_words(w, i + 1, (const char *const[]){"Parse", "ToInt32", "ToInt64", "ToDouble", "Single", "ParseExact", 0}) && sign(w, i + 2, '(')) || in_words(w, i, (const char *const[]){"File", "Directory", "JsonDocument", "StreamReader", "FileStream", 0}))) return true;
     if (!sign(w, i, 'a') && !(sign(w, i, '"') && w->s[w->w[i].from] == '$')) continue;
     bool name = sign(w, i, 'a');
@@ -438,7 +439,7 @@ static char *never_caught(Words *w) { /* throw new FormatException("..."); in a 
     if (c >= w->n || !sign(w, c + 1, ';') || next_comma(w, i + 4, c) < c || own_exception(w, T) || !(in_words(w, i + 2, more) || (catches && in_words(w, i + 2, its_own_)))) continue;
     for (int k = 0; k + 2 < w->n && !some; k++) if (same_word(w, k, "catch")) some = is_kind_of(w, T, word_at(w, k + 2));
     if (some) continue;
-    cut_words(w, i, c + 2, fmt("{Console.Error.WriteLine($\"Unhandled exception. System.%s: \"+%s);Environment.Exit(134);}", T, c == i + 4 ? fmt("\"Exception of type 'System.%s' was thrown.\"", T) : bare_(w, i + 4, c)));
+    cut_words(w, i, c + 2, fmt("{Console.Error.WriteLine($\"Unhandled exception. System.%s: \"+%s);Environment.Exit(134);}", T, c == i + 4 ? fmt("\"Exception of type 'System.%s' was thrown.\"", T) : c == i + 5 ? part(w, i + 4, c) : fmt("(%s)", bare_(w, i + 4, c))));
   }
   return nhabits ? with_habits(w->s) : 0;
 }

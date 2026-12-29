@@ -1066,11 +1066,27 @@ static char *outside(Node *n) { /* the text of a.b.C when it starts with a codes
   while (root->k == N_FIELD) root = root->a;
   return root->k == N_NAME && !find_var(root->s) ? path_text(n) : 0;
 }
+static bool a_literal(Node *n) { return n->k == N_INT || n->k == N_FLOAT || n->k == N_TEXT || n->k == N_CHAR; }
+static Node *anew(Node *n) { /* the value of a constant for one place: what is in it has its own variables and lives as long as it does there. numbers and texts have nothing of the kind */
+  if (!n || a_literal(n)) return n;
+  Node *x = need(sizeof *x);
+  *x = *n;
+  bool plain = n->k == N_LIST;
+  for (int i = 0; i < n->n && plain; i++) plain = n->kids && n->kids[i] && a_literal(n->kids[i]);
+  if (plain) return x;
+  x->a = anew(n->a);
+  x->b = anew(n->b);
+  x->c = anew(n->c);
+  x->d = anew(n->d);
+  if (n->n && n->kids) { x->kids = need(sizeof *x->kids * (size_t)n->n); for (int i = 0; i < n->n; i++) x->kids[i] = anew(n->kids[i]); }
+  return x;
+}
 static Type *constant(Node *n, char *name) {
   Def *d = lookup(F, n->at, name, D_CONST, D_CONST), *keep_w = written, *keep_h = home;
   Type *t = type_in(d->f, d->outer, d->outer, d->ret);
+  Node *value = anew(d->body);
   n->value = need(sizeof *n);
-  *n->value = *d->body;
+  *n->value = *value;
   File *keep_file = F;
   F = d->f;
   written = home = d->outer;
@@ -1988,7 +2004,7 @@ static Type *check_(Node *n) {
     if (core(a)->k == T_ENUM && eq(core(a)->def->name, "Comparison") && core(b)->k == T_INT) mend_zero(n);
     if (!F->lib && ((core(a)->k == T_CHAR && core(b)->k == T_INT) || (core(a)->k == T_INT && core(b)->k == T_CHAR))) mend_code(n->at, core(a)->k == T_CHAR, core(b)->k == T_CHAR); /* s[i]==97 */
     if (!same(a, b)) fail(F, n->at, "cannot compare %s with %s", tname(n->a->t), tname(n->b->t));
-    if (!equal && (a = core(a))->k == T_STRUCT) mend_order(n);
+    if (!equal && ((a = core(a))->k == T_STRUCT || (a->k == T_ENUM && !a->def->data && !eq(a->def->name, "Comparison")))) mend_order(n);
     if (!equal && a->k != T_TEXT && a->k != T_CHAR && !numeric(a)) fail(F, n->at, "%s has no order: a.compare(b)", tname(n->a->t));
     return &t_bool;
   }
@@ -2073,6 +2089,7 @@ static Type *check_(Node *n) {
     if (!f && member_of(t->def, n->s)) fail(F, n->at, "%s is a function of %s: %s(...)", n->s, t->def->name, n->s);
     if (!f && t->def->f->lib && eq(t->def->name, "Match")) mend_field(n->at, n->s, one_of(" text value Value string ", n->s) ? "groups[0]" : one_of(" index Index ", n->s) ? "start" : one_of(" Groups captures Captures ", n->s) ? "groups" : n->s);
     if (!f && (eq(n->s, "value") || eq(n->s, "Value")) && !member_of(t->def, "value")) mend_no_value(n->at, n->s); /* DateTime? due: due.Value */
+    if (!f && isupper((unsigned char)*n->s) && field_of(t->def, small_name(n->s))) mend_field(n->at, n->s, small_name(n->s)); /* match(this.q.Size), where Size is an enum too */
     if (!f) fail(F, n->at, "%s has no field %s%s", t->def->name, n->s, names_of(t->def, false));
     mention_field(F, n->at, f, false);
     n->field = f;

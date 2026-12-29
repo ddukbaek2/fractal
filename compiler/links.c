@@ -139,7 +139,7 @@ static char *no_links(Words *w) { /* LinkedList<string>: a class of the program,
   nhabits = 0;
   for (int i = 1; i + 1 < w->n; i++) {
     if (same_word(w, i, "LinkedList") && sign(w, i + 1, '<')) {
-      int e = type_end(w, i, w->n);
+      int e = whole_type(w, i, w->n);
       if (same_word(w, i - 1, "new") && sign(w, e, '(') && !sign(w, e + 1, ')')) return 0;
       cut_words(w, i, i + 1, "Links");
       continue;

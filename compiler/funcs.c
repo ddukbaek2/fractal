@@ -286,7 +286,7 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
       else own[nown++] = word_at(w, from);
       if (nown != kept_[k].n) { kept_no = true; return 0; }
       to = sign(w, i + 2, '{') ? closing(w, i + 2, w->n) + 1 : lambda_end(w, i + 2, w->n);
-      body = sign(w, i + 2, '{') ? part(w, i + 2, to) : fmt(eq(kept_[k].gives, "void") ? "{%s;}" : "{return %s;}", part(w, i + 2, to));
+      body = sign(w, i + 2, '{') ? part(w, i + 2, to) : fmt(eq(kept_[k].gives, "void") || same_word(w, i + 2, "throw") ? "{%s;}" : "{return %s;}", part(w, i + 2, to));
     }
     else { /* =Half;  (Half,  ,Math.Abs) */
       if (!sign(w, i, 'a') || of_it(w, i) || (sign(w, i - 1, '=') && pair(w, i - 2, "==")) || !(strchr("=(,{?:", w->w[i - 1].k) || same_word(w, i - 1, "return") || pair(w, i - 2, "=>"))) continue;
@@ -445,7 +445,7 @@ static char *kept_calls(char *text) { /* f(4)  o.Do(3,4)  ops["+"](1,2)  f.Invok
       if (k < 0 && same_word(w, i, "Value") && of_it(w, i) && sign(w, i - 2, 'a')) for (int q = 1; q < w->n && k < 0; q++) if (same_word(w, q, word_at(w, i - 2)) && same_word(w, q - 1, "var") && same_word(w, q + 1, "in") && sign(w, q + 2, 'a')) { int t = kept_name(w, f, n, q + 2); if (t >= 100) k = t - 100; } /* foreach(var kv in ops)kv.Value(1,2) */
       if (k < 0 || k >= 100) continue;
       if (fun && sign(w, i + 1, '(') && !of_it(w, i)) { kept_no = true; return 0; }
-      int s = of_it(w, i) ? path_start(w, i - 1) : i;
+      int s = of_it(w, i) ? path_start(w, i - 1) : i; if (s > 0 && of_it(w, i) && same_word(w, s - 1, "new")) s--; /* new Job().Work(3) */
       if (alone) {
         if (!sign(w, s - 1, '(') || !sign(w, s - 2, 'a') || !sign(w, s - 3, '.') || !in_words(w, s - 2, taking_) || kept_[k].n < 1 || kept_[k].n > 2) continue;
         for (int q = 0; q < n && !fun; q++) fun = same_word(w, f[q].name, word_at(w, s - 2));

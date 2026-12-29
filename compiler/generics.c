@@ -1,5 +1,6 @@
 /* class Box<T>{...} and static T Last<T>(List<T> xs){...} of C#: each type that they are used for gets one of its own, class BoxInt{...}, static string LastString(List<string> xs){...} */
 typedef struct { int from, end, name, open, close; bool type; char *of[6]; int n; } General;
+static int kind_end(Words *w, int k) { return sign(w, k, '(') ? closing(w, k, w->n) + 1 : whole_type(w, k, w->n); } /* LinkedList<(string Key,int N)> */
 static bool general_at(Words *w, int i, General *g) { /* is what has its name at i defined there with type parameters? */
   if (!sign(w, i, 'a') || !sign(w, i + 1, '<') || i < 1) return false;
   *g = (General){.name = i, .open = i + 1};
@@ -82,6 +83,9 @@ static char *name_with(Words *w, General *g, char **as) {
   Buf b = {0};
   put(&b, word_at(w, g->name));
   for (int q = 0; q < g->n; q++) { Words x = words_of(fmt("%s", as[q])); put(&b, type_as_name(&x, 0, x.n)); }
+  char *to = b.p;
+  for (char *c = b.p; *c; c++) if (name_sign(*c)) *to++ = *c;
+  *to = 0;
   return b.p;
 }
 static bool fits_type(const char *want, char *has, char **names, char **as, int n) { /* List<T> and List<int>: T is int. IEnumerable<T> and int[] too */
@@ -110,7 +114,7 @@ static char *with_types(const char *t, char **names, char **as, int n) { /* Func
   return b.p;
 }
 static bool types_of_call(Words *w, General *g, int i, char **as) { /* the call has its name at i: what T is. false: not clear */
-  if (sign(w, i + 1, '<')) { int k = i + 2; for (int q = 0; q < g->n; q++) { int e = whole_type(w, k, w->n); if (e == k) return false; e += sign(w, e, '?'); as[q] = close_up(part(w, k, e)); k = e + 1; } return sign(w, k - 1, '>'); }
+  if (sign(w, i + 1, '<')) { int k = i + 2; for (int q = 0; q < g->n; q++) { int e = kind_end(w, k); if (e == k) return false; e += sign(w, e, '?'); as[q] = close_up(part(w, k, e)); k = e + 1; } return sign(w, k - 1, '>'); }
   int o = i + 1, c = closing(w, o, w->n), po = g->close + 1, pc = closing(w, po, w->n), p = po + 1, a = o + 1;
   if (!sign(w, o, '(')) return false;
   typedef struct { char *want; int a, b; } Later;
@@ -162,11 +166,39 @@ static bool types_of_call(Words *w, General *g, int i, char **as) { /* the call 
   for (int q = 0; q < g->n; q++) if (!as[q]) return false;
   return true;
 }
+static char *generals_in_text(Words *w, General *all, int n, int i) { /* $"{z.Of<Dog>().Count()}": z.OfDog(), and the copy for a Dog */
+  char *t = word_at(w, i);
+  for (int q = 0; q < n; q++) {
+    if (all[q].type) continue;
+    char *N = word_at(w, all[q].name), *at = t;
+    size_t l = strlen(N);
+    while ((at = strstr(at, N))) {
+      if (at == t || name_sign(at[-1]) || at[l] != '<') { at += l; continue; }
+      Words x = words_of(fmt("%s", at));
+      char *as[6] = {0};
+      int k = 2, m = 0;
+      for (; m < all[q].n; m++) { int e = kind_end(&x, k); if (e == k) break; e += sign(&x, e, '?'); as[m] = close_up(part(&x, k, e)); k = e + 1; if (!sign(&x, e, ',')) { m++; break; } }
+      if (m != all[q].n || !sign(&x, k - 1, '>') || !sign(&x, k, '(')) { at += l; continue; }
+      bool open_ = false; /* the T of a function that is one itself */
+      for (int y = 0; y < m; y++) for (int z = 0; z < n; z++) for (int v = 0; v < all[z].n; v++) open_ |= eq(as[y], all[z].of[v]) && class_named(w, as[y]) < 0;
+      if (open_) { at += l; continue; }
+      char *name = name_with(w, &all[q], as), *now = fmt("%s%s%s", slice(t, 0, (int)(at - t)), name, at + x.w[k].from);
+      bool there = false;
+      for (int y = 1; y + 1 < w->n; y++) there |= same_word(w, y, name) && sign(w, y + 1, '(') && !of_it(w, y) && (sign(w, y - 1, 'a') || strchr(">]?", w->w[y - 1].k)) && !in_words(w, y - 1, (const char *const[]){"return", "new", "in", "else", 0});
+      char *copy = there ? 0 : general_copy(w, &all[q], as, name);
+      nhabits = 0;
+      cut_words(w, i, i + 1, now);
+      return copy ? with_copy(w, &all[q], copy) : with_habits(w->s);
+    }
+  }
+  return 0;
+}
 static char *no_generals(Words *w) {
   General all[40];
   int n = 0;
   for (int i = 1; i + 3 < w->n && n < 40; i++) if (general_at(w, i, &all[n])) n++;
   if (!n) return 0;
+  for (int i = 1; i < w->n; i++) if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strchr(word_at(w, i), '<')) { char *now = generals_in_text(w, all, n, i); if (now) return now; }
   nhabits = 0;
   for (int i = 0; i + 8 < w->n; i++) { /* EqualityComparer<T>.Default.Equals(a,b): a==b */
     bool same = same_word(w, i, "EqualityComparer");
@@ -192,7 +224,7 @@ static char *no_generals(Words *w) {
       if (g->type) {
         if (!sign(w, i + 1, '<')) continue; /* another one, class Box beside class Box<T> */
         int k = i + 2, m = 0;
-        for (; m < g->n; m++) { int e = whole_type(w, k, w->n); if (e == k) break; e += sign(w, e, '?'); as[m] = close_up(part(w, k, e)); k = e + 1; if (!sign(w, e, ',')) { m++; break; } }
+        for (; m < g->n; m++) { int e = kind_end(w, k); if (e == k) break; e += sign(w, e, '?'); as[m] = close_up(part(w, k, e)); k = e + 1; if (!sign(w, e, ',')) { m++; break; } }
         if (m != g->n || !sign(w, k - 1, '>')) { bool parts_ = false; for (int x = i + 2; x < k; x++) for (int y = 0; y < n; y++) parts_ |= same_word(w, x, word_at(w, all[y].name)); if (parts_) used = true; continue; }
         used = true;
         if (still_general(w, all, n, i, i + 2, k - 1)) continue;

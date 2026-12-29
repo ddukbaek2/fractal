@@ -3392,6 +3392,11 @@ static void mend_order(Node *n) { /* a<b of two dates: a.compare(b)==Comparison.
   while (k < w.n && k < i + 2 && strchr("=!<>", w.w[k].k)) k++;
   int e = value_end(&w, k, w.n);
   if (k == i || a < 0 || e == k) return;
+  if (core(n->a->t)->k == T_ENUM) { /* two cases of an enum: the numbers of them */
+    char *x = part(&w, a, i), *y = part(&w, k, e);
+    put_right(F, w.w[a].from, w.w[e - 1].to, fmt("%s.code()%s%s.code()", value_end(&w, a, i) == i && path_end(&w, a) == i - 1 ? x : fmt("(%s)", x), n->s, path_end(&w, k) == e - 1 ? y : fmt("(%s)", y)));
+    return;
+  }
   put_right(F, w.w[a].from, w.w[e - 1].to, fmt("%s.compare(%s)%s", part(&w, a, i), part(&w, k, e), comparison_of(n->s, 0)));
 }
 static void mend_or(Node *n) { /* counts.get(word,0), counts.GetValueOrDefault(word,0): (counts.get(word)??0) */

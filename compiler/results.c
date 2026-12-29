@@ -426,6 +426,47 @@ static char *attempts(Words *w, const char *X, bool *bad) { /* one try{...}catch
   *bad = false;
   return 0;
 }
+static char *begun_all(Words *w, Thrower *g) { /* class S:A{S(int b,int r):base(b){this.r=r;}}, where the constructor of A throws: S.BeginS(b,r), and void PrepareS(int b,int r){PrepareA(b);this.r=r;} */
+  static Thrower f[400];
+  char *all[24];
+  int n = functions_of(w, f, 400), nall = 1;
+  all[0] = word_at(w, g->name);
+  for (int k = 0; k < nall; k++) for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, "class") && sign(w, i + 2, ':') && same_word(w, i + 3, all[k])) { if (nall == 24) return 0; all[nall++] = word_at(w, i + 1); }
+  if (nall < 2) return 0;
+  nhabits = 0;
+  for (int k = 0; k < nall; k++) {
+    int at = -1;
+    for (int q = 0; q < n; q++) if (f[q].type == f[q].name && same_word(w, f[q].name, all[k]) && !same_word(w, f[q].name - 1, "static")) { if (at >= 0) return 0; at = q; }
+    char *B = fmt("Begin%s", all[k]), *P = fmt("Prepare%s", all[k]), *up = "", *takes = "", *made = free_name(w, "made");
+    if (anywhere(w, 0, w->n, B) || anywhere(w, 0, w->n, P)) return 0;
+    Buf args = {0};
+    put(&args, "");
+    bool news = false;
+    for (int i = 0; i + 2 < w->n; i++) if (same_word(w, i, "new") && same_word(w, i + 1, all[k])) {
+      news = true;
+      if (!sign(w, i + 2, '(') || sign(w, closing(w, i + 2, w->n) + 1, '{')) return 0;
+      cut_words(w, i, i + 2, fmt("%s.%s", all[k], B));
+    }
+    int b = class_named(w, all[k]) + 1;
+    char *base_ = k ? word_at(w, b + 1) : 0;
+    if (at < 0) { /* it says no constructor */
+      int o = find_sign(w, b, w->n, '{');
+      cut_words(w, o + 1, o + 1, fmt("%svoid %s(){Prepare%s();}", news ? fmt("public static %s %s(){var %s=new %s();%s.%s();return %s;}", all[k], B, made, all[k], made, P, made) : "", P, base_));
+      continue;
+    }
+    Thrower *c = &f[at];
+    int open = c->open;
+    if (!sign(w, open, '{')) return 0;
+    for (int a = c->o + 1; a < c->c;) { int e = comma_between(w, a, c->c), q = a; while (q < e && !sign(w, q, '=')) q++; if (q < e) return 0; put(&args, fmt("%s%s", args.n ? "," : "", word_at(w, e - 1))); a = e + 1; }
+    takes = part(w, c->o + 1, c->c);
+    if (k) {
+      if (sign(w, c->c + 1, ':') && !same_word(w, c->c + 2, "base")) return 0;
+      up = sign(w, c->c + 1, ':') ? fmt("Prepare%s(%s);", base_, part(w, c->c + 4, open - 1)) : fmt("Prepare%s();", base_);
+    } else if (open != c->c + 1) return 0;
+    cut_words(w, header_start(w, c->name), open + 1, fmt("%svoid %s(%s){%s", news ? fmt("public static %s %s(%s){var %s=new %s();%s.%s(%s);return %s;}\n    ", all[k], B, takes, made, all[k], made, P, args.p, made) : "", P, takes, up));
+  }
+  return with_habits(w->s);
+}
 static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(string s){...} is void Prepare(string s){...}, and new Parser(s) is Parser.Begin(s) */
   char *name = word_at(w, g->name);
   if (g->open != g->c + 1 || !sign(w, g->open, '{') || anywhere(w, 0, w->n, "Begin") || anywhere(w, 0, w->n, "Prepare")) return 0;
@@ -433,6 +474,7 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
   int n = functions_of(w, f, 256), same = 0;
   for (int k = 0; k < n; k++) same += f[k].type == f[k].name && same_word(w, f[k].name, name);
   if (same != 1 || same_word(w, g->name - 1, "static")) return 0;
+  for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, "class") && sign(w, i + 2, ':') && same_word(w, i + 3, name)) return 0; /* begun_all */
   nhabits = 0;
   Buf args = {0};
   put(&args, "");
@@ -447,7 +489,7 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
   return with_habits(w->s);
 }
 static bool library_call(Words *w, int i) { /* the Sqrt of Math.Sqrt(x), where the program has a Sqrt of its own */
-  static const char *const known[] = {"Math", "MathF", "Console", "Convert", "File", "Path", "Array", "Enumerable", "Char", "String", "Int32", "Int64", "Double", "char", "string", "int", "long", "double", "float", "bool", "BigInteger", "Environment", "Regex", 0};
+  static const char *const known[] = {"Math", "MathF", "Console", "Convert", "File", "Path", "Array", "Enumerable", "Char", "String", "Int32", "Int64", "Double", "char", "string", "int", "long", "double", "float", "bool", "BigInteger", "Environment", "Regex", "DateTime", "DateOnly", "TimeOnly", "TimeSpan", "Enum", 0};
   static const char *const lists_[] = {"Sum", "Max", "Min", "Average", "First", "Last", "Count", "Any", "All", "Add", "Remove", "Contains", "Insert", "Push", "Pop", "Peek", "Find", "Reverse", "Sort", "Append", "Clear", "Select", "Where", "Take", "Skip", "Enqueue", "Dequeue", "Split", "Trim", "Replace", 0};
   if (of_it(w, i) && in_words(w, i, lists_) && sign(w, i + 1, '(')) { /* xs.Sum(), where the program has a Sum too */
     static const char *of_;
@@ -521,7 +563,7 @@ static char *as_results(Words *all) {
         } else if (sign(w, i, 'a')) for (int k = 0; k < n; k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name)) && !sign(w, i - 1, 'a') && !sign(w, i + 1, '=') && !(sign(w, i + 1, 'a') || sign(w, i + 1, '.')) && !case_or_field(w, i)) clear = false; /* xs.Select(Half) */
         if (!it) continue;
         int in = around_it(f, n, i);
-        if (in >= 0 && f[in].type == f[in].name) { char *now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
+        if (in >= 0 && f[in].type == f[in].name) { char *now_ = begun_all(w, &f[in]); if (!now_) now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
         if (in < 0 || f[in].type == f[in].name || same_word(w, f[in].name, "Main") || same_word(w, f[in].name, "ToString") || same_word(w, f[in].type, "IEnumerable")) { clear = false; continue; }
         int s = i;
         while (s > f[in].open + 2 && !strchr(";{}", w->w[s - 1].k)) { if (sign(w, s - 1, ')')) { int o = opens_at(w, s - 2); if (o > f[in].open) { s = o; continue; } } if (pair(w, s - 2, "=>")) clear = false; s--; } /* foreach(var n in xs.OrderBy(k=>k))Visit(n); */

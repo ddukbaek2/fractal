@@ -432,6 +432,8 @@ static char *in_state(Words *w) {
       if (need_) { f[j].uses = more = true; }
     }
   }
+  for (int m = 0; m < nf; m++) if (f[m].uses && !strncmp(word_at(w, f[m].name), "Call", 4)) /* one that was made for all, and another class calls it: it would have no state */
+    for (int k = 0; k < w->n; k++) if ((k < in || k > over) && same_word(w, k, word_at(w, f[m].name)) && sign(w, k + 1, '(') && !of_it(w, k)) return 0;
   char *state = free_name(w, "state"), *class_ = 0, *home = 0;
   for (int k = in - 1; k > 0 && !strchr("{};", w->w[k].k); k--) if (same_word(w, k - 1, "class")) home = word_at(w, k);
   for (int q = 1; !class_; q++) { char *it = q > 1 ? fmt("State%d", q) : "State"; if (!anywhere(w, 0, w->n, it)) class_ = it; }

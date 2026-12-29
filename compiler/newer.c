@@ -429,9 +429,10 @@ static const char in_base[] = "\nstatic class Based{public static string Written
   "static string Below(long n,int b){int step=b==16?4:b==8?3:1;string s=\"\";for(int i=0;i<64;i+=step){int d=0;for(int k=0;k<step&&i+k<64;k++)if(((n>>(i+k))&1)!=0)d+=1<<k;s=(char)(d<10?'0'+d:'a'+d-10)+s;}return s;}"
   "public static long ReadIn(string s,int b,int bits){long n=0;if(b==16&&(s.StartsWith(\"0x\")||s.StartsWith(\"0X\")))s=s.Substring(2);if(s.Length==0)throw new FormatException(\"Could not find any recognizable digits.\");foreach(char c in s){int d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:99;if(d>=b&&n==0)throw new FormatException(\"Could not find any recognizable digits.\");if(d>=b)throw new FormatException(\"Additional non-parsable characters are at the end of the string.\");n=n*b+d;"
   "if(bits==32&&n>4294967295L)throw new OverflowException(\"Value was either too large or too small for a UInt32.\");}return bits==32&&n>2147483647L?n-4294967296L:n;}}\n";
-static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff",16) */
+static char *in_holes(Words *w, int i, char *(*step)(Words *, int, int));
+static char *bases_in(Words *w, int from, int to) {
   nhabits = 0;
-  for (int i = 0; i + 4 < w->n; i++) {
+  for (int i = from; i + 4 < to; i++) {
     if (!same_word(w, i, "Convert") || of_it(w, i) || !sign(w, i + 1, '.') || !sign(w, i + 3, '(')) continue;
     int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c), text = same_word(w, i + 2, "ToString"), wide = same_word(w, i + 2, "ToInt64");
     if (c >= w->n || m >= c || next_comma(w, m + 1, c) < c || !(text || wide || same_word(w, i + 2, "ToInt32"))) continue;
@@ -441,5 +442,10 @@ static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff"
     cut_words(w, i, i + 4, text ? "Based.WrittenIn(" : wide ? "Based.ReadIn(" : "(int)Based.ReadIn(");
     cut_words(w, c, c, wide || (text && eq(T, "long")) ? ",64" : ",32");
   }
-  return nhabits ? fmt("%s%s", with_habits(w->s), class_named(w, "Based") < 0 ? in_base : "") : 0;
+  return nhabits ? with_habits(w->s) : 0;
+}
+static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff",16), in the { } of a text too */
+  char *now = bases_in(w, 0, w->n);
+  for (int i = 1; i < w->n && !now; i++) if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), "Convert.To")) now = in_holes(w, i, bases_in);
+  return now ? fmt("%s%s", now, class_named(w, "Based") < 0 ? in_base : "") : 0;
 }

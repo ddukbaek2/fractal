@@ -2523,8 +2523,8 @@ static char *made_fields(Words *w) { /* class Shop{public Log Said=new Log();}, 
 }
 typedef struct { char *C, *name, *to, *type, *value; int a, end, at; } ByAll; /* a static field of a class of which there are objects */
 static bool told_call(Words *w, int i) { /* int F(...): F is told there, not called */
-  static const char *const no[] = {"return", "new", "await", "throw", "else", "in", "is", "and", "or", "not", "case", "when", "yield", "do", 0};
-  return !of_it(w, i) && ((sign(w, i - 1, 'a') && !in_words(w, i - 1, no)) || shuts_type(w, i - 1) || (sign(w, i - 1, '?') && strchr("a>]", w->w[i - 2].k) && strchr("{};a", w->w[header_start(w, i) ? header_start(w, i) - 1 : 0].k) && its_statement(w, i) < 0));
+  static const char *const no[] = {"return", "new", "await", "throw", "else", "in", "is", "and", "or", "not", "case", "when", "yield", "do", "try", 0};
+  return !of_it(w, i) && ((sign(w, i - 1, 'a') && !in_words(w, i - 1, no)) || shuts_type(w, i - 1) || (sign(w, i - 1, '?') && strchr("a>]", w->w[i - 2].k) && strchr("{};a", w->w[header_start(w, i) ? header_start(w, i) - 1 : 0].k) && (its_statement(w, i) < 0 || (sign(w, i + 1, '(') && (sign(w, closing(w, i + 1, w->n) + 1, '{') || pair(w, closing(w, i + 1, w->n) + 1, "=>"))))));
 }
 static char *calls_with(char *t, const char *F, const char *x) { /* {F(1)} in a text: {F(x,1)} */
   Buf b = {0};
@@ -2541,6 +2541,13 @@ static char *calls_with(char *t, const char *F, const char *x) { /* {F(1)} in a 
 }
 static char *new_of_a_type(Words *w);
 static bool counted_in_text(Words *w, const char *x);
+static bool called_outside(Words *w, const char *home) { /* CallActionJob(f,x), that was made for all, stands in the class of Main and another class calls it */
+  for (int k = 1; k + 1 < w->n; k++) if (sign(w, k + 1, '(') && sign(w, k, 'a') && !of_it(w, k) && !strncmp(word_at(w, k), "Call", 4) && class_around(w, k) && !eq(class_around(w, k), home)) {
+    char *N = word_at(w, k);
+    for (int q = 1; q < w->n; q++) if (q != k && same_word(w, q, N) && sign(w, q + 1, '(') && class_around(w, q) && eq(class_around(w, q), home) && sign(w, closing(w, q + 1, w->n) + 1, '{')) return true;
+  }
+  return false;
+}
 static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int Id{get;}=next++;}: what everybody changes stands in one object, Shared, and who needs it gets it: public Bank(Shared shared){Id=shared.BankNext++;} */
   static const char *const marks[] = {"public", "private", "internal", "protected", "static", "readonly", "volatile", 0};
   static const char *const never[] = {"ToString", "Equals", "GetHashCode", "CompareTo", "Compare", "Dispose", "GetEnumerator", "operator", 0};
@@ -2550,11 +2557,12 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
   for (int i = 1; i + 2 < w->n && main_ < 0; i++) if (same_word(w, i, "Main") && sign(w, i + 1, '(') && class_around(w, i)) main_ = i;
   if (main_ < 0) return 0;
   char *home = class_around(w, main_);
+  bool all_ = called_outside(w, home);
   for (int i = 1; i + 3 < w->n; i++) {
     if (!same_word(w, i, "static") || same_word(w, i + 1, "class") || same_word(w, i + 1, "void")) continue;
     char *C = class_around(w, i);
     int a = header_start(w, i), t = a, cn = C ? class_named(w, C) : -1;
-    if (!C || eq(C, home) || cn < 1 || !same_word(w, cn - 1, "class") || same_word(w, cn - 2, "static")) continue;
+    if (!C || (eq(C, home) && !all_) || cn < 1 || !same_word(w, cn - 1, "class") || (same_word(w, cn - 2, "static") && !eq(C, home))) continue;
     while (in_words(w, t, marks)) t++;
     int e = whole_type(w, t, w->n);
     e += sign(w, e, '?');
@@ -2587,7 +2595,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     i = x.end - 1;
   }
   if (!n) return 0;
-  for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, "new") && sign(w, k + 1, '(')) return new_of_a_type(w); /* new(...): of which class? */
+  for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, "new") && sign(w, k + 1, '(') && !sign(w, closing(w, k + 1, w->n) + 1, '[')) return new_of_a_type(w); /* new(...): of which class? */
   /* static int Made=>made;  static int Count(){get{return made;}}: a function, for a property gets nothing */
   for (int i = 2; i + 3 < w->n; i++) {
     if (!sign(w, i, 'a') || of_it(w, i) || !(pair(w, i + 1, "=>") || (sign(w, i + 1, '{') && same_word(w, i + 2, "get") && !sign(w, i + 3, ';'))) || !told_call(w, i)) continue;
@@ -2670,7 +2678,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
   for (int g = 0; g < nf; g++) {
     if (!need[g]) continue;
     any = true;
-    if (in_words(w, f[g].name, never) || (f[g].maker && word_in(w, header_start(w, f[g].name), f[g].name, "static")) || same_word(w, f[g].o + 1, "this")) return 0;
+    if ((in_words(w, f[g].name, never) && !(same_word(w, f[g].name, "Dispose") && !anywhere(w, 0, w->n, "using"))) || (f[g].maker && word_in(w, header_start(w, f[g].name), f[g].name, "static")) || same_word(w, f[g].o + 1, "this")) return 0;
   }
   if (!any) return 0;
   for (int h = 0; h < nf; h++) if (need[h] && f[h].maker) { /* a class under it that says no constructor */
@@ -2769,7 +2777,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     for (int h = 0; h < nf; h++) gets |= need[h] && f[h].maker && (same_word(w, k, "this") ? same_word(w, f[h].name, own) : sign(w, cn + 1, ':') && same_word(w, f[h].name, word_at(w, cn + 2)));
     if (gets) cut_words(w, k + 2, k + 2, sign(w, k + 2, ')') ? "shared" : "shared,");
   }
-  for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, "new") && sign(w, k + 1, '(')) return 0; /* new(...): of which class? */
+  for (int k = 1; k + 1 < w->n; k++) if (same_word(w, k, "new") && sign(w, k + 1, '(') && !sign(w, closing(w, k + 1, w->n) + 1, '[')) return 0; /* new(...): of which class? */
   int m = -1, head = 0;
   for (int g = 0; g < nf; g++) if (f[g].name == main_) m = g;
   if (m < 0 || !need[m] || !sign(w, f[m].open, '{')) return 0;

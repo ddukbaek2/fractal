@@ -144,6 +144,7 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   if (in_words(w, m, (const char *const[]){"ToList", "FindAll", "GetRange", 0})) return fmt("List<%s>", e);
   if (same_word(w, m, "ToArray")) return fmt("%s[]", e);
   if (same_word(w, m, "toReversed")) return fmt("List<%s>", e);
+  if (same_word(w, m, "chunks")) return fmt("List<%s[]>", e);
   if (same_word(w, m, "ToHashSet")) return fmt("HashSet<%s>", e);
   if (same_word(w, m, "Average")) return "double";
   if (in_words(w, m, (const char *const[]){"Sum", "Max", "Min", 0})) return a >= b ? e : lambda_gives(w, a, b);
@@ -426,6 +427,7 @@ static char *guess_in(Words *w, int a, int b) {
 static char *guess(Words *w, int a, int b) {
   if (guess_deep > 24) return 0;
   if (same_word(w, a, "Decimal") && sign(w, a + 1, '.') && in_words(w, a + 2, (const char *const[]){"SumOf", "AverageOf", "MaxOf", "MinOf", 0}) && sign(w, a + 3, '(') && closing(w, a + 3, b + 1) == b - 1) return "decimal"; /* dec_change was here */
+  if (b - 2 > a && of_it(w, b - 1) && !(sign(w, a, '(') && closing(w, a, b) == a + 2) && in_words(w, b - 1, (const char *const[]){"TotalDays", "TotalHours", "TotalMinutes", "TotalSeconds", "TotalMilliseconds", 0}) && !own_field(w, word_at(w, b - 1))) return "double"; /* (to-from).TotalHours */
   guess_deep++;
   if (b - 1 > a + 3 && sign(w, a, '(') && sign(w, b - 2, '}') && closing(w, a, b) == b - 1 && same_word(w, opens_at(w, b - 3) - 1, "with")) { a++; b--; }
   int with_ = b - 1 > a + 2 && sign(w, b - 1, '}') ? opens_at(w, b - 2) - 1 : -1; /* p with{X=1} is what p is */
