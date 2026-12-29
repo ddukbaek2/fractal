@@ -391,6 +391,7 @@ static char *own_throws(Words *w) {
       kinds |= several && out;
     }
   }
+  if (nt > 1) for (int i = 0; i + 4 < w->n; i++) kinds |= of_it(w, i) && same_word(w, i, "GetType") && same_word(w, i + 4, "Name"); /* e.GetType().Name */
   if (kinds || (nt > 1 && (sure || own < nt))) return by_kind(w, f, n, types, nt);
   if (!own && !ncatch) return 0;
   char *name = nt == 1 ? types[0] : "Exception";

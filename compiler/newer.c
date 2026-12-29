@@ -1,4 +1,14 @@
 /* what C# 11 and 12 brought: """...""", class Item(string name,int n){...}, [..xs,4], required. And StringWriter, async around nothing */
+static bool hard_text(const char *text) { /* @"C:\dir\" and @"two lines", which read as "..." would end somewhere else */
+  for (const char *p = text; (p = strstr(p, "@\"")) || false;) {
+    if (p > text && (p[-1] == '\'' || p[-1] == '"')) { p += 2; continue; }
+    const char *e = p + 2;
+    for (; *e && !(*e == '"' && e[1] != '"'); e++) if (*e == '\n') return true; else if (*e == '"') return true;
+    if (*e && e[-1] == '\\') return true;
+    p = *e ? e + 1 : e;
+  }
+  return false;
+}
 static char *raw_texts(char *text) { /* """one line"""  $"""{x}"""  and many lines, which lose what stands in front of the closing one: "..." */
   for (int i = 0; text[i]; i++) {
     if (text[i] == '/' && text[i + 1] == '/') { while (text[i] && text[i] != '\n') i++; if (!text[i]) break; continue; }
@@ -394,7 +404,7 @@ static char *first_makers(Words *w) { /* class Item(string name,int n):Base(n){p
   }
   return 0;
 }
-static const char in_base[] = "\nstatic class Based{public static string Digits(long n,int b,int bits){if(n<0&&b!=10)n+=bits==32?4294967296L:0;if(n==0)return \"0\";if(n<0)return b==10?n.ToString():Below(n,b);string s=\"\";while(n>0){int d=(int)(n%b);s=(char)(d<10?'0'+d:'a'+d-10)+s;n/=b;}return s;}"
+static const char in_base[] = "\nstatic class Based{public static string Written(long n,int b,int bits){if(n<0&&b!=10)n+=bits==32?4294967296L:0;if(n==0)return \"0\";if(n<0)return b==10?n.ToString():Below(n,b);string s=\"\";while(n>0){int d=(int)(n%b);s=(char)(d<10?'0'+d:'a'+d-10)+s;n/=b;}return s;}"
   "static string Below(long n,int b){int step=b==16?4:b==8?3:1;string s=\"\";for(int i=0;i<64;i+=step){int d=0;for(int k=0;k<step&&i+k<64;k++)if(((n>>(i+k))&1)!=0)d+=1<<k;s=(char)(d<10?'0'+d:'a'+d-10)+s;}return s;}"
   "public static long Read(string s,int b,int bits){long n=0;if(b==16&&(s.StartsWith(\"0x\")||s.StartsWith(\"0X\")))s=s.Substring(2);if(s.Length==0)throw new FormatException(\"Could not find any recognizable digits.\");foreach(char c in s){int d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:99;if(d>=b&&n==0)throw new FormatException(\"Could not find any recognizable digits.\");if(d>=b)throw new FormatException(\"Additional non-parsable characters are at the end of the string.\");n=n*b+d;"
   "if(bits==32&&n>4294967295L)throw new OverflowException(\"Value was either too large or too small for a UInt32.\");}return bits==32&&n>2147483647L?n-4294967296L:n;}}\n";
@@ -407,7 +417,7 @@ static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff"
     if (!sign(w, m + 1, '0') || m + 2 != c || !in_words(w, m + 1, (const char *const[]){"2", "8", "10", "16", 0})) continue;
     char *T = text ? guess(w, i + 4, m) : 0;
     if (text && (!T || !(eq(T, "int") || eq(T, "long") || eq(T, "byte")))) continue;
-    cut_words(w, i, i + 4, text ? "Based.Digits(" : wide ? "Based.Read(" : "(int)Based.Read(");
+    cut_words(w, i, i + 4, text ? "Based.Written(" : wide ? "Based.Read(" : "(int)Based.Read(");
     cut_words(w, c, c, wide || (text && eq(T, "long")) ? ",64" : ",32");
   }
   return nhabits ? fmt("%s%s", with_habits(w->s), class_named(w, "Based") < 0 ? in_base : "") : 0;

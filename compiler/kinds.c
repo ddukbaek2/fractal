@@ -18,10 +18,12 @@ static int classes_of(Words *w, Class_ *c, int most) {
   return n < most ? n : 0;
 }
 static int class_called(Words *w, Class_ *c, int n, const char *name) { for (int k = 0; k < n; k++) if (same_word(w, c[k].name, name)) return k; return -1; }
+static bool face(Words *w, const char *I) { if (I) for (int i = 1; i < w->n; i++) if (same_word(w, i, I) && same_word(w, i - 1, "interface")) return true; return false; } /* an interface of the program */
+static bool faced(Words *w, const char *I) { return I && (face(w, I) || (eq(I, "IDisposable") && word_in(w, 0, w->n, "using"))); }
 static int top_class(Words *w, Class_ *c, int n, int k) { for (int q = 0; q < 12; q++) { int b = c[k].base ? class_called(w, c, n, c[k].base) : -1; if (b < 0) return k; k = b; } return -1; }
 static char *no_records(Words *w, Class_ *c, int n) { /* abstract record Ex;  record Num(int V):Ex;  as classes */
   bool from_one = false;
-  for (int k = 0; k < n; k++) from_one |= c[k].record && c[k].base && class_called(w, c, n, c[k].base) >= 0;
+  for (int k = 0; k < n; k++) from_one |= c[k].record && c[k].base && (class_called(w, c, n, c[k].base) >= 0 || faced(w, c[k].base));
   if (!from_one) return 0;
   nhabits = 0;
   for (int k = 0; k < n; k++) {
@@ -39,7 +41,7 @@ static char *no_records(Words *w, Class_ *c, int n) { /* abstract record Ex;  re
         t += sign(w, t, '?');
         if (t <= a || t + 1 != e) return 0;
         char *name = word_at(w, t), *type = part(w, a, t), *small = fmt("%c%s_", tolower((unsigned char)*name), name + 1);
-        put(&b, fmt("public %s %s;", type, name));
+        put(&b, fmt(faced(w, c[k].base) ? "public %s %s{get;set;}" : "public %s %s;", type, name));
         put(&sets, fmt("%s=%s;", name, small));
         cut_words(w, t, t + 1, small);
         a = e + 1;
@@ -74,7 +76,7 @@ static char *no_kinds(Words *w) {
   for (int i = 1; i + 1 < w->n && !any; i++) { /* is one of them asked for? */
     int k = same_word(w, i, "is") ? i + 1 + (same_word(w, i + 1, "not")) : same_word(w, i, "case") ? i + 1 : pair(w, i, "=>") ? -2 : -1;
     if (k == -2) { int a = i - 1; if (sign(w, a, 'a') && sign(w, a - 1, 'a')) a--; k = strchr("{,", w->w[a - 1].k) ? a : -1; }
-    if (k > 0 && sign(w, k, 'a')) { int q = class_called(w, c, n, word_at(w, k)); any = q >= 0 && c[q].base && class_called(w, c, n, c[q].base) >= 0; }
+    if (k > 0 && sign(w, k, 'a')) { int q = class_called(w, c, n, word_at(w, k)); any = q >= 0 && c[q].base && (class_called(w, c, n, c[q].base) >= 0 || face(w, c[q].base)); }
   }
   if (!any) return 0;
   char *flat = no_records(w, c, n);
@@ -174,7 +176,7 @@ static char *no_kinds(Words *w) {
     }
     if (same_word(w, i, "as") && KIND_OF(i + 1) >= 0) { /* a as Dog: a.AsDog() */
       int a = path_start(w, i), q = KIND_OF(i + 1);
-      if (a >= i || top_class(w, c, n, q) == q) return 0;
+      if (a >= i || (top_class(w, c, n, q) == q && !face(w, c[q].base))) return 0;
       ASKED(word_at(w, c[q].name));
       bool in = sign(w, a - 1, '(') && sign(w, i + 2, ')') && !sign(w, a - 2, 'a');
       cut_words(w, in ? a - 1 : a, i + 2 + in, fmt("%s.As%s()", part(w, a, i), word_at(w, i + 1)));
@@ -183,7 +185,7 @@ static char *no_kinds(Words *w) {
     if (!same_word(w, i, "is")) continue;
     bool not_ = same_word(w, i + 1, "not");
     int t = i + 1 + not_, q = KIND_OF(t);
-    if (q < 0 || top_class(w, c, n, q) == q) continue;
+    if (q < 0 || (top_class(w, c, n, q) == q && !face(w, c[q].base))) continue;
     int a = path_start(w, i), s = its_statement(w, i);
     char *T = word_at(w, c[q].name);
     if (a >= i) return 0;
@@ -250,9 +252,18 @@ static char *no_kinds(Words *w) {
     char *fn = fmt("As%s", asked[q]);
     bool there = false;
     for (int m = 0; m < nf; m++) there |= same_word(w, f[m].name, fn);
-    if (r < 0 || r == k) return 0;
+    if (r < 0 || (r == k && !face(w, c[r].base))) return 0;
     if (there) continue;
     if (c[r].open < 0 || c[k].open < 0) return 0;
+    if (c[r].base) for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i - 1, "interface") && same_word(w, i, c[r].base)) { /* IA x=...; x is B, where B:A and A:IA */
+      int o = find_sign(w, i, w->n, '{'), used = r == k;
+      for (int m = 1; m + 1 < w->n; m++) used += m != i && same_word(w, m, c[r].base) && !strchr(":,", w->w[m - 1].k);
+      if (!used || o >= w->n) break;
+      cut_words(w, o + 1, o + 1, fmt("%s %s();", asked[q], fn));
+      for (int m = 0; m < n; m++) if (m != r && c[m].base && eq(c[m].base, c[r].base)) { if (c[m].open < 0) return 0; cut_words(w, c[m].open + 1, c[m].open + 1, fmt("public %s %s(){return null;}", asked[q], fn)); }
+      break;
+    }
+    if (r == k) { cut_words(w, c[k].open + 1, c[k].open + 1, fmt("public virtual %s %s(){return this;}", asked[q], fn)); continue; }
     cut_words(w, c[r].open + 1, c[r].open + 1, fmt("public virtual %s %s(){return null;}", asked[q], fn));
     cut_words(w, c[k].open + 1, c[k].open + 1, fmt("public override %s %s(){return this;}", asked[q], fn));
   }

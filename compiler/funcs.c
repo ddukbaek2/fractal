@@ -130,7 +130,22 @@ static int kept_place(Words *w, Thrower *f, int n, int at) { /* which of them do
   if (sign(w, o, '(')) {
     if (!sign(w, o - 1, 'a')) return -1;
     for (int a = o + 1, c = closing(w, o, w->n); a < c && a < at;) { int e = next_comma(w, a, c); if (e >= at) break; nth++; a = e + 1; }
+    if (sign(w, o - 2, '.')) { /* two classes with a Get: the one of the object */
+      char *of = 0, *G = value_start(w, o - 2) < 0 ? 0 : guess(w, value_start(w, o - 2), o - 2);
+      int many = 0;
+      for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) many++;
+      for (int q = 0; q < n && G && many > 1; q++) if (same_word(w, f[q].name, word_at(w, o - 1)) && (of = class_around(w, f[q].name)) && eq(of, no_ask(G))) {
+        int c = f[q].c, a = f[q].o + 1;
+        for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1;
+        if (a < c && kept_named(w, a) >= 0) return kept_named(w, a);
+      }
+    }
     for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) { int c = f[q].c, a = f[q].o + 1; for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1; if (a < c) { int k = kept_named(w, a); if (k >= 0) return k; } }
+    if (same_word(w, o - 2, "new")) for (int q = 0; q + 2 < w->n; q++) if (same_word(w, q + 1, word_at(w, o - 1)) && sign(w, q + 2, '(') && in_words(w, q, (const char *const[]){"record", "class", "struct", 0})) { /* record Entry(Func<int,int> Run,string Help) */
+      int c = closing(w, q + 2, w->n), a = q + 3;
+      for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1;
+      return a < c ? kept_named(w, a) : -1;
+    }
     if (sign(w, o - 2, '.') && in_words(w, o - 1, (const char *const[]){"Add", "TryAdd", "Push", "Enqueue", "Insert", 0}) && sign(w, o - 3, 'a')) { int t = kept_name(w, f, n, o - 3); return t >= 100 ? t - 100 : -1; }
     return -1;
   }
@@ -356,7 +371,19 @@ static char *kept_calls(char *text) { /* f(4)  o.Do(3,4)  ops["+"](1,2)  f.Invok
           while (name_sign(x[q])) q++;
           char *name = slice(x, p, q);
           int g = around_it(f, n, i), d = g < 0 ? -1 : declared_near(w, &f[g], i, name), k = d < 0 ? -1 : kept_type(w, f, n, d);
-          if (x[q] == '(' && x[p - 1] == '.') for (int m = 1; m < w->n; m++) if (same_word(w, m, name) && kept_named(w, m - 1) >= 0) { kept_no = true; return 0; }
+          if (k < 0 && d < 0) for (int m = 1; m + 1 < w->n && k < 0; m++) if (same_word(w, m, name) && kept_named(w, m - 1) >= 0 && strchr("=;{", w->w[m + 1].k) && around_it(f, n, m) < 0) k = kept_named(w, m - 1); /* a field */
+          if (x[q] == '(' && x[p - 1] == '.') for (int m = 1; m < w->n; m++) if (same_word(w, m, name) && kept_named(w, m - 1) >= 0) { /* {e.Run(4)}: CallK(e.Run,4) */
+            int o = p - 1, m2 = kept_named(w, m - 1), h = 0;
+            while (o > 0 && (name_sign(x[o - 1]) || x[o - 1] == '.')) o--;
+            for (int z = 0; z < n; z++) h |= same_word(w, f[z].name, name);
+            if (h || o >= p - 1 || (o && (x[o - 1] == ')' || x[o - 1] == ']' || x[o - 1] == '?')) || strlen(b.p) < (size_t)(p - o) || !eq(b.p + strlen(b.p) - (p - o), slice(x, o, p))) { kept_no = true; return 0; }
+            char *front = slice(b.p, 0, (int)strlen(b.p) - (p - o));
+            b = (Buf){0};
+            put(&b, fmt("%sCall%s(%s%s%s", front, kept_[m2].name, slice(x, o, p), name, x[q + 1] == ')' ? "" : ","));
+            any = true;
+            p = q + 1;
+            goto next_letter;
+          }
           if (x[q] == '(' && x[p - 1] != '.' && k >= 0 && k < 100) { put(&b, fmt("Call%s(%s%s", kept_[k].name, name, x[q + 1] == ')' ? "" : ",")); any = true; p = q + 1; continue; }
           put(&b, name);
           p = q;
@@ -364,6 +391,7 @@ static char *kept_calls(char *text) { /* f(4)  o.Do(3,4)  ops["+"](1,2)  f.Invok
         }
         put(&b, slice(x, p, p + 1));
         p++;
+      next_letter:;
       }
       if (any) cut_words(w, i, i + 1, b.p);
       continue;
@@ -423,9 +451,25 @@ static char *kept_calls(char *text) { /* f(4)  o.Do(3,4)  ops["+"](1,2)  f.Invok
   }
   return nhabits ? with_habits(text) : 0;
 }
+static bool in_a_pair(Words *w) { /* List<(string Name,Func<int,int> F)>: the pairs get their class first */
+  for (int k = 2; k + 1 < w->n; k++) {
+    if (!sign(w, k, 'a') || of_it(w, k)) continue;
+    bool is = in_words(w, k, (const char *const[]){"Func", "Action", "Predicate", "Comparison", 0});
+    for (int d = 1; d + 2 < w->n && !is; d++) if (same_word(w, d, "delegate")) { int e = type_end(w, d + 1, w->n); is = e > d + 1 && same_word(w, e, word_at(w, k)) && sign(w, e + 1, '(') && k != e; }
+    if (!is) continue;
+    int o = opens_at(w, k - 1);
+    if (o < 1 || !sign(w, o, '(') || !(sign(w, k - 1, ',') || k - 1 == o)) continue;
+    if (!(strchr("<,;{}(", w->w[o - 1].k) || in_words(w, o - 1, (const char *const[]){"new", "static", "public", "private", "readonly", "internal", 0}))) continue;
+    int c = closing(w, o, w->n);
+    if (next_comma(w, o + 1, c) >= c || pair(w, c + 1, "=>")) continue;
+    if (sign(w, c + 1, '>') || sign(w, c + 1, '[') || sign(w, c + 1, 'a') || sign(w, c + 1, ',') || sign(w, c + 1, '?')) return true;
+  }
+  return false;
+}
 static char *no_funcs(Words *w) {
   nkept = 0;
   kept_no = false;
+  if (in_a_pair(w)) return 0;
   for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "class") && in_words(w, i + 1, (const char *const[]){"Action", "Predicate", "Comparison", 0})) return 0;
   char *text = fmt("%s", w->s), *next;
   while ((next = kept_types(text))) text = next;
@@ -448,7 +492,14 @@ static char *no_funcs(Words *w) {
     put(&classes, fmt("class %s{public int Kind;", t->name));
     for (int c = 0; c < t->ncap; c++) put(&classes, fmt("public %s %s;", t->captypes[c], t->caps[c]));
     put(&classes, "}\n");
-    if (!t->kinds) continue;
+    if (!t->kinds) { /* nobody makes one: a cache of two kinds, and only one is asked */
+      if (!anywhere(&z, 0, z.n, fmt("Call%s", t->name))) continue;
+      put(&calls, fmt("static %s Call%s(%s f", t->gives, t->name, t->name));
+      for (int c = 0; c < t->n; c++) put(&calls, fmt(",%s a%d", t->takes[c], c));
+      char *none = eq(t->gives, "void") ? 0 : default_of(&z, t->gives);
+      put(&calls, eq(t->gives, "void") ? "){}\n" : fmt("){return %s;}\n", none ? none : "null"));
+      continue;
+    }
     put(&calls, fmt("static %s Call%s(%s f", t->gives, t->name, t->name));
     for (int c = 0; c < t->n; c++) put(&calls, fmt(",%s a%d", t->takes[c], c));
     put(&calls, "){");

@@ -160,6 +160,18 @@ static char *outs_apart(Words *w) { /* return a&&b&&int.TryParse(s,out n)&&n>0;:
   }
   return 0;
 }
+static char *none_of(Words *w, int e) { /* enum Color{Red=1,None=0}: the one that is 0. 0: there is none */
+  int o = find_sign(w, e, w->n, '{'), c = closing(w, o, w->n);
+  long at = 0;
+  for (int a = o + 1; a < c; at++) {
+    int z = next_comma(w, a, c);
+    if (!sign(w, a, 'a')) return 0;
+    if (sign(w, a + 1, '=')) { if (!sign(w, a + 2, '0') || z != a + 3) return 0; at = strtol(word_at(w, a + 2), 0, 0); }
+    if (!at) return word_at(w, a);
+    a = z + 1;
+  }
+  return 0;
+}
 static char *default_of(Words *w, char *T) { /* what default is of a type. 0: not known */
   if (!T || !*T) return 0;
   size_t m = strlen(T);
@@ -170,7 +182,7 @@ static char *default_of(Words *w, char *T) { /* what default is of a type. 0: no
   if (eq(T, "bool")) return "false";
   if (eq(T, "DateTime") || eq(T, "DateOnly")) return fmt("new %s(1,1,1)", T);
   for (int i = 0; i + 2 < w->n; i++) if (same_word(w, i + 1, T)) {
-    if (same_word(w, i, "enum")) { int o = find_sign(w, i, w->n, '{'); return sign(w, o + 1, 'a') ? fmt("%s.%s", T, word_at(w, o + 1)) : 0; }
+    if (same_word(w, i, "enum")) { char *Z = none_of(w, i + 1); return Z ? fmt("%s.%s", T, Z) : 0; }
     if (in_words(w, i, (const char *const[]){"class", "interface", 0})) return "null";
     if (same_word(w, i, "record")) return "null";
     if (same_word(w, i, "struct")) {
@@ -426,7 +438,11 @@ static char *no_static_props(Words *w) { /* static int Size=>3;  static bool Any
 }
 static char *no_default(Words *w) { /* date=default;  return default;  int n=default; */
   static Thrower f[400];
-  for (int i = 2; i + 1 < w->n; i++) {
+  for (int i = 2; i + 3 < w->n; i++) {
+    if (same_word(w, i, "default") && sign(w, i + 1, '(') && sign(w, i + 2, 'a') && sign(w, i + 3, ')') && none_said_(w, i + 2)) { /* default(Color) */
+      char *Z = default_of(w, word_at(w, i + 2));
+      if (Z) { nhabits = 0; cut_words(w, i, i + 4, Z); return with_habits(w->s); }
+    }
     if (!same_word(w, i, "default") || !sign(w, i + 1, ';')) continue;
     char *T = 0;
     if (same_word(w, i - 1, "return")) { int n = functions_of(w, f, 400), k = around_it(f, n, i); if (k >= 0) T = close_up(part(w, f[k].type, f[k].name)); }
@@ -679,7 +695,7 @@ static char *switch_to_ifs(Words *w) { /* switch(args){case ["add",var x]:...bre
     int a = i + 2, b = closing(w, i + 1, w->n), o = b + 1, c = closing(w, o, w->n), n = 0;
     if (!sign(w, o, '{') || c >= w->n) continue;
     bool needs = false, well = true;
-    for (int k = o + 1; k < c; k++) { if (same_word(w, k, "case") && strchr("[{(", w->w[k + 1].k)) needs = true; if (same_word(w, k, "case") && strchr("0\"'", w->w[k + 1].k) && same_word(w, k + 2, "when")) needs = true; if (same_word(w, k, "case") && sign(w, k + 2, '.') && same_word(w, path_end(w, k + 1) + 1, "when")) needs = true; if (strchr("([{", w->w[k].k)) k = closing(w, k, c); }
+    for (int k = o + 1; k < c; k++) { if (same_word(w, k, "case") && (strchr("[{(<>", w->w[k + 1].k) || in_words(w, k + 1, (const char *const[]){"var", "not", 0}) || in_words(w, k + 2, (const char *const[]){"or", "and", 0}))) needs = true; if (same_word(w, k, "case") && strchr("0\"'", w->w[k + 1].k) && same_word(w, k + 2, "when")) needs = true; if (same_word(w, k, "case") && sign(w, k + 2, '.') && same_word(w, path_end(w, k + 1) + 1, "when")) needs = true; if (strchr("([{", w->w[k].k)) k = closing(w, k, c); }
     if (!needs) continue;
     char *of[6];
     if (path_end(w, a) == b - 1) of[n++] = part(w, a, b);
@@ -704,6 +720,7 @@ static char *switch_to_ifs(Words *w) { /* switch(args){case ["add",var x]:...bre
         put(&one, "");
         binding_ = true;
         if (end == k + 2 && same_word(w, k + 1, "_")) {}
+        else if (n == 1 && end == k + 3 && same_word(w, k + 1, "var") && binds(w, k + 1, end, of[0])) {}
         else if (n == 1) { bool any = false; char *x = asked_one(w, k + 1, end, of[0], &any); well = x != 0; if (x) put(&one, x); }
         else if (sign(w, k + 1, '(') && closing(w, k + 1, c) == end - 1) {
           int m = 0;
@@ -978,7 +995,9 @@ static char *record_bases(Words *w) { /* abstract record Expr(int Line);record N
     if (!mine) continue;
     char *B = 0, *gives = "";
     if (sign(w, o, ':')) { base = o + 1; B = word_at(w, base); o = base + 1; if (sign(w, o, '(')) { gives = part(w, o, closing(w, o, w->n) + 1); o = closing(w, o, w->n) + 1; } }
-    if (!(sign(w, o, ';') || sign(w, o, '{'))) return 0; /* and an interface */
+    int more = o; /* and an interface */
+    if (sign(w, o, ',') || sign(w, o, '<')) while (o < w->n && !strchr(";{(", w->w[o].k)) o++;
+    if (!(sign(w, o, ';') || sign(w, o, '{'))) return 0;
     Buf fields = {0}, takes = {0}, sets = {0};
     put(&fields, "");
     put(&takes, "");
@@ -991,7 +1010,7 @@ static char *record_bases(Words *w) { /* abstract record Expr(int Line);record N
       if (!from) { put(&fields, fmt("public %s %s;", T, N)); put(&sets, fmt("%s=%s;", N, own)); }
       gives = named_anew(gives, N, own);
     }
-    cut_words(w, i, o + 1, fmt("class %s%s{%s%s%s", word_at(w, k), B ? fmt(":%s", B) : "", fields.p, c > k && (*takes.p || *gives) ? fmt("public %s(%s)%s{%s}", word_at(w, k), takes.p, *gives ? fmt(":base%s", gives) : "", sets.p) : "", sign(w, o, ';') ? "}" : ""));
+    cut_words(w, i, o + 1, fmt("class %s%s{%s%s%s", word_at(w, k), B ? fmt(":%s%s", B, more < o ? part(w, more, o) : "") : "", fields.p, c > k && (*takes.p || *gives) ? fmt("public %s(%s)%s{%s}", word_at(w, k), takes.p, *gives ? fmt(":base%s", gives) : "", sets.p) : "", sign(w, o, ';') ? "}" : ""));
   }
   return nhabits ? with_habits(w->s) : 0;
 }

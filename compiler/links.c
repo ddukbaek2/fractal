@@ -169,6 +169,13 @@ static char *no_links(Words *w) { /* LinkedList<string>: a class of the program,
   }
   return nhabits ? fmt("%s%s", with_habits(w->s), links_) : 0;
 }
+static bool several_thrown(Words *w, const char *T) { /* an exception of the program, and it throws others too: by_kind makes one class of them, and that knows the kind */
+  int up = class_named(w, T);
+  bool it = false, other = false;
+  for (int deep = 0; up > 0 && deep < 9 && sign(w, up + 1, ':'); deep++) { it |= same_word(w, up + 2, "Exception"); up = class_named(w, word_at(w, up + 2)); }
+  for (int i = 0; i + 2 < w->n; i++) other |= same_word(w, i, "throw") && same_word(w, i + 1, "new") && !same_word(w, i + 2, T);
+  return it && other;
+}
 static char *no_type_names(Words *w) { /* shape.GetType().Name: shape.KindName(), which every class of that family gives */
   for (int i = 0; i < w->n; i++) if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), "GetType().Name")) { /* $"{GetType().Name}" */
     int at = (int)(strstr(word_at(w, i), "GetType().Name") - word_at(w, i)) + w->w[i].from, a = at;
@@ -195,7 +202,7 @@ static char *no_type_names(Words *w) { /* shape.GetType().Name: shape.KindName()
     bool it = sign(w, i - 1, '.');
     int s = it ? value_start(w, i - 1) : i;
     char *T = s < 0 ? 0 : it ? same_word(w, s, "this") && s == i - 2 ? class_around(w, i) : guess(w, s, i - 1) : class_around(w, i), *family[60];
-    if (!T || class_named(w, T) < 0) continue;
+    if (!T || class_named(w, T) < 0 || several_thrown(w, T)) continue;
     char *name = free_name(w, "KindName");
     int n = 0, top = class_named(w, T);
     bool well = true;

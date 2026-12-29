@@ -11380,3 +11380,189 @@ class Store { Dictionary<string, int> _d = new(); public void Put(string k, int 
 none 0
 x!
 -
+=== of C#: programs as they are written (4)
+--- main.fractal
+using System; using System.Collections.Generic; using System.Linq;
+public class InsufficientFundsException : Exception { public decimal Needed { get; } public InsufficientFundsException(decimal needed) : base($"Need {needed:F2} more") { Needed = needed; } }
+public abstract class Account { private static int _next = 1000; public int Id { get; } public string Owner { get; } public decimal Balance { get; protected set; } protected Account(string owner, decimal initial) { Id = _next++; Owner = owner; Balance = initial; } public virtual void Withdraw(decimal amount) { if (amount > Balance) throw new InsufficientFundsException(amount - Balance); Balance -= amount; } public abstract void EndOfMonth(); public override string ToString() => $"[{Id}] {Owner}: {Balance:F2}"; }
+public class Savings : Account { private readonly decimal _rate; public Savings(string o, decimal i, decimal rate) : base(o, i) => _rate = rate; public override void EndOfMonth() => Balance += Math.Round(Balance * _rate / 12, 2); }
+public class Checking : Account { private readonly decimal _limit; public Checking(string o, decimal i, decimal limit) : base(o, i) { _limit = limit; } public override void Withdraw(decimal amount) { if (amount > Balance + _limit) throw new InsufficientFundsException(amount - Balance - _limit); Balance -= amount; } public override void EndOfMonth() { if (Balance < 0) Balance -= 5m; } }
+class Program { static void Main() { var accounts = new List<Account> { new Savings("Ann", 1200m, 0.03m), new Checking("Bob", 50m, 100m) }; foreach (var a in accounts) { try { a.Withdraw(120m); a.Withdraw(1100m); } catch (InsufficientFundsException ex) when (ex.Needed > 0) { Console.WriteLine($"{a.Owner}: {ex.Message}"); } finally { Console.WriteLine("done " + a.Id); } } accounts.ForEach(a => a.EndOfMonth()); accounts.ForEach(Console.WriteLine); Console.WriteLine($"{accounts.Sum(a => a.Balance):F2}"); } }
+--- ../expected
+Ann: Need 20.00 more
+done 1000
+Bob: Need 1070.00 more
+done 1001
+[1000] Ann: 1082.70
+[1001] Bob: -75.00
+1007.70
+=== of C#: programs as they are written (2)
+--- main.fractal
+using System; using System.Collections.Generic; using System.Linq;
+public interface IEvent { int Version { get; } }
+public record AccountOpened(int Version, string Owner) : IEvent;
+public record Deposited(int Version, int Amount) : IEvent;
+public record Withdrawn(int Version, int Amount) : IEvent;
+public class Account { public string Owner { get; private set; } = ""; public int Balance { get; private set; } private readonly List<IEvent> _changes = new(); public IReadOnlyList<IEvent> Changes => _changes; private int _version;
+ public static Account Open(string owner) { var a = new Account(); a.Raise(new AccountOpened(1, owner)); return a; }
+ public static Account Replay(IEnumerable<IEvent> events) { var a = new Account(); foreach (var e in events) a.Apply(e); return a; }
+ public void Deposit(int amount) => Raise(new Deposited(_version + 1, amount));
+ public bool TryWithdraw(int amount) { if (amount > Balance) return false; Raise(new Withdrawn(_version + 1, amount)); return true; }
+ private void Raise(IEvent e) { Apply(e); _changes.Add(e); }
+ private void Apply(IEvent e) { switch (e) { case AccountOpened o: Owner = o.Owner; break; case Deposited d: Balance += d.Amount; break; case Withdrawn w: Balance -= w.Amount; break; default: throw new InvalidOperationException("unknown event"); } _version = e.Version; } }
+class Program { static void Main() { var a = Account.Open("Kim"); a.Deposit(100); Console.WriteLine(a.TryWithdraw(30)); Console.WriteLine(a.TryWithdraw(300)); foreach (var e in a.Changes) Console.WriteLine(e); var b = Account.Replay(a.Changes.Take(2)); Console.WriteLine($"{b.Owner} {b.Balance} vs {a.Balance}"); Console.WriteLine(a.Changes.OfType<Deposited>().Sum(d => d.Amount)); Console.WriteLine(a.Changes.Last() is Withdrawn { Amount: > 20 } x ? $"big {x.Amount}" : "small"); } }
+--- ../expected
+true
+false
+AccountOpened { Version = 1, Owner = Kim }
+Deposited { Version = 2, Amount = 100 }
+Withdrawn { Version = 3, Amount = 30 }
+Kim 100 vs 70
+100
+big 30
+=== of C#: stacks (4)
+--- main.fractal
+class I { public Stack<int> S { get; } = new(); public string Show() => string.Join(" ", S); public string Rev() => string.Join(" ", S.Reverse()); public int Sum() => S.Sum(); public IEnumerable<int> Top(int n) => S.Take(n); } class Program { static void P(Stack<int> s) { Console.WriteLine(string.Join("-", s)); Console.WriteLine(string.Join("-", s.Where(x => x > 1))); Console.WriteLine(string.Join("-", s.Select(x => x * 2).ToList())); } static void Main() { var i = new I(); i.S.Push(1); i.S.Push(2); i.S.Push(3); Console.WriteLine(i.Show() + "|" + i.Rev() + "|" + i.Sum()); P(i.S); Console.WriteLine(string.Join(",", i.S)); Console.WriteLine(string.Join(",", i.Top(2))); foreach (var x in i.S) Console.Write(x); Console.WriteLine(); var l = new List<int>(i.S); Console.WriteLine(l[0]); Console.WriteLine(i.S.Contains(2)); } }
+--- ../expected
+3 2 1|1 2 3|6
+3-2-1
+3-2
+6-4-2
+3,2,1
+3,2
+321
+3
+true
+=== of C#: stacks (6)
+--- main.fractal
+class Program { static Stack<int> Make() { var s = new Stack<int>(); s.Push(1); s.Push(2); return s; } static void Main() { Console.WriteLine(string.Join(",", Make())); var m = Make(); Console.WriteLine(string.Join(",", m)); Console.WriteLine(m.First()); var l = new List<Stack<int>> { Make(), Make() }; foreach (var s in l) Console.WriteLine(string.Join(",", s)); Console.WriteLine(string.Join(",", l[0].Select(x => x + 1))); } }
+--- ../expected
+2,1
+2,1
+2
+2,1
+2,1
+3,2
+=== of C#: sums over pairs (5)
+--- main.fractal
+class Program { static IEnumerable<(string N, int Q, decimal T)> L() { yield return ("a", 1, 1.5m); yield return ("b", 2, 2m); } static void Main() { foreach (var (n, q, t) in L()) Console.WriteLine($"{n,-3}{q,3}{t,8:F2}"); var l = new List<(string, double, int, bool)> { ("x", 1.5, 2, true) }; foreach (var (a, b, c, d) in l) { Console.WriteLine($"{a} {b:F2} {c:D3} {d}"); Console.WriteLine(b * c); } } }
+--- ../expected
+a    1    1.50
+b    2    2.00
+x 1.50 002 true
+3
+=== of C#: sums over pairs (3)
+--- main.fractal
+class C { public IEnumerable<(string N, decimal T)> L() { yield return ("a", 1.5m); yield return ("b", 2m); } public decimal Total() { return L().Sum(l => l.T); } public decimal Big => L().Max(x => x.T); } class Program { static void Main() { var c = new C(); Console.WriteLine(c.Total() + c.Big); Console.WriteLine(c.L().Where(x => x.T > 1.6m).Sum(x => x.T)); } }
+--- ../expected
+5.5
+2
+=== of C#: groups (5)
+--- main.fractal
+record E(string D, int S); class Program { static void Main() { var l = new List<E> { new("x", 1), new("y", 3), new("x", 4) }; foreach (var g in l.GroupBy(e => e.D)) { var top = g.OrderByDescending(e => e.S).First(); Console.WriteLine(g.Key + top.S); var m = g.MaxBy(e => e.S); Console.WriteLine(m!.S); } } }
+--- ../expected
+x4
+4
+y3
+3
+=== of C#: groups (6)
+--- main.fractal
+record E(string D, int S); class Program { static void Main() { var l = new List<E> { new("x", 1), new("y", 3), new("x", 4) }; foreach (var s in l.GroupBy(e => e.D).Select(g => new { g.Key, Avg = g.Average(e => e.S), Top = g.MaxBy(e => e.S)!.S })) Console.WriteLine($"{s.Key} {s.Avg} {s.Top}"); } }
+--- ../expected
+x 2.5 4
+y 3 3
+=== of C#: more shapes (16)
+--- main.fractal
+interface IV<T> { T Num(double v); T Neg(E e); } abstract class E { public abstract T Accept<T>(IV<T> v); } class Num : E { readonly double v; public Num(double v) { this.v = v; } public override T Accept<T>(IV<T> x) => x.Num(v); } class Neg : E { readonly E e; public Neg(E e) { this.e = e; } public override T Accept<T>(IV<T> x) => x.Neg(e); } class Eval : IV<double> { public double Num(double v) => v; public double Neg(E e) => -e.Accept(this); } class Show : IV<string> { public string Num(double v) => v.ToString(); public string Neg(E e) => "-" + e.Accept(this); } class Program { static void Main() { E e = new Neg(new Num(2)); Console.WriteLine(e.Accept(new Show())); Console.WriteLine(e.Accept(new Eval())); } }
+--- ../expected
+-2
+-2
+=== of C#: more shapes (5)
+--- main.fractal
+class LC { readonly int cap; readonly Dictionary<int, string> map; public int Hits { get; private set; } public LC(int capacity) { if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity)); cap = capacity; map = new Dictionary<int, string>(capacity); } public string Get(int key, Func<int, string> make) { if (map.TryGetValue(key, out var n)) { Hits++; return n; } n = make(key); map[key] = n; return n; } } class Program { static void Main() { var c = new LC(3); foreach (var k in new[] { 1, 2, 1 }) c.Get(k, x => new string('*', x)); Console.WriteLine(c.Hits); try { _ = new LC(0); } catch (ArgumentOutOfRangeException e) { Console.WriteLine(e.ParamName); } } }
+--- ../expected
+1
+capacity
+=== of C#: more shapes, two (8)
+--- main.fractal
+class J { public int P; public string Name = ""; public bool Done; public int Tries; } class Program { static void Main() { var js = new List<J> { new J { P = 2, Name = "x" }, new J { P = 1, Name = "y" } }; while (js.Where(j => !j.Done).MinBy(j => (j.P, j.Name)) is { } job) { job.Tries++; if (job.Tries > 1) job.Done = true; Console.WriteLine($"{job.Name} {job.Tries}"); } var stuck = js.Where(j => !j.Done).Select(j => j.Name); Console.WriteLine("stuck: " + (stuck.Any() ? string.Join(", ", stuck) : "none")); } }
+--- ../expected
+y 1
+y 2
+x 1
+x 2
+stuck: none
+=== of C#: more shapes, two (10)
+--- main.fractal
+class J { static int nextId = 1; public int Id { get; } = nextId++; public required string Name { get; init; } } class S { readonly List<J> js = []; readonly Func<J, bool> run; public S(Func<J, bool> run) => this.run = run; public J Add(string n) { var j = new J { Name = n }; js.Add(j); return j; } public void Go() { foreach (var j in js) Console.WriteLine($"#{j.Id} {j.Name} {run(j)}"); } } class Program { static void Main() { var s = new S(j => j.Name != "b"); s.Add("a"); s.Add("b"); s.Go(); } }
+--- ../expected
+#1 a true
+#2 b false
+=== of C#: more shapes, three (3)
+--- main.fractal
+interface IA { } abstract class A : IA { public int Z = 3; } class B : A { public int K => 5; } class D : A { } class C : IA { } class Program { static string F(IA x) { if (x is A a) return "a" + a.Z; return "no"; } static void Main() { Console.WriteLine(F(new B()) + F(new D()) + F(new C())); var l = new List<IA> { new B(), new C(), new D() }; Console.WriteLine(l.Count(x => x is A)); Console.WriteLine(l.OfType<A>().Count() + l.OfType<C>().Count()); var q = l[1] as A; Console.WriteLine(q == null); } }
+--- ../expected
+a3a3no
+2
+3
+true
+=== of C#: more shapes, three (2)
+--- main.fractal
+interface IA { int N { get; } } class A : IA { public int N => 1; } class B : A { public int K => 5; } class C : IA { public int N => 2; } class Program { static void Main() { IA[] all = { new A(), new B(), new C() }; foreach (var x in all) { Console.WriteLine(x is A); Console.WriteLine(x is not A); Console.WriteLine(x switch { B b => "b" + b.K, A a => "a" + a.N, _ => "other" }); } } }
+--- ../expected
+true
+false
+a1
+true
+false
+b5
+false
+true
+other
+=== of C#: more shapes, four (1)
+--- main.fractal
+public interface IVisitor<T> { T VisitNum(Num n); T VisitAdd(Add a); T VisitMul(Mul m); } public abstract class Expr { public abstract T Accept<T>(IVisitor<T> v); } public class Num : Expr { public double Value { get; } public Num(double v) { Value = v; } public override T Accept<T>(IVisitor<T> v) => v.VisitNum(this); } public class Add : Expr { public Expr L { get; } public Expr R { get; } public Add(Expr l, Expr r) { L = l; R = r; } public override T Accept<T>(IVisitor<T> v) { return v.VisitAdd(this); } } public class Mul : Expr { public Expr L { get; } public Expr R { get; } public Mul(Expr l, Expr r) { L = l; R = r; } public override T Accept<T>(IVisitor<T> v) => v.VisitMul(this); }
+class Eval : IVisitor<double> { public double VisitNum(Num n) => n.Value; public double VisitAdd(Add a) => a.L.Accept(this) + a.R.Accept(this); public double VisitMul(Mul m) => m.L.Accept(this) * m.R.Accept(this); } class Show : IVisitor<string> { public string VisitNum(Num n) => n.Value.ToString(); public string VisitAdd(Add a) => $"({a.L.Accept(this)} + {a.R.Accept(this)})"; public string VisitMul(Mul m) => $"{m.L.Accept(this)} * {m.R.Accept(this)}"; } class Depth : IVisitor<int> { public int VisitNum(Num n) => 1; public int VisitAdd(Add a) => 1 + Math.Max(a.L.Accept(this), a.R.Accept(this)); public int VisitMul(Mul m) => 1 + Math.Max(m.L.Accept(this), m.R.Accept(this)); }
+class Program { static void Main() { Expr e = new Add(new Num(2), new Mul(new Num(3), new Num(4.5))); Console.WriteLine($"{e.Accept(new Show())} = {e.Accept(new Eval())}"); var d = new Depth(); Console.WriteLine(e.Accept(d)); IVisitor<string> s = new Show(); Console.WriteLine(e.Accept(s)); Console.WriteLine(e.Accept<int>(d)); } }
+--- ../expected
+(2 + 3 * 4.5) = 15.5
+3
+(2 + 3 * 4.5)
+3
+=== of C#: more shapes, four (2)
+--- main.fractal
+interface IShape { R Accept<R>(IV<R> v); } interface IV<R> { R Circle(Circle c); R Sq(Sq s); } record Circle(double Rad) : IShape { public R Accept<R>(IV<R> v) => v.Circle(this); } record Sq(double Side) : IShape { public R Accept<R>(IV<R> v) => v.Sq(this); } class Area : IV<double> { public double Circle(Circle c) => 3 * c.Rad * c.Rad; public double Sq(Sq s) => s.Side * s.Side; } class Names : IV<List<string>> { public List<string> Circle(Circle c) => new() { "circle" }; public List<string> Sq(Sq s) => new() { "sq", "uare" }; } class Program { static void Main() { var all = new List<IShape> { new Circle(1), new Sq(2) }; var area = new Area(); Console.WriteLine(all.Sum(x => x.Accept(area))); foreach (var x in all) Console.WriteLine(string.Join("-", x.Accept(new Names()))); } }
+--- ../expected
+7
+circle
+sq-uare
+=== of C#: more shapes, five (1)
+--- main.fractal
+interface IShape { double A(int v); } record Circle(double Rad) : IShape { public double A(int v) => Rad * v; } record Sq(double Side, string Name) : IShape { public double A(int v) => Side * Side; } class Program { static void Main() { IShape s = new Circle(2); Console.WriteLine(s.A(2)); IShape[] all = { s, new Sq(3, "q") }; foreach (var x in all) Console.WriteLine($"{x.A(1)} {x}"); Console.WriteLine(new Circle(2) == new Circle(2)); var c = new Sq(1, "z") with { Name = "y" }; Console.WriteLine(c); Console.WriteLine(c.Name); } }
+--- ../expected
+4
+2 Circle { Rad = 2 }
+9 Sq { Side = 3, Name = q }
+true
+Sq { Side = 1, Name = y }
+y
+=== of C#: more shapes, five (4)
+--- main.fractal
+interface IId { int Id { get; } } record User(int Id, string Name) : IId; record Item(int Id, decimal Price) : IId { public decimal Tax => Price * 0.1m; } class Program { static int Max(IEnumerable<IId> xs) => xs.Max(x => x.Id); static void Main() { var u = new List<User> { new(1, "a"), new(5, "b") }; Console.WriteLine(Max(u)); Console.WriteLine(Max(new IId[] { new Item(7, 2.5m), u[0] })); Console.WriteLine(new Item(7, 2.5m).Tax); Console.WriteLine(u[1]); } }
+--- ../expected
+5
+7
+0.25
+User { Id = 5, Name = b }
+=== of C#: more shapes, six (1)
+--- main.fractal
+abstract record Base(int V); record A(int V, string N) : Base(V); record B(int V) : Base(V + 1); class Program { static void Main() { var a = new A(1, "x"); Console.WriteLine(a); Base b = new B(4); Console.WriteLine(b); Console.WriteLine($"{a} {b.V}"); } }
+--- ../expected
+A { V = 1, N = x }
+B { V = 5 }
+A { V = 1, N = x } 5
+=== of C#: more shapes, six (2)
+--- main.fractal
+abstract record Base(int V) { public abstract string Say(); } record A(int V, string N) : Base(V) { public override string Say() => N; } class Program { static void Main() { var a = new A(1, "x"); Console.WriteLine(a); } }
+--- ../expected
+A { V = 1, N = x }

@@ -432,7 +432,7 @@ static bool opens_with(Words *w, int k, int a) { return closing(w, k + 1, w->n) 
 static char *best_of_all(Words *w) { /* xs.OrderByDescending(x=>x.A).First(): xs.MaxBy(x=>x.A) */
   nhabits = 0;
   for (int i = 1; i + 4 < w->n; i++) {
-    if (in_words(w, i, (const char *const[]){"MaxBy", "MinBy", "Average", 0}) && of_it(w, i) && sign(w, i + 1, '(') && !sign(w, i + 2, ')')) { /* F(1,xs.MaxBy(x=>x.A).N): var most=xs.MaxBy(x=>x.A);F(1,most.N) */
+    if (in_words(w, i, (const char *const[]){"MaxBy", "MinBy", "Average", 0}) && of_it(w, i) && sign(w, i + 1, '(') && (!sign(w, i + 2, ')') || (same_word(w, i, "Average") && value_start(w, i - 1) > 0 && anywhere(w, value_start(w, i - 1), i, "Select")))) { /* F(1,xs.MaxBy(x=>x.A).N): var most=xs.MaxBy(x=>x.A);F(1,most.N) */
       int c = closing(w, i + 1, w->n), a = value_start(w, i - 1), s = its_statement(w, i);
       bool own = false;
       if (a < 1 || c >= w->n || !(sign(w, a - 1, ',') || (sign(w, a - 1, '(') && sign(w, c + 1, ',') && same_word(w, i, "Average"))) || s < 0 || bare_place(w, s) || in_words(w, s, (const char *const[]){"while", "for", 0})) continue;
@@ -440,13 +440,14 @@ static char *best_of_all(Words *w) { /* xs.OrderByDescending(x=>x.A).First(): xs
       if (own) continue;
       char *x = free_name(w, "most");
       nhabits = 0;
-      cut_words(w, s, s, same_word(w, i, "Average") ? fmt("var %s=%s.Select(%s).Average();", x, part(w, a, i - 1), part(w, i + 2, c)) : fmt("var %s=%s;", x, part(w, a, c + 1)));
+      cut_words(w, s, s, same_word(w, i, "Average") && !sign(w, i + 2, ')') ? fmt("var %s=%s.Select(%s).Average();", x, part(w, a, i - 1), part(w, i + 2, c)) : fmt("var %s=%s;", x, part(w, a, c + 1)));
       cut_words(w, a, c + 1, x);
       return with_habits(w->s);
     }
     bool down = same_word(w, i, "OrderByDescending");
     if (!(down || same_word(w, i, "OrderBy")) || !of_it(w, i) || !sign(w, i + 1, '(')) continue;
     int c = closing(w, i + 1, w->n), a = value_start(w, i - 1);
+    if (a == i - 2 && has_key(w, word_at(w, a))) continue; /* average_of_group */
     if (next_comma(w, i + 2, c) < c || !sign(w, c + 1, '.') || !in_words(w, c + 2, (const char *const[]){"First", "FirstOrDefault", 0}) || !sign(w, c + 3, '(') || !sign(w, c + 4, ')')) continue;
     char *T = a >= 0 ? each_of(guess(w, a, i - 1)) : 0, *K = lambda_gives(w, i + 2, c);
     if (!T || class_named(w, T) < 0 || !same_word(w, class_named(w, T) - 1, "class") || !K || !(number_rank(K) || eq(K, "string"))) continue;

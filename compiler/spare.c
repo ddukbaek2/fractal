@@ -539,7 +539,7 @@ static char *tables_apart(Words *w) { /* F(n,new Dictionary<string,int>{["a"]=1}
     if (c >= w->n || !sign(w, out, '(') || !sign(w, out - 1, 'a') || same_word(w, out - 1, "Add")) continue;
     bool sure = true;
     for (int k = s; k < i; k++) sure &= !pair(w, k, "&&") && !pair(w, k, "||") && !sign(w, k, '?') && !(sign(w, k, '(') && k < out && !in_words(w, k - 1, (const char *const[]){"if", "return", "WriteLine", "Write", 0}));
-    if (!sure || (out + 1 < i && !only_asks(w, out + 1, i))) continue;
+    if ((!sure || (out + 1 < i && !only_asks(w, out + 1, i))) && !before_plain(w, s, i)) continue;
     char *made = free_name(w, "table");
     bool bare = bare_place(w, s);
     int z = statement_end(w, s, w->n);
@@ -1543,6 +1543,28 @@ static char *like_a_class(Words *w) { /* TableRef Table(){...} of a parser, wher
     char *to = free_name(w, fmt("%sOf", N));
     bool well = true;
     nhabits = 0;
+    int others = 0;
+    for (int j = 0; j < n; j++) others += !f[j].maker && same_word(w, f[j].name, N) && class_around(w, f[j].name) && !eq(class_around(w, f[j].name), C) && !eq(class_around(w, f[j].name), N);
+    for (int i = 1; i + 1 < w->n && !others; i++) others += same_word(w, i, N) && sign(w, i + 1, '(') && class_around(w, i) && !eq(class_around(w, i), N) && !eq(class_around(w, i), C) && (shuts_type(w, i - 1) || (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"new", "return", "await", "in", "is", "case", "not", "and", "or", "else", "when", "throw", "record", "struct", "class", 0})));
+    if (others) { /* Circle(Circle c) of an interface and of every visitor: all of them get the same name */
+      for (int i = 1; i + 1 < w->n && well; i++) {
+        if (!same_word(w, i, N)) continue;
+        if (!sign(w, i + 1, '(')) { char *T = of_it(w, i) && value_start(w, i - 1) >= 0 ? guess(w, value_start(w, i - 1), i - 1) : 0; for (int j = 0; j < n && T; j++) if (same_word(w, f[j].name, N) && class_around(w, f[j].name) && eq(no_ask(T), class_around(w, f[j].name))) well = false; continue; }
+        if (in_words(w, i - 1, (const char *const[]){"new", "is", "case", "not", "or", "record", "struct", "class", 0}) || i == k) continue;
+        char *in = class_around(w, i);
+        bool defines = false, there = false;
+        for (int j = 0; j < n; j++) {
+          defines |= f[j].name == i;
+          there |= in && !f[j].maker && same_word(w, f[j].name, N) && class_around(w, f[j].name) && eq(class_around(w, f[j].name), in);
+        }
+        if (in && eq(in, N) && !of_it(w, i)) continue; /* its constructor */
+        bool told = shuts_type(w, i - 1) || (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"return", "await", "in", "and", "else", "when", "throw", "public", "private", "internal", "protected", "static", 0})); /* of an interface */
+        if (defines || of_it(w, i) || there || told) cut_words(w, i, i + 1, to);
+      }
+      if (well && nhabits) return with_habits(w->s);
+      well = true;
+      nhabits = 0;
+    }
     for (int i = 1; i + 1 < w->n && well; i++) {
       if (same_word(w, i, N) && of_it(w, i) && !sign(w, i + 1, '(')) { /* a property that is a function already where it is defined: its uses come later */
         int v = value_start(w, i - 1);
@@ -1718,7 +1740,7 @@ static int body_parts(Words *w, int o, int c, Part_ *p, int most) { /* -1: not c
     if (sign(w, t, '(')) { it.name = i; k = t; } /* a constructor */
     else if (!sign(w, t, 'a')) return -1;
     if (sign(w, k, '(') || sign(w, k, '<') || same_word(w, i, "operator") || same_word(w, t, "operator")) { /* a function */
-      while (k < c && !sign(w, k, '{') && !pair(w, k, "=>")) k = sign(w, k, '(') ? closing(w, k, c) + 1 : k + 1;
+      while (k < c && !sign(w, k, '{') && !sign(w, k, ';') && !pair(w, k, "=>")) k = sign(w, k, '(') ? closing(w, k, c) + 1 : k + 1;
       it.end = sign(w, k, '{') ? closing(w, k, c) + 1 : find_sign(w, k, c, ';') + 1;
     } else if (sign(w, k, '{')) {
       int z = closing(w, k, c), g = k + 1;
@@ -2204,6 +2226,7 @@ static char *library_ways(Words *w) { /* ways of the library of C# that can be s
         if (T && in_words(w, i + 1, (const char *const[]){"ToString", 0}) && (number_rank(T) || eq(T, "char") || eq(T, "string") || eq(T, "bool"))) { cut_words(w, i - 1, i + 2, ""); cut_words(w, c + 1, c + 1, ".ToString()"); i += 2; continue; }
         if (T && same_word(w, i + 1, "ToChar") && eq(T, "int")) { cut_words(w, i - 1, i + 2, "(char)"); i += 2; continue; }
       }
+      if (same_word(w, i - 1, "Convert") && same_word(w, i + 1, "ToByte") && sign(w, i + 2, '(') && next_comma(w, i + 3, closing(w, i + 2, w->n)) < closing(w, i + 2, w->n)) { cut_words(w, i - 1, i + 2, "(byte)Convert.ToInt32"); i += 2; continue; }
       if (same_word(w, i - 1, "Convert") && same_word(w, i + 1, "ToInt32") && sign(w, i + 2, '(')) {
         int c = closing(w, i + 2, w->n);
         char *T = next_comma(w, i + 3, c) >= c ? guess(w, i + 3, c) : 0;
@@ -2656,7 +2679,13 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
 static char *numbers_first(Words *w) { /* a+b+" ms", where both are numbers: (a+b)+" ms" */
   nhabits = 0;
   for (int i = 3; i + 1 < w->n; i++) {
-    if (!sign(w, i, '+') || !sign(w, i + 1, '"') || sign(w, i - 1, '+')) continue;
+    if (!sign(w, i, '+') || sign(w, i + 1, '+') || sign(w, i + 1, '=') || sign(w, i - 1, '+')) continue;
+    if (!sign(w, i + 1, '"')) { /* a+b+(c?"x":"y")  a+b+name */
+      if (!strchr("a(", w->w[i + 1].k) || !strchr("a0)]", w->w[i - 1].k)) continue;
+      int z = value_end(w, i + 1, w->n);
+      char *S = z > i + 1 ? guess(w, i + 1, z) : 0;
+      if (!S || !eq(no_ask(S), "string")) continue;
+    }
     int s = i - 1, signs = 0;
     bool text = false;
     for (; s >= 0; s--) {

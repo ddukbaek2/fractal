@@ -60,7 +60,8 @@ static char *member_type(Words *w, const char *T, const char *name, bool call) {
   for (int k = o + 1; k < end;) {
     int s = k;
     while (in_words(w, s, marks)) s++;
-    int e = type_end(w, s, w->n);
+    int e = whole_type(w, s, w->n);
+    if (e <= s && sign(w, s, '(') && sign(w, closing(w, s, w->n) + 1, 'a')) e = closing(w, s, w->n) + 1; /* (string Name,int N) Best(){...} */
     if (e > s) e += sign(w, e, '?');
     if (e > s && same_word(w, e, "this") && eq(name, "this") && sign(w, e + 1, '[')) return close_up(part(w, s, e));
     if (e > s && sign(w, e, 'a')) for (int n = e; n < end && sign(w, n, 'a');) {
@@ -134,6 +135,7 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   if (in_words(w, m, one)) return e;
   if (in_words(w, m, (const char *const[]){"ToList", "FindAll", "GetRange", 0})) return fmt("List<%s>", e);
   if (same_word(w, m, "ToArray")) return fmt("%s[]", e);
+  if (same_word(w, m, "toReversed")) return fmt("List<%s>", e);
   if (same_word(w, m, "ToHashSet")) return fmt("HashSet<%s>", e);
   if (same_word(w, m, "Average")) return "double";
   if (in_words(w, m, (const char *const[]){"Sum", "Max", "Min", 0})) return a >= b ? e : lambda_gives(w, a, b);
@@ -164,6 +166,7 @@ static char *of_library_type(Words *w, int t, int m, int a, int b) { /* int.Pars
   if (eq(T, "Convert")) return same_word(w, m, "ToInt32") ? "int" : same_word(w, m, "ToInt64") ? "long" : same_word(w, m, "ToDouble") ? "double" : same_word(w, m, "ToString") ? "string" : same_word(w, m, "ToChar") ? "char" : same_word(w, m, "ToBoolean") ? "bool" : 0;
   if (eq(T, "File")) return same_word(w, m, "ReadAllText") ? "string" : same_word(w, m, "ReadAllLines") ? "string[]" : same_word(w, m, "ReadLines") ? "IEnumerable<string>" : same_word(w, m, "Exists") ? "bool" : 0;
   if (eq(T, "Path")) return "string";
+  if (eq(T, "Regex")) return same_word(w, m, "Matches") ? "List<Match>" : same_word(w, m, "Match") ? "Match" : same_word(w, m, "IsMatch") ? "bool" : same_word(w, m, "Split") ? "string[]" : same_word(w, m, "Replace") || same_word(w, m, "Escape") ? "string" : 0;
   if (eq(T, "Enumerable")) { char *in = same_word(w, m, "Repeat") ? guess(w, a, next_comma(w, a, b)) : 0; return same_word(w, m, "Range") ? "IEnumerable<int>" : in ? fmt("IEnumerable<%s>", in) : 0; }
   if (eq(T, "Environment")) return same_word(w, m, "NewLine") ? "string" : 0;
   if (eq(T, "Console")) return same_word(w, m, "ReadLine") ? "string" : 0;
@@ -243,6 +246,22 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
     }
     return e && has_front(e, "KeyValuePair<") ? type_arg(e, !key) : 0;
   }
+  for (int k = i - 1; k > d && k > 2; k--) { /* foreach(var (name,n,total) in list): three and more */
+    if (!same_word(w, k, N) || !(sign(w, k - 1, '(') || sign(w, k - 1, ',')) || !(sign(w, k + 1, ')') || sign(w, k + 1, ','))) continue;
+    int o = k - 1, at = 0, z = k + 1;
+    while (o > 0 && (sign(w, o, ',') || sign(w, o, 'a'))) { at += sign(w, o, ','); o--; }
+    while (z < w->n && (sign(w, z, ',') || sign(w, z, 'a'))) z++;
+    if (!sign(w, o, '(') || !same_word(w, o - 1, "var") || !sign(w, o - 2, '(') || !same_word(w, o - 3, "foreach") || !sign(w, z, ')') || !same_word(w, z + 1, "in")) continue;
+    int c = closing(w, o - 2, w->n);
+    if (i >= statement_end(w, c + 1, w->n)) continue;
+    char *e = each_of(guess(w, z + 2, c));
+    if (!e || *e != '(') return 0;
+    Words x = words_of(fmt("%s", e));
+    int p = 1, end = x.n - 1, m;
+    for (int q = 0; q < at; q++) { m = next_comma(&x, p, end); if (m >= end) return 0; p = m + 1; }
+    int q = whole_type(&x, p, end);
+    return q > p ? close_up(part(&x, p, q)) : 0;
+  }
   if (d > 0 && sign(w, d - 1, ',')) { int s = second_told(w, d), e = type_end(w, s, w->n); if (s) return close_up(part(w, s, e + sign(w, e, '?'))); }
   if (d > 0) {
     int s = d - 1 - sign(w, d - 1, '?');
@@ -299,6 +318,7 @@ static char *of_chain(Words *w, int a, int b) { /* a.b(c)[d]?.e */
     if (sign(w, a + 1, '[')) { int c = closing(w, a + 3, b); char *e = sign(w, a + 3, '{') ? guess(w, a + 4, next_comma(w, a + 4, c)) : 0; t = e ? fmt("%s[]", e) : 0; i = c + 1; }
     else {
       int e = whole_type(w, a + 1, b);
+      if (e <= a + 1 && sign(w, a + 1, '(') && sign(w, closing(w, a + 1, b) + 1, '[')) e = closing(w, a + 1, b) + 1; /* new (int A,string B)[]{...} */
       if (e <= a + 1) return 0;
       t = close_up(part(w, a + 1, e));
       if (sign(w, e, '[')) { int c = closing(w, e, b), n = 1; for (int k = next_comma(w, e + 1, c); k < c; k = next_comma(w, k + 1, c)) n++; t = fmt("%s[%s]", t, n == 1 ? "" : n == 2 ? "," : ",,"); e = c + 1; while (sign(w, e, '[') && sign(w, e + 1, ']')) { t = fmt("%s[]", t); e += 2; } }

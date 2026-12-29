@@ -43,6 +43,7 @@ static char *no_console(Words *w) { /* Console.Out.WriteLine(x)  Console.OutputE
 static const char *zero_of(Words *w, int a, int b) { /* default(T). 0: a type that says no more */
   static const char *const whole[] = {"int", "long", "short", "byte", "uint", "ulong", 0}, *const real_[] = {"double", "float", 0}, *const none[] = {"char", "decimal", "var", 0};
   if (b != a + 1) return "null";
+  for (int i = 1; i + 1 < w->n; i++) if (same_word(w, i - 1, "enum") && same_word(w, i, word_at(w, a))) return default_of(w, word_at(w, a));
   return in_words(w, a, whole) ? "0" : in_words(w, a, real_) ? "0.0" : same_word(w, a, "bool") ? "false" : in_words(w, a, none) ? 0 : "null";
 }
 static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.ContainsKey(k))c=m[k];else c=0; */

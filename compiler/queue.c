@@ -18,6 +18,7 @@ static char *earlier(Words *w, const char *type, const char *a, const char *b) {
   return 0;
 }
 static const char *zero_text(const char *type) { Words w = words_of(fmt("%s", type)); const char *z = zero_of(&w, 0, w.n); return z ? z : eq(type, "char") ? "'\\0'" : "null"; }
+static bool none_said_(Words *w, int i) { for (int k = 1; k < w->n; k++) if (same_word(w, k - 1, "enum") && same_word(w, k, word_at(w, i))) return true; return false; } /* an enum of the program */
 static char *filled_all(Words *w) { /* Array.Fill(d,9);  default(int)  long b=default; */
   nhabits = 0;
   for (int i = 1; i + 3 < w->n; i++) {
@@ -34,6 +35,7 @@ static char *filled_all(Words *w) { /* Array.Fill(d,9);  default(int)  long b=de
     if (!same_word(w, i, "default")) continue;
     if (sign(w, i + 1, '(')) {
       int c = closing(w, i + 1, w->n);
+      if (none_said_(w, i + 2)) continue;
       if (type_end(w, i + 2, c) == c) cut_words(w, i, c + 1, fmt("%s", zero_text(part(w, i + 2, c))));
     } else if (sign(w, i + 1, ';') && sign(w, i - 1, '=') && sign(w, i - 2, 'a')) {
       int s = header_start(w, i), e = type_end(w, s, w->n);

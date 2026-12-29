@@ -24,6 +24,7 @@ static bool general_at(Words *w, int i, General *g) { /* is what has its name at
   g->from = header_start(w, i);
   return true;
 }
+static bool itself_(Words *w, General *g, int i) { int k = i + 2; for (int q = 0; q < g->n; q++, k += 2) if (!same_word(w, k, g->of[q]) || !sign(w, k + 1, q + 1 < g->n ? ',' : '>')) return false; return true; } /* the T of its own */
 static char *general_copy(Words *w, General *g, char **as, const char *name) { /* its text, with the types in it */
   Buf b = {0};
   put(&b, "");
@@ -33,6 +34,7 @@ static char *general_copy(Words *w, General *g, char **as, const char *name) { /
     int to = i + 1;
     if (i == g->name) { x = (char *)name; to = g->close + 1; }
     else if (same_word(w, i, "where") && sign(w, i + 1, 'a') && sign(w, i + 2, ':')) { x = ""; to = i + 3; while (to < g->end && !strchr("{;", w->w[to].k) && !pair(w, to, "=>") && !same_word(w, to, "where")) to = sign(w, to, '(') ? closing(w, to, w->n) + 1 : to + 1; }
+    else if (g->type && same_word(w, i, word_at(w, g->name)) && sign(w, i + 1, '<') && !of_it(w, i) && itself_(w, g, i)) { x = (char *)name; to = whole_type(w, i, w->n); } /* record Ok(T V):Result<T> in Result<T> */
     else if (g->type && same_word(w, i, word_at(w, g->name)) && sign(w, i + 1, '(') && !same_word(w, i - 1, "new") && !of_it(w, i)) x = (char *)name; /* its constructor */
     else if (sign(w, i, 'a') && !of_it(w, i)) for (int q = 0; q < g->n; q++) if (same_word(w, i, g->of[q])) x = as[q];
     if (!x && sign(w, i, '"') && w->s[w->w[i].from] == '$') { char *t = word_at(w, i); for (int q = 0; q < g->n; q++) if (strstr(t, g->of[q])) t = named_anew(t, g->of[q], as[q]); x = t; }

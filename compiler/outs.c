@@ -195,6 +195,9 @@ static char *no_outs(Words *w) {
     if (sign(w, i, '"') && w->s[w->w[i].from] == '$') { for (int q = 0; q < nf; q++) if (anywhere(w, i, i + 1, word_at(w, f[q].name)) && strstr(word_at(w, i), "out ")) return 0; continue; }
     if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) continue;
     int c = closing(w, i + 1, w->n), count = 0;
+    bool told = false; /* the same function of an interface or a base is no call of it */
+    for (int q = 0; q < nf; q++) told |= i == f[q].name;
+    if (told) continue;
     for (int q = 0; q < nf; q++) {
       if (i == f[q].name || f[q].twin >= 0 || !same_word(w, i, word_at(w, f[q].name))) continue;
       count = count ? count : arguments_of(w, i + 1, c);

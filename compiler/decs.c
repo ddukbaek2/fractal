@@ -326,10 +326,13 @@ static char *dec_change(Words *w, int from, int to) { /* one thing at a time, wh
         if (colon > 0) {
           int z = comma > 0 ? comma : colon;
           char *x = slice(t, a + 1, z), *f = slice(t, colon + 1, e), *how = dec_shown(f);
-          if (is_dec(guess_text(w, i, x))) {
+          bool made = has_front(x, "Decimal.SumOf(") || has_front(x, "Decimal.AverageOf(") || has_front(x, "Decimal.MaxOf(") || has_front(x, "Decimal.MinOf("), plain = true;
+          if (made) { Words y = words_of(fmt("%s", x)); made = closing(&y, 3, y.n) == y.n - 1; }
+          for (int q = 0; x[q]; q++) plain &= name_sign(x[q]) || x[q] == '.';
+          if (made || is_dec(guess_text(w, i, x))) {
             if (!how) return dec_no_ = true, (char *)0;
             nhabits = 0;
-            Habit h = {w->w[i].from + a + 1, w->w[i].from + e, fmt("(%s)%s%s", x, *how ? fmt(".Shown(%s)", how) : ".ToString()", comma > 0 ? slice(t, comma, colon) : "")};
+            Habit h = {w->w[i].from + a + 1, w->w[i].from + e, fmt(plain ? "%s%s%s" : "(%s)%s%s", x, *how ? fmt(".Shown(%s)", how) : ".ToString()", comma > 0 ? slice(t, comma, colon) : "")};
             ADD(habits_, nhabits, h);
             return with_habits(w->s);
           }
