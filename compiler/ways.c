@@ -217,7 +217,9 @@ static char *shared_ones(Words *w) { /* class Sheet{static readonly Regex Num=..
     if (t <= y || !sign(w, t, 'a') || !sign(w, t + 1, '=') || z >= w->n || eq(in, word_at(w, o - 1)) || !*in) continue;
     if ((same_word(w, y, "Dictionary") || same_word(w, y, "HashSet")) && sign(w, z - 1, '}')) continue; /* a function gives it: fixed_values */
     if (same_word(w, y, "Random")) continue; /* it changes */
-    if (same_word(w, y, in) || anywhere(w, t + 2, z, in)) continue; /* one of its own kind */
+    bool rows = (same_word(w, y, in) && sign(w, y + 1, '[') && t == y + 3) || (in_words(w, y, (const char *const[]){"List", "IReadOnlyList", "IEnumerable", "IReadOnlyCollection", 0}) && same_word(w, y + 2, in) && t == y + 4);
+    for (int k = t + 2; k < z && rows; k++) if (sign(w, k, 'a') && !in_words(w, k, (const char *const[]){"new", "List", "true", "false", "null", 0}) && !same_word(w, k, in) && !of_it(w, k) && class_named(w, word_at(w, k)) < 0 && !sign(w, k + 1, ':')) rows = false; /* static readonly P[] All={new P(0),new P(1)}; */
+    if (!rows && (same_word(w, y, in) || anywhere(w, t + 2, z, in))) continue; /* one of its own kind */
     for (int k = 1; k + 1 < w->n; k++) many += same_word(w, k, X) && (sign(w, k - 1, 'a') || sign(w, k - 1, '>') || sign(w, k - 1, ']')) && !same_word(w, k - 1, "return") && !same_word(w, k - 1, "in") && strchr("=;,){", w->w[k + 1].k);
     if (!stays_whole(w, X)) continue;
     bool case_ = false; /* case Cmd.Forward: a switch over such numbers is seen by its names */

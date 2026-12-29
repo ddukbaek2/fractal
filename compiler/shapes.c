@@ -130,7 +130,7 @@ static char *no_indexers(Words *w) { /* public int this[int r,int c]{get{..}set{
         else { p = k; put(&b, fmt("public void %s(%s,%s value)%s", index_set, in, T, part(w, k + 1, z + 1))); }
         k = z;
       }
-      if (!g) return 0;
+      if (!g && !p) return 0;
       if (!p) index_set = 0;
     }
     /* first what uses it, as long as the class says what it is */

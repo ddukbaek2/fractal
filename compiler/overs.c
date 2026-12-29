@@ -141,6 +141,47 @@ static char *no_same_names(Words *w) {
   return 0;
 }
 /* class P{public P(){...} public P(int x):this(x,5){...}}: each is a function that gives the thing back, P Made1(){...return this;}. new P(3) is new P().Made2(3) */
+static bool begun_under(Words *w, int cn, Over *of, int m, int *at, int *ps, int *open, int o) { /* class P{P():this("a"){} P(string s){..}} class Q:P{Q(string s):base(s){..}}: void StartP1(){StartP2("a");} void StartP2(string s){..}, P(){StartP1();} P(string s){StartP2(s);} and Q(string s){StartP2(s);..} */
+  char *T = word_at(w, cn), *to[8];
+  bool clear = true;
+  for (int q = 0; q < m; q++) { to[q] = fmt("Start%s%d", T, q + 1); if (anywhere(w, 0, w->n, to[q])) return false; }
+  nhabits = 0;
+  int bare = -1; /* the one that takes nothing */
+  for (int q = 0; q < m; q++) if (!of[q].least && (bare < 0 || !of[q].n)) bare = q;
+  Buf ways = {0};
+  put(&ways, "");
+  int over = closing(w, o, w->n);
+  for (int q = 0; q < m && clear; q++) {
+    char *first = "";
+    if (sign(w, ps[q] + 1, ':')) { int meant = over_meant(w, of, m, ps[q] + 3, &clear); if (clear) first = fmt("%s%s;", to[meant], part(w, ps[q] + 3, open[q])); }
+    put(&ways, fmt("protected void %s%s{%s%s", to[q], part(w, at[q] + 1, ps[q] + 1), first, part(w, open[q] + 1, closing(w, open[q], over) + 1)));
+    Buf hands = {0};
+    put(&hands, "");
+    for (int p = at[q] + 2; p < ps[q];) { int e = comma_between(w, p, ps[q]), d = find_sign(w, p, e, '='); put(&hands, fmt("%s%s", hands.n ? "," : "", word_at(w, d - 1))); p = e + 1; }
+    cut_words(w, ps[q] + 1, closing(w, open[q], over) + 1, fmt("{%s(%s);}", to[q], hands.p));
+  }
+  if (!clear) { nhabits = 0; return false; }
+  static Thrower f[400];
+  int n = functions_of(w, f, 400);
+  for (int k = 1; k + 2 < w->n && clear; k++) {
+    if (!same_word(w, k, "class") || !sign(w, k + 1, 'a') || !sign(w, k + 2, ':') || !same_word(w, k + 3, T)) continue;
+    int own = 0, in = find_sign(w, k, w->n, '{');
+    for (int g = 0; g < n && clear; g++) {
+      if (f[g].type != f[g].name || !same_word(w, f[g].name, word_at(w, k + 1)) || same_word(w, f[g].name - 1, "static")) continue;
+      own++;
+      int b = f[g].c + 1;
+      if (sign(w, b, ':') && same_word(w, b + 1, "this")) continue;
+      if (!sign(w, f[g].open, '{')) { clear = false; break; }
+      if (sign(w, b, ':')) { int meant = over_meant(w, of, m, b + 2, &clear); if (clear) cut_words(w, b, f[g].open + 1, fmt("{%s%s;", to[meant], part(w, b + 2, f[g].open))); }
+      else if (bare < 0) clear = false;
+      else cut_words(w, f[g].open + 1, f[g].open + 1, fmt("%s();", to[bare]));
+    }
+    if (!own && clear) { if (bare < 0 || in >= w->n) clear = false; else cut_words(w, in + 1, in + 1, fmt("public %s(){%s();}", word_at(w, k + 1), to[bare])); }
+  }
+  if (!clear) { nhabits = 0; return false; }
+  cut_words(w, o + 1, o + 1, ways.p);
+  return true;
+}
 static char *no_many_makers(Words *w) {
   for (int c = 0; c + 2 < w->n; c++) {
     if (!in_words(w, c, (const char *const[]){"class", "struct", 0}) || !sign(w, c + 1, 'a') || sign(w, c + 2, '(') || sign(w, c + 2, '<')) continue;
@@ -173,8 +214,12 @@ static char *no_many_makers(Words *w) {
       m++;
     }
     if (m < 2 || !clear) continue;
-    for (int i = 0; i + 1 < w->n; i++) if (sign(w, i, ':') && same_word(w, i + 1, T) && !sign(w, i + 2, '.')) clear = false; /* class Q:P has its own */
-    if (!clear) continue;
+    bool under = false; /* class Q:P has its own, and each of them begins with one of these */
+    for (int i = 2; i + 1 < w->n; i++) if (sign(w, i, ':') && same_word(w, i + 1, T) && !sign(w, i + 2, '.') && same_word(w, i - 2, "class")) under = true;
+      else if (sign(w, i, ':') && same_word(w, i + 1, T) && !sign(w, i + 2, '.')) clear = false;
+    if (under && anywhere(w, o, z, fmt("Start%s1", T))) under = false; /* they do already */
+    if (!clear || (under && !begun_under(w, c + 1, of, m, at, ps, open, o))) continue;
+    if (under) return with_habits(w->s);
     char *to[8];
     for (int q = 0, x = 1; q < m; x++) { char *it = fmt("Made%d", x); if (!anywhere(w, 0, w->n, it)) to[q++] = it; }
     nhabits = 0;

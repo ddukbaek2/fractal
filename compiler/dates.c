@@ -71,6 +71,7 @@ static const char *const span_parts_[][2] = {
   {"TotalSeconds", "public double TotalSeconds=>Ticks/10000000.0;"},
   {"TotalMilliseconds", "public double TotalMilliseconds=>Ticks/10000.0;"},
   {"FromDays", "public static TimeSpan FromDays(double n){return new TimeSpan((long)(n*864000000000.0));}"},
+  {"FromTicks", "public static TimeSpan FromTicks(long n){return new TimeSpan(n);}"},
   {"FromHours", "public static TimeSpan FromHours(double n){return new TimeSpan((long)(n*36000000000.0));}"},
   {"FromMinutes", "public static TimeSpan FromMinutes(double n){return new TimeSpan((long)(n*600000000.0));}"},
   {"FromSeconds", "public static TimeSpan FromSeconds(double n){return new TimeSpan((long)(n*10000000.0));}"},

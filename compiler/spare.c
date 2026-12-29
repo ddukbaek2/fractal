@@ -1358,7 +1358,16 @@ static char *struct_zeros(Words *w) { /* struct Q{public int X;} has X=0 of itse
       int s = its_statement(w, i), e = z + 1;
       if (next_comma(w, m + 1, z) < z || !sign(w, e, ';') || !sign(w, i - 1, '=') || !sign(w, i - 2, 'a') || s < 0 || bare_place(w, s) || (e + 2 < w->n && same_word(w, e + 1, "for") && anywhere(w, e + 1, statement_end(w, e + 1, w->n), "new"))) continue;
       int in = opens_at(w, s);
-      if (!sign(w, in - 1, ')')) continue; /* a field */
+      if (!sign(w, in - 1, ')')) { /* a field: F[,] cells=new F[2,3]; */
+        int h = header_start(w, in);
+        char *Q = word_at(w, i + 1), *by = fmt("%sTable", Q);
+        if (!(word_in(w, h, in, "class") || word_in(w, h, in, "struct"))) continue;
+        int there = 0;
+        for (int k = 1; k + 1 < w->n && !there; k++) if (same_word(w, k, by) && sign(w, k - 1, ']') && sign(w, k + 1, '(')) there = k;
+        cut_words(w, i, z + 1, fmt("%s.%s(%s)", class_around(w, there ? there : i), by, part(w, i + 3, z)));
+        if (!there) cut_words(w, in + 1, in + 1, fmt("public static %s[,] %s(int rows,int columns){var made=new %s[rows,columns];for(int row=0;row<rows;row++)for(int column=0;column<columns;column++)made[row,column]=new %s();return made;}", Q, by, Q, Q));
+        return with_habits(w->s);
+      }
       char *r = free_name(w, "row"), *c = free_name(w, "column");
       cut_words(w, e + 1, e + 1, fmt("for(int %s=0;%s<%s;%s++)for(int %s=0;%s<%s;%s++)%s[%s,%s]=new %s();", r, r, part(w, i + 3, m), r, c, c, part(w, m + 1, z), c, word_at(w, i - 2), r, c, word_at(w, i + 1)));
       continue;
@@ -2803,6 +2812,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     if (told_call(w, k)) { cut_words(w, k + 2, k + 2, sign(w, k + 2, ')') ? "Shared shared" : "Shared shared,"); continue; }
     if (of_it(w, k) && !same_word(w, k - 2, "this") && !same_word(w, k - 2, "base")) {
       int a = value_start(w, k - 1);
+      if (a > 0 && same_word(w, a - 1, "new")) a--; /* new Order().Made2("a") */
       char *T = sign(w, k - 2, 'a') && !of_it(w, k - 2) && class_named(w, word_at(w, k - 2)) >= 0 ? word_at(w, k - 2) : a < 0 ? 0 : guess(w, a, k - 1);
       for (int q = 1; q < w->n && !T && sign(w, k - 2, 'a') && !of_it(w, k - 2); q++) if (same_word(w, q, word_at(w, k - 2)) && same_word(w, q - 1, "Random")) T = "Random";
       for (int q = 0; q < n && !T; q++) if (sign(w, k - 2, 'a') && same_word(w, k - 2, k_[q].name) && !of_it(w, k - 2)) T = k_[q].type;

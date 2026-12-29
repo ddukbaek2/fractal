@@ -277,7 +277,7 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
     int s = d - 1 - sign(w, d - 1, '?');
     if (!same_word(w, s, "var")) {
       int a = d - 1;
-      for (; a > 0 && !strchr("(,;{}:", w->w[a].k); a--) if (sign(w, a, '>')) for (int deep = 0; a > 0; a--) { if (sign(w, a, '>')) deep++; if (sign(w, a, '<') && --deep == 0) break; }
+      for (; a > 0 && (!strchr("(,;{}:", w->w[a].k) || (sign(w, a, ',') && strchr("[,", w->w[a - 1].k) && strchr("],", w->w[a + 1].k))); a--) if (sign(w, a, '>')) for (int deep = 0; a > 0; a--) { if (sign(w, a, '>')) deep++; if (sign(w, a, '<') && --deep == 0) break; }
       a++;
       while (in_words(w, a, (const char *const[]){"out", "ref", "in", "this", "params", "const", "is", "case", "private", "public", "internal", "protected", "static", "readonly", "volatile", "required", 0})) a++;
       for (int k = a; k < d; k++) if (same_word(w, k, "is")) a = k + 1;
@@ -309,7 +309,13 @@ static char *of_named(Words *w, int i, char *N) { /* the variable, the parameter
     }
     return 0;
   }
-  return member_type(w, class_around(w, i), N, false);
+  char *m = member_type(w, class_around(w, i), N, false);
+  for (int k = i - 1; k > 3 && !m; k--) if (same_word(w, k, N) && sign(w, k - 1, '}') && sign(w, k - 2, '{') && same_word(w, k - 3, "is")) { /* reader.ReadLine() is { } raw */
+    int s = value_start(w, k - 3);
+    char *of = s < 0 ? 0 : guess(w, s, k - 3);
+    return of ? no_ask(of) : 0;
+  }
+  return m;
 }
 static char *of_chain(Words *w, int a, int b) { /* a.b(c)[d]?.e */
   char *t = 0;
@@ -416,7 +422,7 @@ static char *guess_in(Words *w, int a, int b) {
     char *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r;
     return n ? n : op && class_named(w, no_ask(op)) >= 0 && (strstr(w->s, "operator") || strstr(w->s, " op_")) ? operator_gives(w, no_ask(op), sum) : 0;
   }
-  if (mul) { char *l = guess(w, a, mul), *r = guess(w, mul + 1, b), *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r; return n ? n : op && class_named(w, no_ask(op)) >= 0 && (strstr(w->s, "operator") || strstr(w->s, " op_")) ? operator_gives(w, no_ask(op), mul) : 0; }
+  if (mul) { char *l = guess(w, a, mul), *r = guess(w, mul + 1, b), *n = both_numbers(l, r), *op = l && class_named(w, no_ask(l)) >= 0 ? l : r; if ((l && !r && eq(no_ask(l), "decimal")) || (r && !l && eq(no_ask(r), "decimal"))) return "decimal"; return n ? n : op && class_named(w, no_ask(op)) >= 0 && (strstr(w->s, "operator") || strstr(w->s, " op_")) ? operator_gives(w, no_ask(op), mul) : 0; }
   if (sign(w, a, '!')) return "bool";
   if (strchr("-+~", w->w[a].k)) { char *t = guess(w, a + 1, b); return t && class_named(w, t) >= 0 ? t : both_numbers(t, t); }
   if (sign(w, a, '(')) { /* (double)x */
@@ -439,11 +445,6 @@ static char *guess(Words *w, int a, int b) {
     if (o > a + 2 && same_word(w, o - 1, "Split") && of_it(w, o - 1) && value_start(w, o - 2) == a && !word_in(w, a, o - 1, "Regex") && !own_way(w, "Split")) return "string[]";
   }
   if ((!t || !*t) && b - 5 >= a && sign(w, b - 1, ')') && sign(w, b - 2, '(') && in_words(w, b - 3, (const char *const[]){"ReadLine", "ReadToEnd", 0}) && of_it(w, b - 3) && value_start(w, b - 4) == a && !own_way(w, word_at(w, b - 3))) return "string"; /* of a StringReader, a StreamReader */
-  if ((!t || !*t) && b == a + 1 && sign(w, a, 'a')) for (int k = a - 1; k > 3; k--) if (same_word(w, k, word_at(w, a)) && sign(w, k - 1, '}') && sign(w, k - 2, '{') && same_word(w, k - 3, "is")) { /* reader.ReadLine() is { } raw */
-    int s = value_start(w, k - 3);
-    char *of = s < 0 ? 0 : guess(w, s, k - 3);
-    return of ? no_ask(of) : 0;
-  }
   if ((!t || !*t) && b - 6 > a && same_word(w, b - 1, "Value") && of_it(w, b - 1) && sign(w, b - 3, ']') && opens_at(w, b - 4) > a && same_word(w, opens_at(w, b - 4) - 1, "Groups")) return "string"; /* m.Groups[2].Value */
   return t && *t ? t : 0;
 }

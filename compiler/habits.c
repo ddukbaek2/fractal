@@ -3067,6 +3067,7 @@ static void tidy_value(Words *w, Piece *p) { /* int[] DAYS=new int[]{1,2};  List
     return;
   }
   if (same_word(w, v, "new") && sign(w, v + 1, 'a') && sign(w, path_end(w, v + 1) + 1, '(')) cut_words(w, v, v + 1, ""); /* Pattern DATE=new Pattern(...); */
+  if (sign(w, v, '[')) for (int k = v + 1; k + 2 < p->b; k++) if (same_word(w, k, "new") && strchr("[,", w->w[k - 1].k) && sign(w, k + 1, 'a') && isupper((unsigned char)*word_at(w, k + 1)) && sign(w, k + 2, '(') && (own_file(word_at(w, k + 1)) || class_named(w, word_at(w, k + 1)) >= 0)) cut_words(w, k, k + 1, ""); /* P[] All=[new P(1),new P(2)]; */
   small_habits(w, v, p->b - 1);
 }
 static void tidy_head(Words *w, Piece *p) { /* what stands in front of the { */
@@ -3177,7 +3178,7 @@ static int value_start(Words *w, int dot) { /* where the value in front of this 
       int deep = 0;
       for (; p >= 0; p--) { if (strchr(")]}", w->w[p].k)) deep++; if (strchr("([{", w->w[p].k) && !--deep) break; }
       if (p < 0) return -1;
-      if (p > 0 && ((sign(w, p - 1, 'a') && !same_word(w, p - 1, "return") && !same_word(w, p - 1, "in")) || strchr(")]", w->w[p - 1].k) || (sign(w, p - 1, '"') && sign(w, p, '[')))) p--;
+      if (p > 0 && ((sign(w, p - 1, 'a') && !in_words(w, p - 1, (const char *const[]){"return", "in", "if", "else", "when", "case", "and", "or", "not", 0})) || strchr(")]", w->w[p - 1].k) || (sign(w, p - 1, '"') && sign(w, p, '[')))) p--;
       else return p;
     }
     if (p > 0 && sign(w, p, '}')) return made_start(w, p); /* new[]{1,2}.Concat(xs) */

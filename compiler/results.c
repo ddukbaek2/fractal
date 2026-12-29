@@ -469,7 +469,10 @@ static char *begun_all(Words *w, Thrower *g) { /* class S:A{S(int b,int r):base(
 }
 static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(string s){...} is void Prepare(string s){...}, and new Parser(s) is Parser.Begin(s) */
   char *name = word_at(w, g->name);
-  if (g->open != g->c + 1 || !sign(w, g->open, '{') || anywhere(w, 0, w->n, "Begin") || anywhere(w, 0, w->n, "Prepare")) return 0;
+  if (g->open != g->c + 1 || !sign(w, g->open, '{') ) return 0;
+  bool more_ = anywhere(w, 0, w->n, "Begin") || anywhere(w, 0, w->n, "Prepare"); /* a second class with such a constructor: BeginOrder */
+  char *B = more_ ? fmt("Begin%s", name) : "Begin", *P = more_ ? fmt("Prepare%s", name) : "Prepare";
+  if (more_ && (anywhere(w, 0, w->n, B) || anywhere(w, 0, w->n, P))) return 0;
   Thrower f[256];
   int n = functions_of(w, f, 256), same = 0;
   for (int k = 0; k < n; k++) same += f[k].type == f[k].name && same_word(w, f[k].name, name);
@@ -480,11 +483,11 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
   put(&args, "");
   for (int a = g->o + 1; a < g->c;) { int e = comma_between(w, a, g->c), q = a; while (q < e && !sign(w, q, '=')) q++; if (q < e) return 0; put(&args, fmt("%s%s", args.n ? "," : "", word_at(w, e - 1))); a = e + 1; }
   char *made = free_name(w, "made"), *takes = part(w, g->o + 1, g->c);
-  cut_words(w, header_start(w, g->name), g->open, fmt("public static %s Begin(%s){var %s=new %s();%s.Prepare(%s);return %s;}\n    void Prepare(%s)", name, takes, made, name, made, args.p, made, takes));
+  cut_words(w, header_start(w, g->name), g->open, fmt("public static %s %s(%s){var %s=new %s();%s.%s(%s);return %s;}\n    void %s(%s)", name, B, takes, made, name, made, P, args.p, made, P, takes));
   for (int i = 0; i + 2 < w->n; i++) {
     if (!same_word(w, i, "new") || !same_word(w, i + 1, name) || !sign(w, i + 2, '(')) continue;
     if (sign(w, closing(w, i + 2, w->n) + 1, '{')) return 0;
-    cut_words(w, i, i + 2, fmt("%s.Begin", name));
+    cut_words(w, i, i + 2, fmt("%s.%s", name, B));
   }
   return with_habits(w->s);
 }

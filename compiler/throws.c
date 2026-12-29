@@ -47,7 +47,9 @@ static bool comes_out(Words *w, Thrower *f, int n, int from, int to, int deep, b
     if (name && !(sign(w, i + 1, '(') || sign(w, i + 1, ')') || sign(w, i + 1, ','))) continue;
     char *text = name ? 0 : word_at(w, i);
     if (name && i > 1 && !sign(w, i + 1, '(') && of_it(w, i) && sign(w, i - 2, 'a')) { bool value = false; for (int k = 0; k + 1 < w->n && !value; k++) value = same_word(w, k, "enum") && same_word(w, k + 1, word_at(w, i - 2)); if (value) continue; } /* Kind.B, and a function B */
-    for (int k = 0; k < n; k++) if (!out_seen[k] && (name ? same_word(w, i, out_name[k]) && i != f[k].name && !library_call(w, i) && may_be_called(w, f, n, i, k) : strstr(text, out_call[k]) != 0) && !(from >= f[k].open && to <= f[k].end)) { out_seen[k] = true; if (comes_out(w, f, n, f[k].open, f[k].end, deep + 1, risky)) return true; }
+    char *P = 0; /* C(string o):base(o): what the maker of its parent throws */
+    if (name && in_words(w, i, (const char *const[]){"base", "this", 0}) && sign(w, i + 1, '(') && sign(w, i - 1, ':')) { char *C = class_around(w, i); int c = C ? class_named(w, C) : -1, p = c < 0 ? -1 : same_word(w, i, "this") ? c : base_of(w, c); if (p >= 0) P = word_at(w, p); }
+    for (int k = 0; k < n; k++) if (!out_seen[k] && (name ? (P ? eq(P, out_name[k]) && f[k].type == f[k].name : same_word(w, i, out_name[k])) && i != f[k].name && (P || (!library_call(w, i) && may_be_called(w, f, n, i, k))) : strstr(text, out_call[k]) != 0) && !(from >= f[k].open && to <= f[k].end)) { out_seen[k] = true; if (comes_out(w, f, n, f[k].type == f[k].name && sign(w, closing(w, f[k].name + 1, w->n) + 1, ':') ? closing(w, f[k].name + 1, w->n) + 1 : f[k].open, f[k].end, deep + 1, risky)) return true; }
   }
   return false;
 }

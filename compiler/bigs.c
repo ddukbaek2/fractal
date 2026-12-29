@@ -55,6 +55,8 @@ static char *as_type(Words *w, int from, int to, const char *T, const char *by) 
   if (from >= to || (same_word(w, from, "null") && to == from + 1) || same_word(w, from, "default") || sign(w, from, '{') || has_type(w, from, to, T)) return 0;
   if (same_word(w, from, "new") && !sign(w, from + 1, '(')) return 0;
   for (int i = from; i < to; i++) if (pair(w, i, "=>") || same_word(w, i, "out") || same_word(w, i, "switch") || same_word(w, i, "throw")) return 0;
+  char *G = guess(w, from, to); /* cells[r,c] of a Rat[,] */
+  if (G && eq(no_ask(G), T)) return 0;
   return fmt(by, part(w, from, to));
 }
 static char *class_around(Words *w, int i) { /* the name of the class that i stands in */

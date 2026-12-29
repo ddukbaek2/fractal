@@ -126,6 +126,7 @@ static bool has_key(Words *w, const char *g);
 static int opens_at(Words *w, int i);
 static int whole_type(Words *w, int i, int end);
 static int class_named(Words *w, const char *T);
+static int base_of(Words *w, int k);
 static char *general_ways(Words *w);
 static bool none_said_(Words *w, int i);
 static bool of_the_program(Words *w, int i);
@@ -1469,7 +1470,7 @@ static char *with_defaults(Words *w) { /* int area(int w,int h=2){...}: there ar
       cuts[f.n][0] = cuts[f.n][1] = 0;
       if (q < e) {
         int v = q + 1 + sign(w, q + 1, '-');
-        bool path = sign(w, v, 'a') && isupper((unsigned char)w->s[w->w[v].from]) && path_end(w, v) + 1 == e;
+        bool path = sign(w, v, 'a') && (isupper((unsigned char)w->s[w->w[v].from]) || (sign(w, v + 1, '.') && in_words(w, v, (const char *const[]){"int", "long", "double", "string", "char", 0}))) && path_end(w, v) + 1 == e; /* =Mode.Fast, =int.MaxValue */
         f.bad |= !(path || (v + 1 == e && ((strchr("0\"'", w->w[v].k) && w->s[w->w[v].from] != '$') || same_word(w, v, "true") || same_word(w, v, "false") || same_word(w, v, "null"))));
         f.values[f.n] = part(w, q + 1, e);
         cuts[f.n][0] = q;
@@ -2663,6 +2664,25 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, "new Dictionary<") && strstr(text, "class ") && (without = map_copies(&w))) return without;
+  if (strstr(text, "new ") && strstr(text, "class ") && (without = made_and_set(&w))) return without;
+  if (strstr(text, "StringComparer.") && strstr(text, ".Contains") && strstr(text, "class ") && (without = asked_by_name(&w))) return without;
+  if (strstr(text, ".Sort(") && strstr(text, "CompareTo(") && strstr(text, "class ") && (without = sorted_in_kind(&w))) return without;
+  if (strstr(text, ".Concat(") && strstr(text, "class ") && (without = maps_joined(&w))) return without;
+  if (strstr(text, ")new ") && strstr(text, "class ") && (without = cast_upwards(&w))) return without;
+  if (strstr(text, "TimeSpan.") && strstr(text, "class ") && (without = spans_parsed(&w))) return without;
+  if ((strstr(text, "++") || strstr(text, "--")) && strstr(text, "class ") && (without = counted_when_made(&w))) return without;
+  if (strstr(text, ".Value.Select((") && strstr(text, "class ") && (without = value_with_places(&w))) return without;
+  if (strstr(text, "StringSplitOptions") && strstr(text, "class ") && (without = split_by_several(&w))) return without;
+  if (strstr(text, "<Match>()") && strstr(text, "class ") && (without = plain_matches(&w))) return without;
+  if (strstr(text, ".CompareTo(") && strstr(text, "class ") && (without = group_compared(&w))) return without;
+  if (strstr(text, "&&") && strstr(text, "class ") && (without = kept_behind(&w))) return without;
+  if (strstr(text, "StringBuilder") && strstr(text, "class ") && (without = added_and_told(&w))) return without;
+  if (strstr(text, " this[") && strstr(text, "class ") && (without = items_swapped(&w))) return without;
+  if (strstr(text, "params object") && strstr(text, "class ") && (without = params_shown(&w))) return without;
+  if (strstr(text, "Format(") && strstr(text, "class ") && (without = no_culture(&w))) return without;
+  if (strstr(text, "Date") && strstr(text, "class ") && (without = dates_by_number(&w))) return without;
+  if (strstr(text, ".Zip(") && strstr(text, "class ") && (without = zipped_asked(&w))) return without;
   if (strchr(text, '=') && strstr(text, "class ") && (without = put_in_call(&w))) return without;
   if (strchr(text, '=') && strstr(text, "class ") && (without = defaults_by_class(&w))) return without;
   if (strstr(text, "out ") && strstr(text, " is ") && strstr(text, "class ") && (without = outs_asked(&w))) return without;
