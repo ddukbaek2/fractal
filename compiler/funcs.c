@@ -68,6 +68,7 @@ static char *kept_types(char *text) { /* one type gets its name, everywhere. 0: 
 }
 static bool kept_deep(Words *w, int d) { if (same_word(w, d - 1, "var") && sign(w, d + 1, '=') && same_word(w, d + 2, "new")) { d += 3; while (d < w->n && !strchr("({;", w->w[d].k)) d++; } return sign(w, d - 1, '>') && (sign(w, d - 2, '>') || sign(w, d - 2, ']')); } /* Dictionary<string,List<F>> m: what comes out of it is a list */
 static int kept_type_(Words *w, Thrower *f, int n, int d);
+static int in_class_of(Words *w, int q, int i) { char *A = class_around(w, q), *B = class_around(w, i); return A && B ? eq(A, B) : !A && !B; } /* the fields of the own class come first: two classes may have a step */
 static int kept_type(Words *w, Thrower *f, int n, int d) { static int deep; if (deep > 6) return -1; deep++; int k = kept_type_(w, f, n, d); deep--; return k; }
 static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that is declared at d keeps a function. -1: no. 100+k: a list or a Map of them */
   int k = kept_named(w, d - 1);
@@ -89,13 +90,14 @@ static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that
   if (sign(w, e + 1, '(') && closing(w, e + 1, w->n) == z - 1) { for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, e))) { k = kept_named(w, f[q].type); int m = kept_among(w, f[q].type, f[q].name); return k >= 0 || m < 0 ? k : 100 + m; } return -1; }
   bool one = sign(w, e + 1, '[') && closing(w, e + 1, w->n) == z - 1;
   if (!one && e + 1 != z) return -1;
-  for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, e)) && !of_it(w, q)) { int t = kept_type(w, f, n, q); if (t >= 0) return one && kept_deep(w, q) && !same_word(w, d + 1, "in") ? t : one || same_word(w, d + 1, "in") ? (t >= 100 ? t - 100 : -1) : t; }
+  if (!one && e > a) { char *T = guess(w, a, e + 1); for (int q = 0; q < nkept && T; q++) if (eq(no_ask(T), kept_[q].name)) return q; } /* var step=one.Step; */
+  for (int own = 1; own >= 0; own--) for (int q = 1; q < w->n; q++) if (q != d && same_word(w, q, word_at(w, e)) && !of_it(w, q) && in_class_of(w, q, d) >= own) { int t = kept_type(w, f, n, q); if (t >= 0) return one && kept_deep(w, q) && !same_word(w, d + 1, "in") ? t : one || same_word(w, d + 1, "in") ? (t >= 100 ? t - 100 : -1) : t; }
   return -1;
 }
 static int kept_name(Words *w, Thrower *f, int n, int i) { /* what the variable or field at i keeps */
   int g = around_it(f, n, i), d = of_it(w, i) ? -1 : -2;
   if (d == -2 && g >= 0) { d = declared_near(w, &f[g], i, word_at(w, i)); if (d > 0) return kept_type(w, f, n, d); }
-  for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, i)) && !of_it(w, q) && (strchr("=;,)", w->w[q + 1].k) || (sign(w, q + 1, '{') && same_word(w, q + 2, "get"))) && !pair(w, q + 1, "==") && !same_word(w, q - 1, "var")) { int t = kept_type(w, f, n, q); if (t >= 0) return t; }
+  for (int own = !of_it(w, i); own >= 0; own--) for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, i)) && !of_it(w, q) && in_class_of(w, q, i) >= own && (strchr("=;,)", w->w[q + 1].k) || (sign(w, q + 1, '{') && same_word(w, q + 2, "get"))) && !pair(w, q + 1, "==") && !same_word(w, q - 1, "var")) { int t = kept_type(w, f, n, q); if (t >= 0) return t; }
   return -1;
 }
 static int kept_place(Words *w, Thrower *f, int n, int at) { /* which of them does the value have to be that begins at at? -1: none, the library takes it */
@@ -131,7 +133,9 @@ static int kept_place(Words *w, Thrower *f, int n, int at) { /* which of them do
     if (!sign(w, o - 1, 'a')) return -1;
     for (int a = o + 1, c = closing(w, o, w->n); a < c && a < at;) { int e = next_comma(w, a, c); if (e >= at) break; nth++; a = e + 1; }
     if (sign(w, o - 2, '.')) { /* two classes with a Get: the one of the object */
-      char *of = 0, *G = value_start(w, o - 2) < 0 ? 0 : guess(w, value_start(w, o - 2), o - 2);
+      int from = value_start(w, o - 2);
+      from -= from > 0 && same_word(w, from - 1, "new"); /* new PipeInt().Use(...) */
+      char *of = 0, *G = from < 0 ? 0 : guess(w, from, o - 2);
       int many = 0;
       for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) many++;
       for (int q = 0; q < n && G && many > 1; q++) if (same_word(w, f[q].name, word_at(w, o - 1)) && (of = class_around(w, f[q].name)) && eq(of, no_ask(G))) {

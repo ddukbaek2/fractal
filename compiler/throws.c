@@ -127,11 +127,13 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
       if (!same_word(w, k, types[q]) || !sign(w, k + 1, '(')) {
         int t = k + same_word(w, k, "readonly"), m = type_end(w, t, z), y = m + 1;
         if (m <= t || !sign(w, m, 'a')) return 0;
-        if (sign(w, y, '{')) { int g = closing(w, y, z); for (int x = y + 1; x < g; x++) if (!in_words(w, x, (const char *const[]){"get", "set", "init", "private", 0}) && !sign(w, x, ';')) return 0; y = g + 1; y += sign(w, y, ';'); }
-        else if (sign(w, y, ';')) y++;
-        else return 0;
-        char *one = fmt("public %s %s;", part(w, t, m), word_at(w, m));
-        if (!strstr(more.p, one)) { if (strstr(more.p, fmt(" %s;", word_at(w, m)))) return 0; put(&more, one); }
+        if (sign(w, y, '{')) { int g = closing(w, y, z); for (int x = y + 1; x < g; x++) if (!in_words(w, x, (const char *const[]){"get", "set", "init", "private", 0}) && !sign(w, x, ';')) return 0; y = g + 1; }
+        else if (!sign(w, y, ';') && !sign(w, y, '=')) return 0;
+        char *starts = "";
+        if (sign(w, y, '=')) { int g = find_sign(w, y, z, ';'); starts = part(w, y, g); y = g; } /* =new Decimal(0,0) */
+        y += sign(w, y, ';');
+        char *one = fmt("public %s %s%s;", part(w, t, m), word_at(w, m), starts);
+        if (!strstr(more.p, one)) { if (strstr(more.p, fmt(" %s;", word_at(w, m))) || strstr(more.p, fmt(" %s=", word_at(w, m)))) return 0; put(&more, one); }
         k = y;
         continue;
       }

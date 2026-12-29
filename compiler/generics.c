@@ -25,6 +25,24 @@ static bool general_at(Words *w, int i, General *g) { /* is what has its name at
   return true;
 }
 static bool itself_(Words *w, General *g, int i) { int k = i + 2; for (int q = 0; q < g->n; q++, k += 2) if (!same_word(w, k, g->of[q]) || !sign(w, k + 1, q + 1 < g->n ? ',' : '>')) return false; return true; } /* the T of its own */
+static char *pairs_of_copy(char *copy, const char *name) { /* List<(string Name,Func<T,T> Step)> _steps, a private field of two copies: two kinds of pairs, so two names */
+  for (int i = 1;; i++) {
+    Words w = words_of(copy);
+    int o = 0;
+    while (o < w.n && !sign(&w, o, '{')) o++;
+    if (o >= w.n || i >= w.n) return copy;
+    if (i <= o) { i = o; continue; }
+    if (sign(&w, i, '{') || sign(&w, i, '(')) { i = closing(&w, i, w.n); continue; }
+    if (!sign(&w, i, 'a') || !sign(&w, i - 1, '>') || !(sign(&w, i + 1, '=') || sign(&w, i + 1, ';')) || opens_at(&w, i - 1) != o) continue;
+    int h = header_start(&w, i);
+    char *N = word_at(&w, i);
+    if (word_in(&w, h, i, "public") || word_in(&w, h, i, "protected") || word_in(&w, h, i, "internal") || !strchr(part(&w, h, i), '(') || !strstr(part(&w, h, i), "Func<")) continue;
+    bool plain = !strstr(N, name);
+    for (int k = o; k < w.n && plain; k++) if (same_word(&w, k, N) && of_it(&w, k)) plain = false;
+    for (int k = o; k < w.n && plain; k++) if (sign(&w, k, '"') && strstr(word_at(&w, k), fmt(".%s", N))) plain = false;
+    if (plain) copy = named_anew(copy, N, fmt("%s_%s", N, name));
+  }
+}
 static char *general_copy(Words *w, General *g, char **as, const char *name) { /* its text, with the types in it */
   Buf b = {0};
   put(&b, "");
@@ -45,7 +63,7 @@ static char *general_copy(Words *w, General *g, char **as, const char *name) { /
     i = to - 1;
   }
   put_n(&b, w->s + at, (size_t)(w->w[g->end - 1].to - at));
-  return b.p;
+  return g->type ? pairs_of_copy(b.p, name) : b.p;
 }
 static char *with_copy(Words *w, General *g, char *copy) { /* what has been cut, and the copy behind its original */
   if (g->end < w->n) { cut_words(w, g->end, g->end, fmt("\n%s\n", copy)); return with_habits(w->s); }

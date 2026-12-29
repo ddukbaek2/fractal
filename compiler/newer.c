@@ -200,6 +200,11 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       }
     }
     if (!T && sign(w, i - 1, '=') && sign(w, i - 2, ']') && !pair(w, i - 2, "==")) { int s = value_start(w, i - 1); if (s > 0 && sign(w, s, 'a') && strchr("{};)", w->w[s - 1].k)) T = guess(w, s, i - 1); } /* all["k"]=new(3); */
+    if (!T && i > 3 && pair(w, i - 2, "??")) { /* m.GetValueOrDefault(k)??new() */
+      int s = value_start(w, i - 2);
+      T = s < 0 ? 0 : no_ask(guess(w, s, i - 2));
+      if (T && (has_front(T, "IEnumerable<") || has_front(T, "IReadOnlyList<") || has_front(T, "IList<") || has_front(T, "ICollection<"))) T = fmt("List%s", strchr(T, '<'));
+    }
     T = no_ask(T);
     if (T && isupper((unsigned char)*T) && !strchr(T, '[')) cut_words(w, i, i + 1, fmt("new %s", T));
   }

@@ -105,6 +105,12 @@ static char *of_member(Words *w, char *t, int m, int a, int b, bool call) { /* t
   char *own = member_type(w, t, word_at(w, m), call), *e = each_of(t);
   if (own) return own;
   if (class_named(w, t) >= 0) return 0;
+  if (eq(t, "DateTime") || eq(t, "DateOnly")) {
+    if (in_words(w, m, (const char *const[]){"Year", "Month", "Day", "Hour", "Minute", "Second", "DayOfYear", "DayNumber", 0})) return "int";
+    if (in_words(w, m, (const char *const[]){"DayOfWeek", 0})) return "DayOfWeek";
+    if (has_front(word_at(w, m), "Add") || (eq(t, "DateTime") && same_word(w, m, "Date"))) return t;
+    return 0;
+  }
   if (*t == '(' && !call) { /* (string Name,int N): .Name  .Item2 */
     Words x = words_of(fmt("%s", t));
     for (int p = 1, k = 1; p < x.n - 1; p = next_comma(&x, p, x.n - 1) + 1, k++) {
@@ -415,6 +421,7 @@ static char *guess_in(Words *w, int a, int b) {
 }
 static char *guess(Words *w, int a, int b) {
   if (guess_deep > 24) return 0;
+  if (same_word(w, a, "Decimal") && sign(w, a + 1, '.') && in_words(w, a + 2, (const char *const[]){"SumOf", "AverageOf", "MaxOf", "MinOf", 0}) && sign(w, a + 3, '(') && closing(w, a + 3, b + 1) == b - 1) return "decimal"; /* dec_change was here */
   guess_deep++;
   char *t = guess_in(w, a, b);
   guess_deep--;
@@ -447,12 +454,16 @@ static char *no_nameless(Words *w) { /* new{Word=g.Key,N=g.Count()}: record Made
   }
   return 0;
 }
+typedef struct { char *row, *x, *names[16]; int n; } Rows; /* the variables of a query. more than one: they stand in a row, new{a,b} */
+static char *in_row(Rows *q, char *code) { if (q->row) for (int k = 0; k < q->n; k++) code = named_anew(code, q->names[k], fmt("%s.%s", q->row, q->names[k])); return code; }
+static char *row_with(Rows *q, char *more) { Buf b = {0}; put(&b, "new{"); for (int k = 0; k < q->n; k++) put(&b, q->row ? fmt("%s.%s,", q->row, q->names[k]) : fmt("%s,", q->names[k])); put(&b, more); put(&b, "}"); return b.p; }
 static char *no_query(Words *w) { /* from i in xs where i.A>1 orderby i.B select i.C: xs.Where(i=>i.A>1).OrderBy(i=>i.B).Select(i=>i.C) */
   static const char *const parts_[] = {"where", "orderby", "select", "group", "from", "let", "join", "into", 0};
   for (int i = 1; i + 4 < w->n; i++) {
     if (!same_word(w, i, "from") || !sign(w, i + 1, 'a') || !same_word(w, i + 2, "in")) continue;
     int o = i - 1;
     char *x = word_at(w, i + 1);
+    Rows q = {.x = x, .names = {x}, .n = 1};
     for (int d = 0; o > 0; o--) { if (strchr(")]}", w->w[o].k)) d++; if (strchr("([{;=,", w->w[o].k) && !d) break; if (strchr("([{", w->w[o].k)) d--; }
     int end = strchr("([{", w->w[o].k) ? closing(w, o, w->n) : w->n, k = i + 3;
     Buf t = {0};
@@ -467,17 +478,42 @@ static char *no_query(Words *w) { /* from i in xs where i.A>1 orderby i.B select
       from = k;
       order = same_word(w, p, "orderby");
       NEXT_PART();
-      if (same_word(w, p, "where")) put(&t, fmt(".Where(%s=>%s)", x, part(w, from, k)));
+      if (same_word(w, p, "where")) put(&t, fmt(".Where(%s=>%s)", x, in_row(&q, part(w, from, k))));
       else if (order) {
-        for (int a = from; a < k;) { int e = next_comma(w, a, k), z = e; bool down = same_word(w, e - 1, "descending"); if (down || same_word(w, e - 1, "ascending")) z--; put(&t, fmt(".%s%s(%s=>%s)", a == from ? "OrderBy" : "ThenBy", down ? "Descending" : "", x, part(w, a, z))); a = e + 1; }
-      } else if (same_word(w, p, "select")) { if (!(k == from + 1 && same_word(w, from, x))) put(&t, fmt(".Select(%s=>%s)", x, part(w, from, k))); over = true; }
+        for (int a = from; a < k;) { int e = next_comma(w, a, k), z = e; bool down = same_word(w, e - 1, "descending"); if (down || same_word(w, e - 1, "ascending")) z--; put(&t, fmt(".%s%s(%s=>%s)", a == from ? "OrderBy" : "ThenBy", down ? "Descending" : "", x, in_row(&q, part(w, a, z)))); a = e + 1; }
+      } else if (same_word(w, p, "select")) { if (!(k == from + 1 && same_word(w, from, x))) put(&t, fmt(".Select(%s=>%s)", x, in_row(&q, part(w, from, k)))); over = true; }
       else if (same_word(w, p, "group")) {
         int by = from;
         while (by < k && !same_word(w, by, "by")) by++;
         if (by >= k) well = false;
-        else { put(&t, by == from + 1 && same_word(w, from, x) ? fmt(".GroupBy(%s=>%s)", x, part(w, by + 1, k)) : fmt(".GroupBy(%s=>%s,%s=>%s)", x, part(w, by + 1, k), x, part(w, from, by))); over = true; }
+        else { put(&t, by == from + 1 && same_word(w, from, x) ? fmt(".GroupBy(%s=>%s)", x, part(w, by + 1, k)) : fmt(".GroupBy(%s=>%s,%s=>%s)", x, in_row(&q, part(w, by + 1, k)), x, in_row(&q, part(w, from, by)))); over = true; }
+      } else if (same_word(w, p, "let") && sign(w, from, 'a') && sign(w, from + 1, '=') && q.n < 16) { /* let n=i.A*2: a row of i and n */
+        char *V = word_at(w, from);
+        put(&t, fmt(".Select(%s=>%s)", x, row_with(&q, fmt("%s=%s", V, in_row(&q, part(w, from + 2, k))))));
+        q.names[q.n++] = V;
+        x = q.row = q.row ? q.row : free_name(w, "row_");
+      } else if ((same_word(w, p, "from") || same_word(w, p, "join")) && sign(w, from, 'a') && same_word(w, from + 1, "in") && q.n < 16) {
+        char *V = word_at(w, from), *how = 0, *also = V;
+        bool joins = same_word(w, p, "join");
+        int on = from + 2, is = 0;
+        while (joins && on < k && !same_word(w, on, "on")) on++;
+        for (is = on; joins && is < k && !same_word(w, is, "equals"); ) is++;
+        if (joins && is >= k) { well = false; break; }
+        if (!joins) how = fmt(value_end(w, from + 2, k) == k ? ".SelectMany(%s=>%s.Select(" : ".SelectMany(%s=>(%s).Select(", x, in_row(&q, part(w, from + 2, k)));
+        else if (same_word(w, k, "into")) { /* all of them that fit */
+          also = word_at(w, k + 1);
+          k += 2;
+          put(&t, fmt(".Select(%s=>%s)", x, row_with(&q, fmt("%s=%s.Where(%s=>%s==%s).ToList()", also, part(w, from + 2, on), V, part(w, is + 1, k - 2), in_row(&q, part(w, on + 1, is))))));
+        } else how = fmt(".Join(%s,%s=>%s,%s=>%s", part(w, from + 2, on), x, in_row(&q, part(w, on + 1, is)), V, part(w, is + 1, k));
+        if (how) {
+          int e = k + 1;
+          if (same_word(w, k, "select")) { p = k++; int f2 = k; order = false; NEXT_PART(); e = k; k = f2 - 1; if (!same_word(w, e, "into")) { put(&t, joins ? fmt("%s,(%s,%s)=>%s)", how, x, V, in_row(&q, part(w, f2, e))) : fmt("%s%s=>%s))", how, V, in_row(&q, part(w, f2, e)))); k = e; over = true; continue; } }
+          put(&t, joins ? fmt("%s,(%s,%s)=>%s)", how, x, V, row_with(&q, V)) : fmt("%s%s=>%s))", how, V, row_with(&q, V)));
+        }
+        q.names[q.n++] = also;
+        x = q.row = q.row ? q.row : free_name(w, "row_");
       } else well = false;
-      if (over && same_word(w, k, "into")) { x = word_at(w, k + 1); k += 2; over = false; }
+      if (over && same_word(w, k, "into")) { x = word_at(w, k + 1); k += 2; over = false; q = (Rows){.x = x, .names = {x}, .n = 1}; }
     }
     if (!well || !over) continue;
     nhabits = 0;

@@ -1566,6 +1566,21 @@ static char *like_a_class(Words *w) { /* TableRef Table(){...} of a parser, wher
       nhabits = 0;
     }
     for (int i = 1; i + 1 < w->n && well; i++) {
+      if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), fmt("%s(", N))) { /* $"{a.Shown(2)}" */
+        char *t = word_at(w, i), *from = fmt("%s(", N), *at = t, *was = t;
+        while (well && (at = strstr(at, from))) {
+          int p = (int)(at - t), v = p - 1;
+          if (p && name_sign(t[p - 1])) { at++; continue; }
+          bool of = p && t[p - 1] == '.';
+          while (of && v > 0 && (name_sign(t[v - 1]) || t[v - 1] == '.')) v--;
+          char *R = of ? slice(t, v, p - 1) : 0, *T = !of ? class_around(w, i) : *R ? eq(R, C) ? C : guess_text(w, i, R) : 0;
+          if (!T) well = false;
+          else if (eq(no_ask(T), C)) { t = fmt("%s%s%s", slice(t, 0, p), to, at + strlen(N)); at = t + p + strlen(to); }
+          else at++;
+        }
+        if (well && t != was) cut_words(w, i, i + 1, t);
+        continue;
+      }
       if (same_word(w, i, N) && of_it(w, i) && !sign(w, i + 1, '(')) { /* a property that is a function already where it is defined: its uses come later */
         int v = value_start(w, i - 1);
         char *T = v < 0 ? 0 : guess(w, v, i - 1);
@@ -2259,6 +2274,12 @@ static char *library_ways(Words *w) { /* ways of the library of C# that can be s
       i = c;
       continue;
     }
+    if (same_word(w, i + 1, "SelectMany") && m < c && next_comma(w, m + 1, c) >= c && sign(w, i + 3, 'a') && pair(w, i + 4, "=>") && !sign(w, i + 6, '{') && sign(w, m + 1, '(') && sign(w, m + 3, ',') && sign(w, m + 5, ')') && pair(w, m + 6, "=>") && !sign(w, m + 8, '{')) { /* xs.SelectMany(x=>x.Ys,(x,y)=>E): xs.SelectMany(x=>x.Ys.Select(y=>E)) */
+      char *B = named_anew(part(w, i + 6, m), word_at(w, i + 3), word_at(w, m + 2));
+      cut_words(w, i + 3, c, fmt(value_end(w, i + 6, m) == m ? "%s=>%s.Select(%s=>%s)" : "%s=>(%s).Select(%s=>%s)", word_at(w, m + 2), B, word_at(w, m + 4), part(w, m + 8, c)));
+      i = c;
+      continue;
+    }
     bool set = in_words(w, i + 1, (const char *const[]){"SetEquals", "Overlaps", "IsSubsetOf", "IsSupersetOf", 0});
     int way = -1;
     for (int k = 0; plain[k][0]; k++) if (same_word(w, i + 1, plain[k][0])) way = k;
@@ -2385,7 +2406,27 @@ static char *angles_in_texts(Words *w) { /* $"{Math.Sin(a):F4}": the names of th
   return 0;
 }
 static char *into_makers(Words *w, int cn, int o, int c, int z, int k, int s) { /* class C{...}, from o to c, has X=value; in it: X ends at z, the = is at k and the ; at s. it goes to the constructors, and there is one after that */
-  char *C = word_at(w, cn), *line = fmt("%s=%s;", word_at(w, z - 1), part(w, k + 1, s));
+  char *C = word_at(w, cn), *line = 0, *X = word_at(w, z - 1);
+  bool bare = same_word(w, k + 1, "new") && sign(w, k + 2, '(') && sign(w, k + 3, ')') && sign(w, k + 4, '{');
+  if (sign(w, s - 1, '}') && (bare || (same_word(w, k + 1, "new") && in_words(w, k + 2, (const char *const[]){"Dictionary", "SortedDictionary", 0})))) { /* {["a"]=new T(1),...}: one after the other */
+    int b = bare ? k + 2 : whole_type(w, k + 2, s), e = b;
+    if (sign(w, e, '(')) e = closing(w, e, s) + 1;
+    if (e > b && !sign(w, b + 1, ')')) b = 0; /* it has a comparer */
+    if (b && sign(w, e, '{') && closing(w, e, w->n) == s - 1) {
+      Buf all = {0};
+      put(&all, fmt("%s=new %s();", X, bare ? "" : part(w, k + 2, b)));
+      bool well = true;
+      for (int a = e + 1; a < s - 1 && well;) {
+        int n = next_comma(w, a, s - 1), q = sign(w, a, '[') || sign(w, a, '{') ? closing(w, a, n) : n;
+        if (sign(w, a, '[') && sign(w, q + 1, '=')) put(&all, fmt("%s[%s]=%s;", X, part(w, a + 1, q), part(w, q + 2, n)));
+        else if (sign(w, a, '{') && q == n - 1) put(&all, fmt("%s.Add(%s);", X, part(w, a + 1, q)));
+        else well = false;
+        a = n + 1;
+      }
+      if (well) line = all.p;
+    }
+  }
+  if (!line) line = fmt("%s=%s;", X, part(w, k + 1, s));
   int makers = 0;
   nhabits = 0;
   for (int m = o + 1; m < c; m++) {
@@ -2426,6 +2467,11 @@ static char *made_fields(Words *w) { /* class Shop{public Log Said=new Log();}, 
           if (sign(w, m, '=')) { int e = find_sign(w, m, lc, ';'); more |= word_in(w, m, e, "new") || sign(w, m + 1, '['); m = e; }
         }
         if (more) { char *made = into_makers(w, cn, o, c, z, k, s); if (made) return made; }
+      }
+      else if (cl < 0 && same_word(w, k + 1, "new") && sign(w, s - 1, '}') && !word_in(w, a, z, "static") && !word_in(w, a, z, "const")) { /* List<Node> L=new List<Node>{new Node()}; */
+        bool one = false, fun = false;
+        for (int m = k + 2; m < s; m++) { int q = same_word(w, m, "new") && sign(w, m + 1, 'a') ? class_named(w, word_at(w, m + 1)) : -1; one |= q > 0 && in_words(w, q - 1, (const char *const[]){"class", "record", "struct", 0}); fun |= pair(w, m, "=>"); }
+        if (one && !fun) { char *made = into_makers(w, cn, o, c, z, k, s); if (made) return made; }
       }
       k = s;
     }
@@ -2484,6 +2530,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     int tn = class_named(w, T);
     changed = counted_in_text(w, x.name);
     if (tn > 0 && same_word(w, tn - 1, "class") && !eq(x.value, "")) changed = true; /* an object may change where nobody sees it from here */
+    for (int q = 0; q < n && !changed; q++) if (eq(k_[q].C, C)) changed = word_in(w, e + 1, x.end, k_[q].name); /* All=new(){Red,Blue} */
     for (int k = 0; k < w->n && !changed; k++) {
       if (k == e || !same_word(w, k, x.name)) continue;
       bool in = class_around(w, k) && eq(class_around(w, k), C);
@@ -2534,7 +2581,9 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
       int s = find_sign(w, k, c, ';'), z = sign(w, k - 1, '}') ? opens_at(w, k - 2) : k, a = header_start(w, z - 1);
       bool uses = false;
       for (int m = 0; m < n; m++) uses |= word_in(w, k, s, k_[m].name);
-      if (word_in(w, a, z, "static") || word_in(w, a, z, "const")) { if (uses) return 0; k = s; continue; }
+      bool its = false;
+      for (int m = 0; m < n; m++) its |= k_[m].a == a;
+      if (word_in(w, a, z, "static") || word_in(w, a, z, "const")) { if (uses && !its) return 0; k = s; continue; }
       if (!uses) { k = s; continue; }
       return into_makers(w, cn, o, c, z, k, s);
     }
@@ -2589,8 +2638,17 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
     }
   }
   nhabits = 0;
-  Buf fields = {0};
-  put(&fields, "");
+  Buf fields = {0}, one = {0};
+  bool chained = false; /* one of them is made of others */
+  put(&fields, ""); put(&one, "");
+  for (int q = 0; q < n; q++) for (int m = 0; m < n; m++) if (*k_[q].value && !strchr(k_[q].value, '"')) {
+    Words v = words_of(k_[q].value);
+    Buf b = {0};
+    put(&b, "");
+    int done = 0;
+    for (int k = 0; k < v.n; k++) if (same_word(&v, k, k_[m].name) && eq(k_[m].C, k_[q].C) && (!of_it(&v, k) || (same_word(&v, k - 2, k_[m].C) && !of_it(&v, k - 2)))) { int a = of_it(&v, k) ? k - 2 : k; if (m >= q) return 0; put(&b, slice(v.s, done, v.w[a].from)); put(&b, k_[m].to); done = v.w[k].to; chained = true; }
+    if (done) { put(&b, v.s + done); k_[q].value = b.p; }
+  }
   for (int q = 0; q < n; q++) {
     Words v = words_of(k_[q].value);
     for (int k = 0; k < v.n; k++) {
@@ -2599,7 +2657,8 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
       for (int h = 0; h < nf; h++) if (need[h] && same_word(&v, k, word_at(w, f[h].name))) return 0;
       if (class_named(w, word_at(&v, k)) < 0 && !same_word(&v, k, "new") && member_type(w, k_[q].C, word_at(&v, k), sign(&v, k + 1, '('))) return 0; /* a constant of its class */
     }
-    put(&fields, fmt("public %s %s%s;", k_[q].type, k_[q].to, k_[q].value));
+    put(&fields, fmt("public %s %s%s;", k_[q].type, k_[q].to, chained ? "" : k_[q].value));
+    if (chained && *k_[q].value) put(&one, fmt("%s%s;", k_[q].to, k_[q].value));
     cut_words(w, k_[q].a, k_[q].end, "");
   }
   for (int k = 0; k < w->n; k++) {
@@ -2673,7 +2732,7 @@ static char *kept_by_all(Words *w) { /* class Bank{static int next=1;public int 
   if (m < 0 || !need[m] || !sign(w, f[m].open, '{')) return 0;
   cut_words(w, f[m].open + 1, f[m].open + 1, "var shared=new Shared();");
   for (int k = 0; k < w->n; k++) if (sign(w, k, '{')) { head = header_start(w, k); break; }
-  cut_words(w, head, head, fmt("class Shared{%s}\n", fields.p));
+  cut_words(w, head, head, fmt(chained ? "class Shared{%spublic Shared(){%s}}\n" : "class Shared{%s}\n", fields.p, one.p));
   return with_habits(w->s);
 }
 static char *numbers_first(Words *w) { /* a+b+" ms", where both are numbers: (a+b)+" ms" */

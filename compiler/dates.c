@@ -37,6 +37,7 @@ static const char *const date_parts_[][2] = {
   {"", "public static bool operator<=(%D a,%D b){return a.Ticks<=b.Ticks;}"},
   {"", "public static bool operator>=(%D a,%D b){return a.Ticks>=b.Ticks;}"},
   {"%Span", "public static TimeSpan operator-(%D a,%D b){return new TimeSpan(a.Ticks-b.Ticks);}"},
+  {"%SpanMore", "public static %D operator+(%D a,TimeSpan b){return new %D(a.Ticks+b.Ticks);}public static %D operator-(%D a,TimeSpan b){return new %D(a.Ticks-b.Ticks);}"},
   {"DaysInMonth", "public static int DaysInMonth(int year,int month){if(!Fits(year,month,1))%A return DaysOf(year,month);}"},
   {"IsLeapYear", "public static bool IsLeapYear(int year){return DaysOf(year,2)==29;}"},
   {"%Now", "public static %D Now(int which){var now=which==1?date.now().utc():date.now();return new %D((DaysTo(now.year,now.month,now.day)*86400+(which==2?0:now.hour*3600+now.minute*60+now.second))*10000000+(which==2?0:now.nanosecond/100));}"},
@@ -79,6 +80,7 @@ static const char *const span_parts_[][2] = {
   {"", "public static bool operator>=(TimeSpan a,TimeSpan b){return a.Ticks>=b.Ticks;}"},
   {"", "public static TimeSpan operator+(TimeSpan a,TimeSpan b){return new TimeSpan(a.Ticks+b.Ticks);}"},
   {"", "public static TimeSpan operator-(TimeSpan a,TimeSpan b){return new TimeSpan(a.Ticks-b.Ticks);}"},
+  {"%SpanTimes", "public static TimeSpan operator*(TimeSpan a,double b){return new TimeSpan((long)Math.Round(a.Ticks*b));}public static TimeSpan operator*(double b,TimeSpan a){return new TimeSpan((long)Math.Round(a.Ticks*b));}public static TimeSpan operator/(TimeSpan a,double b){return new TimeSpan((long)Math.Round(a.Ticks/b));}public static double operator/(TimeSpan a,TimeSpan b){return (double)a.Ticks/b.Ticks;}"},
   {"", "static string Two(long n){return n.ToString().PadLeft(2,'0');}"},
   {"", "public override string ToString(){long t=Math.Abs(Ticks);string s=Two(t/36000000000%24)+\":\"+Two(t/600000000%60)+\":\"+Two(t/10000000%60);if(t>=864000000000)s=(t/864000000000)+\".\"+s;if(t%10000000!=0)s+=\".\"+(t%10000000).ToString().PadLeft(7,'0');return Ticks<0?\"-\"+s:s;}"},
   {"%SpanWritten", "public string Written(string format){long t=Math.Abs(Ticks);var sb=new StringBuilder();int i=0;while(i<format.Length){char c=format[i];if(c=='\\\\'&&i+1<format.Length){sb.Append(format[i+1]);i+=2;continue;}int n=1;while(i+n<format.Length&&format[i+n]==c)n++;long value=c=='d'?t/864000000000:c=='h'?t/36000000000%24:c=='m'?t/600000000%60:c=='s'?t/10000000%60:-1;if(value>=0)sb.Append(value.ToString().PadLeft(n,'0'));else if(c=='f')sb.Append((t%10000000).ToString().PadLeft(7,'0').Substring(0,Math.Min(n,7)));else for(int k=0;k<n;k++)sb.Append(c);i+=n;}return sb.ToString();}"},
@@ -137,7 +139,10 @@ static char *dated(char *x) { /* $"{d:yyyy-MM-dd} {d,12:HH:mm}": $"{d.Written("y
     if (colon < 0 || !date_like(how)) { put(&b, slice(x, i, e + 1)); i = e + 1; continue; }
     any = true;
     int end = comma > 0 && comma < colon ? comma : colon;
-    put(&b, fmt("{%s.Written(\"%s\")%s}", slice(x, i + 1, end), how, slice(x, end, colon)));
+    char *V = slice(x, i + 1, end);
+    bool whole = true; /* {end-TimeSpan.FromHours(3):HH:mm} */
+    for (int k = 0, in = 0; V[k]; k++) { if (V[k] == '"') { for (k++; V[k] && V[k] != '"'; k++) if (V[k] == '\\' && V[k + 1]) k++; if (!V[k]) break; continue; } if (strchr("([{", V[k])) in++; if (strchr(")]}", V[k])) in--; if (!in && strchr("+-*/?", V[k]) && !(V[k] == '?' && V[k + 1] == '.')) whole = false; }
+    put(&b, fmt("{%s%s%s.Written(\"%s\")%s}", whole ? "" : "(", V, whole ? "" : ")", how, slice(x, end, colon)));
     i = e + 1;
   }
   return any ? b.p : 0;
@@ -230,6 +235,8 @@ static char *no_dates(Words *w) {
   bool with_span = day && (span || anywhere(w, 0, w->n, "TimeOfDay") || (subtracts && (anywhere(w, 0, w->n, "Days") || anywhere(w, 0, w->n, "TotalDays") || anywhere(w, 0, w->n, "TotalHours") || anywhere(w, 0, w->n, "TotalMinutes") || anywhere(w, 0, w->n, "TotalSeconds"))));
   if (only && anywhere(w, 0, w->n, "TimeOfDay")) return 0;
   asks = anywhere(w, 0, w->n, "TryParse") || anywhere(w, 0, w->n, "Parse");
+  bool times = false; /* span*2 */
+  for (int i = 1; i < w->n && !times; i++) times = (sign(w, i, '*') || sign(w, i, '/')) || (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strpbrk(word_at(w, i), "*/"));
   bool names = false;
   for (int i = 0; i < w->n; i++) names |= sign(w, i, '"') && (strstr(word_at(w, i), "MMM") || strstr(word_at(w, i), "ddd"));
   Buf own = {0};
@@ -248,6 +255,8 @@ static char *no_dates(Words *w) {
       if (eq(name, "%Now")) it = now;
       if (eq(name, "%Compare")) it = compare;
       if (eq(name, "%Span")) it = with_span;
+      if (eq(name, "%SpanTimes")) it = times;
+      if (eq(name, "%SpanMore")) it = with_span && !only;
       if (eq(name, "%Scan")) it = asks || anywhere(w, 0, w->n, "TryParseExact") || anywhere(w, 0, w->n, "ParseExact");
       if (eq(name, "%Guess")) it = asks;
       if (eq(name, "%Written")) it = true;

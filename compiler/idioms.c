@@ -151,6 +151,18 @@ static char *outs_apart(Words *w) { /* return a&&b&&int.TryParse(s,out n)&&n>0;:
       if (!sign(w, at + 2, '(') || closing(w, at + 2, c) != c - 1) continue; /* a plain part is known already */
       e = statement_end(w, i, w->n);
       if (e <= c || same_word(w, e, "else")) continue;
+      int then = sign(w, c + 1, '{') ? closing(w, c + 1, w->n) + 1 : statement_end(w, c + 1, w->n);
+      if (then < e && same_word(w, then, "else")) { /* if(a&&(xs.TryGetValue(k,out n)))X else Y: Y is for both of them */
+        bool block = sign(w, c + 1, '{');
+        int from = c + 1 + block, stop = then - block, last = last_statement(w, from, stop), y = then + 1;
+        char *A = part(w, i + 2, at), *B = part(w, at + 3, c - 1), *X = fmt(block ? "%s" : "{%s}", part(w, c + 1, then)), *Y = part(w, y, e);
+        bool leaves = last >= from && in_words(w, last, (const char *const[]){"return", "throw", "continue", "break", 0});
+        if (!leaves && strlen(Y) > 4000) continue;
+        char *all = leaves ? fmt("if(%s){if(%s)%s}%s", A, B, X, sign(w, y, '{') && closing(w, y, w->n) == e - 1 ? part(w, y + 1, e - 1) : Y) : fmt("if(%s){if(%s)%s else %s}else %s", A, B, X, Y, Y);
+        nhabits = 0;
+        cut_words(w, i, e, bare_place(w, i) ? fmt("{%s}", all) : all);
+        return with_habits(w->s);
+      }
       nhabits = 0;
       cut_words(w, at, at + 3, "){if(");
       cut_words(w, c - 1, c, "");
@@ -474,6 +486,15 @@ static char *several_named(Words *w) { /* xs.Select(p=>(p.Name,Older:p.Age+1)): 
     if (!sign(w, o, '(')) continue;
     int c = closing(w, o, w->n), end = closing(w, i + 2, w->n), n = 0;
     if (c != end - 1 || next_comma(w, o + 1, c) >= c) continue;
+    bool told = false; /* IEnumerable<(Item Item,Sup Sup)> Joined()=>...: these are the names */
+    for (int k = 1; k + 3 < i && !told; k++) {
+      if (!sign(w, k, '<') || !sign(w, k + 1, '(')) continue;
+      int t = closing(w, k + 1, w->n) + 1, s = its_statement(w, i);
+      if (!sign(w, t, '>') || !sign(w, t + 1, 'a') || !sign(w, t + 2, '(')) continue;
+      int b = closing(w, t + 2, w->n) + 1, z = sign(w, b, '{') ? closing(w, b, w->n) : pair(w, b, "=>") ? find_sign(w, b, w->n, ';') : 0;
+      told = i > b && i < z && (sign(w, b, '{') ? s > 0 && same_word(w, s, "return") : value_start(w, i) == b + 2) && (sign(w, end + 1, ';') || (sign(w, end + 1, '.') && in_words(w, end + 2, (const char *const[]){"ToList", "ToArray", 0}) && sign(w, end + 5, ';')));
+    }
+    if (told) continue;
     Buf has = {0}, given = {0};
     put(&has, "");
     put(&given, "");

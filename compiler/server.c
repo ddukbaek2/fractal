@@ -2560,6 +2560,16 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "?.") && strstr(text, "class ") && (without = asked_call(&w))) return without;
   if (strstr(text, "=>") && strstr(text, "$\"") && (without = wide_holes(&w))) return without;
   if (strstr(text, "TryGetValue") && strstr(text, "while") && (without = keys_asked(&w))) return without;
+  if (strstr(text, "[,") && (without = rows_in_brackets(&w))) return without;
+  if (strstr(text, ".Remove(") && strstr(text, "class ") && (without = removed_in_between(&w))) return without;
+  if ((strstr(text, ".TakeWhile(") || strstr(text, ".SkipWhile(")) && strstr(text, "class ") && (without = taken_while(&w))) return without;
+  if (strstr(text, "decimal ") && strstr(text, "class ") && (without = decimal_given(&w))) return without;
+  if (strstr(text, ".Single") && strstr(text, "class ") && (without = the_single(&w))) return without;
+  if (strstr(text, "[]") && strstr(text, "{") && strstr(text, "class ") && (without = array_fields(&w))) return without;
+  if ((strstr(text, "(this ") || strstr(text, "(this\t")) && strstr(text, "class ") && (without = extensions(&w))) return without;
+  if (strstr(text, "default") && strstr(text, "class ") && (without = default_given(&w))) return without;
+  if ((strstr(text, ").") || strstr(text, ")!.")) && strstr(text, "class ") && (without = found_counted(&w))) return without;
+  if (strstr(text, "quals(") && strstr(text, "class ") && (without = own_equality(&w))) return without;
   if (strstr(text, "class ") && (without = by_its_name(&w))) return without;
   if ((strstr(text, "OrDefault(") || strstr(text, ".Find(")) && strstr(text, "class ") && (without = first_of_pairs(&w))) return without;
   if (strstr(text, "ContainsValue(") && strstr(text, "class ") && (without = has_value(&w))) return without;
@@ -2585,7 +2595,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "enum ") || strstr(text, "TimeOnly ")) && (without = enum_fields(&w))) return without;
   if (strstr(text, "TimeOnly") && (without = no_clock(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, " map") || strstr(text, " run")) && (without = named_map(&w))) return without;
-  if ((strstr(text, "DefaultIfEmpty") || strstr(text, "??=")) && (without = or_if_empty(&w))) return without;
+  if ((strstr(text, "DefaultIfEmpty") || strstr(text, "?" "?=")) && (without = or_if_empty(&w))) return without;
   if ((strstr(text, "MinBy(") || strstr(text, "MaxBy(")) && (without = by_several(&w))) return without;
   if (strstr(text, "switch") && (without = all_arms(&w))) return without;
   if ((strstr(text, "is [") || strstr(text, "is not [") || (strstr(text, "switch") && strstr(text, "=>") && strchr(text, '['))) && (without = list_patterns(&w))) return without;
@@ -2725,6 +2735,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
     if ((strstr(text, ":P") || strstr(text, ":p") || strstr(text, "\"P") || strstr(text, "\"p")) && (without = no_percent(&w))) return without;
     if ((strstr(text, ":0") || strstr(text, ":#") || strstr(text, "ToString(\"")) && (without = no_patterns_of_numbers(&w))) return without;
     if ((strstr(text, ".Aggregate(") || strstr(text, ".Zip(")) && (without = no_folds(&w))) return without;
+    if (strstr(text, "event ") && strstr(text, "EventHandler") && (without = its_handlers(&w))) return without;
+    if (strstr(text, "event ") && strstr(text, "-=") && (without = dropped_handlers(&w))) return without;
     if (strstr(text, "event ") && (without = no_events(&w))) return without;
     if (strstr(text, "goto ") && (without = no_goto_case(&w))) return without;
     if ((strstr(text, "Stream") || strstr(text, "StringReader") || strstr(text, "TextReader") || strstr(text, "File.OpenText") || strstr(text, "File.CreateText") || strstr(text, "File.AppendText")) && (without = no_streams(&w))) return without;

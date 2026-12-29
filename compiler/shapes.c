@@ -89,7 +89,7 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
     if (!sign(w, i, '[') || sign(w, i + 1, ']') || !(strchr(")]", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"new", "return", "in", "is", "case", 0})))) continue;
     int s = value_start(w, i), c = closing(w, i, w->n);
     if (s < 0 || c >= w->n || same_word(w, s - 1, "new")) continue;
-    if (same_word(w, i - 1, "this") && !of_it(w, i - 1) && (strchr(">]?", w->w[i - 2].k) || (sign(w, i - 2, 'a') && !in_words(w, i - 2, (const char *const[]){"return", "in", "is", "else", "case", 0})))) continue; /* where it is written */
+    if (same_word(w, i - 1, "this") && !of_it(w, i - 1) && ((strchr(">]?", w->w[i - 2].k) && !pair(w, i - 3, "=>")) || (sign(w, i - 2, 'a') && !in_words(w, i - 2, (const char *const[]){"return", "in", "is", "else", "case", 0})))) continue; /* where it is written */
     char *T = guess(w, s, i);
     if (!T || !eq(no_ask(T), index_T)) continue;
     char *R = part(w, s, i), *in = part(w, i + 1, c), op = strchr("+-*/%|&^", w->w[c + 1].k) && sign(w, c + 2, '=') ? w->w[c + 1].k : 0;
@@ -106,7 +106,7 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
 static char *no_indexers(Words *w) { /* public int this[int r,int c]{get{..}set{..}}: ItemAt and SetItemAt */
   static const char *const marks[] = {"public", "private", "internal", "protected", "virtual", "override", 0};
   for (int i = 2; i + 3 < w->n; i++) {
-    if (!same_word(w, i, "this") || !sign(w, i + 1, '[') || !(sign(w, i - 1, 'a') || strchr(">]?", w->w[i - 1].k)) || in_words(w, i - 1, (const char *const[]){"return", "in", "is", "else", "case", 0})) continue;
+    if (!same_word(w, i, "this") || !sign(w, i + 1, '[') || !(sign(w, i - 1, 'a') || strchr(">]?", w->w[i - 1].k)) || pair(w, i - 2, "=>") || in_words(w, i - 1, (const char *const[]){"return", "in", "is", "else", "case", 0})) continue;
     index_T = class_around(w, i);
     index_get = free_name(w, "ItemAt");
     index_set = free_name(w, "SetItemAt");
@@ -138,7 +138,7 @@ static char *no_indexers(Words *w) { /* public int this[int r,int c]{get{..}set{
     Words z = *w;
     for (int turn = 0; turn < 40 && (next = items_by(&z, &bad)); turn++) z = words_of(text = next);
     if (bad) return 0;
-    for (int k = 2; k + 3 < z.n; k++) if (same_word(&z, k, "this") && sign(&z, k + 1, '[') && eq(class_around(&z, k), index_T) && !strchr("{};(=", z.w[k - 1].k) && !in_words(&z, k - 1, (const char *const[]){"return", "in", "is", "else", "case", 0})) {
+    for (int k = 2; k + 3 < z.n; k++) if (same_word(&z, k, "this") && sign(&z, k + 1, '[') && eq(class_around(&z, k), index_T) && !strchr("{};(=,&|+-*/!<[:%", z.w[k - 1].k) && !pair(&z, k - 2, "=>") && !in_words(&z, k - 1, (const char *const[]){"return", "in", "is", "else", "case", "and", "or", "not", "yield", 0})) {
       int a = k, q = closing(&z, k + 1, z.n), e2 = pair(&z, q + 1, "=>") ? find_sign(&z, q, z.n, ';') : closing(&z, q + 1, z.n);
       while (a > 0 && !strchr("{};", z.w[a - 1].k)) a--;
       nhabits = 0;
@@ -234,17 +234,27 @@ static char *no_events(Words *w) { /* public event Action<int> Changed;  x.Chang
     if (e <= i + 1 || !sign(w, n, 'a') || !(sign(w, n + 1, ';') || sign(w, n + 1, '='))) return 0;
     char *T = part(w, i + 1, e), *N = word_at(w, n);
     int z = find_sign(w, n, w->n, ';');
+    bool drops = anywhere(w, 0, w->n, fmt("Drop%s", N)); /* a handler may take itself away */
     nhabits = 0;
     cut_words(w, i, z, fmt("List<%s> %s=new List<%s>()", T, N, T));
     for (int k = 1; k + 2 < w->n; k++) {
       if (!same_word(w, k, N) || k == n) continue;
       if (sign(w, k + 1, '-') && sign(w, k + 2, '=')) return 0;
+      if (sign(w, k + 1, '.') && same_word(w, k + 2, "RemoveAt") && drops) continue;
       int s = first_of(w, k);
       char *list = part(w, s, k + 1);
       if (sign(w, k + 1, '+') && sign(w, k + 2, '=')) { int q = find_sign(w, k, w->n, ';'); if (sign(w, k + 3, 'a') && sign(w, k + 4, ';')) { } cut_words(w, k + 1, k + 3, ".Add("); cut_words(w, q, q, ")"); k = k + 2; continue; }
       bool ask = sign(w, k + 1, '?') && sign(w, k + 2, '.') && same_word(w, k + 3, "Invoke") && sign(w, k + 4, '('), dot = sign(w, k + 1, '.') && same_word(w, k + 2, "Invoke") && sign(w, k + 3, '(');
       int o = ask ? k + 4 : dot ? k + 3 : k + 1, c = sign(w, o, '(') ? closing(w, o, w->n) : w->n;
-      if (c < w->n && sign(w, c + 1, ';') && (strchr("{};)", w->w[s - 1].k) || same_word(w, s - 1, "else"))) { char *each = free_name(w, "heard"); cut_words(w, s, o, fmt("foreach(var %s in %s)%s", each, list, each)); k = o; continue; }
+      if (c < w->n && sign(w, c + 1, ';') && pair(w, s - 2, "=>") && sign(w, s - 3, ')')) { /* void Press()=>Click?.Invoke(); */
+        int p = opens_at(w, s - 4);
+        if (p < 1 || !sign(w, p - 1, 'a')) return 0;
+        char *each = free_name(w, "heard");
+        cut_words(w, c + 2, c + 2, "}");
+        cut_words(w, s - 2, o, fmt("{foreach(%s %s in %s%s)%s", drops ? T : "var", each, list, drops ? ".ToList()" : "", each));
+        k = o; continue;
+      }
+      if (c < w->n && sign(w, c + 1, ';') && (strchr("{};)", w->w[s - 1].k) || same_word(w, s - 1, "else"))) { char *each = free_name(w, "heard"); cut_words(w, s, o, fmt("foreach(%s %s in %s%s)%s", drops ? T : "var", each, list, drops ? ".ToList()" : "", each)); k = o; continue; }
       if (pair(w, k + 1, "!=") && same_word(w, k + 3, "null")) { cut_words(w, k + 1, k + 4, ".Count>0"); k += 3; continue; }
       if (pair(w, k + 1, "==") && same_word(w, k + 3, "null")) { cut_words(w, k + 1, k + 4, ".Count==0"); k += 3; continue; }
       return 0;
@@ -544,14 +554,15 @@ static char *as_shown(const char *x, const char *f, int n, const char *T) { /* 0
 }
 static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##0.00") */
   nhabits = 0;
-  bool done_ = false;
+  bool done_ = false, wait = false; /* new{Total=g.Sum(x=>x.Price)}, a decimal: it gets its class first */
+  if (anywhere(w, 0, w->n, "decimal")) for (int i = 0; i + 1 < w->n && !wait; i++) wait = same_word(w, i, "new") && sign(w, i + 1, '{');
   for (int i = 1; i < w->n; i++) {
     if (!sign(w, i, '"')) continue;
     char *t = word_at(w, i);
     int n = (int)strlen(t);
     if (*t == '"' && sign(w, i - 1, '(') && same_word(w, i - 2, "ToString") && of_it(w, i - 2)) {
       int s = value_start(w, i - 3), c = closing(w, i - 1, w->n);
-      if (s < 0 || c >= w->n || strchr("DFNXPEG", t[1])) continue;
+      if (s < 0 || c >= w->n || strchr("DFNXPEG", t[1]) || (wait && !guess(w, s, i - 3))) continue;
       char *now = as_shown(part(w, s, i - 3), t + 1, n - 2, guess(w, s, i - 3));
       if (now) { cut_words(w, s, c + 1, now); done_ = true; }
       continue;
@@ -568,7 +579,7 @@ static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##
       if (t[k] == ':' && d == 1 && !colon) colon = k;
       if (!strchr("})]", t[k]) || !d || --d) continue;
       if (!colon) continue;
-      char *x = slice(t, open + 1, comma ? comma : colon), *T = guess_text(w, i, x), *now = strpbrk(slice(t, colon, k), "0#") && !isalpha((unsigned char)t[colon + 1]) ? as_shown(x, t + colon + 1, k - colon - 1, T) : 0;
+      char *x = slice(t, open + 1, comma ? comma : colon), *T = guess_text(w, i, x), *now = strpbrk(slice(t, colon, k), "0#") && !isalpha((unsigned char)t[colon + 1]) && !(wait && !T) ? as_shown(x, t + colon + 1, k - colon - 1, T) : 0;
       if (!now) continue;
       put(&b, fmt("%s%s%s", slice(t, done, open + 1), now, comma ? slice(t, comma, colon) : ""));
       done = k;

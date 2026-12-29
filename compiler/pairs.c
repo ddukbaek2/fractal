@@ -215,12 +215,12 @@ static bool map_pairs(Words *w, int from, int end) {
 static bool groups(Words *w, int from, int end) { /* words.GroupBy(x=>x.Length)...: a Map with a list for each key */
   for (int i = from; i < end; i++) {
     if (in_texts(w, i, from, groups)) return true;
-    bool map = same_word(w, i + 1, "ToDictionary");
+    bool map = same_word(w, i + 1, "ToDictionary") || (same_word(w, i + 1, "to_dictionary") && sign(w, i - 1, ')') && same_word(w, i - 3, "values"));
     if (!sign(w, i, '.') || !(map || same_word(w, i + 1, "GroupBy") || same_word(w, i + 1, "group_by")) || !sign(w, i + 2, '(')) continue;
     int c = closing(w, i + 2, end), a = value_start(w, i), x, y, body, z = c < end ? find_sign(w, i + 3, c, ',') : end;
     if (c >= end || a < from || !one_value(w, i + 2, z, &x, &y, &body) || y || sign(w, body, '{')) continue;
     char *v = word_at(w, x), *key = part(w, body, z), *value = v, *of = part(w, a, i);
-    if (z < c) { if (!map || !one_value(w, z, c, &x, &y, &body) || y || sign(w, body, '{')) continue; value = named_anew(part(w, body, c), word_at(w, x), v); }
+    if (z < c) { if (!one_value(w, z, c, &x, &y, &body) || y || sign(w, body, '{')) continue; value = named_anew(part(w, body, c), word_at(w, x), v); }
     int start = statement_before(w, from, a);
     if (start < 0) continue;
     int n = its_name(w, start);
@@ -255,7 +255,7 @@ static bool groups(Words *w, int from, int end) { /* words.GroupBy(x=>x.Length).
       p = e + 1;
     }
     if (!good) continue;
-    char *made = fmt("%s=Map();for(%s in %s){group=%s.get(%s);if(group==null){group=[];%s.put(%s,group);}group.push(%s);}", name, v, of, name, key, name, key, v);
+    char *made = fmt("%s=Map();for(%s in %s){group=%s.get(%s);if(group==null){group=[];%s.put(%s,group);}group.push(%s);}", name, v, of, name, key, name, key, value);
     made = named_anew(made, "group", free_name(w, "group"));
     Habit before = {before_at, before_at, made};
     if (!kind && sign(w, p, ')') && same_word(w, a - 1, "in")) { /* for(g in words.GroupBy(...)){...} */

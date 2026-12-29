@@ -351,6 +351,7 @@ static char *in_state(Words *w) {
     bool changed = false, ro = anywhere(w, a, t, "readonly");
     char *it = word_at(w, e);
     for (int k = 0; k < w->n && !changed; k++) if (same_word(w, k, it) && k != e) changed = changes_there(w, k) && !(ro && sign(w, k + 1, '=') && !pair(w, k + 1, "=="));
+    if (sign(w, e + 1, '=')) for (int k = e + 2; k < s && !changed; k++) changed = same_word(w, k, "new") && sign(w, k + 1, 'a') && class_named(w, word_at(w, k + 1)) >= 0; /* its objects are made once, and they may change */
     if (!changed && sign(w, e + 1, ';')) { /* static int Seen; that nobody changes: it is 0, or not there at all */
       bool read = false;
       for (int k = 0; k < w->n && !read; k++) read = k != e && anywhere(w, k, k + 1, it);
