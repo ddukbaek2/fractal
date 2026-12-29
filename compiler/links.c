@@ -99,7 +99,7 @@ static char *sets_as_lists(Words *w) { /* Print(seen) where it takes an IEnumera
   nhabits = 0;
   for (int k = 0; k < n; k++) {
     int at = 0;
-    for (int p = f[k].o + 1; p < f[k].c; p = next_comma(w, p, f[k].c) + 1, at++) {
+    for (int p = f[k].o + 1; p < f[k].c; p = comma_between(w, p, f[k].c) + 1, at++) {
       if (!in_words(w, p, (const char *const[]){"IEnumerable", "IReadOnlyCollection", "ICollection", 0})) continue;
       for (int i = 0; i + 2 < w->n; i++) {
         if (i == f[k].name || !same_word(w, i, word_at(w, f[k].name)) || !sign(w, i + 1, '(')) continue;

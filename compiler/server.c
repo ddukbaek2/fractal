@@ -1246,6 +1246,7 @@ static bool static_ones(Words *w) { /* struct World{... static World load(string
   }
   return any;
 }
+static bool base_is_in_; /* what a :base(...) does stands in the constructors by now, and who says none is not asked again */
 static bool chained(Words *w) { /* class Dog:Animal{Dog(string n):base(n){...}}: what Animal(string name){...} does stands in the constructor of Dog. :this(...) too */
   bool some = false, left = false;
   for (int i = 2; i + 3 < w->n; i++) if (sign(w, i, ':') && sign(w, i - 1, ')') && (same_word(w, i + 1, "base") || same_word(w, i + 1, "this")) && sign(w, i + 2, '(')) {
@@ -1275,8 +1276,27 @@ static bool chained(Words *w) { /* class Dog:Animal{Dog(string n):base(n){...}}:
       for (int j = z + 2; j < body_end; j++) { /* its fields are said to be fields: the constructor that gets this may have a value of the same name */
         bool given_ = false;
         for (int q = 0; q < m; q++) given_ |= same_word(w, j, names[q]);
-        if (sign(w, j, '"') && w->s[w->w[j].from] == '$') clear = false;
         put(&b, gap(w, j));
+        if (sign(w, j, '"') && w->s[w->w[j].from] == '$') { /* $"w={w}": the names in its { } */
+          char *t = word_at(w, j), *now = t, *had[32];
+          int nh = 0;
+          for (int d = 0, x = 2; t[x]; x++) {
+            if (t[x] == '{') { if (!d && t[x + 1] == '{') { x++; continue; } d++; }
+            if (t[x] == '}' && d) d--;
+            if (!d || !name_sign(t[x]) || isdigit((unsigned char)t[x]) || name_sign(t[x - 1]) || t[x - 1] == '.') continue;
+            int y = x;
+            while (name_sign(t[y])) y++;
+            char *N = slice(t, x, y);
+            bool done = t[y] == '(' || nh == 32 || !is_field(w, &of, N);
+            for (int q = 0; q < m && !done; q++) done = eq(N, names[q]);
+            for (int q = 0; q < nh && !done; q++) done = eq(N, had[q]);
+            if (!done) { had[nh++] = N; now = named_anew(now, N, fmt("this.%s", N)); }
+            x = y - 1;
+          }
+          if (strstr(now, "this.this.")) clear = false;
+          put(&b, now);
+          continue;
+        }
         put(&b, sign(w, j, 'a') && !given_ && !sign(w, j - 1, '.') && !sign(w, j + 1, '(') && clear && is_field(w, &of, word_at(w, j)) ? fmt("this.%s", word_at(w, j)) : word_at(w, j));
       }
       if (!clear) continue;
@@ -1292,6 +1312,7 @@ static bool chained(Words *w) { /* class Dog:Animal{Dog(string n):base(n){...}}:
       break;
     }
   }
+  base_is_in_ |= some;
   if (some || left) return some;
   for (int i = 0; i + 4 < w->n; i++) if (same_word(w, i, "abstract") && same_word(w, i + 1, "class")) { /* nobody makes an Animal itself */
     int o = find_sign(w, i, w->n, '{'), e = closing(w, o, w->n);
@@ -2189,7 +2210,7 @@ static char *new_of_a_type(Words *w) { /* private readonly Dictionary<string,int
     if (name < 1 || !sign(w, name, 'a') || (sign(w, name - 1, '.') && !same_word(w, name - 2, "this"))) continue;
     s = type_before(w, name);
     if (s < 0 && strchr(">]?", w->w[name - 1].k)) continue; /* List<(string,int)> Items=new();: the step that takes the tuples comes first */
-    if (s < 0) { int at = name; for (name = 1; name < w->n && s < 0; name++) if (name != at && same_word(w, name, word_at(w, at)) && !sign(w, name + 1, '(')) s = type_before(w, name); name--; } /* seen=new(); */
+    if (s < 0) { int at = name; for (name = 1; name < w->n && s < 0; name++) if (name != at && same_word(w, name, word_at(w, at)) && !sign(w, name + 1, '(')) { s = type_before(w, name); if (s < 0 && sign(w, name - 1, '?') && sign(w, name - 2, '>') && strchr("{,", w->w[at - 1].k)) { int t = name - 2; for (int d = 0; t > 0; t--) { if (sign(w, t, '>')) d++; if (sign(w, t, '<') && --d == 0) break; } if (t > 1 && whole_type(w, t - 1, w->n) == name - 1 && !strchr(part(w, t, name), '(')) s = t - 1; } } name--; } /* seen=new();  new Row{Items=new(){1}} of a List<int>? Items */
     if (s >= 0 && !same_word(w, s, "StringBuilder")) cut_words(w, i, i + 1, fmt("new %s", part(w, s, name - sign(w, name - 1, '?'))));
   }
   return nhabits ? with_habits(w->s) : 0;
@@ -2605,10 +2626,19 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "Exception") && strstr(text, "class ") && (without = no_inner_error(&w))) return without;
   if (strstr(text, "Exception(") && strstr(text, "class ") && (without = exception_words(&w))) return without;
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
+  if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
+  if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, "class ") && (without = field_behind(&w))) return without;
+  if (strstr(text, "record ") && strstr(text, "decimal") && strstr(text, "class ") && (without = same_items(&w, 1, w.n))) return without;
+  if (strstr(text, "static ") && strstr(text, "class ") && (without = statics_behind(&w, 3, w.n))) return without;
+  if (strstr(text, "static ") && strstr(text, "class ") && (without = never_set(&w))) return without;
+  if (strstr(text, "enum ") && strstr(text, ".ToString()") && strstr(text, "class ") && (without = kinds_said(&w))) return without;
+  if (strstr(text, "class ") && (without = makers_apart(&w))) return without;
   if (strstr(text, "class ") && (without = text_ways(&w))) return without;
   if (strstr(text, "class ") && (without = library_ways(&w))) return without;
   if ((strstr(text, "static ") || strstr(text, "const ")) && strstr(text, "class ") && (without = big_names(&w))) return without;
   if (strstr(text, "char.") && strstr(text, "class ") && (without = member_letters(&w))) return without;
+  if (strstr(text, "?.ToString(") && strstr(text, "class ") && (without = said_or(&w))) return without;
   if (strstr(text, "?.") && strstr(text, "class ") && (without = asked_call(&w))) return without;
   if (strstr(text, "=>") && strstr(text, "$\"") && (without = wide_holes(&w))) return without;
   if (strstr(text, "TryGetValue") && strstr(text, "while") && (without = keys_asked(&w))) return without;
@@ -2619,10 +2649,14 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "TryAdd(") && strstr(text, "class ") && (without = added_first(&w))) return without;
   if (strstr(text, "LinkedList<") && strstr(text, "IEnumerable<") && strstr(text, "class ") && (without = linked_given(&w))) return without;
   if (strstr(text, "$\"") && strstr(text, "Func<") && strstr(text, "class ") && (without = shown_ways(&w))) return without;
+  if (strstr(text, "&&(") && strstr(text, "out ") && strstr(text, "class ") && (without = bare_parts(&w))) return without;
+  if (strstr(text, "$\"") && strstr(text, "=>") && strstr(text, "class ") && (without = counts_in_texts(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "out ") && strstr(text, "class ") && (without = arms_that_read(&w))) return without;
+  if (strstr(text, "class ") && (without = of_this_one(&w, 3, w.n))) return without;
   if (strstr(text, "TryParse(") && strstr(text, "class ") && (without = tried_value(&w))) return without;
   if (strstr(text, ".ToString(\"") && strstr(text, "$\"") && strstr(text, "class ") && (without = formats_shown(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, ".Select(") && strstr(text, "class ") && (without = thrown_in_select(&w))) return without;
-  if (strstr(text, "enum ") && strstr(text, "class ") && (without = named_as_kind(&w))) return without;
+  if ((strstr(text, "enum ") || strstr(text, ".CompareTo(")) && strstr(text, "class ") && (without = named_as_kind(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "switch") && strstr(text, "class ") && (without = throwing_pick_first(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "picked_=") && strstr(text, " switch") && strstr(text, "class ") && (without = switch_throws(&w))) return without;
   if (strstr(text, "new ") && strstr(text, "class ") && (without = made_then_asked(&w))) return without;
@@ -2641,10 +2675,25 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "TryParse") && strstr(text, "DateTime") && strstr(text, "class ") && (without = asked_in_turn(&w))) return without;
   if (strstr(text, "switch") && strstr(text, "class ") && (without = pair_first(&w))) return without;
   if (strstr(text, " is ") && strstr(text, ")?") && strstr(text, "class ") && (without = is_pair(&w))) return without;
+  if (strstr(text, " when ") && strstr(text, "case ") && strstr(text, "class ") && (without = cases_when(&w))) return without;
+  if (strstr(text, " with") && strstr(text, "class ") && (without = with_of_call(&w))) return without;
+  if (strstr(text, "class ") && (strstr(text, "Join(") || strstr(text, "toReversed()") || strstr(text, ".Any(") || strstr(text, ".All(")) && (without = small_ones(&w))) return without;
+  if (strstr(text, "lock") && strstr(text, "class ") && (without = no_locks(&w))) return without;
+  if ((strstr(text, "int?") || strstr(text, "double?") || strstr(text, "long?") || strstr(text, "float?")) && strstr(text, "class ") && (without = empty_numbers(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "class ") && (without = throws_in_way(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "throw ") && strstr(text, "class ") && (without = told_first(&w))) return without;
+  if (strstr(text, "TextWriter ") && strstr(text, "class ") && (without = writes_out(&w))) return without;
+  if ((strstr(text, ".Append(") || strstr(text, "new string(")) && strstr(text, "class ") && (without = append_part(&w))) return without;
+  if (strstr(text, ".BinarySearch(") && strstr(text, "class ") && (without = looked_up(&w))) return without;
+  if (strstr(text, "TryGetValue(") && strstr(text, "class ") && (without = asked_twice(&w))) return without;
+  if (strstr(text, "static readonly") && strstr(text, "class ") && (without = new_in_constants(&w))) return without;
+  if (strstr(text, "class ") && (without = worked_out_small(&w))) return without;
+  if ((strstr(text, ").Last()") || strstr(text, ").First()") || strstr(text, ").ElementAt(")) && strstr(text, "class ") && (without = last_of_call(&w))) return without;
   if (strstr(text, "IGrouping<") && strstr(text, "class ") && (without = groups_given(&w))) return without;
   if (strstr(text, "<T") && strstr(text, "class ") && (without = general_names(&w))) return without;
   if (strstr(text, "By(") && strstr(text, "class ") && (without = named_ways(&w))) return without;
   if ((strstr(text, "RemoveAll(") || strstr(text, "RemoveWhere(")) && strstr(text, "class ") && (without = how_many_went(&w))) return without;
+  if (strstr(text, ".RemoveWhere(") && strstr(text, "class ") && (without = set_without(&w))) return without;
   if (strstr(text, "this[") && strstr(text, "class ") && (without = filled_by_place(&w))) return without;
   if (strstr(text, "<(") && strstr(text, "class ") && (without = pair_of_pairs(&w))) return without;
   if (strstr(text, "out var") && strstr(text, "=>") && strstr(text, "class ") && (without = chosen_in_lambda(&w))) return without;
@@ -2672,6 +2721,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, ";-") || strstr(text, ";(")) && strstr(text, "class ") && (without = signed_shown(&w))) return without;
   if (strstr(text, "((") && strstr(text, "=>") && (without = numbered_apart(&w))) return without;
   if (strstr(text, "Stack<") && strstr(text, "class ") && (without = stacks_from_top(&w))) return without;
+  if (strstr(text, "ILookup<") && strstr(text, "class ") && (without = lookups(&w))) return without;
   if ((strstr(text, "GroupBy(") || strstr(text, "ToLookup(")) && (without = groups_named(&w))) return without;
   if (strstr(text, "IgnoreCase)") && strstr(text, "class ") && (without = no_case_lists(&w))) return without;
   if (strstr(text, "IgnoreCase)") && (without = no_case_all(&w))) return without;
@@ -2694,7 +2744,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "DefaultIfEmpty") || strstr(text, "?" "?=")) && (without = or_if_empty(&w))) return without;
   if ((strstr(text, "MinBy(") || strstr(text, "MaxBy(")) && (without = by_several(&w))) return without;
   if (strstr(text, "switch") && (without = all_arms(&w))) return without;
-  if ((strstr(text, "is [") || strstr(text, "is not [") || (strstr(text, "switch") && strstr(text, "=>") && strchr(text, '['))) && (without = list_patterns(&w))) return without;
+  if ((strstr(text, "is [") || strstr(text, "is not [") || ((strstr(text, "is {") || strstr(text, "is not {")) && strstr(text, "class ")) || (strstr(text, "switch") && strstr(text, "=>") && strchr(text, '['))) && (without = list_patterns(&w))) return without;
   if ((strstr(text, ".ParamName")) && (without = param_names(&w))) return without;
   if (strstr(text, "GetType()") && strstr(text, ":Exception{public string ") && (without = caught_kinds(&w))) return without;
   if (strstr(text, "uint ") && (without = uint_round(&w))) return without;
@@ -2708,6 +2758,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "? ") && (strchr(text, '<') || strchr(text, '>'))) && (without = null_is_not_less(&w))) return without;
   if ((strstr(text, "HashSet<") || strstr(text, "SortedSet<")) && (without = sets_in_place(&w))) return without;
   if ((strstr(text, "in new ")) && (without = each_once(&w))) return without;
+  if (strstr(text, "foreach") && strstr(text, "class ") && (without = way_of_each(&w))) return without;
   if (strstr(text, ".TryGetValue(") && strstr(text, "static readonly") && (without = asked_of_a_table(&w))) return without;
   if ((strstr(text, "record ")) && (without = family_shown(&w))) return without;
   if (strstr(text, "class ") && (without = one_letter(&w))) return without;
@@ -2718,13 +2769,18 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if ((strstr(text, "++") || strstr(text, "--")) && (without = counted_in_texts(&w))) return without;
   if ((strstr(text, "=new(") || strstr(text, "= new(")) && (without = chained_new(&w))) return without;
   if ((strstr(text, "switch") && strstr(text, "=>") && (strstr(text, "class ") || strstr(text, "record "))) && (without = parts_in_arms(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "=>") && strstr(text, "class ") && (without = pair_kinds(&w))) return without;
+  if (strstr(text, "case ") && strstr(text, "class ") && (without = parts_in_cases(&w))) return without;
   if (strstr(text, "Main") && strstr(text, "=>") && (without = arrow_main(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, "return") || strstr(text, "=>")) && (without = given_and_kept(&w))) return without;
+  if (strstr(text, "Dispos") && strstr(text, "class ") && (without = disposed_by_face(&w))) return without;
   if (strstr(text, "Dispos") && (without = own_using(&w))) return without;
+  if (strstr(text, "enum ") && strchr(text, '|') && strstr(text, "class ") && (without = flags_of_flags(&w))) return without;
   if (strstr(text, "[Flags]") && (without = flags(&w))) return without;
   if (strstr(text, "Task") && strstr(text, "class ") && (without = tasks_at_once(&w))) return without;
   if (strstr(text, "Deconstruct") && (without = deconstructed(&w))) return without;
   if (strstr(text, "GetEnumerator") && (without = own_lists(&w))) return without;
+  if (strstr(text, ".Cast<") && strstr(text, "class ") && (without = cells_cast(&w))) return without;
   if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "class ") && (without = yield_in_place(&w))) return without;
   if (strstr(text, "yield ") && (without = as_many(&w))) return without;
   if (strstr(text, "yield ") && strstr(text, "IEnumerable<") && strstr(text, "throw ") && strstr(text, "class ") && (without = no_yield(&w))) return without; /* and then a Result can hold it */
@@ -2744,6 +2800,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "GetValueOrDefault") && strstr(text, "bool>") && (without = asked_or_false(&w))) return without;
   if (strstr(text, "Dictionary<") && strstr(text, "class ") && (without = pairs_kept(&w))) return without;
   if ((strstr(text, ".SkipLast(") || strstr(text, ".TakeLast(")) && (without = no_last_ones(&w))) return without;
+  if ((strstr(text, "interface ") || strstr(text, "abstract ")) && strstr(text, "get;") && strstr(text, "class ") && (without = two_kinds_of_get(&w))) return without;
   without = strstr(text, "class") || strstr(text, "interface") ? properties(&w) : 0;
   if (without && !eq(without, text)) return without;
   if (strstr(text, "System.")) { /* new System.Text.StringBuilder(): new StringBuilder() */
@@ -2765,6 +2822,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "GetType") && strstr(text, "class ") && (without = no_type_names(&w))) return without;
   if (strstr(text, "GetType().Name") && strstr(text, "interface ") && (without = no_face_names(&w))) return without;
   if ((strstr(text, "typeof(") || strstr(text, "GetType()")) && (strstr(text, "Type ") || strstr(text, "Type,") || strstr(text, "Type>")) && strstr(text, "class ") && (without = types_by_name(&w))) return without;
+  if (strstr(text, "BitOperations.") && strstr(text, "class ") && (without = bits_counted(&w))) return without;
+  if (strstr(text, "params (") && strstr(text, "class ") && (without = many_pairs(&w))) return without;
   if (strstr(text, "class ") && strstr(text, "static ") && (without = handed_ways(&w))) return without;
   if (strstr(text, "class ") && strchr(text, ':') && (without = names_of_families(&w))) return without;
   if (strstr(text, "class ") && (without = no_same_names(&w))) return without;
@@ -2864,6 +2923,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
   if ((strstr(text, "DateTime") || strstr(text, "DateOnly") || strstr(text, "TimeSpan")) && strstr(text, "class ") && (without = no_dates(&w))) return without;
   if ((strstr(text, "class ") || strstr(text, "struct ")) && (without = each_field(&w))) return without;
+  if (strstr(text, "implicit") && strstr(text, "operator") && (without = several_ways_in(&w))) return without;
   if (strstr(text, "implicit") && strstr(text, "operator") && (without = conversions(&w))) return without;
   if (strstr(text, "Regex.Escape(") && strstr(text, "class ") && (without = escaped_texts(&w))) return without;
   if (strstr(text, "Regex") && strstr(text, "static ") && (without = made_patterns(&w))) return without;
@@ -2881,6 +2941,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "try") && strstr(text, "class ") && (without = bare_try(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, "class ") && (strchr(text, '/') || strchr(text, '%')) && (without = divides_throw(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, ".Parse(") && (without = parse_throws(&w))) return without;
+  if (strstr(text, "try") && strstr(text, "catch") && strstr(text, "class ") && (without = reads_throw(&w))) return without;
   if (strstr(text, "record Made") && strstr(text, ".Item") && (without = item_names(&w))) return without;
   if (strstr(text, "enum ") && (without = kind_itself(&w))) return without;
   if (strstr(text, "enum ") && (without = fields_themselves(&w))) return without;
@@ -2889,6 +2950,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && strstr(text, "=>") && (without = own_properties(&w))) return without;
   if (strstr(text, " is ") && strstr(text, " or ") && (without = kinds_apart(&w))) return without;
   if (strstr(text, "??") && strstr(text, "new") && strchr(text, ':') && (without = choices_apart(&w))) return without;
+  if (strstr(text, "new Dictionary<") && strstr(text, "class ") && (without = no_empty_round(&w))) return without;
   if (strstr(text, "new Dictionary<") && (without = tables_apart(&w))) return without;
   if (strstr(text, "out ") && strstr(text, "class ") && strstr(text, "=>") && (without = outs_in_lambdas(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "out ") && strstr(text, "override ") && (without = outs_of_families(&w))) return without;
@@ -2926,6 +2988,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "static ") && (without = no_overloads(&w))) return without;
   if (strstr(text, "out ") && strchr(text, '{') && (without = no_outs(&w))) return without;
   if (strstr(text, "static ") && strstr(text, "Main") && strstr(text, "class ") && (without = statics_joined(&w))) return without;
+  if (strstr(text, "class ") && strchr(text, ':') && !base_is_in_ && (without = bases_said(&w))) return without;
   if (strstr(text, "static ") && strstr(text, "Main") && strstr(text, "class ") && (without = kept_by_all(&w))) return without;
   if (strstr(text, "static ") && strstr(text, "Main") && (without = in_state(&w))) return without;
   if (strchr(text, '=') && strchr(text, '(') && (without = with_defaults(&w))) return without;
@@ -2969,6 +3032,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
         char *name = slice(text, k + 4, e);
         if (text[e] != '(' || eq(name, "StringBuilder") || eq(name, "String")) continue;
         Habit h = {k, k + 4, ""};
+        if (text[e + 1] == ')' && made_empty(&w, name)) h = (Habit){k, e, fmt("make_%s", small_name(name))};
         ADD(habits_, nhabits, h);
       }
     }
@@ -3104,6 +3168,7 @@ static char *tidy(char *text) { /* 0: there was nothing to do */
     if (own && (more = called(now, name, fmt("own__%s", name_), own == 1))) { better = more; covered[t] = true; any |= big; }
   }
   unsigned long long seen[1000];
+  base_is_in_ = false;
   for (int i = 0; i < 1000; i++) { /* one habit can stand in another */
     char *more = tidy_once(better ? better : text);
     if (!more) break;

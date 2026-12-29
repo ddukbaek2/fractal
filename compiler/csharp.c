@@ -339,6 +339,27 @@ static char *not_all(Words *w) { /* switch(kind){case Kind.A:...} without the ot
   }
   return 0;
 }
+static bool stays_as_made(Words *w, int c) { /* struct P{double X;}, a record before, and nobody sets an X or changes what is in it */
+  static const char *const plain[] = {"int", "long", "double", "float", "string", "bool", "char", "decimal", 0};
+  if (same_word(w, c - 1, "record") && sign(w, c + 1, '(') && sign(w, closing(w, c + 1, w->n) + 1, ';')) {
+    for (int k = c + 2, z = closing(w, c + 1, w->n), e; k < z; k = e + 1) {
+      e = comma_between(w, k, z);
+      int t = class_named(w, word_at(w, k));
+      if (e != k + 2 || !(in_words(w, k, plain) || (t >= 0 && t != c && stays_as_made(w, t)))) return false;
+      for (int q = 0; q < w->n; q++) if (q != k + 1 && same_word(w, q, word_at(w, k + 1)) && changes_after(w, q)) return false;
+    }
+    return true;
+  }
+  if (!in_words(w, c - 1, (const char *const[]){"struct", "record", 0}) || !sign(w, c + 1, '{')) return false;
+  int z = closing(w, c + 1, w->n), seen = 0;
+  for (int k = c + 2; k < z; k = find_sign(w, k, z, ';') + 1) { /* T name; */
+    int t = class_named(w, word_at(w, k)), n = k + 1;
+    if (!sign(w, n, 'a') || !strchr(";=", w->w[n + 1].k) || pair(w, n + 1, "=>") || !(in_words(w, k, plain) || (t >= 0 && t != c && stays_as_made(w, t)))) return false;
+    for (int q = 0; q < w->n; q++) if (q != n && same_word(w, q, word_at(w, n)) && changes_after(w, q)) return false;
+    seen++;
+  }
+  return seen > 0;
+}
 static char *in_state(Words *w) {
   static const char *const marks[] = {"public", "private", "internal", "protected", "static", "readonly", "volatile", 0};
   int from[64], name[64], to[64], n = 0, nf = 0, in = -1;
@@ -360,7 +381,7 @@ static char *in_state(Words *w) {
     bool changed = false, ro = anywhere(w, a, t, "readonly");
     char *it = word_at(w, e);
     for (int k = 0; k < w->n && !changed; k++) if (same_word(w, k, it) && k != e) changed = changes_there(w, k) && !(ro && sign(w, k + 1, '=') && !pair(w, k + 1, "=="));
-    if (sign(w, e + 1, '=')) for (int k = e + 2; k < s && !changed; k++) changed = same_word(w, k, "new") && sign(w, k + 1, 'a') && class_named(w, word_at(w, k + 1)) >= 0; /* its objects are made once, and they may change */
+    if (sign(w, e + 1, '=')) for (int k = e + 2; k < s && !changed; k++) changed = same_word(w, k, "new") && sign(w, k + 1, 'a') && class_named(w, word_at(w, k + 1)) >= 0 && !(ro && e == t + 1 && class_named(w, word_at(w, t)) >= 0 && stays_as_made(w, class_named(w, word_at(w, t)))); /* its objects are made once, and they may change */
     if (!changed && sign(w, e + 1, ';')) { /* static int Seen; that nobody changes: it is 0, or not there at all */
       bool read = false;
       for (int k = 0; k < w->n && !read; k++) read = k != e && anywhere(w, k, k + 1, it);

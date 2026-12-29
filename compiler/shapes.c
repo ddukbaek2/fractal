@@ -94,7 +94,7 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
     char *T = guess(w, s, i);
     if (!T || !eq(no_ask(T), index_T)) continue;
     char *R = part(w, s, i), *in = part(w, i + 1, c), op = strchr("+-*/%|&^", w->w[c + 1].k) && sign(w, c + 2, '=') ? w->w[c + 1].k : 0;
-    bool step = (sign(w, c + 1, '+') && sign(w, c + 2, '+')) || (sign(w, c + 1, '-') && sign(w, c + 2, '-')), alone = strchr("{};)", w->w[s - 1].k) || same_word(w, s - 1, "else");
+    bool step = (sign(w, c + 1, '+') && sign(w, c + 2, '+')) || (sign(w, c + 1, '-') && sign(w, c + 2, '-')), alone = strchr("{};)", w->w[s - 1].k) || same_word(w, s - 1, "else") || pair(w, s - 2, "=>");
     if (step || op || (sign(w, c + 1, '=') && !pair(w, c + 1, "==") && !pair(w, c + 1, "=>"))) {
       int e = find_sign(w, c, w->n, ';'), v = step ? 0 : c + 2 + (op != 0);
       if (!alone || e >= w->n || !index_set || (step && e != c + 3)) { *bad = true; return 0; }
@@ -193,6 +193,8 @@ static char *no_percent(Words *w) { /* $"{x:P1}": $"{100*(x):N1}%"  x.ToString("
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static int arrow_member(Words *w, int i);
+static int arrow_property(Words *w, int i);
 static char *no_folds(Words *w) { /* xs.Aggregate(0,(a,b)=>a+b): a loop in front of the statement  foreach(var (x,y) in xs.Zip(ys))  xs.Zip(ys,(x,y)=>x*y) */
   for (int i = 2; i + 4 < w->n; i++) {
     bool fold = same_word(w, i, "Aggregate");
@@ -211,7 +213,16 @@ static char *no_folds(Words *w) { /* xs.Aggregate(0,(a,b)=>a+b): a loop in front
       cut_words(w, e, e, "}}");
       return with_habits(w->s);
     }
-    if (s < 0 || bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for") || same_word(w, s, "foreach")) continue;
+    if (s < 0) { /* int Sum()=>xs.Zip(ys,(a,b)=>a*b).Sum(); gets its { } first */
+      int v = arrow_member(w, i), z = find_sign(w, i, w->n, ';'), way = v > 0;
+      if (v < 1) v = arrow_property(w, i);
+      if (v < 1 || z >= w->n || word_in(w, v, z, "switch")) continue;
+      nhabits = 0;
+      cut_words(w, v, v + 2, way ? same_word(w, opens_at(w, v - 2) - 2, "void") ? "{" : "{return " : "{get{return ");
+      cut_words(w, z, z + 1, way ? ";}" : ";}}");
+      return with_habits(w->s);
+    }
+    if (bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for") || same_word(w, s, "foreach")) continue;
     if (!sign(w, l, '(') || closing(w, l, c) != l + 4 || !pair(w, l + 5, "=>") || sign(w, l + 7, '{') || next_comma(w, l, c) < c) continue;
     char *x = free_name(w, fold ? "folded" : "zipX"), *y = free_name(w, fold ? "each" : "zipY"), *body = named_anew(named_anew(part(w, l + 7, c), word_at(w, l + 1), x), word_at(w, l + 3), y), *list = part(w, a, i - 1), *front;
     if (fold) front = m < c ? fmt("var %s=%s;foreach(var %s in %s)%s=%s;", x, part(w, i + 2, m), y, list, x, body) : fmt("var %s=%s.First();foreach(var %s in %s.Skip(1))%s=%s;", x, list, y, list, x, body);
@@ -563,6 +574,43 @@ static char *as_shown(const char *x, const char *f, int n, const char *T) { /* 0
   if (!some || (T && eq(T, "decimal")) || (T && number_rank(T) && number_rank(T) < 7 && !memchr(f, '.', (size_t)n))) return 0;
   return fmt("Shown.ShownNumber(%s%s%s,%d,%d,%d,%s)", T && number_rank(T) && number_rank(T) < 7 ? "(double)(" : "", x, T && number_rank(T) && number_rank(T) < 7 ? ")" : "", least, most, whole, comma ? "true" : "false");
 }
+static char *text_shown(Words *w, int i, char *t, bool wait) { /* $"{x:0.0}" at i, or one in a hole of it. 0: nothing to do */
+  Buf b = {0};
+  int done = 0, d = 0, open = 0, colon = 0, comma = 0;
+  put(&b, "");
+  for (int k = 2; t[k]; k++) {
+    if (t[k] == '{' && !d && t[k + 1] == '{') { k++; continue; }
+    if (t[k] == '"' && d && t[k - 1] == '$') { /* a text in a hole, with holes of its own */
+      int e = k + 1;
+      for (int in = 0; t[e] && (in || t[e] != '"'); e++) { if (t[e] == '\\') e++; else if (!in && t[e] == '{' && t[e + 1] == '{') e++; else if (t[e] == '{') in++; else if (t[e] == '}' && in) in--; else if (in && t[e] == '"') { e++; while (t[e] && t[e] != '"') e += 1 + (t[e] == '\\'); } if (!t[e]) return 0; }
+      if (!t[e]) return 0;
+      char *now = text_shown(w, i, slice(t, k - 1, e + 1), wait);
+      if (now) { char *all = fmt("%s%s%s", slice(t, 0, k - 1), now, t + e + 1), *more = text_shown(w, i, all, wait); return more ? more : all; }
+      k = e;
+      continue;
+    }
+    if (d && t[k] == '.' && !strncmp(t + k, ".ToString(\"", 11)) { /* {(b>9?"-":b.ToString("0.0"))} */
+      int a = k, e = k + 11;
+      while (a > 3 && (name_sign(t[a - 1]) || t[a - 1] == '.')) a--;
+      while (t[e] && t[e] != '"' && t[e] != '\\') e++;
+      char *x = slice(t, a, k), *f = slice(t, k + 11, e), *T = a < k && !isdigit((unsigned char)*x) && t[e] == '"' && t[e + 1] == ')' && strpbrk(f, "0#") && !isalpha((unsigned char)*f) ? guess_text(w, i, x) : 0, *now = T ? as_shown(x, f, (int)strlen(f), T) : 0;
+      if (now) { char *all = fmt("%s%s%s", slice(t, 0, a), now, t + e + 2), *more = text_shown(w, i, all, wait); return more ? more : all; }
+    }
+    if (t[k] == '"' && d) { k++; while (t[k] && t[k] != '"') k += 1 + (t[k] == '\\'); if (!t[k]) break; continue; }
+    if (strchr("{([", t[k]) && (d || t[k] == '{')) { if (!d) { open = k; colon = comma = 0; } d++; }
+    if (t[k] == ',' && d == 1 && !colon && !comma) comma = k;
+    if (t[k] == ':' && d == 1 && !colon) colon = k;
+    if (!strchr("})]", t[k]) || !d || --d) continue;
+    if (!colon) continue;
+    char *x = slice(t, open + 1, comma ? comma : colon), *T = guess_text(w, i, x), *now = strpbrk(slice(t, colon, k), "0#") && !isalpha((unsigned char)t[colon + 1]) && !(wait && !T) ? as_shown(x, t + colon + 1, k - colon - 1, T) : 0;
+    if (!now) continue;
+    put(&b, fmt("%s%s%s", slice(t, done, open + 1), now, comma ? slice(t, comma, colon) : ""));
+    done = k;
+  }
+  if (!done) return 0;
+  put(&b, t + done);
+  return b.p;
+}
 static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##0.00") */
   nhabits = 0;
   bool done_ = false, wait = false; /* new{Total=g.Sum(x=>x.Price)}, a decimal: it gets its class first */
@@ -579,23 +627,8 @@ static char *no_patterns_of_numbers(Words *w) { /* $"{x:0.##}"  x.ToString("#,##
       continue;
     }
     if (*t != '$') continue;
-    Buf b = {0};
-    int done = 0, d = 0, open = 0, colon = 0, comma = 0;
-    put(&b, "");
-    for (int k = 2; t[k]; k++) {
-      if (t[k] == '{' && !d && t[k + 1] == '{') { k++; continue; }
-      if (t[k] == '"' && d) { k++; while (t[k] && t[k] != '"') k += 1 + (t[k] == '\\'); if (!t[k]) break; continue; }
-      if (strchr("{([", t[k]) && (d || t[k] == '{')) { if (!d) { open = k; colon = comma = 0; } d++; }
-      if (t[k] == ',' && d == 1 && !colon && !comma) comma = k;
-      if (t[k] == ':' && d == 1 && !colon) colon = k;
-      if (!strchr("})]", t[k]) || !d || --d) continue;
-      if (!colon) continue;
-      char *x = slice(t, open + 1, comma ? comma : colon), *T = guess_text(w, i, x), *now = strpbrk(slice(t, colon, k), "0#") && !isalpha((unsigned char)t[colon + 1]) && !(wait && !T) ? as_shown(x, t + colon + 1, k - colon - 1, T) : 0;
-      if (!now) continue;
-      put(&b, fmt("%s%s%s", slice(t, done, open + 1), now, comma ? slice(t, comma, colon) : ""));
-      done = k;
-    }
-    if (done) { put(&b, t + done); cut_words(w, i, i + 1, b.p); done_ = true; }
+    char *now = text_shown(w, i, t, wait);
+    if (now) { cut_words(w, i, i + 1, now); done_ = true; }
   }
   if (!done_) return 0;
   return fmt("%s%s", with_habits(w->s), strstr(w->s, "string ShownNumber(") || strstr(w->s, "string shown_number(") ? "" : shown_number);

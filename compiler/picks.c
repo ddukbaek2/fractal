@@ -63,6 +63,7 @@ static bool pick_takes(Words *w, Thrower *g, int a, int o, int k, char *x) { /* 
 static bool binding_; /* a pattern may give names: ["add",var x]  {Name:var n} */
 static char *bound_[12], *bound_to_[12];
 static int nbound_;
+static bool plain_kind(Words *w, int a) { return in_words(w, a, (const char *const[]){"string", "int", "double", "long", "bool", "char", "decimal", "float", 0}); }
 static bool binds(Words *w, int a, int b, const char *of) {
   if (!binding_ || b != a + 2 || !same_word(w, a, "var") || !sign(w, a + 1, 'a') || nbound_ == 12) return false;
   bound_[nbound_] = word_at(w, a + 1);
@@ -77,14 +78,14 @@ static char *asked_list(Words *w, int a, int b, const char *of) { /* args is ["a
   T = no_ask(T);
   size = fmt("%s.%s", of, T[strlen(T) - 1] == ']' || eq(T, "string") ? "Length" : "Count");
   int n = 0, rest = -1;
-  for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) { if (pair(w, k, "..")) { if (rest >= 0 || next_comma(w, k, b - 1) != k + 2) return 0; rest = n; } else n++; }
+  for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) { if (pair(w, k, "..")) { if (rest >= 0 || (next_comma(w, k, b - 1) != k + 2 && !(binding_ && nbound_ < 12 && next_comma(w, k, b - 1) == k + 4 && same_word(w, k + 2, "var")))) return 0; rest = n; } else n++; }
   Buf q = {0};
   put(&q, n || rest < 0 ? fmt("%s%s%d", size, rest < 0 ? "==" : ">=", n) : "true");
   int m = 0;
   bool behind = false;
   for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) {
     int z = next_comma(w, k, b - 1);
-    if (pair(w, k, "..")) { behind = true; continue; }
+    if (pair(w, k, "..")) { behind = true; if (z == k + 4) binds(w, k + 2, z, n > m ? fmt("%s[%d..^%d]", of, m, n - m) : fmt("%s[%d..]", of, m)); continue; }
     char *one = behind ? fmt("%s[%s-%d]", of, size, n - m) : fmt("%s[%d]", of, m);
     bool all = false;
     m++;
@@ -110,12 +111,14 @@ static char *asked_one(Words *w, int a, int b, const char *of, bool *any) { /* w
   if (sign(w, a, '(') && closing(w, a, b) == b - 1) return asked_one(w, a + 1, b - 1, of, any);
   if (sign(w, a, '[') && closing(w, a, b) == b - 1) return asked_list(w, a, b, of);
   if (strchr("<>", w->w[a].k)) return calls_in(w, a, b) ? 0 : fmt("%s%s", of, part(w, a, b));
+  if (binding_ && nbound_ < 12 && b == a + 2 && plain_kind(w, a) && sign(w, a + 1, 'a')) { bound_[nbound_] = word_at(w, a + 1); bound_to_[nbound_++] = fmt("%s", of); return fmt("%s!=null", of); } /* {Text:string s} */
+  if (binding_ && nbound_ < 12 && sign(w, a, '{') && b > a + 2 && closing(w, a, b) == b - 2 && sign(w, b - 1, 'a')) { bound_[nbound_] = word_at(w, b - 1); bound_to_[nbound_++] = fmt("%s", of); b--; } /* {Text:{} s} */
   if (sign(w, a, '{') && closing(w, a, b) == b - 1) { /* {Kind:1,Next:not null} */
     Buf q = {0};
     put(&q, fmt("%s!=null", of));
     for (int k = a + 1; k < b - 1; k = next_comma(w, k, b - 1) + 1) {
       int z = next_comma(w, k, b - 1), m = k;
-      while (sign(w, m, 'a') && sign(w, m + 1, '.')) m += 2;
+      while (sign(w, m, 'a') && sign(w, m + 1, '.')) { m += 2; put(&q, fmt("&&%s.%s!=null", of, part(w, k, m - 1))); } /* {Name.Length:>2} */
       bool all = false;
       if (sign(w, m, 'a') && sign(w, m + 1, ':') && binds(w, m + 2, z, fmt("%s.%s", of, part(w, k, m + 1)))) continue;
       char *x = sign(w, m, 'a') && sign(w, m + 1, ':') ? asked_one(w, m + 2, z, fmt("%s.%s", of, part(w, k, m + 1)), &all) : 0;

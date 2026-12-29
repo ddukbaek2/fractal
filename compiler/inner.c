@@ -178,6 +178,7 @@ static char *in_kept(Words *w, Thrower *g, char **sets, char **types, int n) { /
   cut_words(w, top, top, fmt("class %s{%s}\n", name, fields.p));
   return with_habits(w->s);
 }
+static char *free_name(Words *w, const char *like);
 static char *no_inner(Words *w) {
   static Thrower f[400];
   int n = functions_of(w, f, 400);
@@ -243,6 +244,15 @@ static char *no_inner(Words *w) {
       if (k >= in.at && k < in.body) continue;
       if (sign(w, k, '"') && set && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, in.name)) clear = false;
       if (!same_word(w, k, in.name) || sign(w, k - 1, '.')) continue;
+      if (nn && own >= 0 && ps.n && sign(w, k + 1, ')') && sign(w, k - 1, '(') && of_it(w, k - 2)) { /* rows.Select(Line), and Line uses what is around it: rows.Select(it=>Line(it)) */
+        int many = 1;
+        for (int m = next_comma(&ps, 0, ps.n); m < ps.n; m = next_comma(&ps, m + 1, ps.n)) many++;
+        char *x = free_name(w, "of_"), *all = many == 1 ? x : fmt("%s,%s2", x, x);
+        if (many > 2) { clear = false; continue; }
+        nhabits = 0;
+        cut_words(w, k, k + 1, fmt(many == 1 ? "%s=>%s(%s)" : "(%s)=>%s(%s)", all, in.name, all));
+        return with_habits(w->s);
+      }
       if (!sign(w, k + 1, '(')) { if (nn || (own < 0 && sign(w, k + 1, '='))) clear = false; }
       else if (set && !together && !(strchr("{};)", w->w[k - 1].k) && sign(w, closing(w, k + 1, w->n) + 1, ';'))) clear = false;
     }

@@ -328,6 +328,7 @@ static char *of_chain(Words *w, int a, int b) { /* a.b(c)[d]?.e */
       int e = whole_type(w, a + 1, b);
       if (e <= a + 1 && sign(w, a + 1, '(') && sign(w, closing(w, a + 1, b) + 1, '[')) e = closing(w, a + 1, b) + 1; /* new (int A,string B)[]{...} */
       if (e <= a + 1) return 0;
+      e += sign(w, e, '?') && sign(w, e + 1, '['); /* new double?[]{1.5,null} */
       t = close_up(part(w, a + 1, e));
       if (sign(w, e, '[')) { int c = closing(w, e, b), n = 1; for (int k = next_comma(w, e + 1, c); k < c; k = next_comma(w, k + 1, c)) n++; t = fmt("%s[%s]", t, n == 1 ? "" : n == 2 ? "," : ",,"); e = c + 1; while (sign(w, e, '[') && sign(w, e + 1, ']')) { t = fmt("%s[]", t); e += 2; } }
       if (sign(w, e, '(')) e = closing(w, e, b) + 1;
@@ -386,6 +387,7 @@ static char *guess_in(Words *w, int a, int b) {
     if (k == '?') {
       if (sign(w, i + 1, '?')) { if (!null_) null_ = i; i++; continue; }
       if (sign(w, i + 1, '.') || (sign(w, i + 1, '[') && i + 1 == w->w[i].to)) continue;
+      if (sign(w, i + 1, '[') && same_word(w, i - 2, "new")) continue; /* new double?[]{1.5,null} */
       if (!deep++ && !ask) ask = i;
       continue;
     }

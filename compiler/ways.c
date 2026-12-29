@@ -17,11 +17,17 @@ static char *one_separator(Words *w, int o, int *behind) { /* Split(',',';')  Sp
     z = next_comma(w, a, c);
     for (n = 0; n < 4; n++) one[n] = (char *[]){"' '", "'\\t'", "'\\n'", "'\\r'"}[n];
   } else {
+    char *t = sign(w, a, '"') && sign(w, a + 1, '.') && same_word(w, a + 2, "ToCharArray") && sign(w, a + 3, '(') && sign(w, a + 4, ')') && strchr(",)", w->w[a + 5].k) ? word_at(w, a) : 0;
+    if (t && *t == '"') { /* " .,\n".ToCharArray() */
+      for (int k = 1; t[k] && t[k + 1]; k++) { if (n == 12 || (signed char)t[k] < 0 || (t[k] == '\\' && strchr("xu", t[k + 1]))) return 0; one[n++] = t[k] == '\\' ? fmt("'%s'", t[k + 1] == '"' ? "\"" : slice(t, k, k + 2)) : t[k] == '\'' ? "'\\''" : fmt("'%c'", t[k]); k += t[k] == '\\'; }
+      z = a + 5;
+      a = z;
+    }
     if (same_word(w, a, "new")) { int b = a; while (b < c && !sign(w, b, '{')) b++; if (b >= c) return 0; a = b + 1; z = closing(w, b, c); }
-    for (int k = a; k < z; k += 2) { if (!sign(w, k, '\'') || n == 12) { if (z == c && n && same_word(w, k, "StringSplitOptions")) { z = k - 1; break; } return 0; } one[n++] = word_at(w, k); if (k + 1 < z && !sign(w, k + 1, ',')) return 0; }
+    for (int k = a; k < z && !t; k += 2) { if (!sign(w, k, '\'') || n == 12) { if (z == c && n && same_word(w, k, "StringSplitOptions")) { z = k - 1; break; } return 0; } one[n++] = word_at(w, k); if (k + 1 < z && !sign(w, k + 1, ',')) return 0; }
     if (sign(w, z, '}')) z++;
   }
-  if (n < 2) return 0;
+  if (n < 2 && !(n && sign(w, o + 1, '"'))) return 0;
   Buf b = {0};
   put(&b, "");
   for (int k = 1; k < n; k++) put(&b, fmt("Replace(%s,%s).", one[k], one[0]));
@@ -71,6 +77,7 @@ static char *made_patterns(Words *w) { /* Regex.IsMatch(s,"^"+name): the pattern
 }
 static bool has_type(Words *w, int from, int to, const char *T);
 static char *class_around(Words *w, int i);
+static int depth_of(Words *w, int a, int k) { int d = 0; for (; a < k; a++) d += sign(w, a, '<') ? 1 : sign(w, a, '>') ? -1 : 0; return d; }
 static char *no_questions(Words *w) { /* List<int?>: List<int>   new int?[n]: [null for it in 0..n]. anything can be null here */
   static const char *const plain[] = {"int", "long", "double", "float", "bool", "char", "byte", "short", "uint", "ulong", "decimal", "DateTime", "TimeSpan", "string", 0};
   nhabits = 0;
@@ -79,7 +86,10 @@ static char *no_questions(Words *w) { /* List<int?>: List<int>   new int?[n]: [n
       int e = i, depth = 0;
       for (; e < w->n && strchr("a.,[]<>?", w->w[e].k); e++) { if (sign(w, e, '<')) depth++; if (sign(w, e, '>') && !--depth) break; }
       if (e >= w->n || depth || !sign(w, e, '>')) continue;
-      for (int k = i + 1; k < e; k++) if (sign(w, k, '?') && strchr(">,[", w->w[k + 1].k) && strchr("a>]", w->w[k - 1].k)) cut_words(w, k, k + 1, "");
+      for (int k = i + 1; k < e; k++) if (sign(w, k, '?') && strchr(">,[", w->w[k + 1].k) && strchr("a>]", w->w[k - 1].k) && true) { /* Action<double?>: what it is given may be null, and who takes it is told */
+        bool may = in_words(w, i - 1, (const char *const[]){"Action", "Func", 0}) && !sign(w, k + 1, '[') && in_words(w, k - 1, (const char *const[]){"int", "long", "double", "decimal", 0}) && strchr("<,", w->w[k - 2].k) && depth_of(w, i, k) == 1;
+        if (may) cut_words(w, k - 1, k + 1, fmt("%sOrNone", word_at(w, k - 1))); else cut_words(w, k, k + 1, "");
+      }
       i = e;
     } else if (sign(w, i, '?') && sign(w, i + 1, '[') && in_words(w, i - 1, plain) && !sign(w, i - 2, '.')) {
       int c = closing(w, i + 1, w->n);
@@ -92,6 +102,7 @@ static char *no_questions(Words *w) { /* List<int?>: List<int>   new int?[n]: [n
       i = c;
     } else if (sign(w, i, '?') && i > 2 && in_words(w, i - 1, plain) && sign(w, i - 2, '(') && same_word(w, i - 3, "foreach") && sign(w, i + 1, 'a') && same_word(w, i + 2, "in")) cut_words(w, i - 1, i + 1, "var");
   }
+  for (int i = 1; i + 1 < w->n; i++) if (in_words(w, i, (const char *const[]){"intOrNone", "longOrNone", "doubleOrNone", "decimalOrNone", 0}) && !strchr(">,", w->w[i + 1].k)) { char *T = word_at(w, i); cut_words(w, i, i + 1, fmt("%s? ", slice(T, 0, (int)strlen(T) - 6))); } /* the function has its type now */
   return nhabits ? with_habits(w->s) : 0;
 }
 static char *set_in_if(Words *w) { /* else if((m=R.Match(s)).Success){...}: else{m=R.Match(s);if(m.Success){...}}   c?(int?)null:f(x): c?null:f(x) */

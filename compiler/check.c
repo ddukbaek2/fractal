@@ -1929,7 +1929,7 @@ static Type *check_(Node *n) {
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
-      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL || p->a->k == N_TRY) && real(t)->k != T_MAYBE)) mend_own_text(p->a);
+      if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL || p->a->k == N_TRY) && (real(t)->k != T_MAYBE || p->a->k == N_FIELD))) mend_own_text(p->a, real(t)->k == T_MAYBE && p->a->k == N_FIELD);
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;

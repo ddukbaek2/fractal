@@ -184,7 +184,7 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       } else if (sign(w, o, '(') && strchr("(,", w->w[i - 1].k) && sign(w, o - 1, 'a')) {
         int at = 0;
         for (int a = o + 1; a < i; a = next_comma(w, a, closing(w, o, w->n)) + 1) at++;
-        if (sign(w, o - 2, '.') && in_words(w, o - 1, (const char *const[]){"Add", "Push", "Enqueue", "Insert", "AddLast", "AddFirst", 0})) {
+        if (sign(w, o - 2, '.') && in_words(w, o - 1, (const char *const[]){"Add", "Push", "Enqueue", "Insert", "AddLast", "AddFirst", "Contains", "ContainsKey", "Remove", "IndexOf", "TryAdd", "GetValueOrDefault", 0})) {
           int s = value_start(w, o - 2);
           char *C = s < 0 ? 0 : guess(w, s, o - 2);
           T = !C ? 0 : a_map(C) ? type_arg(C, at) : strstr(C, "PriorityQueue<") ? type_arg(C, at) : each_of(C);
@@ -206,7 +206,7 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
               if (asks == given) { k = q; many++; }
             }
           }
-          if (many == 1 && f[k].name != o - 1) { int p = f[k].o + 1; for (int q = 0; q < at && p < f[k].c; q++) p = next_comma(w, p, f[k].c) + 1; if (p < f[k].c) { int e = type_end(w, p, f[k].c); if (e > p) T = close_up(part(w, p, e)); } }
+          if (many == 1 && f[k].name != o - 1) { int p = f[k].o + 1; for (int q = 0; q < at && p < f[k].c; q++) p = comma_between(w, p, f[k].c) + 1; if (p < f[k].c) { int e = type_end(w, p, f[k].c); if (e > p) T = close_up(part(w, p, e)); } }
           int c = class_named(w, word_at(w, o - 1));
           if (!T && same_word(w, o - 2, "new") && c >= 0 && sign(w, c + 1, '(')) { int z = closing(w, c + 1, w->n), p = c + 2; for (int q = 0; q < at && p < z; q++) p = next_comma(w, p, z) + 1; if (p < z) { int e = type_end(w, p, z); if (e > p) T = close_up(part(w, p, e)); } }
         }
@@ -384,7 +384,8 @@ static char *first_makers(Words *w) { /* class Item(string name,int n):Base(n){p
     Buf sets = {0}, fields = {0};
     put(&sets, "");
     put(&fields, "");
-    bool kept[24] = {0};
+    bool kept[24] = {0}, own[24] = {0}; /* class A(string name){readonly string name=name.Trim();...}: in the members it is the field */
+    for (int k = o + 1; k < end; k++) { if (strchr("{([", w->w[k].k)) { k = closing(w, k, end); continue; } for (int m = 0; m < n; m++) own[m] |= same_word(w, k, names[m]) && (sign(w, k - 1, 'a') || strchr(">]?", w->w[k - 1].k)) && (sign(w, k + 1, ';') || (sign(w, k + 1, '=') && !pair(w, k + 1, "=>"))); if (sign(w, k, '=')) k = find_sign(w, k, end, ';'); }
     for (int k = o + 1; k < end;) { /* what each member needs of them */
       int from = k, eq_ = 0, z = k;
       for (; z < end; z++) {
@@ -409,6 +410,7 @@ static char *first_makers(Words *w) { /* class Item(string name,int n):Base(n){p
         }
       }
       for (int q = from; q <= z && q < end; q++) for (int m = 0; m < n; m++) {
+        if (own[m]) continue;
         if (same_word(w, q, names[m]) && !of_it(w, q) && !sign(w, q + 1, ':')) { kept[m] = true; if (here[m] != names[m]) cut_words(w, q, q + 1, here[m]); }
         if (sign(w, q, '"') && w->s[w->w[q].from] == '$' && strstr(word_at(w, q), names[m])) { kept[m] = true; if (here[m] != names[m]) cut_words(w, q, q + 1, named_anew(word_at(w, q), names[m], here[m])); }
       }
@@ -423,9 +425,9 @@ static char *first_makers(Words *w) { /* class Item(string name,int n):Base(n){p
   }
   return 0;
 }
-static const char in_base[] = "\nstatic class Based{public static string Written(long n,int b,int bits){if(n<0&&b!=10)n+=bits==32?4294967296L:0;if(n==0)return \"0\";if(n<0)return b==10?n.ToString():Below(n,b);string s=\"\";while(n>0){int d=(int)(n%b);s=(char)(d<10?'0'+d:'a'+d-10)+s;n/=b;}return s;}"
+static const char in_base[] = "\nstatic class Based{public static string WrittenIn(long n,int b,int bits){if(n<0&&b!=10)n+=bits==32?4294967296L:0;if(n==0)return \"0\";if(n<0)return b==10?n.ToString():Below(n,b);string s=\"\";while(n>0){int d=(int)(n%b);s=(char)(d<10?'0'+d:'a'+d-10)+s;n/=b;}return s;}"
   "static string Below(long n,int b){int step=b==16?4:b==8?3:1;string s=\"\";for(int i=0;i<64;i+=step){int d=0;for(int k=0;k<step&&i+k<64;k++)if(((n>>(i+k))&1)!=0)d+=1<<k;s=(char)(d<10?'0'+d:'a'+d-10)+s;}return s;}"
-  "public static long Read(string s,int b,int bits){long n=0;if(b==16&&(s.StartsWith(\"0x\")||s.StartsWith(\"0X\")))s=s.Substring(2);if(s.Length==0)throw new FormatException(\"Could not find any recognizable digits.\");foreach(char c in s){int d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:99;if(d>=b&&n==0)throw new FormatException(\"Could not find any recognizable digits.\");if(d>=b)throw new FormatException(\"Additional non-parsable characters are at the end of the string.\");n=n*b+d;"
+  "public static long ReadIn(string s,int b,int bits){long n=0;if(b==16&&(s.StartsWith(\"0x\")||s.StartsWith(\"0X\")))s=s.Substring(2);if(s.Length==0)throw new FormatException(\"Could not find any recognizable digits.\");foreach(char c in s){int d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:99;if(d>=b&&n==0)throw new FormatException(\"Could not find any recognizable digits.\");if(d>=b)throw new FormatException(\"Additional non-parsable characters are at the end of the string.\");n=n*b+d;"
   "if(bits==32&&n>4294967295L)throw new OverflowException(\"Value was either too large or too small for a UInt32.\");}return bits==32&&n>2147483647L?n-4294967296L:n;}}\n";
 static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff",16) */
   nhabits = 0;
@@ -436,7 +438,7 @@ static char *no_bases(Words *w) { /* Convert.ToString(n,2)  Convert.ToInt32("ff"
     if (!sign(w, m + 1, '0') || m + 2 != c || !in_words(w, m + 1, (const char *const[]){"2", "8", "10", "16", 0})) continue;
     char *T = text ? guess(w, i + 4, m) : 0;
     if (text && (!T || !(eq(T, "int") || eq(T, "long") || eq(T, "byte")))) continue;
-    cut_words(w, i, i + 4, text ? "Based.Written(" : wide ? "Based.Read(" : "(int)Based.Read(");
+    cut_words(w, i, i + 4, text ? "Based.WrittenIn(" : wide ? "Based.ReadIn(" : "(int)Based.ReadIn(");
     cut_words(w, c, c, wide || (text && eq(T, "long")) ? ",64" : ",32");
   }
   return nhabits ? fmt("%s%s", with_habits(w->s), class_named(w, "Based") < 0 ? in_base : "") : 0;

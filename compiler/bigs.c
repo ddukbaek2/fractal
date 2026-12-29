@@ -41,6 +41,17 @@ static bool has_type(Words *w, int from, int to, const char *T) { /* is what sta
   return false;
 }
 static char *as_type(Words *w, int from, int to, const char *T, const char *by) { /* 0: it is one already */
+  for (int q = from, colon = -1; q < to; q++) { /* n<2?1:n*Fact(n-1): each side by itself */
+    if (strchr("([{", w->w[q].k)) { q = closing(w, q, to); continue; }
+    if (pair(w, q, "??")) { q++; continue; }
+    if (pair(w, q, "=>")) break;
+    if (!sign(w, q, '?') || sign(w, q + 1, '.') || sign(w, q + 1, '[')) continue;
+    int deep = 0;
+    for (int k = q + 1; k < to && colon < 0; k++) { if (strchr("([{", w->w[k].k)) { k = closing(w, k, to); continue; } if (sign(w, k, '?') && !sign(w, k + 1, '.') && !sign(w, k + 1, '?') && !sign(w, k - 1, '?')) deep++; if (sign(w, k, ':') && deep-- == 0) colon = k; }
+    if (colon < 0) break;
+    char *one = as_type(w, q + 1, colon, T, by), *two = as_type(w, colon + 1, to, T, by);
+    return one || two ? fmt("%s?%s:%s", part(w, from, q), one ? one : part(w, q + 1, colon), two ? two : part(w, colon + 1, to)) : 0;
+  }
   if (from >= to || (same_word(w, from, "null") && to == from + 1) || same_word(w, from, "default") || sign(w, from, '{') || has_type(w, from, to, T)) return 0;
   if (same_word(w, from, "new") && !sign(w, from + 1, '(')) return 0;
   for (int i = from; i < to; i++) if (pair(w, i, "=>") || same_word(w, i, "out") || same_word(w, i, "switch") || same_word(w, i, "throw")) return 0;

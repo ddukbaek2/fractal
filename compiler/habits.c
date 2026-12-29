@@ -1124,8 +1124,10 @@ static bool is_field(Words *w, Piece *p, const char *name) { /* of the struct p,
 }
 static bool declared(Words *w, int a, int b, const char *name);
 static char *field_anew(Words *w, char *body, char *x);
+static Words *around_w, *text_in;
 static bool made_empty(Words *w, const char *name) { /* class Bag{Bag(){...}} is here, or make_bag() is there already: new Bag() has to call it */
   static const char *const before[] = {"public", "private", "protected", "internal", 0};
+  if (around_w || text_in) w = around_w ? around_w : text_in; /* $"{new Bag().Size}" */
   for (int i = 1; i + 3 < w->n; i++) if (same_word(w, i, name) && sign(w, i + 1, '(') && sign(w, i + 2, ')') && sign(w, i + 3, '{') && (strchr("{};", w->w[i - 1].k) || in_words(w, i - 1, before))) return true;
   char *made = fmt("make_%s", small_name(name));
   for (int i = 0; i < nfiles; i++) if (eq(files[i]->base, made) && strstr(files[i]->text, fmt("%s()", made))) return true;
@@ -1440,11 +1442,12 @@ static bool own_function(Words *w, const char *name) { /* does this program have
 }
 static bool made_as(Words *w, const char *of, const char *const *maps);
 static Words *around_w;
+static bool given_map(Words *w, const char *of);
 static bool a_map_here(Words *w, const char *of) {
   static const char *const maps[] = {"Map", "Dictionary", "SortedDictionary", "IDictionary", "HashMap", 0};
   size_t n = strlen(of);
   if (n > 4 && !strcmp(of + n - 4, ".All") && (strstr(w->s, "NoCaseMap") || (around_w && strstr(around_w->s, "NoCaseMap")))) return true; /* what no_case_tables made */
-  return made_as(w, of, maps) || (around_w && made_as(around_w, of, maps));
+  return made_as(w, of, maps) || (around_w && made_as(around_w, of, maps)) || given_map(w, of);
 }
 static bool made_as(Words *w, const char *of, const char *const *maps) { /* groups=Map(); var counts=new Dictionary<string,int>(); Dictionary<string,int> counts: what goes over it is a pair for sure */
   const char *name = strrchr(of, '.');
@@ -3732,13 +3735,21 @@ static void mend_letter_code(Node *n) { /* bits.xor(h,c): bits.xor(h,c.code()) *
   int i = word_index(&w, first_at(n, n->at)), e = value_end(&w, i, w.n);
   if (e > i && i > 0 && strchr("(,", w.w[i - 1].k) && strchr("),", w.w[e].k)) put_right(F, w.w[e - 1].to, w.w[e - 1].to, ".code()");
 }
-static void mend_own_text(Node *n) { /* $"{pet}" where Pet has string to_string(): $"{pet.to_string()}" */
+static void mend_own_text(Node *n, bool maybe) { /* $"{pet}" where Pet has string to_string(): $"{pet.to_string()}"   {owner.pet} that may be null: {(owner.pet==null?"null":owner.pet.to_string())} */
   Words w = words_at(F, first_at(n, n->at));
   (void)w;
   char *s = F->text;
   int i = first_at(n, n->at), deep = 0;
   bool shut = false; /* {(a-b).Amount}: it began inside of the ( ) */
   for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i])) { if (deep) deep--; else if (s[i] == ')') { shut = true; continue; } else break; } if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
+  if (maybe) {
+    int from = first_at(n, n->at), k = from, had = nmends;
+    while (name_sign(s[k]) || s[k] == '.') k++;
+    char *x = slice(s, from, i);
+    if (k == i && s[i]) put_right(F, from, i, fmt("(%s==null?\"null\":%s.to_string())", x, x));
+    own_text |= nmends > had;
+    return;
+  }
   if (n->k == N_TRY && s[i] && !shut) { int had = nmends, from = first_at(n, n->at); put_right(F, from, i, fmt("(%s).to_string()", slice(s, from, i))); own_text |= nmends > had; return; }
   if (s[i]) { int had = nmends; put_right(F, i, i, ".to_string()"); own_text |= nmends > had; }
 }

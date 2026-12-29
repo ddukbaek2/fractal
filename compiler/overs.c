@@ -69,7 +69,7 @@ static char *no_same_names(Words *w) {
       if (m == 8) { clear = false; break; }
       of[m] = (Over){.f = j};
       for (int i = header_start(w, f[j].name); i < f[j].name; i++) if (in_words(w, i, (const char *const[]){"override", "virtual", "abstract", 0})) clear = false;
-      for (int p = f[j].o + 1; p < f[j].c && clear; p = next_comma(w, p, f[j].c) + 1) {
+      for (int p = f[j].o + 1; p < f[j].c && clear; p = comma_between(w, p, f[j].c) + 1) {
         int t = p;
         while (in_words(w, t, (const char *const[]){"out", "ref", "in", "this", 0})) t++;
         if (same_word(w, p, "this") || same_word(w, p, "params")) { clear = false; break; }

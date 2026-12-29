@@ -200,20 +200,33 @@ static char *dec_wholes(Words *w) { /* what C# makes a decimal by itself: decima
       bool head = false;
       for (int q = 0; q < n; q++) head |= f[q].name == i;
       if (head) continue;
-      for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, i))) { int takes = 0, least = 0; for (int a = f[q].o + 1; a < f[q].c; a = next_comma(w, a, f[q].c) + 1) { takes++; least += find_sign(w, a, next_comma(w, a, f[q].c), '=') >= next_comma(w, a, f[q].c); } if (given <= takes && given >= least) { k = q; many++; } }
+      for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, i))) { int takes = 0, least = 0; for (int a = f[q].o + 1; a < f[q].c; a = comma_between(w, a, f[q].c) + 1) { takes++; least += find_sign(w, a, comma_between(w, a, f[q].c), '=') >= comma_between(w, a, f[q].c); } if (given <= takes && given >= least) { k = q; many++; } }
       for (int q = 0; q < n && many > 1; q++) if (q != k && same_word(w, f[q].name, word_at(w, i))) { /* the same function in other classes: override void Deposit(decimal amount) */
         int a = f[q].o + 1, p = f[k].o + 1;
-        for (; a < f[q].c && p < f[k].c; a = next_comma(w, a, f[q].c) + 1, p = next_comma(w, p, f[k].c) + 1) if (same_word(w, a, "decimal") != same_word(w, p, "decimal")) break;
+        for (; a < f[q].c && p < f[k].c; a = comma_between(w, a, f[q].c) + 1, p = comma_between(w, p, f[k].c) + 1) if (same_word(w, a, "decimal") != same_word(w, p, "decimal")) break;
         if (a >= f[q].c && p >= f[k].c) many--;
       }
       if (many != 1 || same_word(w, f[k].o + 1, "this")) continue;
-      for (int a = i + 2, p = f[k].o + 1; a < c && p < f[k].c;) { int e = next_comma(w, a, c), pe = next_comma(w, p, f[k].c); if (same_word(w, p, "decimal") && !(sign(w, a, 'a') && sign(w, a + 1, ':'))) WHOLE(a, e); a = e + 1; p = pe + 1; }
+      for (int a = i + 2, p = f[k].o + 1; a < c && p < f[k].c;) { int e = next_comma(w, a, c), pe = comma_between(w, p, f[k].c); if (same_word(w, p, "decimal") && !(sign(w, a, 'a') && sign(w, a + 1, ':'))) WHOLE(a, e); a = e + 1; p = pe + 1; }
     }
   }
   return nhabits ? with_habits(w->s) : 0;
 }
 static char *dec_change(Words *w, int from, int to);
+static bool holds_decimal(Words *w, int c, int deep);
+static bool found_by_decimal(Words *w) { /* HashSet<Item>, where record Item(string Name,decimal Price): 1.0m and 1m would be two of them */
+  static const char *const by[] = {"Distinct", "ToHashSet", "Union", "Except", "Intersect", "SequenceEqual", 0};
+  for (int i = 1; i + 2 < w->n; i++) {
+    if (in_words(w, i, (const char *const[]){"HashSet", "Dictionary", "SortedDictionary", 0}) && sign(w, i + 1, '<') && sign(w, i + 2, 'a') && holds_decimal(w, class_named(w, word_at(w, i + 2)), 0)) return true;
+    if (!sign(w, i, '.') || !in_words(w, i + 1, by) || !sign(w, i + 2, '(')) continue;
+    int a = value_start(w, i);
+    char *T = a < 1 ? 0 : guess(w, a, i), *E = T ? each_of(no_ask(T)) : 0;
+    if (E && holds_decimal(w, class_named(w, no_ask(E)), 0)) return true;
+  }
+  return false;
+}
 static char *no_decimal(Words *w) {
+  if (strstr(w->s, "record ") && found_by_decimal(w)) return 0;
   bool used = false;
   dec_no_ = false;
   for (int i = 0; i + 1 < w->n; i++) {

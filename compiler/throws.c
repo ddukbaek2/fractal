@@ -12,6 +12,7 @@ static bool may_be_called(Words *w, Thrower *f, int n, int i, int k) { /* Book(.
   if (own >= 0) return own == k;
   char *C = class_around(w, f[k].name), *O = 0;
   if (!C) return true;
+  if (!of_it(w, i)) { int same = 0; for (int q = 0; q < n; q++) same += same_word(w, f[q].name, word_at(w, f[k].name)); if (same == 1) return true; } /* a function that a step wrote, called by its bare name */
   if (!of_it(w, i)) O = class_around(w, i);
   else {
     int a = value_start(w, i - 1);
@@ -441,7 +442,25 @@ static char *never_caught(Words *w) { /* throw new FormatException("..."); in a 
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static bool throws_later(Words *w) { /* r.Map("f",_=>{throw new X("no");}): who calls it is not known until the lambda is a function */
+  static Thrower f[400];
+  int n = -1;
+  if (!strstr(w->s, "Func<") && !strstr(w->s, "Action") && !strstr(w->s, "delegate ") && !strstr(w->s, "Predicate<")) return false;
+  for (int i = 2; i + 3 < w->n; i++) {
+    if (!pair(w, i, "=>")) continue;
+    int z = sign(w, i + 2, '{') ? closing(w, i + 2, w->n) : i + 2, b = i - 1;
+    if (z == i + 2) while (z < w->n && !strchr(",;)]}", w->w[z].k)) z = strchr("([{", w->w[z].k) ? closing(w, z, w->n) + 1 : z + 1;
+    if (sign(w, b, ')')) b = opens_at(w, b - 1);
+    if (z >= w->n || b < 2 || !(word_in(w, i + 2, z, "throw") || find_sign(w, i + 2, z, '[') < z || find_sign(w, i + 2, z, '(') < z) || !strchr("(,", w->w[b - 1].k)) continue;
+    int o = opens_at(w, b - 1);
+    if (!sign(w, o, '(') || !sign(w, o - 1, 'a')) continue;
+    if (n < 0) n = functions_of(w, f, 400);
+    for (int k = 0; k < n; k++) if (same_word(w, f[k].name, word_at(w, o - 1))) return true;
+  }
+  return false;
+}
 static char *own_throws(Words *w) {
+  if (throws_later(w)) return 0;
   char *fewer = idle_catches(w);
   if (!fewer) fewer = never_caught(w);
   if (fewer) return fewer;
@@ -475,6 +494,7 @@ static char *own_throws(Words *w) {
       bool any = !sign(w, o, '(') || same_word(w, o + 1, "Exception") || same_word(w, o + 1, "SystemException"), it = false;
       for (int q = 0; q < nt; q++) it |= sign(w, o, '(') && same_word(w, o + 1, types[q]);
       if (it) sure++;
+      else if (!any && sign(w, o, '(')) for (int q = 0; q < nt; q++) if (is_kind_of(w, types[q], word_at(w, o + 1))) { if (nt == 1) any = true; else if (out) kinds = true; } /* catch(ArgumentException) of an ArgumentOutOfRangeException */
       if (out && any && !it) { if (several) kinds = true; if (ncatch == 32 || leaves_with(w, f, n, i + 2, z, true)) return 0; all[ncatch++] = k; }
       if (sign(w, o, '(')) { o = closing(w, o, w->n) + 1; if (same_word(w, o, "when")) { kinds = true; o = closing(w, o + 1, w->n) + 1; } }
       k = closing(w, o, w->n) + 1;

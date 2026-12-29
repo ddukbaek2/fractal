@@ -97,13 +97,41 @@ static char *uses_of_pairs(const char *code, const char *name, const char *of, b
   put(&b, w.s + done);
   return b.p;
 }
+static bool says_map(Words *w, char *call) { /* book.ByCustomer or book.ByCustomer(): the function of that name says that it gives a map */
+  char *o = strchr(call, '('), *name = o ? slice(call, 0, (int)(o - call)) : call;
+  if (strrchr(name, '.')) name = strrchr(name, '.') + 1;
+  static const char *const maps[] = {"Map", "Dictionary", "SortedDictionary", "IDictionary", "IReadOnlyDictionary", "ILookup", 0};
+  int yes = 0;
+  for (int f = text_in && text_in != w ? -2 : -1; f < nfiles; f++) {
+    Words x = f < -1 ? *text_in : f < 0 ? *w : words_of(fmt("%s", files[f]->text));
+    for (int q = 1; q + 1 < x.n; q++) {
+      if (!sign(&x, q, 'a') || !sign(&x, q + 1, '(') || !strchr("a>]?", x.w[q - 1].k) || pair(&x, q - 2, "=>") || in_words(&x, q - 1, (const char *const[]){"return", "in", "else", "new", 0}) || !eq(small_name(word_at(&x, q)), small_name(name))) continue;
+      int o = q - 1, d = 0;
+      if (!sign(&x, o, '>')) return false; /* another one of that name gives something else */
+      for (; o > 0; o--) { if (sign(&x, o, '>')) d++; if (sign(&x, o, '<') && --d == 0) break; }
+      if (!in_words(&x, o - 1, maps)) return false;
+      yes++;
+    }
+  }
+  return yes > 0;
+}
+static bool given_map(Words *w, const char *of) { /* map=book.ByCustomer(); */
+  for (Words *x = w; x; x = x == w && text_in != w ? text_in : 0) for (int i = 1; i + 3 < x->n; i++) {
+    if (!same_word(x, i, of) || of_it(x, i) || !sign(x, i + 1, '=') || !sign(x, i + 2, 'a')) continue;
+    int o = i + 2;
+    while (sign(x, o, 'a') && sign(x, o + 1, '.')) o += 2;
+    if (sign(x, o, 'a') && sign(x, o + 1, '(') && sign(x, closing(x, o + 1, x->n) + 1, ';')) return says_map(w, part(x, i + 2, o + 1));
+  }
+  return false;
+}
 static bool made_first(Words *w, int from, int a, int dot) { /* graph.Distances(1).OrderBy(kv=>kv.Key): map=graph.Distances(1); comes before it */
   int c = dot + 2 < w->n ? closing(w, dot + 2, w->n) : w->n, x, y, body, o = a;
   if (c >= w->n || !one_value(w, dot + 2, c, &x, &y, &body) || y) return false;
   char *uses = part(w, body, c), *v = word_at(w, x);
   if (!strstr(uses, fmt("%s.Key", v)) && !strstr(uses, fmt("%s.Value", v))) return false;
   while (o < dot && !sign(w, o, '(')) o++;
-  if (o == a || closing(w, o, dot + 1) != dot - 1 || !plain_path(w, a, o) || !own_function(w, word_at(w, o - 1)) || own_field(w, "Key") || own_field(w, "Value")) return false;
+  if (o == a || closing(w, o, dot + 1) != dot - 1 || !plain_path(w, a, o) || !own_function(w, word_at(w, o - 1))) return false;
+  if (!says_map(w, part(w, a, o)) && (own_field(w, "Key") || own_field(w, "Value"))) return false;
   if (statement_before(w, from, a) < 0) return false;
   char *name = free_name(w, "map");
   Habit before = {before_at, before_at, fmt("%s=%s;", name, part(w, a, dot))};
@@ -122,7 +150,7 @@ static bool map_pairs(Words *w, int from, int end) {
     else if (same_word(w, i, "sorted") && sign(w, i + 1, '(') && !of_it(w, i) && sign(w, i + 2, 'a') && same_word(w, path_end(w, i + 2), "items") && !own_file("sorted")) { int e = path_end(w, i + 2); if (!sign(w, e + 1, '(') || !sign(w, e + 2, ')')) continue; a = i; dot = e + 3; of = part(w, i + 2, e - 1); python = places = true; }
     else if (sign(w, i, '.') && sign(w, i + 1, 'a') && sign(w, i + 2, '(') && i > from && (in_words(w, i + 1, chain_) || in_words(w, i + 1, one_of_) || in_words(w, i + 1, ends_chain_)) && isupper((unsigned char)*word_at(w, i + 1)) && value_start(w, i) >= from) { a = value_start(w, i); dot = i; if (!plain_path(w, a, i)) { if (made_first(w, from, a, i)) return true; continue; } of = part(w, a, i); }
     else continue;
-    if (!places && !a_map_here(w, of) && ((strstr(part(w, i, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, i, end), ".Key") && own_field(w, "Key")))) continue;
+    if (!places && !a_map_here(w, of) && !(strchr(of, '(') && of[strlen(of) - 1] == ')' && says_map(w, of)) && ((strstr(part(w, i, end), ".Value") && own_field(w, "Value")) || (strstr(part(w, i, end), ".Key") && own_field(w, "Key")))) continue;
     Buf b = {0};
     put(&b, of);
     int p = dot, kind = 0; /* 0: pairs. 1: one pair. 2: something else */

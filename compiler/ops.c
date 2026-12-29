@@ -73,9 +73,15 @@ static char *op_of(Type *t, bool wide_) { /* wide_: an int where a float is aske
   t = core(t);
   return t->k == T_STRUCT ? op_type(t->def->name) : t->k == T_INT ? (wide_ ? "float" : "int") : t->k == T_FLOAT ? "float" : t->k == T_TEXT ? "string" : t->k == T_CHAR ? "char" : 0;
 }
+static Def *op_up(Type *t, int k) { /* 0: what t is. 1: what it is made of, and so on. 0: there is no more */
+  Def *d = t && core(t)->k == T_STRUCT ? core(t)->def : 0;
+  while (d && k-- > 0) d = d->nfrom == 1 && d->origin ? d->origin[0] : 0;
+  return d;
+}
+static char *op_named(Type *t, int k, bool wide_) { Def *d = op_up(t, k); return !k ? op_of(t, wide_) : d ? op_type(d->name) : 0; }
 static char *op_called(const char *name, Type *a, Type *b) { /* a static function that got out of its class can have the class behind its name. 0: there is none */
   if (find_def(F, 0, name, D_FUNCTION, D_FUNCTION)) return (char *)name;
-  for (int q = 0; q < 2; q++) { Type *t = q ? b : a; if (t && t->k == T_STRUCT) { char *full = fmt("%s_%s", name, small_name(t->def->name)); if (find_def(F, 0, full, D_FUNCTION, D_FUNCTION)) return full; } }
+  for (int q = 0; q < 2; q++) { Def *d; for (int k = 0; k < 8 && (d = op_up(q ? b : a, k)); k++) { char *full = fmt("%s_%s", name, small_name(d->name)); if (find_def(F, 0, full, D_FUNCTION, D_FUNCTION)) return full; } }
   return 0;
 }
 static int op_strength(Words *w, int i) { /* 3: * / %  2: + -  1: < > == !=  0: it is no operator of two values */
@@ -91,11 +97,14 @@ static void mend_operator(Node *n, Type *a, Type *b) { /* a+b: op_plus_vec_vec(a
   for (int k = 0; op_names_[k][0]; k++) if (eq(op_names_[k][0], n->s)) called = (char *)op_names_[k][1];
   if (!called) return;
   for (int q = 0; q < 4 && !fn; q++) { char *x = op_of(a, q & 1), *y = op_of(b, q & 2), *f = x && y ? fmt("op_%s_%s_%s", called, x, y) : 0; if (f) fn = op_called(f, a, b); }
-  if (!fn) { /* a+1 where an int becomes a Rat by itself */
+  for (int up = 1; up < 64 && !fn; up++) { char *x = op_named(a, up & 7, 0), *y = op_named(b, up >> 3, 0), *f = x && y ? fmt("op_%s_%s_%s", called, x, y) : 0; if (f) fn = op_called(f, a, b); } /* new X("x")+new N(1), and the class behind them has the + */
+  for (int up = 0; up < 8 && !fn; up++) { /* a+1 where an int becomes a Rat by itself */
     Type *s = a->k == T_STRUCT ? a : b;
-    char *f = fmt("op_%s_%s_%s", called, op_of(s, 0), op_of(s, 0));
+    char *S = op_named(s, up, 0);
+    if (!S) break;
+    char *f = fmt("op_%s_%s_%s", called, S, S);
     for (int q = 0; q < 2 && !fn; q++) {
-      char *x = op_of(s == a ? b : a, q), *from = x ? fmt("op_from_%s_%s", x, op_of(s, 0)) : 0;
+      char *x = op_of(s == a ? b : a, q), *from = x ? fmt("op_from_%s_%s", x, S) : 0;
       if (from && op_called(f, s, 0) && (from = op_called(from, s, 0))) { fn = op_called(f, s, 0); *(s == a ? &right : &left) = fmt("%s(%%s)", from); }
     }
   }

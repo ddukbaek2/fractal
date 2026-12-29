@@ -30,7 +30,7 @@ static char *kept_types(char *text) { /* one type gets its name, everywhere. 0: 
       if (!sign(w, t, 'a') || !sign(w, t + 1, '(') || closing(w, t + 1, w->n) != z - 1 || nkept == 16 || kept_among(w, i, z) >= 0) { kept_no = true; return 0; }
       Kept *f = &kept_[nkept++];
       *f = (Kept){.name = word_at(w, t), .gives = part(w, i + 1, t)};
-      for (int k = t + 2; k < z - 1;) { int e = next_comma(w, k, z - 1); if (f->n == 8 || in_words(w, k, (const char *const[]){"ref", "out", "params", 0})) { kept_no = true; return 0; } f->takes[f->n++] = part(w, k, e - 1); k = e + 1; }
+      for (int k = t + 2; k < z - 1;) { int e = comma_between(w, k, z - 1); if (f->n == 8 || in_words(w, k, (const char *const[]){"ref", "out", "params", 0})) { kept_no = true; return 0; } f->takes[f->n++] = part(w, k, e - 1); k = e + 1; }
       nhabits = 0;
       cut_words(w, header_start(w, i), z + 1, "");
       return with_habits(text);
@@ -152,14 +152,14 @@ static int kept_place(Words *w, Thrower *f, int n, int at) { /* which of them do
       for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) many++;
       for (int q = 0; q < n && G && many > 1; q++) if (same_word(w, f[q].name, word_at(w, o - 1)) && (of = class_around(w, f[q].name)) && eq(of, no_ask(G))) {
         int c = f[q].c, a = f[q].o + 1;
-        for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1;
+        for (int k = 0; k < nth && a < c; k++) a = comma_between(w, a, c) + 1;
         if (a < c && kept_named(w, a) >= 0) return kept_named(w, a);
       }
     }
-    for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) { int c = f[q].c, a = f[q].o + 1; for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1; if (a < c) { int k = kept_named(w, a); if (k >= 0) return k; } }
+    for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) { int c = f[q].c, a = f[q].o + 1; for (int k = 0; k < nth && a < c; k++) a = comma_between(w, a, c) + 1; if (a < c) { int k = kept_named(w, a); if (k >= 0) return k; } }
     if (same_word(w, o - 2, "new")) for (int q = 0; q + 2 < w->n; q++) if (same_word(w, q + 1, word_at(w, o - 1)) && sign(w, q + 2, '(') && in_words(w, q, (const char *const[]){"record", "class", "struct", 0})) { /* record Entry(Func<int,int> Run,string Help) */
       int c = closing(w, q + 2, w->n), a = q + 3;
-      for (int k = 0; k < nth && a < c; k++) a = next_comma(w, a, c) + 1;
+      for (int k = 0; k < nth && a < c; k++) a = comma_between(w, a, c) + 1;
       return a < c ? kept_named(w, a) : -1;
     }
     if (sign(w, o - 2, '.') && in_words(w, o - 1, (const char *const[]){"Add", "TryAdd", "Push", "Enqueue", "Insert", 0}) && sign(w, o - 3, 'a')) { int t = kept_name(w, f, n, o - 3); return t >= 100 ? t - 100 : -1; }
@@ -197,9 +197,17 @@ static int lives_until(Words *w, Thrower *g, int d) { /* the } of the block that
   if (d > g->open) for (int k = d, deep = 0; k < g->end; k++) { if (sign(w, k, '{')) deep++; if (sign(w, k, '}') && deep-- == 0) return k; }
   return g->end;
 }
+static char *each_alone(Words *w, int a, int d, int z) { /* int n=0,sum=0;: int n=0;int sum=0; */
+  char *T = part(w, a, d);
+  nhabits = 0;
+  for (int e = next_comma(w, d + 1, z); e < z; e = next_comma(w, e + 1, z)) cut_words(w, e, e + 1, fmt(";%s ", T));
+  return with_habits(w->s);
+}
 static char *kept_box(Words *w, Thrower *g, int d, char *T) { /* int sum=0;Each(xs,x=>sum+=x);  the lambda and the function have the same sum: int[] sum=new int[]{0};Each(xs,x=>sum[0]+=x); */
   char *x = word_at(w, d);
   int a = header_start(w, d), z = find_sign(w, d, w->n, ';'), over = lives_until(w, g, d);
+  int t = type_end(w, a, w->n);
+  if (d > g->open && z < g->end && sign(w, a, 'a') && !in_words(w, a, (const char *const[]){"for", "return", 0}) && t > a && t <= d && sign(w, t, 'a') && next_comma(w, t, z) < z) return each_alone(w, a, t, z);
   if (d < g->open || z >= g->end || !sign(w, a, 'a') || (type_end(w, a, w->n) != d) || strchr(T, '[')) return 0;
   if (sign(w, d + 1, '=') ? next_comma(w, d + 2, z) < z : !sign(w, d + 1, ';')) return 0;
   nhabits = 0;

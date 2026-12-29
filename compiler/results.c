@@ -19,6 +19,7 @@ static bool any_function(Words *w, int i, Thrower *f) { /* also a method, and a 
   while (in_words(w, f->type, with)) { f->type++; said = true; }
   int t = type_end(w, f->type, w->n);
   if (sign(w, f->type, '(') && said) { t = closing(w, f->type, w->n) + 1; if (next_comma(w, f->type + 1, t - 1) >= t - 1) return false; } /* static (int A,int B) F() */
+  if (t == f->type && sign(w, t, 'a') && sign(w, t + 1, '<')) t = whole_type(w, t, w->n); /* IEnumerable<(int R,int C)> All() */
   if (t > f->type) t += sign(w, t, '?');
   if (t != i && !(f->type == i && said)) return false;
   f->end = sign(w, f->open, '{') ? closing(w, f->open, w->n) + 1 : find_sign(w, f->open, w->n, ';') + 1;
@@ -435,7 +436,7 @@ static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(
   nhabits = 0;
   Buf args = {0};
   put(&args, "");
-  for (int a = g->o + 1; a < g->c;) { int e = next_comma(w, a, g->c), q = a; while (q < e && !sign(w, q, '=')) q++; if (q < e) return 0; put(&args, fmt("%s%s", args.n ? "," : "", word_at(w, e - 1))); a = e + 1; }
+  for (int a = g->o + 1; a < g->c;) { int e = comma_between(w, a, g->c), q = a; while (q < e && !sign(w, q, '=')) q++; if (q < e) return 0; put(&args, fmt("%s%s", args.n ? "," : "", word_at(w, e - 1))); a = e + 1; }
   char *made = free_name(w, "made"), *takes = part(w, g->o + 1, g->c);
   cut_words(w, header_start(w, g->name), g->open, fmt("public static %s Begin(%s){var %s=new %s();%s.Prepare(%s);return %s;}\n    void Prepare(%s)", name, takes, made, name, made, args.p, made, takes));
   for (int i = 0; i + 2 < w->n; i++) {
