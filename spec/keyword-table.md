@@ -57,7 +57,7 @@ D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMI
 D8 T NAME=value;                  constant, a list too: string[] DAYS=["mon","tue"];  it never changes: x=DAYS; is one of your own. fields have no value here
 D9 struct Health from int where it>=0{}   an int, string, char... with a condition. `it` = the value. every int that goes to a Health hp is checked there
    there is nothing to build: Enemy(hp:50). read into a variable it is an int again
-D10 R(A,B)                        the type of a function in a variable or parameter: int(Enemy) key. value = name of a function: Enemy.power
+D10 R(A,B)                        the type of a function in a field or parameter: int(Enemy) key. value = name of a function: Enemy.power
    no lambdas, no functions inside functions, no captures, no decorators or attributes
 D11 public                        before a definition: exported to other projects. default: whole project
 

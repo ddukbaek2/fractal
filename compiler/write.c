@@ -872,11 +872,29 @@ static void put_text(char *v, Type *t, const char *fmt_) { /* the text of a valu
   else if (t->k == T_TEXT) line("sb_put(%s.p, %s.n);", v, v);
   else { line("%s;", show(t, v)); if (is_ref(t)) line("rt_forget_pairs();"); }
 }
+static void put_value(char *v, Node *p) { /* the same for what may be null */
+  Type *t = real(p->a->t);
+  if (t->k == T_MAYBE && !null_or_flat(t)) {
+    line("if (%s) sb_put(\"null\", 4); else {", is_null(v, t));
+    put_text(boxed(t) ? fmt("%s.v", v) : v, core(t), p->fmt);
+    line("}");
+  }
+  else put_text(v, p->a->t, p->fmt);
+}
+static bool plain_value(int k) { return k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_CHAR || k == T_TEXT; }
 static char *gen_text(Node *n, Slot *onto) { /* onto: s=$"{s}..." makes the text of s longer without copying it each time */
   char **v = need(sizeof *v * (size_t)(n->n + 1)), **wide = need(sizeof *wide * (size_t)(n->n + 1)), *s = next_temp();
+  bool *now = need(sizeof *now * (size_t)(n->n + 1));
   for (int i = onto ? 1 : 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) {
     Node *p = n->kids[i];
     v[i] = temp(p->a->t, gen(p->a));
+    for (int j = i + 1; j < n->n && !now[i]; j++) if (!plain_value(core(p->a->t)->k) && n->kids[j]->k == N_EXPR && calls(n->kids[j])) { /* $"{xs} {xs.pop()}": its text is made before what follows can change it */
+      char *from = next_temp();
+      now[i] = true;
+      line("char *%s = rt_top;", from);
+      put_value(v[i], p);
+      v[i] = temp(&t_text, fmt("sb_end(%s)", from));
+    }
     if (p->b) wide[i] = temp(&t_int, as(p->b, &t_int));
     else if (p->v) wide[i] = fmt("%lld", (long long)p->v);
   }
@@ -886,13 +904,7 @@ static char *gen_text(Node *n, Slot *onto) { /* onto: s=$"{s}..." makes the text
     if (p->k == N_TEXT) { char *t = literal(p->s, p->v); line("sb_put(%s, %lld);", fmt("(%s).p", t), (long long)p->v); continue; }
     char *from = s;
     if (wide[i]) { from = next_temp(); line("char *%s = rt_top;", from); }
-    Type *t = real(p->a->t);
-    if (t->k == T_MAYBE && !null_or_flat(t)) {
-      line("if (%s) sb_put(\"null\", 4); else {", is_null(v[i], t));
-      put_text(boxed(t) ? fmt("%s.v", v[i]) : v[i], core(t), p->fmt);
-      line("}");
-    }
-    else put_text(v[i], p->a->t, p->fmt);
+    if (now[i]) line("sb_put(%s.p, %s.n);", v[i], v[i]); else put_value(v[i], p);
     if (wide[i]) line("sb_align(%s, %s);", from, wide[i]);
   }
   if (!onto) return temp(&t_text, fmt("sb_end(%s)", s));

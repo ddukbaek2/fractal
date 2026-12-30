@@ -10,21 +10,22 @@
 /* ---------- the pieces of a file ---------- */
 /* The words alone say where a definition begins and ends. So this works on code with mistakes too: it is written into its file, and the check says what is wrong. */
 typedef struct { int from, to; char k; } Word; /* k: a = a name, 0 = a number, " = text, ' = a character, or the sign itself */
-typedef struct { char *s; Word *w; int n; } Words;
+typedef struct { char *s; Word *w; int n; char *comment; } Words; /* comment: the first one, or 0 */
 typedef struct { char k; int a, b, open, path, name, second; } Piece;
 /* a..b: its words. open: its { or -1. path..name: the words of its name.
    k: s struct, e enum, f function, c constant, v field, t test, - to be taken away, = gets another name, { something in it is replaced by what is in the second { }, / a folder, ? unknown */
 
 static bool name_sign(char c) { return isalnum((unsigned char)c) || c == '_'; }
-static Words words_of(char *s) { /* never fails. a comment becomes spaces: there are none in Fractal, and nothing is lost without it */
+static bool comment_at(char *s, int i) { return s[i] == '#' || (s[i] == '/' && (s[i + 1] == '/' || s[i + 1] == '*')); }
+static Words words_of(char *s) { /* never fails. a comment is no word: change() and the check refuse it */
   Words all = {.s = s};
   for (int i = 0; s[i];) {
     Word w = {i, i + 1, s[i]};
     if (strchr(" \n\t\r", s[i])) { i++; continue; }
-    if (s[i] == '#' || (s[i] == '/' && s[i + 1] == '/')) { while (s[i] && s[i] != '\n') s[i++] = ' '; continue; }
-    if (s[i] == '/' && s[i + 1] == '*') {
-      char *end = strstr(s + i + 2, "*/");
-      for (int to = end ? (int)(end - s) + 2 : (int)strlen(s); i < to; i++) if (s[i] != '\n') s[i] = ' ';
+    if (comment_at(s, i)) {
+      char *end = s[i + 1] == '*' ? strstr(s + i + 2, "*/") : strchr(s + i, '\n');
+      if (!all.comment) all.comment = slice(s, i, i + (int)strcspn(s + i, "\n"));
+      i = end ? (int)(end - s) + (*end == '*' ? 2 : 0) : (int)strlen(s);
       continue;
     }
     if (name_sign(s[i])) { w.k = isdigit((unsigned char)s[i]) ? '0' : 'a'; while (name_sign(s[w.to])) w.to++; }
@@ -521,6 +522,7 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
 static int nwritten; /* how many files the last change went into */
 static void change(char *text) { /* what the AI wrote goes into the files */
   Words w = words_of(text);
+  if (w.comment) { problem("no comments in Fractal, nothing was written: %s", w.comment); return; }
   char *folder = 0, *path, *rest, *why;
   File **changed = 0, *last = 0; /* last: tests that follow belong to it */
   int nchanged = 0;

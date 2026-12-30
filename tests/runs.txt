@@ -5812,3 +5812,21 @@ return xs.length();
 }
 --- ../expected
 3 2
+=== the text of a list is made before what follows changes the list
+--- main.fractal
+int main(){
+xs=[1,2,3];
+io.print($"{xs} {xs.pop()} {xs} {emptied(xs)} {xs}");
+m=Map();
+m.put("a",[1]);
+io.print($"{m} {m.remove("a")} {m} {m.get("a")}");
+return 0;
+}
+--- emptied.fractal
+int emptied(int[] xs){
+while(xs.length()>0){xs.pop();}
+return 7;
+}
+--- ../expected
+[1,2,3] 3 [1,2] 7 []
+{"a":[1]} [1] {} null

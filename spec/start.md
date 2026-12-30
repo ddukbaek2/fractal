@@ -46,6 +46,7 @@ return 0;
 - Types: `int` (64 bits) `float` `bool` `string` `char` `T[]` `Map<K,V>` `Set<T>` `Result<T,E>`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
 - `struct Boss from Enemy{...}` is a copy of all that Enemy has: a new name adds, a known name replaces, `-name;` removes. `base.hit(x)` is the function as Enemy has it. A Boss goes wherever an Enemy is asked for. A function without a body, `int power();`, has to be written by every copy.
 - What an object does is a function in its struct, and says `this.` in front of every field and function of its own. What makes an object from something else is a function in a file of its own: `Maze parse_maze(string text)`.
+- A function can be given to a function by its name: `int most(Enemy[] enemies,int(Enemy) key)`, called `most(enemies,Enemy.power)`. There are no functions inside functions, no lambdas, no default arguments.
 - `test f(x)==y;` stands behind the last `}` of a definition, in the same file.
 
 ## Variables and values
@@ -69,7 +70,7 @@ match(word){"add"|"put"{...}null{...}_{...}}
 for(x in xs){...}   for(i in 0..n){...}   for(key in map){value=map.get(key);...}   for(c in text){...}
 while(c){...}   break;   continue;   return x;
 ```
-These are statements and give no value: `if(c){x=a;}else{x=b;}`. A match covers every case, `_` is everything else. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
+These are statements and give no value: `if(c){x=a;}else{x=b;}`. A match covers every case, `_` is everything else, `Idle|Run{...}` are two cases. A pattern goes one level deep: `Err(e){match(e){NotFound{...}_{...}}}`. The variable of a for or a pattern has a name that no variable has there. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
 
 ## What can fail
 What comes from outside gives a `Result<T,E>`: `Ok(value)` or `Err(error)`. There is nothing to catch and no other way out of a function.
@@ -117,12 +118,13 @@ Err(message){io.print_error(message);return 1;}
 }
 }
 ```
-`try f(x)` gives the Ok value or returns the Err to the caller, whose result has to be a Result too. Where the caller's errors are strings the error becomes its text.
+`try f(x)` gives the Ok value or returns the Err to the caller, whose result has to be a Result too. A Result that is not used is an error: match on it or `try` it. Where the caller's errors are strings the error becomes its text.
 
 ## Library
 A function of a value is called on it: `xs.push(v)`. All others stand behind their group: `math.floor(x)`. "or null": null when there is none.
 ```
-every type  T clone()  Comparison compare(other)  string json()
+every type  T clone()  string json()
+numbers string char bool  Comparison compare(other)     enum Comparison{Less,Equal,Greater}. a struct that is sorted has its own: Comparison compare(Card other){return this.price.compare(other.price);}
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
 int         7/2 is 3, -7/2 is -3, -7%2 is -1. more than 64 bits go around at the end.  bits.and(a,b) or xor not(a) shift_left(a,n) shift_right(a,n)

@@ -50,6 +50,8 @@ for part in 1 5; do
   awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part.txt"
   "$fractal" write "$dir/page$part" < "$dir/page$part.txt" > /dev/null 2>&1 || { bad=1; echo "FAILED guide: program $part"; "$fractal" write "$dir/page$part" < "$dir/page$part.txt"; }
 done
+out=$(printf '// a note\nint main(){\nreturn 0;\n}\n' | "$fractal" write "$dir/comment" 2>&1)
+case $out in *"no comments in Fractal"*) ;; *) bad=1; echo "FAILED write takes a comment: $out" ;; esac
 echo "the guide is right"
 # a word without a part of its own is answered with the lines that say it
 "$fractal" language match bytes | grep -q "^S2 match" || { bad=1; echo "FAILED language match"; }
