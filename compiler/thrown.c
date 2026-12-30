@@ -187,6 +187,10 @@ static char *thrown_as(Words *w, int c) { /* c: the word class of class Fatal:Ex
   char *stop = 0, *const want[] = {"Fail", "Stop", "GiveUp", "Leave"};
   for (int q = 0; q < 4 && !stop; q++) if (!word_in(w, 0, w->n, want[q])) stop = want[q];
   if (!stop) return 0;
+  for (int i = 0; i + 2 < w->n; i++) if (same_word(w, i, "throw") && same_word(w, i + 1, "new") && same_word(w, i + 2, X)) { /* in the constructor of a class that others come from: those get their Begin */
+    int in = in_function(w, i);
+    for (int q = 1; in > 0 && q < w->n; q++) if (sign(w, q, ':') && same_word(w, q + 1, word_at(w, in)) && sign(w, q - 1, 'a') && same_word(w, q - 2, "class")) return 0;
+  }
   /* no other try gets one of them */
   for (int i = 0; i + 1 < w->n; i++) if (same_word(w, i, "try") && sign(w, i + 1, '{') && i != to - 1) {
     int e = closing(w, i + 1, w->n), k_ = e + 1;

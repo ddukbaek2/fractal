@@ -150,6 +150,18 @@ static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
     while (b > s && (strchr("a.", w->w[b - 1].k) && w->w[b - 1].k)) { if (in_words(w, b - 1, (const char *const[]){"return", "in", "if", "while", "else", 0})) break; b--; }
     r = rec_of_path(w, b, e + (sign(w, k, '[') ? 0 : 1));
     if (r >= 0 && tuples_[r].n == n) return r;
+    if (sign(w, k, '(') && sign(w, e, 'a') && of_it(w, e)) { /* order.AddFirst((key,value)), and order is of a class of the program: what its AddFirst takes */
+      int v = value_start(w, e - 1), nth = 0;
+      char *T = v < 0 ? 0 : guess(w, v, e - 1);
+      for (int q = k + 1; q < i; nth++) { int m = next_comma(w, q, closing(w, k, w->n)); if (m >= i) break; q = m + 1; }
+      int cn = T ? class_named(w, no_ask(T)) : -1, co = cn < 0 ? w->n : find_sign(w, cn, w->n, '{'), cz = co < w->n ? closing(w, co, w->n) : 0;
+      for (int q = co + 1; q < cz; q++) {
+        if (!same_word(w, q, word_at(w, e)) || !sign(w, q + 1, '(') || of_it(w, q) || !strchr("a>]?)", w->w[q - 1].k) || in_words(w, q - 1, (const char *const[]){"return", "new", "else", "in", "await", 0})) continue;
+        int z = closing(w, q + 1, w->n), p = q + 2;
+        for (int m = 0; m < nth && p < z; m++) p = comma_between(w, p, z) + 1;
+        for (int m = 0; m < nplaces && p < z; m++) if (places_[m].o == p && tuples_[places_[m].rec].n == n) return places_[m].rec;
+      }
+    }
   }
   if (sign(w, i - 1, '=') && sign(w, i - 2, 'a') && (r = held_by(word_at(w, i - 2))) >= 0) return r;
   if (sign(w, i - 1, '=') && sign(w, i - 2, ']')) { int b = value_start(w, i - 1); if (b >= 0 && (r = rec_of_path(w, b, i - 1)) >= 0 && tuples_[r].n == n) return r; } /* sums[key]=(1,2); */

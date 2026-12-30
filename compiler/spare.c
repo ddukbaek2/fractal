@@ -1,7 +1,7 @@
 /* What C# leaves out, or names in a way that Fractal keeps for itself: new FormatException() with the words that .NET says then, a culture with a name of its own, a property that is called Else. */
 static char *silent_ones(Words *w) { /* throw new FormatException(); */
   static const char *const says[][2] = {
-    {"FormatException", "One of the identified items was in an invalid format."}, {"InvalidOperationException", "Operation is not valid due to the current state of the object."},
+    {"FormatException", "One of the identified items was in an invalid format."}, {"TimeoutException", "The operation has timed out."}, {"InvalidOperationException", "Operation is not valid due to the current state of the object."},
     {"ArgumentException", "Value does not fall within the expected range."}, {"ArgumentNullException", "Value cannot be null."}, {"ArgumentOutOfRangeException", "Specified argument was out of the range of valid values."},
     {"KeyNotFoundException", "The given key was not present in the dictionary."}, {"IOException", "I/O error occurred."}, {"InvalidDataException", "Found invalid data while decoding."},
     {"NotSupportedException", "Specified method is not supported."}, {"DivideByZeroException", "Attempted to divide by zero."}, {"IndexOutOfRangeException", "Index was outside the bounds of the array."},

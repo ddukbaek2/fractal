@@ -1471,7 +1471,8 @@ static char *with_defaults(Words *w) { /* int area(int w,int h=2){...}: there ar
       if (q < e) {
         int v = q + 1 + sign(w, q + 1, '-');
         bool path = sign(w, v, 'a') && (isupper((unsigned char)w->s[w->w[v].from]) || (sign(w, v + 1, '.') && in_words(w, v, (const char *const[]){"int", "long", "double", "string", "char", 0}))) && path_end(w, v) + 1 == e; /* =Mode.Fast, =int.MaxValue */
-        f.bad |= !(path || (v + 1 == e && ((strchr("0\"'", w->w[v].k) && w->s[w->w[v].from] != '$') || same_word(w, v, "true") || same_word(w, v, "false") || same_word(w, v, "null"))));
+        bool tenth = v + 4 < e && same_word(w, v, "new") && same_word(w, v + 1, "Decimal") && sign(w, v + 2, '(') && closing(w, v + 2, e) == e - 1; /* decimal tax=0.2m */
+        f.bad |= !(path || tenth || (v + 1 == e && ((strchr("0\"'", w->w[v].k) && w->s[w->w[v].from] != '$') || same_word(w, v, "true") || same_word(w, v, "false") || same_word(w, v, "null"))));
         f.values[f.n] = part(w, q + 1, e);
         cuts[f.n][0] = q;
         cuts[f.n][1] = e;
@@ -2664,6 +2665,22 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, ".Aggregate(") && strstr(text, "class ") && (without = fold_apart(&w))) return without;
+  if (strstr(text, "new string(") && strstr(text, "?") && strstr(text, "class ") && (without = count_chosen(&w))) return without;
+  if (strstr(text, "class ") && (without = small_formats(&w))) return without;
+  if (strstr(text, "this.") && strstr(text, "class ") && (without = both_fields(&w))) return without;
+  if (strstr(text, "params object") && strstr(text, "class ") && (without = objects_shown(&w))) return without;
+  if ((strstr(text, "foreach") || strstr(text, "readonly ")) && strstr(text, "class ") && (without = loop_over_lazy(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "=>") && strstr(text, "class ") && (without = soon_taken(&w))) return without;
+  if (strstr(text, "null") && strstr(text, "switch") && strstr(text, "class ") && (without = null_arm_first(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "catch") && strstr(text, "class ") && (without = way_with_twin(&w))) return without;
+  if (strstr(text, "static ") && strstr(text, "++") && strstr(text, "class ") && (without = count_of_none(&w))) return without;
+  if (strstr(text, ".Average()") && strstr(text, "By") && strstr(text, "class ") && (without = mean_as_key(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "Func<") && strstr(text, "class ") && (without = field_as_lambda(&w))) return without;
+  if ((strstr(text, "new Dictionary<") || strstr(text, "new HashSet<") || strstr(text, "new SortedDictionary<")) && strstr(text, "class ") && (without = tables_in_list(&w))) return without;
+  if ((strstr(text, "Func<") || strstr(text, "Action")) && strstr(text, "class ") && (without = inner_given(&w))) return without;
+  if (strstr(text, "for") && strstr(text, "class ") && (without = line_first(&w))) return without;
+  if (strstr(text, ">(") && strstr(text, "class ") && (without = general_like_class(&w))) return without;
   if (strstr(text, "enum ") && strstr(text, "class ") && (without = plain_enum(&w))) return without;
   if (strstr(text, "out ") && strstr(text, ".Try") && strchr(text, '?') && strstr(text, "class ") && (without = tried_argument(&w))) return without;
   if (strstr(text, "$\"") && strchr(text, '<') && strstr(text, "class ") && (without = general_in_text(&w))) return without;
@@ -2698,7 +2715,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, " this[") && strstr(text, "class ") && (without = items_swapped(&w))) return without;
   if (strstr(text, "params object") && strstr(text, "class ") && (without = params_shown(&w))) return without;
   if (strstr(text, "Format(") && strstr(text, "class ") && (without = no_culture(&w))) return without;
-  if (strstr(text, "Date") && strstr(text, "class ") && (without = dates_by_number(&w))) return without;
+  if ((strstr(text, "Date") || (strstr(text, "Format(") && strstr(text, "ecimal"))) && strstr(text, "class ") && (without = dates_by_number(&w))) return without;
   if (strstr(text, ".Zip(") && strstr(text, "class ") && (without = zipped_asked(&w))) return without;
   if (strchr(text, '=') && strstr(text, "class ") && (without = put_in_call(&w))) return without;
   if (strchr(text, '=') && strstr(text, "class ") && (without = defaults_by_class(&w))) return without;
@@ -3113,6 +3130,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "static ") && (without = no_keyword(&w))) return without;
   if (strstr(text, "static ") && (strstr(text, " Err(") || strstr(text, " Ok(") || strstr(text, " Some(") || strstr(text, " Set(") || strstr(text, " Map(") || strstr(text, " Try(")) && (without = no_err(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && strstr(text, "catch") && (without = as_results(&w))) return without;
+  if (!strstr(text, "throw ") && !strstr(text, "catch") && strstr(text, "match(Attempt") && strstr(text, "class ") && (without = never_failed(&w))) return without;
   if (strstr(text, "new ") && strchr(text, '=') && (without = filled_field(&w))) return without;
   if (strstr(text, "new KeyValuePair") && (without = own_pairs(&w))) return without;
   if (strstr(text, "static ") && (without = no_overloads(&w))) return without;

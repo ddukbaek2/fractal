@@ -219,7 +219,7 @@ static char *no_bare_new(Words *w) { /* new List<Line>{new("a",2)}  xs.Add(new("
       if (T && (has_front(T, "IEnumerable<") || has_front(T, "IReadOnlyList<") || has_front(T, "IList<") || has_front(T, "ICollection<"))) T = fmt("List%s", strchr(T, '<'));
     }
     T = no_ask(T);
-    if (T && isupper((unsigned char)*T) && !strchr(T, '[')) cut_words(w, i, i + 1, fmt("new %s", T));
+    if (T && (isupper((unsigned char)*T) || eq(T, "string")) && !strchr(T, '[')) cut_words(w, i, i + 1, fmt("new %s", T));
   }
   return nhabits ? with_habits(w->s) : 0;
 }

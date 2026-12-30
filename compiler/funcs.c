@@ -66,6 +66,7 @@ static char *kept_types(char *text) { /* one type gets its name, everywhere. 0: 
   }
   return 0;
 }
+static char *each_of(char *t);
 static bool kept_deep(Words *w, int d) { if (same_word(w, d - 1, "var") && sign(w, d + 1, '=') && same_word(w, d + 2, "new")) { d += 3; while (d < w->n && !strchr("({;", w->w[d].k)) d++; } return sign(w, d - 1, '>') && (sign(w, d - 2, '>') || sign(w, d - 2, ']')); } /* Dictionary<string,List<F>> m: what comes out of it is a list */
 static int kept_type_(Words *w, Thrower *f, int n, int d);
 static int in_class_of(Words *w, int q, int i) { char *A = class_around(w, q), *B = class_around(w, i); return A && B ? eq(A, B) : !A && !B; } /* the fields of the own class come first: two classes may have a step */
@@ -84,9 +85,14 @@ static int kept_type_(Words *w, Thrower *f, int n, int d) { /* the variable that
   }
   int a = d + 2, z = same_word(w, d + 1, "in") ? closing(w, d - 2, w->n) : find_sign(w, d, w->n, ';');
   if (!sign(w, a, 'a')) return -1;
+  if (same_word(w, a, "new") && sign(w, z, ';')) { /* var f=new Parser(s).Parse(); */
+    int t = whole_type(w, a + 1, z), c = sign(w, t, '(') ? closing(w, t, z) : z;
+    if (c < z && sign(w, c + 1, '.')) { char *T = guess(w, a, z); for (int q = 0; q < nkept && T; q++) if (eq(no_ask(T), kept_[q].name)) return q; return -1; }
+  }
   if (same_word(w, a, "new")) { k = kept_among(w, a, sign(w, z - 1, '}') ? find_sign(w, a, z, '{') : z); return k < 0 ? -1 : same_word(w, a + 1, kept_[k].name) && !sign(w, a + 2, '[') ? k : 100 + k; }
   int e = a;
   while (sign(w, e + 1, '.') && sign(w, e + 2, 'a')) e += 2;
+  if (e > a && in_words(w, a, (const char *const[]){"int", "long", "double", "decimal", "bool", "string", "char", "Math", "Convert", "Enum", "DateTime", "Regex", "TimeSpan", 0}) && class_named(w, word_at(w, a)) < 0) return -1; /* int.Parse(s), beside a Parse of the program */
   if (sign(w, e + 1, '(') && closing(w, e + 1, w->n) == z - 1) { for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, e))) { k = kept_named(w, f[q].type); int m = kept_among(w, f[q].type, f[q].name); return k >= 0 || m < 0 ? k : 100 + m; } return -1; }
   bool one = sign(w, e + 1, '[') && closing(w, e + 1, w->n) == z - 1;
   if (!one && e + 1 != z) return -1;
@@ -154,6 +160,19 @@ static int kept_place(Words *w, Thrower *f, int n, int at) { /* which of them do
         int c = f[q].c, a = f[q].o + 1;
         for (int k = 0; k < nth && a < c; k++) a = comma_between(w, a, c) + 1;
         if (a < c && kept_named(w, a) >= 0) return kept_named(w, a);
+      }
+      for (int k = G ? class_named(w, no_ask(G)) : -1, turn = 0; k > 0 && turn < 9; k = base_of(w, k), turn++) { /* that of an interface has no body */
+        int o_ = find_sign(w, k, w->n, '{'), z = o_ < w->n ? closing(w, o_, w->n) : 0;
+        for (int q = o_ + 1; q < z; q++) {
+          if (sign(w, q, '{')) { q = closing(w, q, z); continue; }
+          if (!sign(w, q, '(')) continue;
+          int c = closing(w, q, z), a = q + 1;
+          if (same_word(w, q - 1, word_at(w, o - 1)) && (sign(w, q - 2, 'a') || strchr(">]?", w->w[q - 2].k)) && !same_word(w, q - 2, "new") && !same_word(w, q - 2, "return")) {
+            for (int m = 0; m < nth && a < c; m++) a = comma_between(w, a, c) + 1;
+            if (a < c && kept_named(w, a) >= 0) return kept_named(w, a);
+          }
+          q = c;
+        }
       }
     }
     for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, o - 1))) { int c = f[q].c, a = f[q].o + 1; for (int k = 0; k < nth && a < c; k++) a = comma_between(w, a, c) + 1; if (a < c) { int k = kept_named(w, a); if (k >= 0) return k; } }
@@ -339,7 +358,13 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
         for (int p = 0; p < nseen; p++) known |= eq(seen[p], names[q]);
         if (known) continue;
         int d = g < 0 ? -1 : declared_near(w, &f[g], from, names[q]);
-        if (d < 0) { /* something of the object that the lambda stands in */
+        char *outer = 0; /* cs.SelectMany(c=>acc.Find(a=>a.Owner==c.Id)): the c of the lambda around it */
+        for (int p = from - 1; d < 0 && p > 0 && !strchr(";", w->w[p].k); p--) {
+          if (!same_word(w, p, names[q]) || !pair(w, p + 1, "=>") || of_it(w, p)) continue;
+          int e = sign(w, p + 3, '{') ? closing(w, p + 3, w->n) : lambda_end(w, p + 3, w->n);
+          if (e >= to) { outer = sign(w, m, 'a') ? guess(w, m, m + 1) : guess_text(w, m, names[q]); if (!outer || *outer == '(' || strchr(outer, '<')) outer = 0; break; }
+        }
+        if (d < 0 && !outer) { /* something of the object that the lambda stands in */
           if (g >= 0 && !anywhere(w, header_start(w, f[g].name), f[g].name, "static")) {
             bool fun = false, still = false;
             for (int p = 0; p < n; p++) if (same_word(w, f[p].name, names[q])) { fun = true; still |= anywhere(w, header_start(w, f[p].name), f[p].name, "static"); }
@@ -347,14 +372,14 @@ static char *kept_lambda(char *text) { /* the first lambda that is kept, or the 
           }
           continue;
         }
-        int its = kept_type(w, f, n, d);
-        char *T = its >= 0 && its < 100 ? kept_[its].name : type_said(w, f, n, d, f[g].o);
+        int its = outer ? -1 : kept_type(w, f, n, d);
+        char *T = outer ? outer : its >= 0 && its < 100 ? kept_[its].name : type_said(w, f, n, d, f[g].o);
         if (!T) T = of_named(w, m, names[q]);
         if (!T || nseen == 24) { kept_no = true; return 0; }
         int loop = from; /* does it change while somebody has the lambda? */
-        for (int p = from - 1, deep = 0; p > d; p--) { if (sign(w, p, '}')) deep++; if (sign(w, p, '{') && deep-- == 0) { deep = 0; if (in_words(w, header_word(w, p), (const char *const[]){"for", "foreach", "while", "do", 0})) loop = p; } }
-        for (int p = d + 1, over = lives_until(w, &f[g], d); p < over; p++) if (same_word(w, p, names[q]) && given_there(w, p) && !sign(w, p - 1, 'a') && (p >= from || p > loop || find_sign(w, p, w->n, ';') >= to)) { char *box = kept_box(w, &f[g], d, T); if (!box) kept_no = true; else t->kinds--; return box; }
-        for (int p = d - 1; p > f[g].o && !strchr(";{}", w->w[p].k); p--) if (same_word(w, p, "for")) { kept_no = true; return 0; }
+        if (!outer) for (int p = from - 1, deep = 0; p > d; p--) { if (sign(w, p, '}')) deep++; if (sign(w, p, '{') && deep-- == 0) { deep = 0; if (in_words(w, header_word(w, p), (const char *const[]){"for", "foreach", "while", "do", 0})) loop = p; } }
+        for (int p = d + 1, over = outer ? 0 : lives_until(w, &f[g], d); p < over; p++) if (same_word(w, p, names[q]) && given_there(w, p) && !sign(w, p - 1, 'a') && (p >= from || p > loop || find_sign(w, p, w->n, ';') >= to)) { char *box = kept_box(w, &f[g], d, T); if (!box) kept_no = true; else t->kinds--; return box; }
+        for (int p = d - 1; !outer && p > f[g].o && !strchr(";{}", w->w[p].k); p--) if (same_word(w, p, "for")) { kept_no = true; return 0; }
         seen[nseen++] = names[q];
         char *up = fmt("%c%s", toupper((unsigned char)*names[q]), names[q] + 1);
         int slot = 0;
@@ -441,6 +466,12 @@ static char *kept_calls(char *text) { /* f(4)  o.Do(3,4)  ops["+"](1,2)  f.Invok
       bool invoked = sign(w, i + 1, '.') && same_word(w, i + 2, "Invoke") && sign(w, i + 3, '('), maybe_ = sign(w, i + 1, '?') && sign(w, i + 2, '.') && same_word(w, i + 3, "Invoke") && sign(w, i + 4, '(');
       bool alone = !fun && (sign(w, i - 1, '(') || (sign(w, i - 1, '.') && !sign(w, i - 2, ')'))) && sign(w, i + 1, ')');
       if (head || !(sign(w, i + 1, '(') || invoked || maybe_ || alone)) continue;
+      if (of_it(w, i) && in_words(w, i, taking_)) { /* xs.Where(..), beside a field Where */
+        int v = value_start(w, i - 1);
+        if (v > 0 && same_word(w, v - 1, "new")) v--;
+        char *T = v < 0 ? 0 : guess(w, v, i - 1);
+        if ((T && each_of(no_ask(T))) || sign(w, i - 2, '}')) continue;
+      }
       k = kept_name(w, f, n, i);
       if (k < 0 && same_word(w, i, "Value") && of_it(w, i) && sign(w, i - 2, 'a')) for (int q = 1; q < w->n && k < 0; q++) if (same_word(w, q, word_at(w, i - 2)) && same_word(w, q - 1, "var") && same_word(w, q + 1, "in") && sign(w, q + 2, 'a')) { int t = kept_name(w, f, n, q + 2); if (t >= 100) k = t - 100; } /* foreach(var kv in ops)kv.Value(1,2) */
       if (k < 0 || k >= 100) continue;

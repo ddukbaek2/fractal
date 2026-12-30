@@ -29,6 +29,7 @@ static bool has_type(Words *w, int from, int to, const char *T) { /* is what sta
     }
     if (!in_words(w, e, its_own)) {
       if (e > i && same_word(w, i, T)) return true; /* BigInteger.Pow(..) */
+      if (e > i && in_words(w, i, (const char *const[]){"int", "long", "double", "decimal", "Numbers", "Math", "Convert", 0})) { i = e; while (i + 1 < to && strchr("([", w->w[i + 1].k)) i = closing(w, i + 1, to); continue; } /* int.Parse(s), beside its own Parse */
       char *name = word_at(w, e);
       int near_ = e == i ? said_before(w, i, name) : 0;
       bool other = near_ && !same_word(w, near_ - 1 - sign(w, near_ - 1, '?'), T) && !same_word(w, near_ - 1, "var");
@@ -41,6 +42,23 @@ static bool has_type(Words *w, int from, int to, const char *T) { /* is what sta
   return false;
 }
 static char *as_type(Words *w, int from, int to, const char *T, const char *by) { /* 0: it is one already */
+  for (int q = from; q + 1 < to; q++) { /* k switch{1=>5,_=>Zero}: each arm by itself */
+    if (strchr("([{", w->w[q].k)) { q = closing(w, q, to); continue; }
+    if (!same_word(w, q, "switch") || !sign(w, q + 1, '{') || closing(w, q + 1, to) != to - 1) continue;
+    Buf b = {0};
+    bool any = false;
+    int done = from;
+    for (int x = q + 2; x < to - 1;) {
+      int e = next_comma(w, x, to - 1), g = x;
+      while (g < e && !pair(w, g, "=>")) g = strchr("([{", w->w[g].k) ? closing(w, g, e) + 1 : g + 1;
+      char *now = g + 2 < e ? as_type(w, g + 2, e, T, by) : 0;
+      if (now) { put(&b, part(w, done, g + 2)); put(&b, now); done = e; any = true; }
+      x = e + 1;
+    }
+    if (!any) return 0;
+    put(&b, part(w, done, to));
+    return b.p;
+  }
   for (int q = from, colon = -1; q < to; q++) { /* n<2?1:n*Fact(n-1): each side by itself */
     if (strchr("([{", w->w[q].k)) { q = closing(w, q, to); continue; }
     if (pair(w, q, "??")) { q++; continue; }
@@ -75,7 +93,11 @@ static char *its_conversions(Words *w, const char *T, const char *by) {
   nhabits = 0;
 #define TURN(a, b) do { int a_ = a, b_ = b; char *x_ = as_type(w, a_, b_, T, by); if (x_) { cut_words(w, a_, b_, x_); } } while (0)
   for (int i = 1; i + 2 < w->n; i++) {
-    if (i > lo && i < hi) { if (sign(w, i, 'a') || 1) { i = hi; continue; } }
+    if (i > lo && i < hi) { /* in the type itself: only what its functions give, static F Parse(string s){return 1;} */
+      bool gives = false;
+      for (int k = 0; k < n && !gives; k++) gives = f[k].name == i + 1 && same_word(w, i, T) && !same_word(w, i + 1, "operator") && !strstr(word_at(w, i + 1), "op_") && !eq(T, "WholeNumber") && !eq(T, "Decimal");
+      if (!gives) continue;
+    }
     if (same_word(w, i, T) && sign(w, i + 1, 'a') && !same_word(w, i + 1, "operator")) { /* BigInteger x=5,y=0; */
       if (sign(w, i + 2, '=') && !pair(w, i + 2, "==") && !pair(w, i + 2, "=>")) {
         int z = find_sign(w, i, w->n, ';');
@@ -101,6 +123,11 @@ static char *its_conversions(Words *w, const char *T, const char *by) {
       for (int q = 0; q < n; q++) head |= f[q].name == i;
       if (head) continue;
       for (int q = 0; q < n; q++) if (same_word(w, f[q].name, word_at(w, i)) && (!of || eq(class_around(w, f[q].name), word_at(w, i - 2)))) { int z = closing(w, f[q].o, w->n), takes = 0; for (int a = f[q].o + 1; a < z; a = comma_between(w, a, z) + 1) takes++; if (takes == given) { k = q; many++; } }
+      if (!many && same_word(w, i - 1, "new")) for (int q = 1; q < w->n; q++) if (same_word(w, q, word_at(w, i)) && same_word(w, q - 1, "record") && sign(w, q + 1, '(')) { /* record Item(string Name,Rat Amount): new Item("a",3) */
+        int z = closing(w, q + 1, w->n);
+        for (int a = i + 2, p = q + 2; a < c && p < z;) { int e = next_comma(w, a, c), pe = comma_between(w, p, z); if (same_word(w, p, T) && sign(w, p + 1, 'a')) { char *x = as_type(w, a, e, T, by); if (x) cut_words(w, a, e, x); } a = e + 1; p = pe + 1; }
+        break;
+      }
       if (many != 1) continue;
       bool its = f[k].name > lo && f[k].name < hi, dot = sign(w, i - 1, '.');
       if (its && (!dot || !(same_word(w, i - 2, T) || same_word(w, i, "CompareTo")))) continue; /* Math.Pow(2,3) */

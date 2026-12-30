@@ -130,6 +130,14 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
       }
       continue;
     }
+    if (sign(w, i, '[') && i > 2 && sign(w, i - 1, '?') && w->w[i - 1].to == w->w[i].from && w->w[i - 2].to == w->w[i - 1].from && strchr("a)]", w->w[i - 2].k)) { /* parent?[key]: parent?.ItemAt(key) */
+      int s = value_start(w, i - 1), c = closing(w, i, w->n);
+      if (s < 0 || c >= w->n || !of_index(w, guess(w, s, i - 1)) || same_key(w, i + 1, c, 0, 0) != 1) continue;
+      cut_words(w, i, i + 1, fmt(".%s(", index_get));
+      cut_words(w, c, c + 1, ")");
+      i = c;
+      continue;
+    }
     if (!sign(w, i, '[') || sign(w, i + 1, ']') || !(strchr(")]", w->w[i - 1].k) || (sign(w, i - 1, 'a') && !in_words(w, i - 1, (const char *const[]){"new", "return", "in", "is", "case", 0})))) continue;
     int s = value_start(w, i), c = closing(w, i, w->n);
     if (s > 0 && same_word(w, s - 1, "new") && sign(w, i - 1, ')')) s--; /* new Grid(cells)[0,1] */
