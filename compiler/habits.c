@@ -192,11 +192,16 @@ static char *one_each(Words *w, int a, int b) { /* i=0,j=9: one statement for ea
   return out.p;
 }
 static int shape_from, shape_end; /* the function that is being put right */
+static int opens_at(Words *w, int i);
+static const char *arrow_opens(Words *w, int m) { /* static void F(int a)=>G(a); with its => at m: what stands there when it gets a { } */
+  int o = sign(w, m - 1, ')') ? opens_at(w, m - 2) : -1;
+  return o > 1 && same_word(w, o - 2, "void") ? "{" : "{return ";
+}
 static char *named_anew(const char *code, const char *old, const char *new_) { /* a variable, also in $"{i}" */
   Buf b = {0};
   size_t len = strlen(old);
   int in = 0, deep = 0; /* in: between the { } of a text. deep: the ( ) there */
-  bool text = false, filled = false;
+  bool text = false, filled = false, asked = false; /* asked: {a?b:c}, and not {when:MMM d} */
   put(&b, "");
   for (int i = 0; code[i]; i++) {
     char c = code[i];
@@ -204,7 +209,7 @@ static char *named_anew(const char *code, const char *old, const char *new_) { /
       if (c == '\\' && code[i + 1]) { int e = escape_end(code, i); put_n(&b, code + i, (size_t)(e - i)); i = e - 1; continue; }
       if (c == '"') text = false;
       if (filled && (c == '{' || c == '}') && code[i + 1] == c) { put_n(&b, code + i++, 2); continue; }
-      if (filled && c == '{') { in = 1; deep = 0; }
+      if (filled && c == '{') { in = 1; deep = 0; asked = false; }
       put_n(&b, code + i, 1);
       continue;
     }
@@ -215,7 +220,11 @@ static char *named_anew(const char *code, const char *old, const char *new_) { /
       text = true;
       filled = i && code[i - 1] == '$';
     }
-    if (in) { in += c == '{' ? 1 : c == '}' ? -1 : 0; deep += c == '(' ? 1 : c == ')' ? -1 : 0; }
+    if (in == 1 && !deep) {
+      asked |= c == '?' && !strchr("?.[", code[i + 1]) && !(i && code[i - 1] == '?');
+      if (c == ':' && !asked) { int e = i; while (code[e] && code[e] != '}') e += code[e] == '\\' && code[e + 1] ? 2 : 1; put_n(&b, code + i, (size_t)(e - i)); if (!code[e]) break; i = e - 1; continue; }
+    }
+    if (in) { in += c == '{' ? 1 : c == '}' ? -1 : 0; deep += c == '(' || c == '[' ? 1 : c == ')' || c == ']' ? -1 : 0; }
     if (!strncmp(code + i, old, len) && !name_sign(code[i + len]) && !(i && name_sign(code[i - 1])) && !(i && code[i - 1] == '.' && !(i > 1 && code[i - 2] == '.')) && !(code[i + len] == ':' && (!in || deep))) { put(&b, new_); i += (int)len - 1; continue; }
     put_n(&b, code + i, 1);
   }
@@ -228,6 +237,8 @@ static bool word_in(Words *w, int a, int b, const char *name) { /* also in $"{i}
   }
   return false;
 }
+static int statement_end(Words *w, int i, int end);
+static bool never_through(Words *w, int a, int b);
 static char *counting(Words *w, int c, int *at, int end) { /* for(int i=0;i<n;i++) from *at, its ) at c */
   int start = *at, a = *at + 2, s1 = find_sign(w, a, c, ';'), s2 = find_sign(w, s1 + 1, c, ';'), body = c + 1, i = body;
   if (s2 >= c) return 0;
@@ -253,9 +264,15 @@ static char *counting(Words *w, int c, int *at, int end) { /* for(int i=0;i<n;i+
   }
   char *step = one_each(w, up, c), *inner;
   i = body;
+  bool ends_ = false; /* for(..){if(x)continue;...break;}: nothing comes behind the break */
+  if (sign(w, i, '{')) {
+    int e = closing(w, i, end), last = -1;
+    for (int k = i + 1, z; k < e; k = z) { last = k; z = same_word(w, k, "do") || same_word(w, k, "switch") || same_word(w, k, "try") ? 0 : statement_end(w, k, e); if (z <= k) { last = -1; break; } }
+    ends_ = last > 0 && (same_word(w, last, "break") || never_through(w, i + 1, e));
+  }
   if (sign(w, i, '{')) { int e = closing(w, i, end); inner = statements(w, i + 1, e, step); }
   else inner = one_statement(w, &i, end, step);
-  char *new_ = fmt("%swhile(%s){%s%s}", one_each(w, a, s1), s1 + 1 < s2 ? part(w, s1 + 1, s2) : "true", inner, step);
+  char *new_ = fmt("%swhile(%s){%s%s}", one_each(w, a, s1), s1 + 1 < s2 ? part(w, s1 + 1, s2) : "true", inner, ends_ ? "" : step);
   if (n > a && sign(w, n, 'a') && (word_in(w, shape_from, start, name) || word_in(w, i, shape_end, name))) { /* for(int i=...): only this loop has it */
     char *own = fmt("%s2", name);
     for (int k = 3; strstr(w->s, own); k++) own = fmt("%s%d", name, k);

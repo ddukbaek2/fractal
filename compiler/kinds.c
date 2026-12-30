@@ -156,7 +156,7 @@ static char *no_kinds(Words *w) {
           int from = m + 1 + braces;
           stop -= braces;
           int last = last_statement(w, from, stop);
-          if (same_word(w, last, "break") && sign(w, last + 1, ';')) stop = last; else if (last < 0 || !in_words(w, last, (const char *const[]){"return", "throw", "continue", 0})) { if (!ends_all(w, last)) return 0; }
+          if (same_word(w, last, "break") && sign(w, last + 1, ';')) stop = last; else if (last < 0 || !in_words(w, last, (const char *const[]){"return", "throw", "continue", 0})) { if (!ends_all(w, last) && !never_through(w, from, stop)) return 0; }
           for (int x = from; x < stop; x++) if (same_word(w, x, "break")) { bool in = false; for (int y = from; y < x; y++) if (in_words(w, y, (const char *const[]){"for", "foreach", "while", "switch", 0}) && sign(w, y + 1, '(') && statement_end(w, y, w->n) > x) in = true; if (!in) return 0; }
           does = part(w, from, stop);
         }

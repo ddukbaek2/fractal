@@ -88,6 +88,38 @@ static char *name_with(Words *w, General *g, char **as) {
   *to = 0;
   return b.p;
 }
+static struct { char *made, *was; } copies_[400]; /* SInt and S<int> */
+static int ncopies_;
+static Words *classes_in; /* where the classes stand */
+static char *with_types(const char *t, char **names, char **as, int n);
+static bool fits_type(const char *want, char *has, char **names, char **as, int n);
+static bool fits_above(const char *want, char *has, char **names, char **as, int n) { /* I<T> and an S<int>, where class S<T>:I<T>. SInt:IInt too */
+  static int deep;
+  Words *w = classes_in;
+  if (!w || deep > 8) return false;
+  bool well = false;
+  deep++;
+  for (int q = 0; q < ncopies_ && !well; q++) if (eq(copies_[q].made, has)) { char *now[8] = {0}; for (int m = 0; m < n; m++) now[m] = as[m]; if (fits_type(want, copies_[q].was, names, now, n)) { well = true; for (int m = 0; m < n; m++) as[m] = now[m]; } }
+  const char *o = strchr(has, '<');
+  int k = well ? -1 : class_named(w, o ? slice(has, 0, (int)(o - has)) : has), c = k + 1, m = 0;
+  if (k >= 0) {
+    char *own[8] = {0}, *are[8] = {0};
+    if (sign(w, c, '<')) { int e = whole_type(w, k, w->n); for (int x = k + 2; x < e - 1 && m < 8; x += 2) { own[m] = word_at(w, x); are[m] = type_arg(has, m); if (!are[m]) { deep--; return false; } m++; } c = e; }
+    if (sign(w, c, '(')) c = closing(w, c, w->n) + 1;
+    if (sign(w, c, ':')) for (c++; c < w->n && !well && sign(w, c, 'a') && !same_word(w, c, "where");) {
+      int e = whole_type(w, c, w->n);
+      if (e <= c) break;
+      char *B = with_types(part(w, c, e), own, are, m), *now[8] = {0};
+      for (int q = 0; q < n; q++) now[q] = as[q];
+      if (B && fits_type(want, close_up(B), names, now, n)) { well = true; for (int q = 0; q < n; q++) as[q] = now[q]; }
+      if (sign(w, e, '(')) e = closing(w, e, w->n) + 1;
+      if (!sign(w, e, ',')) break;
+      c = e + 1;
+    }
+  }
+  deep--;
+  return well;
+}
 static bool fits_type(const char *want, char *has, char **names, char **as, int n) { /* List<T> and List<int>: T is int. IEnumerable<T> and int[] too */
   if (!has) return true;
   size_t l = strlen(want);
@@ -102,6 +134,7 @@ static bool fits_type(const char *want, char *has, char **names, char **as, int 
   if (!o) return true;
   const char *h = strchr(has, '<');
   if (h && h - has == o - want && !strncmp(has, want, (size_t)(o - want))) { for (int q = 0; type_arg(want, q); q++) if (!type_arg(has, q) || !fits_type(type_arg(want, q), type_arg(has, q), names, as, n)) return false; return true; }
+  if (fits_above(want, has, names, as, n)) return true;
   if (a_map(want) && a_map(has)) return fits_type(type_arg(want, 0), type_arg(has, 0), names, as, n) && fits_type(type_arg(want, 1), type_arg(has, 1), names, as, n);
   char *e = each_of(has);
   return type_arg(want, 1) || !e ? false : fits_type(type_arg(want, 0), e, names, as, n);
@@ -115,6 +148,7 @@ static char *with_types(const char *t, char **names, char **as, int n) { /* Func
 }
 static bool types_of_call(Words *w, General *g, int i, char **as) { /* the call has its name at i: what T is. false: not clear */
   if (sign(w, i + 1, '<')) { int k = i + 2; for (int q = 0; q < g->n; q++) { int e = kind_end(w, k); if (e == k) return false; e += sign(w, e, '?'); as[q] = close_up(part(w, k, e)); k = e + 1; } return sign(w, k - 1, '>'); }
+  classes_in = w;
   int o = i + 1, c = closing(w, o, w->n), po = g->close + 1, pc = closing(w, po, w->n), p = po + 1, a = o + 1;
   if (!sign(w, o, '(')) return false;
   typedef struct { char *want; int a, b; } Later;
@@ -239,6 +273,9 @@ static char *no_generals(Words *w) {
           while (e > x && sign(w, e - 1, ']')) e -= 2;
           if (eq(close_up(part(w, x, e)), close_up(part(w, i, k)))) cut_words(w, x, e, fmt("%s%s", name, sign(w, e, 'a') ? " " : ""));
         }
+        bool noted = false;
+        for (int x = 0; x < ncopies_; x++) noted |= eq(copies_[x].made, name);
+        if (!noted && ncopies_ < 400) { copies_[ncopies_].made = fmt("%s", name); copies_[ncopies_++].was = close_up(part(w, i, k)); }
         return class_named(w, name) < 0 ? with_copy(w, g, copy) : with_habits(w->s);
       }
       if (!sign(w, i + 1, '(') && !(sign(w, i + 1, '<') && sign(w, whole_type(w, i, w->n), '('))) { if (sign(w, i + 1, ')') || sign(w, i + 1, ',') || sign(w, i + 1, ';')) used = true; continue; }

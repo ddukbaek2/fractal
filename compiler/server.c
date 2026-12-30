@@ -2664,6 +2664,23 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, "enum ") && strstr(text, "class ") && (without = plain_enum(&w))) return without;
+  if (strstr(text, "out ") && strstr(text, ".Try") && strchr(text, '?') && strstr(text, "class ") && (without = tried_argument(&w))) return without;
+  if (strstr(text, "$\"") && strchr(text, '<') && strstr(text, "class ") && (without = general_in_text(&w))) return without;
+  if (strstr(text, "throw") && strstr(text, "class ") && (strstr(text, "virtual ") || strstr(text, "override ")) && (without = arrow_throws(&w))) return without;
+  if (strstr(text, "ref struct") && (without = plain_struct(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "class ") && (without = asked_cell(&w))) return without;
+  if (strstr(text, ".TryGetValue(") && strstr(text, "class ") && (without = asked_or_none(&w))) return without;
+  if (strstr(text, ".Compare") && strstr(text, "class ") && (without = ordinal_at(&w))) return without;
+  if (strstr(text, "<KeyValuePair<") && strstr(text, "class ") && (without = pairs_given(&w))) return without;
+  if (strstr(text, "object") && strstr(text, "class ") && (without = object_shown(&w))) return without;
+  if (strstr(text, "throw ") && strchr(text, '?') && strstr(text, "class ") && (without = throw_in_choice(&w))) return without;
+  if (strstr(text, "Array.Copy(") && strstr(text, "class ") && (without = tables_copied(&w))) return without;
+  if (strstr(text, "class ") && (without = nothing_said(&w))) return without;
+  if (strstr(text, "class ") && (without = given_in_loop(&w))) return without;
+  if (strstr(text, "do") && strstr(text, "class ") && (without = counted_do(&w))) return without;
+  if ((strstr(text, "++") || strstr(text, "--")) && strstr(text, "new ") && strstr(text, "class ") && (without = made_then_given(&w))) return without;
+  if (strstr(text, "switch") && strstr(text, "class ") && (without = null_in_switch(&w))) return without;
   if (strstr(text, "new Dictionary<") && strstr(text, "class ") && (without = map_copies(&w))) return without;
   if (strstr(text, "new ") && strstr(text, "class ") && (without = made_and_set(&w))) return without;
   if (strstr(text, "StringComparer.") && strstr(text, ".Contains") && strstr(text, "class ") && (without = asked_by_name(&w))) return without;
@@ -2722,7 +2739,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "enum ") && strstr(text, "class ") && (without = ways_beside_cases(&w))) return without;
   if (strstr(text, " is ") && strstr(text, "$\"") && strstr(text, "class ") && (without = asked_in_texts(&w))) return without;
   if ((strstr(text, "(in ") || strstr(text, ", in ") || strstr(text, ",in ")) && strstr(text, "class ") && (without = no_in(&w))) return without;
-  if (strstr(text, "static readonly") && strstr(text, "class ") && (without = class_values(&w))) return without;
+  if (strstr(text, "static readonly") && strstr(text, "class ") && ((without = statics_behind(&w, 3, w.n)) || (without = class_values(&w)))) return without;
   if (strstr(text, "static readonly") && strstr(text, "class ") && (without = constants_with_fields(&w))) return without;
   if (strstr(text, " Add(") && strstr(text, "class ") && (without = added_by_one(&w))) return without;
   if (strstr(text, "base.") && strstr(text, "class ") && (without = base_values(&w))) return without;
@@ -2883,6 +2900,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "class ") && (strstr(text, "return") || strstr(text, "=>")) && (without = given_and_kept(&w))) return without;
   if (strstr(text, "Dispos") && strstr(text, "class ") && (without = disposed_by_face(&w))) return without;
   if (strstr(text, "Dispos") && (without = own_using(&w))) return without;
+  if (strstr(text, "[Flags]") && (without = flags_and_field(&w))) return without;
   if (strstr(text, "enum ") && strchr(text, '|') && strstr(text, "class ") && (without = flags_of_flags(&w))) return without;
   if (strstr(text, "[Flags]") && (without = flags(&w))) return without;
   if (strstr(text, "Task") && strstr(text, "class ") && (without = tasks_at_once(&w))) return without;
@@ -3027,6 +3045,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "from ") && strstr(text, " in ") && strstr(text, "class ") && (without = no_query(&w))) return without;
   if (strstr(text, "class ") && (strstr(text, "new {") || strstr(text, "new{") || strstr(text, "new\n")) && (without = no_nameless(&w))) return without;
   if (strstr(text, "GetHashCode") && strstr(text, "quals(") && (without = no_equals(&w))) return without;
+  if (strstr(text, ".TryGetValue(") && strstr(text, "class ") && (strstr(text, ",(") || strstr(text, ", (")) && (without = got_pair(&w))) return without;
   if ((strstr(text, "(decimal") || strstr(text, ",decimal") || strstr(text, ", decimal")) && (strstr(text, "<(") || strstr(text, "new (") || strstr(text, "new(")) && strstr(text, "class ") && (without = no_tuples(&w))) return without;
   if ((strstr(text, "decimal") || strstr(text, "Decimal") || strstr(text, "5m") || strstr(text, "0m") || strstr(text, "1m") || strstr(text, "9m")) && strstr(text, "class ") && (without = no_decimal(&w))) return without;
   if (strstr(text, "BigInteger") && strstr(text, "class ") && (without = no_big(&w))) return without;
@@ -3065,6 +3084,8 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "throw ") && strstr(text, "out ") && strstr(text, "override ") && (without = outs_of_families(&w))) return without;
   if (strstr(text, "throw ") && ((strstr(text, " switch") && (without = switch_throws(&w))) || (without = throw_first(&w)) || (without = throw_apart(&w)) || (without = lambda_apart(&w)) || (strstr(text, "catch") && ((without = said_apart(&w)) || (without = choices_apart(&w)))) || (strstr(text, "finally") && (without = finally_apart(&w))))) return without;
   if ((strstr(text, "=>{") || strstr(text, "=> {") || strstr(text, "=>\n") || strstr(text, "=>\r")) && strstr(text, "static ") && (without = lambda_apart(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "class ") && strstr(text, "Main") && (without = with_defaults(&w))) return without; /* as long as Add gives an Order, not a Result */
+  if (strstr(text, "static ") && strstr(text, "throw ") && strstr(text, "Main") && strstr(text, "class ") && (without = kept_by_all(&w))) return without; /* and again below */
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = own_throws(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = no_throw(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "Exception") && (without = main_throws(&w))) return without;

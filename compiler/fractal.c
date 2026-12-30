@@ -993,7 +993,7 @@ static Node *unary(Lex *L) {
     n->a = a;
     return n;
   }
-  if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-")) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
+  if (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") && (L->t[L->p + 3].k != K_SYM || symbol(&L->t[L->p + 3], "(") || symbol(&L->t[L->p + 3], "-") || (symbol(&L->t[L->p + 3], "[") && (eq(L->t[L->p + 1].s, "double") || eq(L->t[L->p + 1].s, "float") || eq(L->t[L->p + 1].s, "int")))) && L->t[L->p + 3].k != K_END) { /* (int)x: what is put right depends on the type of x */
     static const char *const casts[] = {"int", "long", "char", "double", "float", "byte", "u8", "uint8_t", "ushort", "u16", "uint16_t", "uint", "u32", "uint32_t", "sbyte", "i8", "int8_t", "short", "i16", "int16_t", "i32", "int32_t", "ulong", "u64", "uint64_t", "f32", "i128", "Int128", "__int128", "int128_t", "__int128_t", 0};
     for (int i = 0; casts[i]; i++) if (eq(L->t[L->p + 1].s, casts[i])) { L->p += 3; Node *n = node(L, N_CAST, at); n->s = (char *)casts[i]; n->a = is(L, "-") || (is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")")) ? unary(L) : postfix(L); return n; }
     if (isupper((unsigned char)*L->t[L->p + 1].s) && !symbol(&L->t[L->p + 3], "-")) { Node *n = node(L, N_CAST, at); n->s = L->t[L->p + 1].s; L->p += 3; n->a = is(L, "(") && L->t[L->p + 1].k == K_ID && symbol(&L->t[L->p + 2], ")") ? unary(L) : postfix(L); return n; } /* (Level)n */

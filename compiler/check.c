@@ -310,7 +310,7 @@ static Def *find_def(File *from, int at, const char *name, DKind k1, DKind k2) {
       char *full = full_name(d);
       size_t k = strlen(full), m = strlen(d->name);
       char *left = !strncmp(name, full, k) && (!name[k] || name[k] == '.') ? (char *)name + k : 0;
-      if (!left && (!d->f->lib || is_type(d)) && !strncmp(name, d->name, m) && (!name[m] || name[m] == '.')) left = (char *)name + m;
+      if (!left && (!d->f->lib || (is_type(d) && !hidden(from, full))) && !strncmp(name, d->name, m) && (!name[m] || name[m] == '.')) left = (char *)name + m;
       Def *e = left ? descend(d, left) : 0;
       if (e && (e->k == k1 || e->k == k2) && !(n && hit[n - 1] == e)) ADD(hit, n, e);
     }

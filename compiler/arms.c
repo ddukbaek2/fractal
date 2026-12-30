@@ -194,6 +194,7 @@ static char *taken_apart(Words *w, int a, int s) { /* [first,...rest]=args;  [a,
   return n ? b.p : 0;
 }
 static bool ends_all(Words *w, int i) { /* Fail("...",2); where static void Fail(...){...Environment.Exit(code);} */
+  if (sign(w, i + 1, '.') && sign(w, i + 3, '(') && ((same_word(w, i, "Environment") && same_word(w, i + 2, "Exit")) || (same_word(w, i, "process") && same_word(w, i + 2, "exit")))) return true;
   if (!sign(w, i, 'a') || !sign(w, i + 1, '(')) return false;
   char *name = word_at(w, i), *small = small_name(name); /* its definition may have its small name already */
   for (int k = 1; k + 1 < w->n; k++) {

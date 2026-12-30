@@ -68,6 +68,46 @@ static char *no_enum_words(Words *w) { /* Enum.TryParse<Level>(s,true,out var l)
   return 0;
 }
 static char *index_T, *index_get, *index_set; /* the class with this[..], and the names of its two functions */
+static char *index_key[8]; /* the types of its keys */
+static char *index_root; /* the class above it that has it first, where it is virtual or that of an interface. 0: a class alone */
+static char *cell_root(Words *w, const char *C, int deep);
+static bool cell_said(Words *w, int m) { /* this[..] with its type in front, and no =>this[0] */
+  return same_word(w, m, "this") && sign(w, m + 1, '[') && m > 1 && (sign(w, m - 1, 'a') ? !in_words(w, m - 1, (const char *const[]){"return", "in", "is", "else", "case", "and", "or", "not", "yield", 0}) : strchr(">]?", w->w[m - 1].k) && !pair(w, m - 2, "=>"));
+}
+static char *around_cell(Words *w, int i) { /* the class of the this at i, or its interface */
+  char *C = class_around(w, i);
+  int o = opens_at(w, i - 1);
+  return C && *C ? C : o > 1 && sign(w, o, '{') && sign(w, o - 1, 'a') && same_word(w, o - 2, "interface") ? word_at(w, o - 1) : 0;
+}
+static bool own_cell(Words *w, const char *C) { /* a this[..] in the class itself */
+  int p = class_named(w, C), o = p < 0 ? w->n : find_sign(w, p, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : 0;
+  for (int m = o + 1; m < z; m++) { if (strchr("({", w->w[m].k)) { m = closing(w, m, z); continue; } if (cell_said(w, m)) return true; }
+  return false;
+}
+static bool of_index(Words *w, char *T) { /* is a T asked by this one */
+  if (!T || eq(T = no_ask(T), index_T)) return T != 0;
+  for (int k = class_named(w, T), n = 0; !index_root && k >= 0 && n < 20; n++) { k = base_of(w, k); if (k >= 0 && same_word(w, k, index_T)) return !member_type(w, T, "this", false) || !own_cell(w, T); } /* class D:B{}, and B has it */
+  char *R = index_root ? cell_root(w, T, 0) : 0;
+  return index_root && (eq(T, index_root) || (R && eq(R, index_root)));
+}
+static int index_many; /* how many there are, where the class has a second this[..]. 0: it is the only one */
+static int same_key(Words *w, int a, int c, Words *at, int i) { /* does [key,key] mean this one: 1 yes, 0 the other, -1 not clear. at: the keys stand in a text at i of it */
+  int n = 0;
+  bool clear = true;
+  if (!index_many) return 1;
+  for (int p = a; p < c; n++) {
+    int e = next_comma(w, p, c);
+    char *T = n < index_many ? at ? guess_text(at, i, part(w, p, e)) : guess(w, p, e) : 0;
+    if (n >= index_many) return 0;
+    if (!T) clear = false;
+    else {
+      bool x = number_rank(no_ask(T)) > 0, y = number_rank(no_ask(index_key[n])) > 0;
+      if (x || y ? x != y : !eq(no_ask(T), no_ask(index_key[n]))) return 0;
+    }
+    p = e + 1;
+  }
+  return n != index_many ? 0 : clear ? 1 : -1;
+}
 static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this[..]: g.SetItem(1,2,5) */
   nhabits = 0;
   for (int i = 1; i + 1 < w->n; i++) {
@@ -76,11 +116,15 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
       for (int k = 2; t[k]; k++) {
         if (t[k] != '[' || !(name_sign(t[k - 1]) || strchr(")]", t[k - 1]))) continue;
         int a = k, z = k, d = 0;
-        while (a > 0 && (name_sign(t[a - 1]) || t[a - 1] == '.')) a--;
+        while (a > 0 && (name_sign(t[a - 1]) || strchr(".)]", t[a - 1]))) { if (strchr(")]", t[a - 1])) { int up = 0; for (a--; a > 0; a--) { up += strchr(")]", t[a]) ? 1 : strchr("([", t[a]) ? -1 : 0; if (!up) break; } } else a--; } /* {j.At("tags")[1]} */
         char *T = a < k ? guess_text(w, i, slice(t, a, k)) : 0;
-        if (!T || !eq(no_ask(T), index_T)) continue;
+        if (!of_index(w, T)) continue;
         for (; t[z]; z++) { if (t[z] == '[') d++; if (t[z] == ']' && --d == 0) break; }
         if (!t[z]) { *bad = true; return 0; }
+        Words in_ = words_of(slice(t, k + 1, z));
+        int means = same_key(&in_, 0, in_.n, w, i);
+        if (means < 0) { *bad = true; return 0; }
+        if (!means) continue;
         cut_words(w, i, i + 1, fmt("%s.%s(%s)%s", slice(t, 0, k), index_get, slice(t, k + 1, z), t + z + 1));
         break;
       }
@@ -92,7 +136,10 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
     if (s < 0 || c >= w->n || same_word(w, s - 1, "new")) continue;
     if (same_word(w, i - 1, "this") && !of_it(w, i - 1) && ((strchr(">]?", w->w[i - 2].k) && !pair(w, i - 3, "=>")) || (sign(w, i - 2, 'a') && !in_words(w, i - 2, (const char *const[]){"return", "in", "is", "else", "case", 0})))) continue; /* where it is written */
     char *T = guess(w, s, i);
-    if (!T || !eq(no_ask(T), index_T)) continue;
+    if (!of_index(w, T)) continue;
+    int means = same_key(w, i + 1, c, 0, 0);
+    if (means < 0) { *bad = true; return 0; }
+    if (!means) continue;
     char *R = part(w, s, i), *in = part(w, i + 1, c), op = strchr("+-*/%|&^", w->w[c + 1].k) && sign(w, c + 2, '=') ? w->w[c + 1].k : 0;
     bool step = (sign(w, c + 1, '+') && sign(w, c + 2, '+')) || (sign(w, c + 1, '-') && sign(w, c + 2, '-')), alone = strchr("{};)", w->w[s - 1].k) || same_word(w, s - 1, "else") || pair(w, s - 2, "=>");
     if (step || op || (sign(w, c + 1, '=') && !pair(w, c + 1, "==") && !pair(w, c + 1, "=>"))) {
@@ -104,34 +151,75 @@ static char *items_by(Words *w, bool *bad) { /* g[1,2]=5 of a Grid that has this
   }
   return nhabits ? with_habits(w->s) : 0;
 }
+static char *cell_root(Words *w, const char *C, int deep) { /* the class above C that first has a this[..], or 0: a virtual one, that of an interface */
+  int k = deep > 20 ? -1 : class_named(w, C);
+  if (k < 0) return 0;
+  int c = k + 1;
+  while (c < w->n && !strchr(":{;", w->w[c].k)) c = sign(w, c, '(') ? closing(w, c, w->n) + 1 : c + 1;
+  if (!sign(w, c, ':')) return 0;
+  for (c++; c < w->n && !strchr("{;", w->w[c].k); c = sign(w, c, '(') ? closing(w, c, w->n) + 1 : c + 1) {
+    if (!sign(w, c, 'a') || !strchr(":,", w->w[c - 1].k)) continue;
+    char *P = word_at(w, c), *up = eq(P, C) ? 0 : cell_root(w, P, deep + 1);
+    int p = class_named(w, P), o = p < 0 ? w->n : find_sign(w, p, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : 0;
+    if (up) return up;
+    for (int m = o + 1; m < z; m++) { if (strchr("({", w->w[m].k)) { m = closing(w, m, z); continue; } if (cell_said(w, m) || (sign(w, m, 'a') && sign(w, m + 1, '(') && (has_front(word_at(w, m), fmt("ItemOf%s", P)) || has_front(word_at(w, m), fmt("SetItemOf%s", P))))) return P; }
+  }
+  return 0;
+}
+static char *cell_ways(Words *w, int i, int *from, int *to, bool *gets, bool *sets) { /* the functions in place of the this at i */
+  static const char *const marks[] = {"public", "private", "internal", "protected", "virtual", "override", "abstract", "sealed", 0};
+  int s = i, c = closing(w, i + 1, w->n), t;
+  while (s > 0 && !strchr("{};", w->w[s - 1].k)) s--;
+  for (t = s; in_words(w, t, marks);) t++;
+  int e = pair(w, c + 1, "=>") ? find_sign(w, c, w->n, ';') : sign(w, c + 1, '{') ? closing(w, c + 1, w->n) : w->n;
+  char *front = part(w, s, i), *kept = t > s ? part(w, s, t) : "", *T = part(w, t, i), *in = part(w, i + 2, c);
+  if (e >= w->n) return 0;
+  *from = s; *to = e + 1;
+  Buf b = {0};
+  put(&b, "");
+  if (sign(w, c + 1, '=')) { put(&b, fmt("%s %s(%s)%s;", front, index_get, in, part(w, c + 1, e))); *gets = true; return b.p; }
+  for (int k = c + 2; k < e; k++) {
+    if (!in_words(w, k, (const char *const[]){"get", "set", 0})) { if (!in_words(w, k, marks)) return 0; continue; }
+    int z = sign(w, k + 1, ';') ? k + 1 : sign(w, k + 1, '{') ? closing(w, k + 1, e) : pair(w, k + 1, "=>") ? find_sign(w, k, e, ';') : e;
+    if (z >= e) return 0;
+    if (same_word(w, k, "get")) { *gets = true; put(&b, fmt("%s %s(%s)%s", front, index_get, in, part(w, k + 1, z + 1))); }
+    else { *sets = true; put(&b, fmt("%s void %s(%s,%s value)%s", index_root ? kept : "public", index_set, in, T, part(w, k + 1, z + 1))); }
+    k = z;
+  }
+  return *gets || *sets ? b.p : 0;
+}
 static char *no_indexers(Words *w) { /* public int this[int r,int c]{get{..}set{..}}: ItemAt and SetItemAt */
-  static const char *const marks[] = {"public", "private", "internal", "protected", "virtual", "override", 0};
   for (int i = 2; i + 3 < w->n; i++) {
     if (!same_word(w, i, "this") || !sign(w, i + 1, '[') || !(sign(w, i - 1, 'a') || strchr(">]?", w->w[i - 1].k)) || pair(w, i - 2, "=>") || in_words(w, i - 1, (const char *const[]){"return", "in", "is", "else", "case", 0})) continue;
-    index_T = class_around(w, i);
-    index_get = free_name(w, "ItemAt");
-    index_set = free_name(w, "SetItemAt");
-    int s = i, c = closing(w, i + 1, w->n), g = 0, p = 0;
+    index_T = around_cell(w, i);
+    if (!index_T || !*index_T) return 0;
+    int s = i, c = closing(w, i + 1, w->n), cn = class_named(w, index_T);
     while (s > 0 && !strchr("{};", w->w[s - 1].k)) s--;
-    char *front = part(w, s, i), *T = member_type(w, index_T, "this", false), *in = part(w, i + 2, c);
-    while (in_words(w, s, marks)) s++;
-    if (!T || !*index_T) return 0;
-    int e = pair(w, c + 1, "=>") ? find_sign(w, c, w->n, ';') : sign(w, c + 1, '{') ? closing(w, c + 1, w->n) : w->n;
-    if (e >= w->n) return 0;
-    Buf b = {0};
-    put(&b, "");
-    if (sign(w, c + 1, '=')) { put(&b, fmt("%s %s(%s)%s;", front, index_get, in, part(w, c + 1, e))); index_set = 0; }
-    else {
-      for (int k = c + 2; k < e; k++) {
-        if (!in_words(w, k, (const char *const[]){"get", "set", 0})) { if (!in_words(w, k, marks)) return 0; continue; }
-        int z = sign(w, k + 1, '{') ? closing(w, k + 1, e) : pair(w, k + 1, "=>") ? find_sign(w, k, e, ';') : e;
-        if (z >= e) return 0;
-        if (same_word(w, k, "get")) { g = k; put(&b, fmt("%s %s(%s)%s", front, index_get, in, part(w, k + 1, z + 1))); }
-        else { p = k; put(&b, fmt("public void %s(%s,%s value)%s", index_set, in, T, part(w, k + 1, z + 1))); }
-        k = z;
+    index_root = cell_root(w, index_T, 0);
+    if (!index_root && (word_in(w, s, i, "virtual") || word_in(w, s, i, "abstract") || word_in(w, s, i, "override") || (cn > 0 && same_word(w, cn - 1, "interface")))) index_root = index_T;
+    Buf keys = {0};
+    put(&keys, "");
+    for (int p = i + 2; p < c; p = comma_between(w, p, c) + 1) for (char *q = close_up(part(w, p, whole_type(w, p, c))), up = 1; *q; q++) { if (isalnum((unsigned char)*q)) put(&keys, fmt("%c", up ? toupper((unsigned char)*q) : *q)); up = !isalnum((unsigned char)*q); }
+    index_get = index_root ? fmt("ItemOf%s%s", index_root, keys.p) : free_name(w, "ItemAt"); /* a family has one name for it */
+    index_set = index_root ? fmt("SetItemOf%s%s", index_root, keys.p) : free_name(w, "SetItemAt");
+    int from, to;
+    bool gets = false, sets = false;
+    char *ways = cell_ways(w, i, &from, &to, &gets, &sets);
+    if (!ways) return 0;
+    if (!sets && !index_root) index_set = 0;
+    index_many = 0;
+    for (int k = 1; k + 1 < w->n; k++) { /* this[string key] and this[int i] */
+      if (k == i || !same_word(w, k, "this") || !sign(w, k + 1, '[') || !(sign(w, k - 1, 'a') || strchr(">]?", w->w[k - 1].k)) || pair(w, k - 2, "=>") || in_words(w, k - 1, (const char *const[]){"return", "in", "is", "else", "case", "and", "or", "not", "yield", 0})) continue;
+      char *C = around_cell(w, k), *R = C ? cell_root(w, C, 0) : 0;
+      if (!C || !(eq(C, index_T) || (index_root && (eq(C, index_root) || (R && eq(R, index_root)))))) continue;
+      if (index_root && !eq(C, index_T)) { /* the same one, in another class of the family */
+        int z = closing(w, k + 1, w->n), p = i + 2, q = k + 2;
+        bool same = true;
+        while (p < c && q < z && same) { same = eq(close_up(part(w, p, whole_type(w, p, c))), close_up(part(w, q, whole_type(w, q, z)))); p = comma_between(w, p, c) + 1; q = comma_between(w, q, z) + 1; }
+        if (same && p >= c && q >= z) continue;
       }
-      if (!g && !p) return 0;
-      if (!p) index_set = 0;
+      index_many = 0;
+      for (int p = i + 2; p < c && index_many < 8; p = comma_between(w, p, c) + 1) { int t = whole_type(w, p, c); index_key[index_many++] = close_up(part(w, p, t + sign(w, t, '?'))); }
     }
     /* first what uses it, as long as the class says what it is */
     char *text = w->s, *next;
@@ -139,22 +227,11 @@ static char *no_indexers(Words *w) { /* public int this[int r,int c]{get{..}set{
     Words z = *w;
     for (int turn = 0; turn < 40 && (next = items_by(&z, &bad)); turn++) z = words_of(text = next);
     if (bad) return 0;
-    for (int k = 2; k + 3 < z.n; k++) if (same_word(&z, k, "this") && sign(&z, k + 1, '[') && eq(class_around(&z, k), index_T) && !strchr("{};(=,&|+-*/!<[:%", z.w[k - 1].k) && !pair(&z, k - 2, "=>") && !in_words(&z, k - 1, (const char *const[]){"return", "in", "is", "else", "case", "and", "or", "not", "yield", 0})) {
-      int a = k, q = closing(&z, k + 1, z.n), e2 = pair(&z, q + 1, "=>") ? find_sign(&z, q, z.n, ';') : closing(&z, q + 1, z.n);
-      while (a > 0 && !strchr("{};", z.w[a - 1].k)) a--;
+    for (int k = 2; k + 3 < z.n; k++) if (same_word(&z, k, "this") && sign(&z, k + 1, '[') && around_cell(&z, k) && eq(around_cell(&z, k), index_T) && !strchr("{};(=,&|+-*/!<[:%", z.w[k - 1].k) && !pair(&z, k - 2, "=>") && !in_words(&z, k - 1, (const char *const[]){"return", "in", "is", "else", "case", "and", "or", "not", "yield", 0})) {
+      if (text != w->s) ways = cell_ways(&z, k, &from, &to, &gets, &sets);
+      if (!ways) return 0;
       nhabits = 0;
-      if (text == w->s) { cut_words(&z, a, e2 + 1, b.p); return with_habits(text); }
-      Buf now = {0};
-      put(&now, "");
-      char *head = part(&z, a, k), *in2 = part(&z, k + 2, q);
-      if (sign(&z, q + 1, '=')) put(&now, fmt("%s %s(%s)%s;", head, index_get, in2, part(&z, q + 1, e2)));
-      else for (int m = q + 2; m < e2; m++) {
-        if (!in_words(&z, m, (const char *const[]){"get", "set", 0})) continue;
-        int f = sign(&z, m + 1, '{') ? closing(&z, m + 1, e2) : find_sign(&z, m, e2, ';');
-        put(&now, same_word(&z, m, "get") ? fmt("%s %s(%s)%s", head, index_get, in2, part(&z, m + 1, f + 1)) : fmt("public void %s(%s,%s value)%s", index_set, in2, T, part(&z, m + 1, f + 1)));
-        m = f;
-      }
-      cut_words(&z, a, e2 + 1, now.p);
+      cut_words(&z, from, to, ways);
       return with_habits(text);
     }
     return 0;

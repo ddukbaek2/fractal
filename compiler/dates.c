@@ -268,6 +268,13 @@ static char *no_dates(Words *w) {
   bool subtracts = false; /* DateTime - DateTime is a TimeSpan */
   for (int i = 1; i < w->n; i++) subtracts |= sign(w, i, '-') && !sign(w, i + 1, '-') && !sign(w, i + 1, '=') && !sign(w, i - 1, '-') && strchr("a)]", w->w[i - 1].k);
   bool with_span = day && (span || anywhere(w, 0, w->n, "TimeOfDay") || (subtracts && (anywhere(w, 0, w->n, "Days") || anywhere(w, 0, w->n, "TotalDays") || anywhere(w, 0, w->n, "TotalHours") || anywhere(w, 0, w->n, "TotalMinutes") || anywhere(w, 0, w->n, "TotalSeconds"))));
+  for (int i = 2; i + 1 < w->n && day && subtracts && !with_span; i++) { /* a.When-b.When, and nothing asks for its hours: it is shown as it is */
+    if (!sign(w, i, '-') || !strchr("a)]", w->w[i - 1].k) || !sign(w, i + 1, 'a') || same_word(w, i + 1, "new")) continue;
+    int s = value_start(w, i), e = path_end(w, i + 1) + 1;
+    while ((sign(w, e, '(') || sign(w, e, '[')) && closing(w, e, w->n) < w->n) e = closing(w, e, w->n) + 1;
+    char *L = s < 0 ? 0 : guess(w, s, i), *R = guess(w, i + 1, e);
+    with_span = L && R && eq(no_ask(L), "DateTime") && eq(no_ask(R), "DateTime");
+  }
   if (only && !day && anywhere(w, 0, w->n, "TimeOfDay")) return 0;
   asks = anywhere(w, 0, w->n, "TryParse") || anywhere(w, 0, w->n, "Parse");
   bool times = false; /* span*2 */

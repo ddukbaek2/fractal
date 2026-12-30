@@ -72,7 +72,12 @@ static char *type_known(Words *w, int name, int g) { /* the type of the variable
       for (; sign(w, c + 1, '[') && sign(w, c + 2, ']'); c += 2) put(&t, "[]");
       return strchr("{;", w->w[c + 1].k) ? t.p : 0;
     }
-    if (same_word(w, v, "new")) { int e = type_end(w, v + 1, w->n); return e > v + 1 && strchr("({", w->w[e].k) ? part(w, v + 1, e) : 0; }
+    if (same_word(w, v, "new")) { /* and not new R("abc").ReadAll() */
+      int e = type_end(w, v + 1, w->n);
+      if (e <= v + 1 || !strchr("({", w->w[e].k)) return 0;
+      int z = closing(w, e, w->n) + 1;
+      return sign(w, z, '.') || pair(w, z, "?.") || sign(w, z, '[') ? 0 : part(w, v + 1, e);
+    }
     if (sign(w, v + 1, ';')) return sign(w, v, '"') ? "string" : sign(w, v, '0') && !strpbrk(word_at(w, v), ".eEfFdDmMlLuUxX") ? "int" : same_word(w, v, "true") || same_word(w, v, "false") ? "bool" : 0;
   }
   return 0;
@@ -467,6 +472,25 @@ static char *begun_all(Words *w, Thrower *g) { /* class S:A{S(int b,int r):base(
   }
   return with_habits(w->s);
 }
+static char *nobody_begins(Words *w, Thrower *g) { /* abstract class V{protected V(string p){...throw...}} whose children do all of it themselves by now: it goes */
+  char *name = word_at(w, g->name);
+  int k = class_named(w, name);
+  if (k < 2 || !same_word(w, k - 2, "abstract") || !sign(w, g->open, '{') || g->c == g->o + 1) return 0;
+  for (int p = g->o + 1; p < g->c;) { int e = comma_between(w, p, g->c); if (find_sign(w, p, e, '=') < e || same_word(w, p, "params")) return 0; p = e + 1; }
+  static Thrower f[400];
+  int n = functions_of(w, f, 400);
+  for (int i = 1; i + 3 < w->n; i++) {
+    if (!same_word(w, i, "class") || !sign(w, i + 2, ':') || !same_word(w, i + 3, name)) continue;
+    bool own = false;
+    int o = find_sign(w, i, w->n, '{'), z = o < w->n ? closing(w, o, w->n) : 0;
+    for (int q = o; q < z; q++) if ((same_word(w, q, "base") || same_word(w, q, "this")) && sign(w, q + 1, '(') && sign(w, q - 1, ':')) return 0;
+    for (int q = 0; q < n; q++) own |= f[q].type == f[q].name && same_word(w, f[q].name, word_at(w, i + 1));
+    if (!own) return 0;
+  }
+  nhabits = 0;
+  cut_words(w, header_start(w, g->name), closing(w, g->open, w->n) + 1, "");
+  return with_habits(w->s);
+}
 static char *begun(Words *w, Thrower *g) { /* a constructor that throws: Parser(string s){...} is void Prepare(string s){...}, and new Parser(s) is Parser.Begin(s) */
   char *name = word_at(w, g->name);
   if (g->open != g->c + 1 || !sign(w, g->open, '{') ) return 0;
@@ -513,6 +537,10 @@ static bool library_call(Words *w, int i) { /* the Sqrt of Math.Sqrt(x), where t
 }
 static bool case_or_field(Words *w, int i) { /* TokKind.Number, Number in enum TokKind{...}, program.Main: not the function with that name */
   char *N = word_at(w, i);
+  if (of_it(w, i) && sign(w, i - 2, 'a') && !sign(w, i + 1, '(')) { /* m.Value of a Match */
+    char *T = guess(w, i - 2, i - 1);
+    if (T ? class_named(w, no_ask(T)) < 0 && class_named(w, word_at(w, i - 2)) < 0 : in_words(w, i, (const char *const[]){"Value", "Key", "Length", 0}) && pair(w, i - 4, "=>")) return true;
+  }
   for (int k = 0; k + 2 < w->n; k++) {
     if (same_word(w, k, "enum") && sign(w, k + 1, 'a')) { int o = k + 2; while (o < w->n && !strchr("{;", w->w[o].k)) o++; if (sign(w, o, '{') && word_in(w, o, closing(w, o, w->n), N) && ((i > o && i < closing(w, o, w->n)) || (of_it(w, i) && same_word(w, i - 2, word_at(w, k + 1))))) return true; }
     if (of_it(w, i) && same_word(w, k + 1, N) && (sign(w, k, 'a') || shuts_type(w, k)) && strchr(";={", w->w[k + 2].k) && !in_words(w, k, (const char *const[]){"return", "case", "in", "new", "class", "struct", "record", "enum", 0})) return true;
@@ -570,7 +598,7 @@ static char *as_results(Words *all) {
         } else if (sign(w, i, 'a')) for (int k = 0; k < n; k++) if (f[k].gives && f[k].name != i && same_word(w, i, word_at(w, f[k].name)) && !sign(w, i - 1, 'a') && !sign(w, i + 1, '=') && !(sign(w, i + 1, 'a') || sign(w, i + 1, '.')) && !case_or_field(w, i)) clear = false; /* xs.Select(Half) */
         if (!it) continue;
         int in = around_it(f, n, i);
-        if (in >= 0 && f[in].type == f[in].name) { char *now_ = begun_all(w, &f[in]); if (!now_) now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
+        if (in >= 0 && f[in].type == f[in].name) { char *now_ = nobody_begins(w, &f[in]); if (!now_) now_ = begun_all(w, &f[in]); if (!now_) now_ = begun(w, &f[in]); if (now_) { two = words_of(now_); goto again; } }
         if (in < 0 || f[in].type == f[in].name || same_word(w, f[in].name, "Main") || same_word(w, f[in].name, "ToString") || same_word(w, f[in].type, "IEnumerable")) { clear = false; continue; }
         int s = i;
         while (s > f[in].open + 2 && !strchr(";{}", w->w[s - 1].k)) { if (sign(w, s - 1, ')')) { int o = opens_at(w, s - 2); if (o > f[in].open) { s = o; continue; } } if (pair(w, s - 2, "=>")) clear = false; s--; } /* foreach(var n in xs.OrderBy(k=>k))Visit(n); */

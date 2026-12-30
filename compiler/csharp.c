@@ -48,6 +48,8 @@ static const char *zero_of(Words *w, int a, int b) { /* default(T). 0: a type th
 }
 static bool a_map(const char *t);
 static char *type_arg(const char *t, int n);
+static char *tuple_default(Words *w, const char *T);
+static bool only_pairs_ = false; /* what a table of pairs gives, and nothing else */
 static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.ContainsKey(k))c=m[k];else c=0; */
   for (int i = 1; i + 4 < w->n; i++) {
     if (!sign(w, i, 'a') || !strchr(";{}", w->w[i - 1].k)) continue;
@@ -56,11 +58,12 @@ static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.Conta
     char *name = word_at(w, c - 1);
     int out = next_comma(w, e + 2, c) + 1;
     if (same_word(w, out, "out") && out < c - 2 && plain_path(w, i, e - 1) && strchr("{};", w->w[i - 1].k)) { /* m.TryGetValue(k,out var v); */
-      char *M = no_ask(guess(w, i, e - 1)), *V = M && a_map(M) ? type_arg(M, 1) : 0, *of = part(w, i, e - 1), *key = part(w, e + 2, out - 1), *zero = V ? eq(V, "string") ? "null" : default_of(w, V) : 0;
+      char *M = no_ask(guess(w, i, e - 1)), *V = M && a_map(M) ? type_arg(M, 1) : 0, *of = part(w, i, e - 1), *key = part(w, e + 2, out - 1), *zero = V ? eq(V, "string") ? "null" : *V == '(' ? tuple_default(w, V) : default_of(w, V) : 0;
+      if (only_pairs_ && !(V && *V == '(')) continue;
       if (zero && out - 1 > e + 3) { char *k_ = free_name(w, "key_"); nhabits = 0; cut_words(w, i, c + 2, fmt("var %s=%s;%s %s=%s;if(%s.ContainsKey(%s)){%s=%s[%s];}", k_, key, V, name, zero, of, k_, name, of, k_)); return with_habits(w->s); }
       if (zero && out - 1 == e + 3) { nhabits = 0; cut_words(w, i, c + 2, fmt("%s %s=%s;if(%s.ContainsKey(%s)){%s=%s[%s];}", V, name, zero, of, key, name, of, key)); return with_habits(w->s); }
     }
-    if (!same_word(w, c - 2, "out")) continue;
+    if (only_pairs_ || !same_word(w, c - 2, "out")) continue;
     const char *zero = 0;
     for (int k = i - 1, d = 0; k > 0; k--) { /* where it is declared: in a block around this one */
       if (sign(w, k, '}')) d++;
@@ -78,6 +81,7 @@ static char *got_value(Words *w) { /* int c; m.TryGetValue(k,out c);: if(m.Conta
   }
   return 0;
 }
+static char *got_pair(Words *w) { only_pairs_ = true; char *r = got_value(w); only_pairs_ = false; return r; }
 static char *all_added(Words *w) { /* line.Items[0].AddRange(Words(s)); */
   for (int i = 1; i + 4 < w->n; i++) {
     if (!sign(w, i, 'a') || !strchr(";{}", w->w[i - 1].k)) continue;
@@ -102,7 +106,11 @@ static char *no_keyword(Words *w) { /* static bool And(bool a,bool b): and is a 
     nhabits = 0;
     for (int k = 0; k < w->n; k++) {
       if (same_word(w, k, old) && (!of_it(w, k) || (sign(w, k - 2, 'a') && f.in >= 0 && same_word(w, k - 2, class_around(w, i))))) cut_words(w, k, k + 1, new_);
-      if (sign(w, k, '"') && w->s[w->w[k].from] == '$' && anywhere(w, k, k + 1, old)) cut_words(w, k, k + 1, named_anew(word_at(w, k), old, new_));
+      if (sign(w, k, '"') && w->s[w->w[k].from] == '$') {
+        char *t = anywhere(w, k, k + 1, old) ? named_anew(word_at(w, k), old, new_) : word_at(w, k), *was = fmt("%s.%s(", class_around(w, i), old);
+        for (char *at = t; f.in >= 0 && (at = strstr(at, was)); at++) if (at > t && !name_sign(at[-1])) { int o = (int)(at - t); t = fmt("%s%s.%s(%s", slice(t, 0, o), class_around(w, i), new_, at + strlen(was)); at = t + o; } /* $"{B.Null().V}" */
+        if (!eq(t, word_at(w, k))) cut_words(w, k, k + 1, t);
+      }
     }
     return with_habits(w->s);
   }
