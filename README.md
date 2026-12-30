@@ -26,8 +26,8 @@ int main() {
 ```
 
 - **One way to do each thing.** Nothing to choose between, so small and cheap models can use it too.
-- **One page to begin with**, about 2,800 tokens: [what is different from C#](spec/start.md), printed by `fractal language`. The rest is looked up when it is needed: the whole language is two tables, about 11,000 tokens: [keywords](spec/keyword-table.md) and [std](spec/std.md).
-- **Habits are put right.** What can only mean one thing is not refused but put into the one form, in the file itself: `int x=5;`, `new Item(...)`, `foreach`, `switch`, `a?b:c`, `"a"+b`, `m["k"]=1`, `items.Where(x=>x.price>5)`, `Console.WriteLine(x)`, several definitions in one file. What would mean something else is said, never changed silently.
+- **A guide for the AI.** No AI has learned Fractal, so the compiler brings its grammar along: `fractal language` prints [one page](spec/start.md) for exactly this version, made to stand in a system prompt. The rest is looked up when it is needed, in two tables: [keywords](spec/keyword-table.md) and [std](spec/std.md).
+- **The compiler checks, it does not guess.** What is not in the grammar is an error that names the place. Code is never rewritten.
 - **High-level surface, low-level inside.** Memory layout and checks are the compiler's work and never appear in the code. Nobody writes how long an object lives: the compiler reads the whole program and puts the code that ends each object into it. No garbage collector, no reference counting, no owners, no moving.
 - **Template effect without templates.** Copy a struct, change a field, and the original's functions work on the copy: `struct SpecificCache from Cache{SpecificData data;}`.
 - **Nothing hidden.** No decorators, no attributes, no operator tricks. What a line does can be read in that line.
@@ -67,7 +67,7 @@ On Windows run the `sh` lines in Git Bash.
 
 ## For AI tools
 
-Put the page to begin with into the instructions of a project, and no AI has to ask for it:
+Put the guide into the system prompt or the instructions of a project, and no AI has to ask for it:
 
 ```
 fractal language >> CLAUDE.md
@@ -75,7 +75,7 @@ fractal language >> CLAUDE.md
 
 (or `AGENTS.md`, or whatever your tool reads first.) `fractal write` then does the rest in one step: it takes definitions, checks and tests them, builds the program and runs it.
 
-`fractal serve folder` is an MCP server on its input and output, with three tools: `language` gives the first page and more about one thing when asked, `read` gives definitions by name, `write` changes them, checks everything, runs the tests and the program, and answers with what is wrong or what came out. In Claude Code:
+`fractal serve folder` is an MCP server on its input and output, with three tools: `language` gives the guide and more about one thing when asked, `read` gives definitions by name, `write` changes them, checks everything, runs the tests and the program, and answers with what is wrong or what came out. In Claude Code:
 
 ```
 claude mcp add fractal -- /path/to/fractal serve .
@@ -83,7 +83,7 @@ claude mcp add fractal -- /path/to/fractal serve .
 
 ## Specification
 
-- [spec/start.md](spec/start.md): the page to begin with
+- [spec/start.md](spec/start.md): the guide
 - [spec/keyword-table.md](spec/keyword-table.md): the language
 - [spec/std.md](spec/std.md): the standard library
 

@@ -14,10 +14,14 @@ static bool has_tasks; /* the program uses spawn or a Channel */
 static bool knows_tasks; /* a pass found that out: a Task is waited for where its owner ends, so the owner is the function then and no branch of it */
 
 static void line(const char *f, ...) {
-  va_list a;
+  va_list a, b;
   va_start(a, f);
-  char *s = put_together(f, a);
+  va_copy(b, a);
+  int n = vsnprintf(0, 0, f, a);
+  char *s = need((size_t)n + 1);
+  vsnprintf(s, (size_t)n + 1, f, b);
   va_end(a);
+  va_end(b);
   for (int i = 0; i < level; i++) put(O, "  ");
   put(O, s);
   put(O, "\n");
@@ -75,11 +79,7 @@ static char *stype(Type *t) { /* in a field or element */
   }
   return ctype(t);
 }
-static char *where(Node *n) {
-  static int whole = -1;
-  if (whole < 0) whole = getenv("FRACTAL_LIBRARY") != 0;
-  return F->lib && !whole ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at));
-} /* FRACTAL_LIBRARY: for work on the library itself, and for tests/inside */
+static char *where(Node *n) { return F->lib && !getenv("FRACTAL_LIBRARY") ? "at" : fmt("\"%s:%d\"", F->path, line_of(F, n->at)); } /* FRACTAL_LIBRARY: for work on the library itself, and for tests/inside */
 static char *as_written(Node *n) { /* n as it is written, "" when it is long */
   if (n->k == N_SOME) return as_written(n->a);
   if (n->k == N_NAME) return n->s;
@@ -1666,7 +1666,7 @@ static bool picks(Node *n) { /* it only gives one or two variables another numbe
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
-  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else { gen(n->a); if (!ends_program(n) && never_back(n, 0)) line("__builtin_unreachable();"); } break;
+  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else gen(n->a); break;
   case N_SET: gen_set(n); break;
   case N_DESTROY: gen_destroy(n); break;
   case N_IF: {
@@ -1800,7 +1800,7 @@ static void begin(void) { /* one round of checking */
   broken = 0;
   unsure = false;
   doubt = 0;
-  nopens = nasks_text = 0;
+  nopens = 0;
   joined = false;
   here = 0;
 }
@@ -1885,20 +1885,15 @@ static void compile_function(Inst *in) {
       only(*w, &t_bool);
       nvars = keep_vars;
     }
-    begin_body();
     check_block(d->body);
-    in_body = false;
     done = ends(d->body);
     learn();
     if (again) continue;
     nopens = 0;
-    if (!doubt) texts_after_all();
     no_doubt();
-    if (put_off) longjmp(give_up, 1);
     if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
     break;
   }
-  if (only_checks) return;
   Node **all = 0;
   int count = 0;
   for (int i = 0; i <= d->nfields; i++) { Node *w = i < d->nfields ? d->fields[i].where : d->where; if (w) ADD(all, count, w); }
@@ -2070,19 +2065,14 @@ static void compile_test(Def *d, Node *t, int id) {
   for (int round = 0; round < 50; round++) {
     again = false;
     begin();
-    begin_body();
     if (t->b) check_lines(t->b, t->b->n);
-    in_body = false;
     learn();
     if (again) continue;
     nopens = 0;
-    if (!doubt) texts_after_all();
     no_doubt();
-    if (put_off) longjmp(give_up, 1);
     if (!t->b) { value(last); only(*last, &t_bool); }
     if (!again) break;
   }
-  if (only_checks) return;
   Node **all = 0;
   int count = 0;
   if (t->b) for (int i = 0; i < t->b->n - 1; i++) ADD(all, count, t->b->kids[i]);
@@ -2207,7 +2197,7 @@ static Program write_program(bool test) {
   do {
     dirty = false;
     nerrors = 0;
-    types = protos = helpers = bodies = start = (Buf){0};
+    errors = types = protos = helpers = bodies = start = (Buf){0};
     nconstants = 0;
     nempty = 0;
     nedges = in_comp = 0;
@@ -2221,7 +2211,6 @@ static Program write_program(bool test) {
     unsure = false;
     doubt = 0;
     nopens = 0;
-    nentries = nfloats = nwholes = 0;
     ngivens = naltereds = 0;
     I = 0;
     for (i = 0; i < ndefs; i++) {
@@ -2238,7 +2227,6 @@ static Program write_program(bool test) {
     }
     if (test) put(&start, "static i64 fractal_main(void) {\n  i64 bad = 0;\n");
     for (i = made_functions = made_thunks = made_spawned = 0; ; ) {
-      in_body = put_off = false;
       if (made_functions < ninsts) { nmet = 0; if (!setjmp(give_up)) compile_function(insts[made_functions]); else compile_met(); made_functions++; continue; }
       if (made_thunks < nthunks) { nmet = 0; if (!setjmp(give_up)) compile_thunk(thunks[made_thunks]); else compile_met(); made_thunks++; continue; }
       if (made_spawned < nspawned) { if (!nerrors) compile_spawn(spawned[made_spawned]); made_spawned++; continue; }
@@ -2246,7 +2234,6 @@ static Program write_program(bool test) {
       if (defs[i]->f->lib) { i++; continue; }
       for (j = 0; j < defs[i]->ntests; j++) {
         nmet = 0;
-        in_body = put_off = false;
         if (setjmp(give_up)) { compile_met(); continue; }
         Def *d = defs[i];
         compile_test(d, d->tests[j], p.tests);
@@ -2260,10 +2247,8 @@ static Program write_program(bool test) {
     if (test) put(&start, "  return bad ? 1 : 0;\n}\n");
     else if (entry) put(&start, fmt("static i64 fractal_main(void) { return f%d_main(); }\n", entry->id));
     if (has_tasks && !knows_tasks) knows_tasks = dirty = true;
-    if (only_checks) { if (nmends && (nerrors || own_text)) return p; only_checks = false; dirty = true; }
   } while (dirty && ++passes < 200);
-  if (nerrors) return p;
-  if (!dirty && (still_whole() || constants_stay())) return p;
+  if (nerrors || (!dirty && constants_stay())) return p;
   if (dirty) { fputs("fractal: the types of this program never settle (this is a bug in fractal)\n", stderr); exit(2); }
   Buf all = {0};
   keep_apart(entry);

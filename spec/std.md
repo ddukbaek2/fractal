@@ -38,12 +38,12 @@ Set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool co
 Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
-absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2, as Math.Round in C#) truncate(x)   bool is_nan(x) is_finite(x)   PI E   i128 wide(x) (the same number: math.wide(a)*b%m)
+absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2) truncate(x)   bool is_nan(x) is_finite(x)   PI E   i128 wide(x) (the same number: math.wide(a)*b%m)
 minimum(a,b) maximum(a,b) clamp(x,low,high)
 sine(x) cosine(x) tangent(x) arc_tangent(y,x)   exponential(x) logarithm(x)
 
 ## bits  (int)
-and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (a>>n in C#: the sign stays) shift_right(a,n) (0 comes in from the left, also when a<0)
+and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (the sign stays) shift_right(a,n) (0 comes in from the left, also when a<0)
 
 ## io
 print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n) write_bytes(u8[])   Result<string,IoError> read_line() read_all()   string[] arguments()   string environment(name) or null

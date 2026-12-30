@@ -43,39 +43,17 @@ dir=$(mktemp -d)
 "$fractal" serve "$dir" < tests/serve.txt | sed 's/"version":"[^"]*"//; s/\r//' | LC_ALL=C sort > "$dir/served"
 diff tests/served.txt "$dir/served" && echo "the server answers" || { bad=1; echo "FAILED the server"; }
 rm -rf "$dir"
-# the programs of the page to begin with
+# the programs of the guide
 dir=$(mktemp -d)
-for part in 1 3; do
+for part in 1 5; do
   mkdir "$dir/page$part"
-  awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part/main.fractal"
-  "$fractal" test "$dir/page$part" > /dev/null 2>&1 || { bad=1; echo "FAILED page: program $part"; "$fractal" test "$dir/page$part"; }
+  awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part.txt"
+  "$fractal" write "$dir/page$part" < "$dir/page$part.txt" > /dev/null 2>&1 || { bad=1; echo "FAILED guide: program $part"; "$fractal" write "$dir/page$part" < "$dir/page$part.txt"; }
 done
-echo "the first page is right"
+echo "the guide is right"
 # a word without a part of its own is answered with the lines that say it
 "$fractal" language match bytes | grep -q "^S2 match" || { bad=1; echo "FAILED language match"; }
 "$fractal" language nothing_like_it > /dev/null 2>&1 && { bad=1; echo "FAILED language nothing_like_it"; }
-rm -rf "$dir"
-# what people write in other languages is put into the one form, and every definition into its own file
-dir=$(mktemp -d)
-mkdir "$dir/habits"
-cp tests/habits.txt "$dir/habits/main.fractal"
-for round in 1 2; do
-  out=$("$fractal" run "$dir/habits" 2> /dev/null | tr -d '\r')
-  [ "$out" = '3 0.5 1 true [1,6,4] 2 <axx>!<bx>! ["axx","bx"] ["x"] {"a":[1]} 4 7 true 9 6 10' ] || { bad=1; echo "FAILED habits: $out"; }
-done
-[ "$(cd "$dir/habits" && ls *.fractal | LC_ALL=C sort | xargs echo)" = "LIMIT.fractal Point.fractal main.fractal thrice.fractal twice.fractal" ] && grep -q '^names=\[\];$' "$dir/habits/main.fractal" && echo "habits are put right" || { bad=1; echo "FAILED habits: the files"; }
-rm -rf "$dir"
-# what is refused stays as it was written, and a mistake is told at its place there. what is taken gets the one form, every definition in its own file
-dir=$(mktemp -d)
-mkdir "$dir/kept" "$dir/came"
-printf 'int old(int x){return x;}\n' > "$dir/came/old.fractal"
-printf 'struct Bag{\n    int size;\n    List<int> held;\n}\n\nint old(int a, int b) {\n    a += 1;   // one more\n    return a + b;\n}\n\nint main() {\n    var bag = new Bag { size = 1, held = new List<int>() };\n    bag.held.Add(old(1, 2));\n    Console.WriteLine("got " + bag.held.Count + missing);\n    return 0;\n}\n' > "$dir/came/main.fractal"
-cp "$dir/came/"* "$dir/kept"
-out=$("$fractal" run "$dir/kept" 2>&1 | tr -d '\r')
-[ "$out" = 'main.fractal:14:49: error: missing has no value yet' ] && diff -r "$dir/came" "$dir/kept" || { bad=1; echo "FAILED kept: refused: $out"; }
-sed 's/ + missing//' "$dir/came/main.fractal" > "$dir/kept/main.fractal"
-out=$("$fractal" run "$dir/kept" 2> /dev/null | tr -d '\r')
-[ "$out" = 'got 1' ] && grep -q '^return a+b;$' "$dir/kept/old.fractal" && [ "$(ls "$dir/kept" | grep -c fractal)" = 3 ] && echo "what is refused stays as it was written" || { bad=1; echo "FAILED kept: taken: $out"; }
 rm -rf "$dir"
 # tests/wrong.txt: "=== what is expected in the output" ("==? " when its tests are run), then the files of a small project, each after "--- name"
 dir=$(mktemp -d) && count=0
@@ -105,7 +83,7 @@ compare() {
   count=$((count + 1))
   for FRACTAL_DIRTY in "" 1; do
     if [ -n "$FRACTAL_DIRTY" ]; then export FRACTAL_DIRTY; else unset FRACTAL_DIRTY; fi
-    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r' | grep -v ': one file holds one definition\| would be one file on Windows and Mac\|: a file is named like its definition\|: a field has no value in its struct\|: a function stands inside of its struct')
+    out=$("$fractal" run "$dir/p" 2>&1 < /dev/null | tr -d '\r')
     [ "$out" = "$(cat "$dir/expected")" ] || { bad=1; printf 'FAILED %s\nEXPECTED %s\nFOUND    %s\n' "$name" "$(cat "$dir/expected")" "$out"; }
   done
   unset FRACTAL_DIRTY
@@ -132,7 +110,8 @@ taken() {
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     "=== "*) taken; name=${line#=== }; mkdir -p "$dir/p"; rm -f "$dir/p"/*.fractal ;;
-    *) printf '%s\n' "$line" >> "$dir/p/main.fractal" ;;
+    "--- "*) file="$dir/p/${line#--- }" ;;
+    *) printf '%s\n' "$line" >> "$file" ;;
   esac
 done < tests/memory.txt
 taken

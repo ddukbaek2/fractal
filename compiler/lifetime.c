@@ -15,7 +15,6 @@ enum { OUTER = -2, CALLER = -1, NEVER = 99 }; /* more levels: older than this fu
 #define GIVEN (LEAVES - 1)
 #define PLACE(i) ((i) < 60 ? (i) : 60) /* the last one stands for all that come after it */
 #define IT 64
-static bool tells(int which) { static int has[2]; if (!has[which]) has[which] = getenv(which ? "FRACTAL_WHY2" : "FRACTAL_WHY") ? 1 : 2; return has[which] == 1; } /* asked for every statement */
 static const Life nothing = {NEVER, -NEVER, NEVER, NEVER, 0, 0, 0};
 static int around; /* loops around the statement that is looked at */
 static Node *nest[256];
@@ -151,7 +150,7 @@ static Field *value_of_case(Field *c, const char *name) { for (int i = 0; c && i
 static Field *kept_in(Node *n) { return n->k == N_FIELD && core(n->a->t)->k == T_STRUCT ? first_field(core(n->a->t)->def, n->field->name) : 0; }
 static void marked(Field *f, int bits) {
   if (!f || (f->leaks | bits) == f->leaks) return;
-  if (tells(0)) fprintf(stderr, "%s: something else knows %s%s, see %s\n", f->name, bits & 1 ? "it" : bits & 2 ? "something in it" : "what is put there", bits & 4 && bits & 3 ? " before" : "", I->d->f->path);
+  if (getenv("FRACTAL_WHY")) fprintf(stderr, "%s: something else knows %s%s, see %s\n", f->name, bits & 1 ? "it" : bits & 2 ? "something in it" : "what is put there", bits & 4 && bits & 3 ? " before" : "", I->d->f->path);
   f->leaks |= bits;
   dirty = true;
 }
@@ -188,7 +187,7 @@ static void leaks(Node *n, int how) {
   if (how & 3 && !cells_kept && core(n->t)->k == T_RESULT && core(n->t)->of && is_ref(core(n->t)->of) && !new_one(n)) {
     Type *t = core(core(n->t)->of);
     while (t->k == T_RESULT && t->of && is_ref(t->of)) t = core(t->of);
-    if (is_cell(t)) { cells_kept = dirty = true; if (tells(0)) fprintf(stderr, "a Result with a %s is kept, see %s\n", t->def->name, I->d->f->path); }
+    if (is_cell(t)) { cells_kept = dirty = true; if (getenv("FRACTAL_WHY")) fprintf(stderr, "a Result with a %s is kept, see %s\n", t->def->name, I->d->f->path); }
   }
   if (how & 10 && of_cells(n->t)) { /* more=a.concatenate(b): what the values refer to is the same in both */
     Type *t = core(n->t);
@@ -201,7 +200,7 @@ static void leaks(Node *n, int how) {
     how = (how & 53) | behind(how & 10);
   }
   switch (n->k) {
-  case N_NAME: if (n->slot && (n->slot->leaks | how) != n->slot->leaks) { if (tells(1)) fprintf(stderr, "  %s %d in %s\n", n->slot->name, how, I->d->name); n->slot->leaks |= how; moved = true; } return;
+  case N_NAME: if (n->slot && (n->slot->leaks | how) != n->slot->leaks) { if (getenv("FRACTAL_WHY2")) fprintf(stderr, "  %s %d in %s\n", n->slot->name, how, I->d->name); n->slot->leaks |= how; moved = true; } return;
   case N_FIELD:
     if (new_one(n) || !n->a) return;
     if (n->field) known_in(kept_in(n), how);
@@ -222,7 +221,7 @@ static void leaks(Node *n, int how) {
     }
     if (n->inst) for (int i = 0; i < n->inst->d->nlends; i++) {
       int b = n->inst->d->lends[i].how;
-      if (tells(1) && how & 15) fprintf(stderr, "  : %s of %s, %d by line %d of %s\n", n->inst->d->lends[i].f->name, n->inst->d->name, how, line_of(I->d->f, n->at), I->d->name);
+      if (getenv("FRACTAL_WHY2") && how & 15) fprintf(stderr, "  : %s of %s, %d by line %d of %s\n", n->inst->d->lends[i].f->name, n->inst->d->name, how, line_of(I->d->f, n->at), I->d->name);
       known_in(n->inst->d->lends[i].f, (b & 1 ? how & 15 : 0) | (b & 2 ? inside_of(how) & 15 : 0));
     }
     return;
@@ -1229,7 +1228,7 @@ static void settle(Node **code, int n) {
     moved = false;
     for (int i = 0; i < n; i++) if (code[i]->k >= N_SET) follow(code[i]); else visit(code[i]);
   } while (moved && ++rounds < 1000 && !spoiled);
-  if (rounds >= 1000 && tells(0)) fprintf(stderr, "%s in %s: its lifetimes never settle\n", I->d->name ? I->d->name : "a test", I->d->f->path);
+  if (rounds >= 1000 && getenv("FRACTAL_WHY")) fprintf(stderr, "%s in %s: its lifetimes never settle\n", I->d->name ? I->d->name : "a test", I->d->f->path);
 }
 static void given_lives(void) { /* only the parameters are there */
   for (int i = 0; i < nslots; i++) slots[i]->life = nothing;

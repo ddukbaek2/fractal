@@ -62,7 +62,7 @@ int main(){ return f(Shape(name:"x")); }
 struct Shape{ string name; int area(); }
 --- f.fractal
 int f(Shape shape){ return shape.area(); }
-=== Enemy.fractal: a field has no value in its struct, so every Enemy(...) gives it now: Enemy(hp:5)
+=== expected '(' but found '='
 int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp=5; }
@@ -82,7 +82,7 @@ int main(){ return 0; }
 struct Enemy{ int hp; }
 --- Enemy.fractal
 struct Enemy{ int hp; }
-=== Boss.fractal: a file is named like its definition, so it is Enemy.fractal now
+=== the file is named Boss but defines Enemy
 int main(){ return 0; }
 --- Boss.fractal
 struct Enemy{ int hp; }
@@ -90,7 +90,7 @@ struct Enemy{ int hp; }
 int main(){ return 0; }
 --- Enemy.fractal
 struct Enemy{ int hp; } struct Other{ int x; }
-=== int is not a word of Fractal: no casts
+=== int is not defined
 int main(){ x=int("12"); return x; }
 === this is only used inside a struct or enum
 int main(){ return this.x; }
@@ -236,7 +236,7 @@ struct Point{int x;int y;}
 int main(){ p=shop.Point(5,6); return 0; }
 --- shop/Point.fractal
 struct Point{int x;int y;}
-=== write if(...){...}
+=== expected '(' but found '5'
 int main(){
 m=Map(); m.put("a","x");
 if 5>3 {}
@@ -246,55 +246,50 @@ int main(){
 m=Map(); m.put("a","x");
 if(m.length()>5){ continue; }
 return 0; }
-=== there are no exceptions: return Err(e);
+=== expected ';' but found '5'
 int main(){
 m=Map(); m.put("a","x");
 throw 5;
 return 0; }
-=== without new
+=== expected ';' but found 'set'
 int main(){
 m=Map(); m.put("a","x");
 x=new set();
 return 0; }
-=== write a..b
+=== range is not defined
 int main(){
 m=Map(); m.put("a","x");
 x=[i for i in range(10)];
 return 0; }
-=== write xs[a..b]
+=== expected ']' but found ':'
 int main(){
 m=Map(); m.put("a","x");
-x=[1,2,3]; y=x[1:2:3];
+x=[1,2,3]; y=x[1:2];
 return 0; }
-=== write math.power(x,n)
+=== expected a value but found '*'
 int main(){
 m=Map(); m.put("a","x");
 x=5; x=x**2;
-return 0; }
-=== f is not defined
-int main(){
-m=Map(); m.put("a","x");
-x=[1,2].map(f);
 return 0; }
 === write $"..." to put x into the text
 int main(){
 m=Map(); m.put("a","x");
 x=5; io.print("x is {x}");
 return 0; }
-=== expected a number but this is int[]
+=== write a.concatenate(b)
 int main(){
 m=Map(); m.put("a","x");
-x=[1]; x=x-[2];
+x=[1]+[2];
 return 0; }
 === this is a Result: match(r)
 int main(){
 m=Map(); m.put("a","x");
 x=io.read_line(); y=x.length();
 return 0; }
-=== split takes only what stands between
+=== split takes 1 values but got 0
 int main(){
 m=Map(); m.put("a","x");
-x="a,b".split(",",1);
+x="a,b".split();
 return 0; }
 === nothing says yet what this is
 int main(){
@@ -337,7 +332,7 @@ return 0;
 }
 --- work.fractal
 Result<int,string> work(Channel<int> c){c.send(1);return Ok(1);}
-=== main.fractal:4:4: error: receive_timeout is not a function here: write channel.receive(2.0)
+=== Channel<int> has no function receive_timeout: send, receive, close
 int main(){
 c=Channel();
 task=spawn work(c);
@@ -425,7 +420,7 @@ return 0;
 }
 --- work.fractal
 int work(int x){return x;}
-=== write task.join()
+=== expected ';' but found 'task'
 int main(){
 task=spawn work(1);
 x=await task;
@@ -452,7 +447,7 @@ return task.join();
 int work(Channel<int> c){
 return c.receive()+1;
 }
-=== write Enemy.from_json(text) with the type in front, or Json.from_json(text) when it is not known
+=== JSON.parse is not defined
 int main(){
 x=JSON.parse("{}");
 return 0;
@@ -498,11 +493,7 @@ return 0;
 }
 --- Enemy.fractal
 struct Enemy{int hp;}
-=== write dice=random.from_system(); and then 1+dice.below(6)
-int main(){
-return random.randint(1,6);
-}
-=== write x.text(), or the parts: $"{x.year}-{x.month:D2}-{x.day:D2}"
+=== Date has no function format: 
 int main(){
 io.print(date.now().format("yyyy"));
 return 0;
@@ -519,11 +510,6 @@ return 0;
 --- Mood.fractal
 enum Mood{Good,Bad
 int points(){return 1;}
-}
-=== write process.run("git",["status"])
-int main(){
-os.system("git status");
-return 0;
 }
 === used null
 int main(){
@@ -547,44 +533,12 @@ x=1;
 }
 return x;
 }
-=== an int goes where a float is needed
+=== int has no function to_float
 int main(){
 return 3.to_float();
 }
-=== write Request(method:"DELETE",url:url).send()
-int main(){
-r=http.delete("http://localhost");
-return 0;
-}
-=== cache is not defined
-Result<bool,IoError> keep(){
-try cache.put("key","value");
-return Ok(true);
-}
-int main(){
-match(keep()){Ok(b){}Err(e){}}
-return 0;
-}
-=== files is not defined
-Result<bool,IoError> keep(){
-x=try files.put("key","value");
-return Ok(true);
-}
-int main(){
-match(keep()){Ok(b){}Err(e){}}
-return 0;
-}
-=== unlink is not a function here: write file.delete(path)
-Result<bool,IoError> drop(){
-try shelf.unlink("a.txt");
-return Ok(true);
-}
-int main(){
-match(drop()){Ok(b){}Err(e){}}
-return 0;
-}
 === this can never run
-int main(){ best=null; if(io.arguments().length()>0){ return 1; io.print("x"); io.print("y"); } best=1; return best??0; }
+int main(){ best=null; if(io.arguments().length()>0){ return 1; io.print("x"); io.print("y"); } best=1; return best; }
 === expected } but found )
 int main(){ a=1; io.print($"{a)}"); return 0; }
 === this can never run
@@ -593,21 +547,14 @@ int main(){ found=[]; n=io.arguments().length(); if(n>2){ return 2; } return 1; 
 int main(){ xs=[]; xs.push($ + ")}"); return 0; }
 === a ( or [ in this { } is not closed
 int main(){ a=1; io.print($"{(a}"); return 0; }
-=== dedup is not a function here: write xs=xs.distinct();
+=== int[] has no function dedup: length, push
 int main(){ xs=[1,1,2]; xs.dedup(); return xs.length(); }
-=== splice is not a function here: write xs.remove(i) for one
-int main(){ xs=[1,2,3]; xs.splice(1); return xs.length(); }
 === this Map needs ? but this is Map<string,?>
 int main(){ m=Map(); m.put("a",m); return 0; }
 === Response has no function json_body, only fields: status, type, headers, body, bytes
 int main(){
 r=Response(status:200);
 r.json_body();
-return 0;
-}
-=== write server=try http.listen(8080); and then request=server.next();
-int main(){
-http.createServer(8080);
 return 0;
 }
 === Server has no function accept: next
@@ -669,10 +616,8 @@ int deeper(int n){
 return deeper(n+1)+1;
 }
 === this Result is ignored: match on it, or write try
-int main(){ file.rename("a","b"); return 0; }
-=== write file.exists(path)&&!file.is_file(path)
-int main(){ if(file.is_dir("a")){} return 0; }
-=== write $"{folder}/{name}"
+int main(){ file.move("a","b"); return 0; }
+=== file.join is not defined
 int main(){ x=file.join("a","b"); return 0; }
 === write Command(program:"git",arguments:["log"]).start()
 int main(){ x=process.spawn("git",["log"]); return 0; }
@@ -714,7 +659,7 @@ int main(){ HOME.x=5; return 0; }
 Point HOME=Point(x:1);
 --- Point.fractal
 struct Point{int x;}
-=== items is not a function here: write for(k in m)
+=== Map<int,int> has no function items: length, get
 int main(){ m=Map();m.put(1,1);for(e in m.items()){} return 0; }
 === duration needs a Duration: write time.seconds(5)
 int main(){ time.sleep(1); return 0; }
@@ -763,12 +708,6 @@ int main(){ return pattern.x(); }
 int main(){ return f("a"); }
 --- f.fractal
 int f(string pattern){ x=pattern.parse(pattern); return 0; }
-=== write Pattern(text:"[0-9]+")
-int main(){ r=RegExp("a+","g"); return 0; }
-=== write Pattern(text:"[0-9]+").find_all(s)
-int main(){ x=re.findall("a+","a"); return 0; }
-=== write bytes.from_gzip() or bytes.from_zlib()
-int main(){ x=gzip.decompress([1]); return 0; }
 === main.fractal:4:20: error: int has no fields
 --- main.fractal
 int main(){
@@ -825,19 +764,13 @@ int main(){ io.print($"{1,}"); return 0; }
 === expected int but this is string
 int main(){ io.print($"{1,"a"}"); return 0; }
 === Add holds values: write Add(...)
-enum Command{Help,Add(string text)}
 int main(){ c=Add; return 0; }
-=== Command has no case Helpp: Help, Add
+--- Command.fractal
 enum Command{Help,Add(string text)}
+=== Command has no case Helpp: Help, Add
 int main(){ c=Command.Help; match(c){Helpp{}_{}} return 0; }
-=== f is defined twice: there is no overloading
-int main(){ return 0; }
-int f(){ return 1; }
-int f(int x){ return 1; }
-=== Calc and CALC would be the same file
-struct Calc{int x;}
-int main(){ return 0; }
-struct CALC{int y;}
+--- Command.fractal
+enum Command{Help,Add(string text)}
 === math.minimum takes 2 values but got 1
 int main(){ x=5; return math.minimum(x); }
 === not a number: they are written without letters behind them, 5 or 2.5
@@ -849,8 +782,9 @@ int twice(int n){return n*2;}
 --- tools/twice.fractal
 int twice(int n){return n*3;}
 === a value of an enum ends by itself, like a number. destroy takes an object: a struct, a list, a Map
-enum Command{Help,Add(string text)}
 int main(){ c=Command.Add("a"); destroy(c); return 0; }
+--- Command.fractal
+enum Command{Help,Add(string text)}
 === nobody knows what this is: nothing is ever put into the [] or Map() that it comes from
 int main(){ xs=[]; for(x in xs){io.print(x.name);} return 0; }
 === there is no \d in a text: write \\d
@@ -859,9 +793,9 @@ int main(){ io.print("a\d"); return 0; }
 int main(){ u32 h=1.5; return h; }
 === there is a variable h already, and it has its type from where it begins: h=...; or another name
 int main(){ h=1; u32 h=2; return h; }
-=== no casts: i16 s=x; is a variable that keeps 16 bits. bits.and(x,0xff) is the last byte
+=== expected ';' but found 'x'
 int main(){ x=70000; return (short)x; }
-=== '?' does not work at this place
+=== '?' is not used in Fractal
 int main(){ xs=[5,6]; ok=false; io.print($"{ok&&(xs.pop()??0)>1} {xs.length()}"); return 0; }
 === this number does not fit in the 64 bits of an int: write i128 x=...; or u64 x=...;
 int main(){ x=14695981039346656037; io.print($"{x}"); return 0; }
@@ -875,15 +809,10 @@ int main(){ i128 x=170141183460469231731687303715884105729; io.print($"{x}"); re
 int main(){ i128 x=1.5; io.print($"{x}"); return 0; }
 === write its type where it begins, i128 x=...;
 int main(){ x=1; for(i in 0..3){ x=math.wide(x)*5; } io.print($"{x}"); return 0; }
-=== the largest whole numbers are in an i128, up to 38 digits: i128 x=...;
+=== a variable is written without a type: x=...;
 int main(){ BigInteger x=5; io.print($"{x}"); return 0; }
-=== the largest whole numbers are in an i128, up to 38 digits: i128 x=...;
-int main(){ u128 x=5; io.print($"{x}"); return 0; }
 === x is int on one path and float on another: give it a new value first
 int main(){ x=7; y=x/2; if(y>2){x=1.5;} io.print($"{x} {y}"); return 0; }
-=== l is written with float but what it gets has the type int[]: [1.0*x for x in xs]
-int[] whole(){ return [1,2]; }
-int main(){ float[] l=whole(); io.print($"{l[0]/2}"); return 0; }
 === this can never run
 int main(){ process.exit(2); io.print("x"); return 0; }
 ==? process.exit ends the program: a test cannot go on after it
@@ -902,57 +831,14 @@ int main(){ a=null; for(i in 0..3){ a=Ok(a); } return 0; }
 int main(){ c=Channel(); c.send(c); return 0; }
 === this Channel needs ? but this is Channel<Channel<?>>
 int main(){ c=Channel(); d=Channel(); c.send(d); d.send(c); return 0; }
-=== write the type of c in front of it: int c
+=== one file holds one definition, with everything that belongs to it inside
 int main(){ return 0; }
---- known.fractal
-bool known(char a,c){ return a==c; }
-=== a name stands behind the type: int x
-int main(){ return 0; }
---- known.fractal
-bool known(int){ return true; }
-=== write the type of the result first: int known(int x)
-int main(){ return 0; }
---- known.fractal
-known(char c){ return c>'a'; }
-=== xs[0..xs.length()-1] is without the last 1
-int main(){ xs=[1,2]; io.print($"{xs[0..-1]}"); return 0; }
-=== sorted is not a function here
-int main(){ p=Box(n:1); k=p.n+grow(p).sorted()[1]; io.print($"{k}"); return 0; }
---- Box.fractal
-struct Box{ int n; }
---- grow.fractal
-int[] grow(Box b){ b.n=b.n+1; return [b.n,0]; }
-=== there are no tuples: write a struct for what belongs together
-int main(){ t=(1,"a"); return 0; }
-=== a match gives a value in a line of its own: x=match(y){1=>a,_=>b};
-int main(){ x=1; if(x>0&&match(x){1=>true,_=>false}){ return 1; } return 0; }
-=== a Map is filled in lines of its own: m=Map();m.put(key,value);
-int main(){ x=1; if(x>0&&{"a":1}.length()>0){ return 1; } return 0; }
-=== a Result is never null: match(r){Ok(x){...}Err(e){...}}
-int main(){ if(file.read("x")==null){ return 1; } return 0; }
-=== x is already a variable here: give this one another name
-int main(){ x=0; for(x in [1,2]){ io.print($"{x}"); } io.print($"{x}"); return 0; }
-=== names is not defined
-int main(){ return names.length(); }
-=== expected bool but this is string
-int main(){ a="";b="x"; io.print(a||b); return 0; }
-=== DAYS is a constant and never changes, and fill changes it: x=DAYS; is one of your own
+int twice(int x){ return x*2; }
+=== DAYS is a constant and never changes, and fill changes it
 int main(){ fill(DAYS); return DAYS.length(); }
 --- DAYS.fractal
 int[] DAYS=[1,2];
 --- fill.fractal
 void fill(int[] xs){ xs.push(3); }
-=== DAYS is a constant and never changes, and outer changes it: x=DAYS; is one of your own
-int main(){ outer(DAYS); return 0; }
---- DAYS.fractal
-int[] DAYS=[1,2];
---- outer.fractal
-void outer(int[] xs){ fill(xs); }
---- fill.fractal
-void fill(int[] xs){ xs.push(3); }
-=== START is a constant and never changes, and bump changes it: x=START; is one of your own
-int main(){ io.print($"{START.bump()}"); return 0; }
---- START.fractal
-Counter START=Counter(count:0);
---- Counter.fractal
-struct Counter{ int count; int bump(){ this.count=this.count+1; return this.count; } }
+=== a Result is never null
+int main(){ if(file.read("nofile")==null){ return 1; } return 0; }

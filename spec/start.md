@@ -1,138 +1,151 @@
 # Fractal 0.0.46
 
-Fractal is written like C#: structs with their fields and functions, functions outside of them, `$"{x,-10}{y,8:F2}{n:D2}"`, `a ?? b`, `c ? a : b`, `for(x in xs)`, `[x.name for x in xs if x.age>5]`. Write what you would write in C#: the compiler puts most of what is different right by itself (`foreach`, `var`, `List`, `Dictionary`, `Console.WriteLine`), and where it cannot it names the line and says what to write there.
+This page is the grammar of Fractal, for the version of the compiler that prints it. Write by this page, not from memory of another language: every situation has one form, and what is not in the grammar is a build error. The compiler corrects nothing.
 
-Five things are not as in C#:
-- There are no exceptions. What can fail gives a `Result<T,E>`: `match(file.read(path)){Ok(text){...} Err(error){...}}`, and `x=try f();` hands an Err on to the caller. `return Ok(5);` `return Err("bad id");`
-- `text.parse_int()` (all of the text is `[+-]?[0-9]+`, in 64 bits), `map.get(k)` and `list.find(v)` give null when there is nothing.
-- `int main(){args=io.arguments(); ... return 0;}` is the program, `io.print(s)` and `io.print_error(s)` write a line.
-- An object is made with the names of its fields: `Task(id:1,text:"a")`.
-- Recursion is safe hundreds of thousands of levels deep: a parser needs no limit for `((((`, and no test of it.
+## Definitions
+A program is a set of definitions: structs, enums, functions and constants. Each has a file of its own with its name: `City.fractal`, `read_cities.fractal`, `MAX_ITEMS.fractal`, `main.fractal`. A folder is a codespace: `shop/Order.fractal`. Everything in the project is found by its name, nothing is imported.
+```
+struct Enemy{
+string name;
+int hp;
+Enemy target;
+bool alive(){return this.hp>0;}
+void hit(int damage){this.hp=this.hp-damage;}
+}
+struct Boss from Enemy{
+int armor;
+void hit(int damage){base.hit(damage-this.armor);}
+}
+enum Shape{Circle(float radius),Square(float side),Point;
+float area(){
+match(this){
+Circle(r){return math.PI*r*r;}
+Square(a){return a*a;}
+Point{return 0.0;}
+}
+}
+}
+int LIMIT=80;
+string[] DAYS=["mon","tue"];
+int total(int[] prices){
+sum=0;
+for(price in prices){sum=sum+price;}
+return sum;
+}
+test total([1,2])==3;
+int main(){
+boss=Boss(name:"Orc",hp:100,armor:5);
+boss.hit(15);
+enemies=[boss,Enemy(name:"Bat",hp:0)];
+names=[enemy.name for enemy in enemies if enemy.alive()];
+io.print($"{names.join(",")} {boss.hp} {Shape.Square(2.0).area():F1} {total([LIMIT,DAYS.length()])}");
+return 0;
+}
+```
+- The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `string[] names`, `Map<string,int> counts`. A function without a result is `void`. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
+- Types: `int` (64 bits) `float` `bool` `string` `char` `T[]` `Map<K,V>` `Set<T>` `Result<T,E>`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
+- `struct Boss from Enemy{...}` is a copy of all that Enemy has: a new name adds, a known name replaces, `-name;` removes. `base.hit(x)` is the function as Enemy has it. A Boss goes wherever an Enemy is asked for. A function without a body, `int power();`, has to be written by every copy.
+- What an object does is a function in its struct, and says `this.` in front of every field and function of its own. What makes an object from something else is a function in a file of its own: `Maze parse_maze(string text)`.
+- `test f(x)==y;` stands behind the last `}` of a definition, in the same file.
 
-An enum can hold values: `enum Shape{Circle(float radius),Square(float side),Point}`, `shape=Shape.Circle(2.0);`, `match(shape){Circle(r){...} Square(a){...} Point{...}}`.
+## Variables and values
+- `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types.
+- Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut.
+- `x=x+1;` is the only way to count. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
+- An object is made with the names of its fields: `Enemy(name:"Bat",hp:9)`. A field that is left out is null. `boss.clone()` and `boss.clone(hp:50)` give a separate one, `b=a;` names the same one.
+- A case with values is made without names: `Shape.Circle(2.0)`. Cases are written with their enum, except in the patterns of a match.
+- Anything can be null: `if(x==null){...}`. Then x is used like any other value.
+- Numbers mix: `1.0*a/b` is a float, `7/2` is 3. From float to int: `math.floor(x)`. From text: `text.parse_int()`. From a char: `c.code()`, and back `char.from_code(n)`. There are no casts.
+- Text with values in it: `$"{name}: {count+1}"`. This is how texts are joined, `+` is for numbers. `{x:F2}` two digits behind the point, `{n:D3}` 007, `{n:X}` hex, `{s,-12}` and `{n,6}` fill up to a width, `{{ }}` are braces. Characters are `'a'`, in both `\n \t \" \' \\ \u{1F600}`.
+- `== != < <= > >= && || !`. `==` compares the contents of everything, texts and lists too.
+- Lists: `[a,b]`, `xs[i]`, `xs[a..b]` (without b), `xs[a..]`, `[f(x) for x in xs if c]`.
+- When an object ends is the work of the compiler. `destroy(x);` ends one early, only where a long running program needs it.
 
+## Statements
+```
+if(c){...}else if(d){...}else{...}
+match(shape){Circle(r){...}Square(a){...}Point{...}}
+match(word){"add"|"put"{...}null{...}_{...}}
+for(x in xs){...}   for(i in 0..n){...}   for(key in map){value=map.get(key);...}   for(c in text){...}
+while(c){...}   break;   continue;   return x;
+```
+These are statements and give no value: `if(c){x=a;}else{x=b;}`. A match covers every case, `_` is everything else. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
+
+## What can fail
+What comes from outside gives a `Result<T,E>`: `Ok(value)` or `Err(error)`. There is nothing to catch and no other way out of a function.
 ```
 struct City{
 string name;
 int days;
 float rain;
-float[] amounts;
 float average(){return this.rain/this.days;}
 }
-
+Result<City[],string> read_cities(string path){
+text=try file.read(path);
+cities=Map();
+number=0;
+for(line in text.lines()){
+number=number+1;
+if(line.trim()==""){continue;}
+parts=line.split(",");
+amount=null;
+if(parts.length()==2){amount=parts[1].trim().parse_float();}
+if(amount==null){return Err($"line {number}: bad line {line}");}
+city=cities.get(parts[0]);
+if(city==null){
+city=City(name:parts[0],days:0,rain:0.0);
+cities.put(parts[0],city);
+}
+city.days=city.days+1;
+city.rain=city.rain+amount;
+}
+return Ok(cities.values());
+}
 int main(){
-match(read_cities("rain.csv")){
+arguments=io.arguments();
+if(arguments.length()==0){io.print_error("which file?");return 2;}
+match(read_cities(arguments[0])){
 Ok(cities){
 cities.sort_by([-city.average() for city in cities]);
 for(i in 0..cities.length()){
 city=cities[i];
-io.print($"{i+1,3}. {city.name,-12}{city.average(),9:F1}{city.amounts.maximum(),9:F1}");
+io.print($"{i+1,3}. {city.name,-12}{city.average(),9:F1}");
 }
 return 0;
 }
 Err(message){io.print_error(message);return 1;}
 }
 }
+```
+`try f(x)` gives the Ok value or returns the Err to the caller, whose result has to be a Result too. Where the caller's errors are strings the error becomes its text.
 
-Result<City[],string> read_cities(string path){
-match(file.read(path)){
-Ok(all){text=all;}
-Err(error){return Err($"cannot read {path}: {error}");}
-}
-cities=Map();
-number=0;
-for(line in text.lines()){
-number+=1;
-if(line.trim()==""){continue;}
-parts=line.split(",");
-amount=parts[1].trim().parse_float();
-if(amount==null){return Err($"line {number}: bad number {parts[1]}");}
-city=cities.get(parts[0]);
-if(city==null){
-city=City(name:parts[0],days:0,rain:0.0,amounts:[]);
-cities.put(parts[0],city);
-}
-city.days+=1;
-city.rain+=amount;
-city.amounts.push(amount);
-}
-return Ok(cities.values());
-}
-```
-```
-string most_words(string text){
-word=[];
-counts=Map();
-for(c in $"{text}\n"){
-if((c>='a'&&c<='z')||c=='\''){word.push(c);continue;}
-if(word.length()==0){continue;}
-name=word.text();
-counts[name]=(counts.get(name) ?? 0)+1;
-word=[];
-}
-names=counts.keys();
-names.sort();
-names.sort_by([-counts.get(x) for x in names]);
-top=names[..math.minimum(3,names.length())];
-width=[x.chars().length() for x in top].maximum() ?? 0;
-lines=[$"{"-".repeat(width)}-------"];
-for(x in top){lines.push($"{x,-width} {100.0*counts.get(x)/counts.length(),6:F1}");}
-return lines.join("\n");
-}
-test most_words("")=="-------";
-test most_words("it isn't; is it?").lines()[1]=="it      66.7";
-```
-The most frequent come first there, equal ones in the order of the alphabet: sort_by leaves what is equal as it was. s[i] is a char too, i counts bytes.
-
-## The library
-A function belongs to a value: `xs.push(v)`. All others stand behind the name of their group: `math.floor(x)`.
+## Library
+A function of a value is called on it: `xs.push(v)`. All others stand behind their group: `math.floor(x)`. "or null": null when there is none.
 ```
 every type  T clone()  Comparison compare(other)  string json()
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
-int         64 bits with a sign, + - * go around at the end.  `i32 y=x;` and `i32[] cells` hold 32 bits, what is larger goes around.  `i128 x=...;` holds 38 digits: `math.wide(a)*b%m`  -7/2 is -3, -7%2 is -1.  bits.and(a,b)
-string      int length()  (bytes. in characters it is s.chars().length(), and `$"{s,-w}"` fills up by characters)  string[] split(between)
-            string[] lines()  (ends at \n or \r\n, nothing behind the last end)  char[] chars()  u8[] bytes()  trim() trim(" ") trim_start() trim_end()  upper()  lower()
+int         7/2 is 3, -7/2 is -3, -7%2 is -1. more than 64 bits go around at the end.  bits.and(a,b) or xor not(a) shift_left(a,n) shift_right(a,n)
+string      int length() (bytes)  char s[i]  s[a..b]  string[] split(between)  string[] lines()  char[] chars()  u8[] bytes()  trim() trim_start() trim_end()  upper() lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
-u8[]        string text() or null  (null: it is not UTF-8)  `u8[] data=[]; data.push(65);`
-char        bool is_letter() is_digit() is_space()  upper() lower()  int code()  char char.from_code(n)
-Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   keeps the order in which keys came in. a field or a parameter says its types: `Map<string,int> counts;`
-Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)   its members: for(v in seen), [v for v in seen]
-io          print(s)  print_error(s)  Result<string,IoError> read_line()  string[] arguments()
-file        Result<string,IoError> read(path)  (what is not UTF-8 becomes \u{FFFD})  Result<u8[],IoError> read_bytes(path)  Result<bool,IoError> write(path,s) append(path,s) (they make the folders they need) delete(path)
-            Result<string[],IoError> list(folder) (full paths, sorted)  bool exists(path) is_file(path)
-            enum IoError{NotFound,Denied,End,Other(string message)}
-math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)
-pattern     line=Pattern(@"^([^:]+): ([0-9]+)$");  bool line.is_in(s)  Match line.find(s) or null: m.groups[1] is the first ( )  Match[] find_all(s)  split(s)  replace(s,"$1")
-date        Date date.at(year,month,day)  int days_in_month(year,month)  Date: year month day  add_days(n)  compare(other)  int weekday()  (1 Monday)
+u8[]        string text() or null (it is not UTF-8)
+char        bool is_letter() is_digit() is_space()  upper() lower()  int code()
+Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   in the order in which keys came in
+Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)
+io          print(s) (a line)  write(s) (without \n)  print_error(s)  Result<string,IoError> read_line() read_all()  string[] arguments()
+file        Result<string,IoError> read(path)  Result<u8[],IoError> read_bytes(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)
+            Result<string[],IoError> list(folder) (full paths, sorted)  bool exists(path) is_file(path)     enum IoError{NotFound,Denied,End,Other(string message)}
+math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)  PI
+process     exit(code)
 ```
-`fractal language` prints this page once more. With names it prints more about them, `fractal language http json`: Task Channel (code that runs at the same time) process http net window image sound time date random json math bits file foreign (C functions).
+`fractal language http json` prints all about these parts: task channel (code that runs at the same time) process http net window image sound time date random json pattern math bits file foreign (C functions).
 
 ## Commands
-Everything in one command: the program and all that you try with it, also every mistake that has a message.
 ```
-cat > main.fractal <<'END'
+fractal write folder --release -- a.txt <<'END'
+struct City{...}
 int main(){...}
-struct Task{...}
 END
-t(){ echo "== $*"; build/NAME_OF_FOLDER "$@"; echo "=$?"; }
-f(){ printf "$1" > f.txt; t f.txt; }
-fractal build . --release || exit
-printf 'add milk\nadd tea\n' > a.txt; t a.txt; t a.txt 2; t; t nofile
-f ''; f 'ad milk\n'; f 'add\n'
 ```
-`fractal build` runs the tests that stand in the code too. Everything may stand in one file, in any order: afterwards each definition has a file of its own, without indentation. The program is build/NAME_OF_FOLDER (.exe on Windows).
-In a program that is there already, `wc -c *.fractal` shows the definitions, one in each file; read those that matter for the change. Then again one command with everything: the change, the build and all that you try. A whole function, a new one, a field:
-```
-fractal write . --release <<'END' || exit
-string Parser.next(){...}
-int Parser.line;
--Parser.done;
-END
-t(){ ... }
-t a.txt; t b.txt 2; t
-```
-puts one function of the struct Parser in the place of the old one or adds it, adds a field, takes a function or field away, and builds. A few lines in a long function: change them in its file, then `fractal build . --release || exit` and the tests behind it.
-
-## Now
-There is nothing else to read. Write the whole program down at once and let it run with all your tests in the same command. Do not write it in your thoughts first and do not check your lines against this page: the compiler does that in a second, finds every wrong line and says what to write instead. Trying costs less than thinking about it.
+takes definitions, any number of them one after the other, puts each into its file, checks and tests everything, builds `folder/build/folder` and runs it with what stands behind `--`. The same command changes a program: a definition takes the place of the old one, `int City.days;` and `float City.average(){...}` add or replace what is in a struct, `-City.days;` takes it away, `main{x=1;}={x=2;}` replaces a piece of main. `shop/` in front of definitions says their folder.
+`fractal build folder --release` builds what is in the files. An error names the file, the line and what does not fit the grammar or the types.

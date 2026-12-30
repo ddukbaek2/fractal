@@ -2381,7 +2381,7 @@ static void sb_float(double x) {
   if (x == 0) { sb_c('0'); return; }
   char d[24];
   int point, n = rt_shortest(x, d, &point);
-  if (point > 17 || point < -3) { /* as the C# of today: 1E+17, and 10000000000000000 */
+  if (point > 15 || point < -3) {
     sb_c(d[0]);
     if (n > 1) { sb_c('.'); sb_put(d + 1, n - 1); }
     sb_put(point > 0 ? "E+" : "E-", 2);

@@ -225,7 +225,6 @@ static void needs_order(Node *n, Type *t, Type *other) { /* can values of this t
   n->b = 0;
   if (t->k == T_INT || t->k == T_FLOAT || t->k == T_TEXT || t->k == T_CHAR || t->k == T_BOOL || (t->k == T_ENUM && !t->def->data && !member_of(t->def, "compare"))) return;
   Def *m = t->k == T_STRUCT || t->k == T_ENUM ? member_of(t->def, "compare") : 0;
-  if (!m && t->k == T_STRUCT) mend_compared(t->def, member_of(t->def, "compare_to"));
   if (!m) fail(F, n->at, t->def ? "%s has no order: write Comparison compare(%s other){...} in it" : "%s has no order", tname(t), tname(t));
   Type *f = new_type(T_FN), *w = new_type(T_FN);
   f->def = m;
@@ -249,7 +248,6 @@ static Type *check_built(Node *n, int at) {
   if (at + 1 < LIBRARY && n->n == library[at].args + 1 && n->n == library[at + 1].args && eq(library[at].name, library[at + 1].name)) at++; /* s.find(part,start), s.trim(" ") */
   Built b = library[at].b;
   const char *name = library[at].name;
-  if (n->n == 3 && eq(name, "map.get")) mend_or(n);
   if (n->n != library[at].args && b != B_CLONE && !(n->n == 2 && (b == B_JOIN || b == B_RECEIVE))) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
   n->v = at + 1;
   if (library[at].changes && n->n) not_constant(n->kids[0]);
@@ -259,9 +257,8 @@ static Type *check_built(Node *n, int at) {
       Type *w = sign_type(in[i], false), *have = real(n->kids[i]->t);
       if (in[i] == 'S' && have->k == T_LIST && real(have->of)->k == T_MAYBE && core(have->of)->k == T_TEXT) continue; /* looked at while the program runs */
       if (real(n->kids[i]->t)->k == T_MAYBE) used(&n->kids[i]);
-      if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) mend_text(n), fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
-      if (!i && joined && eq(name, "list.join") && have->k == T_LIST && core(have->of)->k == T_OPEN) { ADD(asks_text, nasks_text, n); continue; }
-      if (!i && eq(name, "list.join") && !same(n->kids[0]->t, w)) mend_join(n), fail(F, n->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
+      if (in[i] == 's' && real(n->kids[i]->t)->k != T_TEXT && !strncmp(name, "io.", 3)) fail(F, n->kids[i]->at, "%s takes a string: write %s($\"{x}\")", name, name);
+      if (!i && eq(name, "list.join") && !same(n->kids[0]->t, w)) fail(F, n->at, "join puts texts together: write [$\"{x}\" for x in xs].join(\",\")");
       if (in[i] == 'e') continue;
       if (in[i] == 'f') number(n->kids[i]); else only(n->kids[i], w);
     }
@@ -308,9 +305,8 @@ static Type *check_built(Node *n, int at) {
     return maybe(&t_text);
   case B_LENGTH: return &t_int;
   case B_TEXT:
-    if (core(t->of)->k == T_CHAR) return &t_text;
+    if (real(t->of)->k == T_CHAR) return &t_text;
     if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
-    if (real(t->of)->k == T_INT && n->kids[0]->k == N_NAME) mend_bytes(n->kids[0]->at, n->kids[0]->s);
     fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));
   case B_PUSH: case B_INSERT: {
     Node *v = b == B_PUSH ? k1 : k2;
@@ -378,9 +374,8 @@ static Type *check_built(Node *n, int at) {
     return real_ ? &t_float : huge_ ? &t_i128 : t;
   }
   default:
-    if (b == B_BITS2 && !F->lib && core(n->kids[0]->t)->k == T_BOOL && core(k1->t)->k == T_BOOL) mend_truth_bits(n, calls(k1)), fail(F, n->at, "bits are of an int, and this is bool: a&&b a||b a!=b");
     for (int i = 0; i < n->n; i++) only(n->kids[i], &t_int);
-    if (eq(library[n->v - 1].name, "bits.shift_right_signed") && core(n->kids[0]->t)->w == -64) mend_call(n, false, "bits.shift_right(a,n)"), fail(F, n->at, "a u64 has no sign: bits.shift_right(a,n)");
+    if (eq(library[n->v - 1].name, "bits.shift_right_signed") && core(n->kids[0]->t)->w == -64) fail(F, n->at, "a u64 has no sign: bits.shift_right(a,n)");
     if (n->n == 2 && huge(core(k1->t)) && !strstr(library[n->v - 1].name, "shift")) return &t_i128;
     return t;
   }
@@ -1343,15 +1338,6 @@ static char *gen_built_(Node *n) {
     held(x, w0, later[0]);
     char *r = ordered(t, x, y, order, where(n));
     return temp(n->t, order ? convert(r, order->rt, n->t, n) : r);
-  }
-  if (b == B_TEXT && real(t->of)->k == T_MAYBE) { /* one that is null stops it, as in xs.sum() */
-    char *l = object(n->kids[0]), *from = next_temp();
-    line("char *%s = rt_top;", from);
-    line("for (i64 i = 0; i < (i64)%s->n; i++) {", l);
-    line("  if (!((%s *)%s->p)[i].some) rt_stop(%s, \"used null\");", ctype(t->of), l, where(n));
-    line("  sb_char(((%s *)%s->p)[i].v);", ctype(t->of), l);
-    line("}");
-    return temp(n->t, fmt("sb_end(%s)", from));
   }
   if (b == B_TEXT) return temp(n->t, fmt("rt_%s(%s)", real(n->t)->k == T_MAYBE ? "utf8" : "from_chars", object(n->kids[0])));
   if (b == B_LENGTH && n->kids[0]->k == N_CALL && n->kids[0]->v && !n->kids[0]->inst && eq(library[n->kids[0]->v - 1].name, "string.chars")) /* s.chars().length(): nobody needs the list */
