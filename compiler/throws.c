@@ -241,6 +241,11 @@ static char *by_kind(Words *w, Thrower *f, int n, char **types, int nt) {
   for (int i = 0; i + 1 < w->n; i++) {
     if (same_word(w, i, "throw") && sign(w, i + 1, 'a') && sign(w, i + 2, ';')) continue; /* throw e; */
     if (same_word(w, i, "throw")) {
+      if (sign(w, i + 1, 'a') && sign(w, i + 2, '(') && sign(w, closing(w, i + 2, w->n) + 1, ';')) { /* throw Unexpected(t); its CalcError is a Failure below */
+        bool its = false;
+        for (int m = 0; m < n; m++) if (same_word(w, f[m].name, word_at(w, i + 1)) && f[m].type + 1 == f[m].name) { its = false; for (int q = 0; q < nt; q++) its |= same_word(w, f[m].type, types[q]) && own_exception(w, types[q]); if (!its) break; }
+        if (its) continue;
+      }
       if (!same_word(w, i + 1, "new") || !sign(w, i + 3, '(')) return 0;
       int q = 0, c = closing(w, i + 3, w->n);
       while (q < nt && !same_word(w, i + 2, types[q])) q++;
@@ -356,7 +361,6 @@ static char *main_throws(Words *w) { /* a throw that comes out of Main ends the 
   caught_ = 0;
   bool void_ = same_word(w, f[m].type, "void");
   if (!out) return 0;
-  if (void_) for (int i = f[m].open; i < f[m].end; i++) if (same_word(w, i, "return")) return 0;
   char *e = free_name(w, "e");
   nhabits = 0;
   cut_words(w, f[m].open + 1, f[m].open + 1, "try{");
@@ -531,7 +535,6 @@ static char *own_throws(Words *w) {
     for (int k = 0; k < n; k++) if (same_word(w, f[k].name, "Main")) m = k;
     if (m < 0 || !sign(w, f[m].open, '{') || comes_out(w, f, n, 0, 0, 0, false)) return 0;
     bool void_ = same_word(w, f[m].type, "void");
-    if (void_) for (int i = f[m].open; i < f[m].end; i++) if (same_word(w, i, "return")) return 0;
     char *e = free_name(w, "e");
     cut_words(w, f[m].open + 1, f[m].open + 1, "try{");
     cut_words(w, f[m].end - 1, f[m].end - 1, fmt("}catch(%s %s){Console.Error.WriteLine(\"Unhandled exception. System.%s: \"+%s.Message);%s}", name, e, nt == 1 ? types[0] : "Exception", e, void_ ? "Environment.Exit(134);" : "return 134;"));

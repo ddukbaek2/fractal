@@ -42,7 +42,17 @@ static char *both_numbers(char *x, char *y) { /* int and double: double */
 }
 static char *one_type(char *x, char *y) { return !x ? y : !y ? x : eq(x, y) ? x : both_numbers(x, y) ? both_numbers(x, y) : x; }
 static int class_named(Words *w, const char *T) { /* where its class, struct, record or enum stands: the name. -1 */
-  for (int k = 0; k + 1 < w->n; k++) if (same_word(w, k + 1, T) && in_words(w, k, (const char *const[]){"class", "struct", "record", "interface", "enum", 0})) return k + 1;
+  static struct { int id, n, most, *at; } kept_[4]; /* where class, struct and so on stand: it is asked for thousands of times */
+  int q = w->id & 3;
+  if (!w->id || kept_[q].id != w->id) {
+    kept_[q].id = w->id;
+    kept_[q].n = 0;
+    for (int k = 0; k + 1 < w->n; k++) if (in_words(w, k, (const char *const[]){"class", "struct", "record", "interface", "enum", 0})) {
+      if (kept_[q].n == kept_[q].most) { kept_[q].most = kept_[q].most * 2 + 64; kept_[q].at = realloc(kept_[q].at, sizeof(int) * (size_t)kept_[q].most); if (!kept_[q].at) exit(2); }
+      kept_[q].at[kept_[q].n++] = k + 1;
+    }
+  }
+  for (int k = 0; k < kept_[q].n; k++) if (kept_[q].at[k] < w->n && same_word(w, kept_[q].at[k], T)) return kept_[q].at[k];
   return -1;
 }
 static char *member_type(Words *w, const char *T, const char *name, bool call) { /* of a field, a property or a function that a class of the program has */

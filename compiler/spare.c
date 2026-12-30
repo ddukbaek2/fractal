@@ -174,10 +174,12 @@ static char *switch_throws(Words *w) { /* var k=c switch{'('=>Tk.Open,_=>throw n
 }
 static bool throws_somewhere(Words *w, int a, int b) { /* a throw, or a function of the program that has one, or calls one */
   static Thrower f[400];
-  bool gives[400] = {0};
+  static bool gives[400];
+  static int n, of_text;
   if (word_in(w, a, b, "throw")) return true;
-  int n = functions_of(w, f, 400);
-  for (bool more = true; more;) {
+  bool known = w->id && of_text == w->id; /* the same text as the last time: only once who throws in it */
+  if (!known) { of_text = w->id; memset(gives, 0, sizeof gives); n = functions_of(w, f, 400); }
+  for (bool more = !known; more;) {
     more = false;
     for (int k = 0; k < n; k++) if (!gives[k] && f[k].open > 0) {
       bool now = word_in(w, f[k].open, f[k].end, "throw");
@@ -441,7 +443,7 @@ static char *finally_apart(Words *w) { /* try{return Run(b);}catch(E e){return 1
       for (int q = 1; q < nc && out; q++) { int o = from[q] - 2, d = o; while (d > 0 && !same_word(w, d, "catch")) d--; if (is_kind_of(w, T, word_at(w, d + 2))) out = false; }
       more |= out;
     }
-    char *does = part(w, k + 2, c), *given = free_name(w, "given"), *T = part(w, f[g].type, f[g].name), *error = free_name(w, "error");
+    char *does = part(w, k + 2, c), *given = free_name(w, "given"), *T = part(w, f[g].type, f[g].name), *error = free_name(w, "passing");
     bool stays = false;
     nhabits = 0;
     for (int q = 0; q < nc; q++) {
@@ -1418,6 +1420,8 @@ static char *struct_copies(Words *w) { /* struct Q{public int X;} of C#: var p=a
         while (sign(w, z, ',')) z = next_comma(w, z + 1, w->n);
         if (sign(w, z, ')') && sign(w, z + 1, '=')) continue;
       }
+      if (sign(w, i + 1, ':') && a == i && strchr("(,", w->w[p].k)) continue; /* f(a:left) */
+      if (sign(w, p, ',') && a == i && !sign(w, opens_at(w, i), '(')) { int s = its_statement(w, i), n = s < 0 ? -1 : type_end(w, s, w->n); if (n > s && sign(w, n, 'a') && n < i && strchr(",=;", w->w[n + 1].k)) continue; } /* S a,b; */
       char *T = same_word(w, i, "this") && a == i ? (i > o && i < c ? S : 0) : guess(w, a, i + 1);
       if (!T || !eq(T, S)) continue;
       cut_words(w, i + 1, i + 1, flat_clone(part(w, a, i + 1), shared, ns));

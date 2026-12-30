@@ -239,9 +239,33 @@ static bool pieces_wait(Words *w) { /* var (best,pay)=cart.Checkout();...{pay.To
   }
   return false;
 }
+static bool key_of_decimal(Words *w) { /* rows.GroupBy(r=>r.Rate), Dictionary<decimal,int>: 0.2m and 0.20m are one key, and would be two */
+  static const char *const by[] = {"GroupBy", "ToDictionary", "ToLookup", "DistinctBy", "CountBy", "UnionBy", "ExceptBy", "IntersectBy", 0};
+  for (int i = 1; i + 4 < w->n; i++) {
+    if (in_words(w, i, (const char *const[]){"Dictionary", "IDictionary", "IReadOnlyDictionary", "IGrouping", 0}) && sign(w, i + 1, '<') && in_words(w, i + 2, (const char *const[]){"decimal", "Decimal", 0}) && sign(w, i + 3, ',')) return true;
+    if (!in_words(w, i, by) || !of_it(w, i) || !sign(w, i + 1, '(') || !sign(w, i + 2, 'a') || !pair(w, i + 3, "=>")) continue;
+    char *T = guess(w, i + 5, next_comma(w, i + 5, closing(w, i + 1, w->n)));
+    if (T && (eq(no_ask(T), "decimal") || eq(no_ask(T), "Decimal"))) return true;
+  }
+  return false;
+}
+static char *dec_whole_in(Words *w, int lo, int hi) { /* Decimal.Whole(n): new Decimal(n,0) */
+  for (int i = lo; i + 3 < w->n && i < hi; i++) {
+    if (sign(w, i, '"') && w->s[w->w[i].from] == '$' && strstr(word_at(w, i), "Decimal.Whole(")) { char *now = in_holes(w, i, dec_whole_in); if (now) return now; continue; }
+    if (!same_word(w, i, "Decimal") || !sign(w, i + 1, '.') || !same_word(w, i + 2, "Whole") || !sign(w, i + 3, '(')) continue;
+    int c = closing(w, i + 3, w->n);
+    nhabits = 0;
+    cut_words(w, i, i + 3, "new Decimal");
+    cut_words(w, c, c, ",0");
+    return with_habits(w->s);
+  }
+  return 0;
+}
+static char *dec_whole_made(char *text) { if (!strstr(text, "Decimal.Whole(")) return 0; Words w = words_of(text); return dec_whole_in(&w, 0, w.n); }
 static char *no_decimal(Words *w) {
   if (strstr(w->s, "var (") && pieces_wait(w)) return 0;
   if (strstr(w->s, "record ") && found_by_decimal(w)) return 0;
+  if (key_of_decimal(w)) return 0;
   bool used = false;
   dec_no_ = false;
   for (int i = 0; i + 1 < w->n; i++) {
@@ -315,11 +339,11 @@ static char *no_decimal(Words *w) {
   }
   for (int q = 0; dec_parts_[q][1]; q++) if (seen[q]) put(&own, dec_parts_[q][1]);
   put(&own, "}\n");
+  for (char *more; (more = dec_whole_made(now)) != 0;) now = more;
   Words again = words_of(now);
   int top = 0;
   for (int m = 0; m < again.n; m++) if (sign(&again, m, '{')) { top = header_start(&again, m); break; }
   nhabits = 0;
-  for (int i = 0; i + 3 < again.n; i++) if (same_word(&again, i, "Decimal") && sign(&again, i + 1, '.') && same_word(&again, i + 2, "Whole")) cut_words(&again, i, i + 3, "new Decimal"), cut_words(&again, closing(&again, i + 3, again.n), closing(&again, i + 3, again.n), ",0");
   cut_words(&again, top, top, own.p);
   now = with_habits(again.s);
   again = words_of(now);
@@ -348,12 +372,12 @@ static char *dec_change(Words *w, int from, int to) { /* one thing at a time, wh
         if (!t[e]) break;
         { /* {Math.Round(x,2)} */
           int z = comma > 0 ? comma : colon > 0 ? colon : e;
-          char *x = slice(t, a + 1, z), *front = fmt("%s(", slice(w->s, 0, w->w[i].from)), *behind = fmt(")%s", w->s + w->w[i].from);
+          char *x = slice(t, a + 1, z);
           if (strpbrk(x, "(.")) {
-            Words y = words_of(fmt("%s%s%s", front, x, behind));
+            Words y = hole_words(w, i, x);
             char *now = dec_change(&y, i + 1, closing(&y, i, y.n));
             if (dec_no_) return dec_no_ = true, (char *)0;
-            if (now) { nhabits = 0; Habit h = {w->w[i].from + a + 1, w->w[i].from + z, slice(now, (int)strlen(front), (int)(strlen(now) - strlen(behind)))}; ADD(habits_, nhabits, h); return with_habits(w->s); }
+            if (now) { nhabits = 0; Habit h = {w->w[i].from + a + 1, w->w[i].from + z, hole_after(w, i, now)}; ADD(habits_, nhabits, h); return with_habits(w->s); }
           }
         }
         if (colon > 0) {
@@ -375,7 +399,7 @@ static char *dec_change(Words *w, int from, int to) { /* one thing at a time, wh
       }
       continue;
     }
-    if (sign(w, i, '(') && in_words(w, i + 1, numbers) && sign(w, i + 2, ')') && !sign(w, i - 1, 'a')) { /* (decimal)x (int)d */
+    if (sign(w, i, '(') && in_words(w, i + 1, numbers) && sign(w, i + 2, ')') && (!sign(w, i - 1, 'a') || in_words(w, i - 1, (const char *const[]){"return", "in", "case", "else", 0}))) { /* (decimal)x (int)d */
       int v = i + 3, e = value_end(w, v, w->n);
       if (e <= v) continue;
       char *T = guess(w, v, e), *x = bare_(w, v, e);
@@ -416,7 +440,7 @@ static char *dec_change(Words *w, int from, int to) { /* one thing at a time, wh
         char *how = m < c ? part(w, m, c) : "";
         bool styled = strstr(how, "NumberStyles") != 0, commas = !styled || strstr(how, "Number)") || strstr(how, "NumberStyles.Number") || strstr(how, "Any") || strstr(how, "Thousands") || strstr(how, "Currency"), power = strstr(how, "Any") || strstr(how, "Float") || strstr(how, "Exponent");
         char *flags = fmt("%s,%s", commas ? "true" : "false", power ? "true" : "false");
-        cut_words(w, i, c + 1, eq(f, "Parse") ? fmt("Decimal.ReadAll(%s,%s)", x, flags) : fmt("Decimal.Read(%s,%s,%s)", x, flags, part(w, last, c)));
+        cut_words(w, i, c + 1, eq(f, "Parse") ? fmt("Decimal.ReadAll(%s,%s)", x, flags) : fmt("Decimal.Read(%s,%s,%s%s)", x, flags, same_word(w, last, "out") && same_word(w, last + 1, "var") ? "out decimal " : "", part(w, last + 2 * (same_word(w, last, "out") && same_word(w, last + 1, "var")), c)));
         return with_habits(w->s);
       }
       if (math) { char *T = guess(w, i + 4, m), *U = m < c && (eq(f, "Max") || eq(f, "Min")) ? guess(w, m + 1, m2) : 0; if (!is_dec(T) && !is_dec(U)) continue; }

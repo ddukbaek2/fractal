@@ -1122,7 +1122,12 @@ static inline void rt_renew(rt_obj *keep, rt_obj *hold, _Bool *mine, void *was, 
   if (*mine) rt_put(keep, o);
 }
 
-static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { if (!NO_OBJECT(v) && ((rt_obj *)v)->parent == NO(hold)) rt_put(to, v); } /* return v; in a loop: only this one of all that it made goes to the caller */
+static inline void rt_hand(rt_obj *to, rt_obj *hold, void *v) { /* return v; in a loop: only this one of all that it made goes to the caller */
+  rt_obj *o = v;
+  if (NO_OBJECT(o) || o->depth != hold->depth) return;
+  while (o->parent && o->parent != NO(hold) && AT(o->parent)->kind != BLOCK) o = AT(o->parent); /* return v.inner; and what that is in goes along */
+  if (o->parent == NO(hold)) rt_put(to, o);
+}
 
 static LOCAL int rt_stay_deep; /* see rt_stayer */
 /* text of an object */

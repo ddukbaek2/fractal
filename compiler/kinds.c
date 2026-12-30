@@ -79,6 +79,7 @@ static const char *asked_so(Words *w, int a, int e) { /* what w[a..e) gives may 
   }
   return missing && !(told && T) ? "?." : ".";
 }
+static int arrow_member(Words *w, int i);
 static char *no_kinds(Words *w) {
   static Class_ c[200];
   static Thrower f[400];
@@ -217,7 +218,14 @@ static char *no_kinds(Words *w) {
     }
     /* if(e is Num n){...}: var n=e.AsNum();if(n!=null){...} */
     char *name = word_at(w, t + 1);
-    if (s < 0) return 0;
+    if (s < 0) { /* string Said(Thing v)=>v is Num n?..:..; its one value is returned */
+      int m = arrow_member(w, i), e = m < 0 ? w->n : find_sign(w, m, w->n, ';');
+      if (e >= w->n || e < i) return 0;
+      nhabits = 0;
+      cut_words(w, m, m + 2, arrow_opens(w, m));
+      cut_words(w, e, e + 1, ";}");
+      return with_habits(w->s);
+    }
     int g = around_it(f, nf, i);
     if (g < 0) return 0;
     int others = 0; /* the same name for another one in the function */

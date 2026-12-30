@@ -1536,6 +1536,7 @@ static void other_form(Node *n, const char *space) { /* the same for the functio
     {"io", " read input readline readLine ReadLine read_input ", "io.read_line()"},
     {"io", " eprint eprintln error ", "io.print_error(s)"},
   };
+  if (eq(space, "map") && eq(n->s, "Add") && !F->lib) { int had = nmends; mend_added(n); if (nmends > had) fail(F, n->at, "%s is not a function here: write m.put(k,v)", n->s); }
   if (eq(space, "map") && eq(n->s, "Remove") && !F->lib && call_is_asked(n)) mend_call(n, n->i, "m.remove(k)!=null"), fail(F, n->at, "%s is not a function here: write m.remove(k)!=null", n->s);
   if (eq(space, "set") && !F->lib && one_of(" min max minimum maximum sum average mean sort_by order_by any all first last find to_list to_array ", small_name(n->s))) mend_listed(n), fail(F, n->at, "%s is a function of a list: [x for x in s].%s(...)", n->s, n->s);
   if (eq(space, "set") && (eq(n->s, "join") || eq(n->s, "Join")) && !F->lib) mend_listed(n), fail(F, n->at, "a Set has no order of its own to join: [x for x in s].join(\",\")");
@@ -1632,6 +1633,7 @@ static Type *check_from_json(Node *n) {
 static Type *check_build(Node *n);
 static void was_static(Node *n, char *of) { /* World.Load(x): static_ones made load_world of it */
   char *moved = isupper((unsigned char)*last_part(of)) ? static_name(n->s, last_part(of)) : 0;
+  if (moved && written && written->k == D_STRUCT && field_of(written, small_name(of))) return; /* Log.Add(x) where Log is a list of this one */
   if (moved && !find_def(F, n->at, of, D_ENUM, D_ENUM) && find_def(F, n->at, moved, D_FUNCTION, D_FUNCTION)) mend_static(n, moved), fail(F, n->at, "%s.%s is not defined: write %s(...)", of, n->s, moved);
 }
 static Type *check_call(Node *n) {
@@ -1788,6 +1790,7 @@ static Type *check_call(Node *n) {
   if (!d && out) ended(n->at, strchr(out, '.') ? slice(out, 0, (int)(strchr(out, '.') - out)) : out);
   if (!d) other_form(n, out ? last_part(out) : "-");
   if (!d) other_name(n, out);
+  if (!d && !out && !F->lib && eq(n->s, "Add") && n->n && n->kids[0]->t && core(n->kids[0]->t)->k == T_MAP) mend_added(n); /* and what it finds nothing to say of is put */
   if (!d && !out && isupper((unsigned char)*n->s) && find_def(F, n->at, small_name(n->s), D_FUNCTION, D_FUNCTION)) mend_name(n->at, n->s, small_name(n->s));
   if (!d && !out && library_name(F, n->s)) {
     char *there_ = library_name(F, n->s);
@@ -1952,6 +1955,7 @@ static Type *check_(Node *n) {
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
       if (k == T_STRUCT && !p->fmt && !F->lib && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1 && (p->a->k == N_NAME ? !eq(p->a->s, "this") : (p->a->k == N_FIELD || p->a->k == N_INDEX || p->a->k == N_CALL || p->a->k == N_TRY) && (real(t)->k != T_MAYBE || p->a->k == N_FIELD))) mend_own_text(p->a, real(t)->k == T_MAYBE && p->a->k == N_FIELD);
+      else if (k == T_STRUCT && real(t)->k == T_MAYBE && !p->fmt && !F->lib && (p->a->k == N_CALL || p->a->k == N_INDEX) && member_of(core(t)->def, "to_string") && member_of(core(t)->def, "to_string")->k == D_FUNCTION && member_of(core(t)->def, "to_string")->nfields == 1) mend_shown(p->a, tname(core(t)));
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;

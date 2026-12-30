@@ -10,14 +10,15 @@
 /* ---------- the pieces of a file ---------- */
 /* The words alone say where a definition begins and ends. So this works on code with mistakes too: it is written into its file, and the check says what is wrong. */
 typedef struct { int from, to; char k; } Word; /* k: a = a name, 0 = a number, " = text, ' = a character, or the sign itself */
-typedef struct { char *s; Word *w; int n; } Words;
+typedef struct { char *s; Word *w; int n; int id; } Words; /* id: the same one, the same text. what is asked again and again is kept by it */
 typedef struct { char k; int a, b, open, path, name, second; } Piece;
 /* a..b: its words. open: its { or -1. path..name: the words of its name.
    k: s struct, e enum, f function, c constant, v field, t test, - to be taken away, = gets another name, { something in it is replaced by what is in the second { }, / a folder, ? unknown */
 
 static bool name_sign(char c) { return isalnum((unsigned char)c) || c == '_'; }
 static Words words_of(char *s) { /* never fails. a comment becomes spaces: there are none in Fractal, and nothing is lost without it */
-  Words all = {.s = s};
+  static int texts;
+  Words all = {.s = s, .id = ++texts};
   for (int i = 0; s[i];) {
     Word w = {i, i + 1, s[i]};
     if (strchr(" \n\t\r", s[i])) { i++; continue; }
@@ -2665,6 +2666,11 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "record ") && strstr(text, "class ") && (without = grown_records(&w))) return without;
   if (strstr(text, ".Select(") && strstr(text, "class ") && (without = named_as_given(&w))) return without;
   if (strstr(text, "class ") && (without = like_its_type(&w))) return without;
+  if (strstr(text, ".ToDictionary(") && strstr(text, "class ") && (without = table_apart(&w))) return without;
+  if ((strstr(text, ".IsNullOr") || strstr(text, ".FindIndex(") || strstr(text, ".FindLastIndex(")) && strstr(text, "class ") && (without = empty_asked(&w))) return without;
+  if (strstr(text, "$\"") && strstr(text, "class ") && (without = text_first(&w))) return without;
+  if (strstr(text, "throw ") && strstr(text, "catch") && strstr(text, "class ") && (without = property_throws(&w))) return without;
+  if (strstr(text, "decimal ") && strstr(text, "operator") && strstr(text, "class ") && (without = whole_for_decimal(&w))) return without;
   if (strstr(text, ".Aggregate(") && strstr(text, "class ") && (without = fold_apart(&w))) return without;
   if (strstr(text, "new string(") && strstr(text, "?") && strstr(text, "class ") && (without = count_chosen(&w))) return without;
   if (strstr(text, "class ") && (without = small_formats(&w))) return without;
@@ -3087,6 +3093,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, "class ") && (strchr(text, '/') || strchr(text, '%')) && (without = divides_throw(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, ".Parse(") && (without = parse_throws(&w))) return without;
   if (strstr(text, "try") && strstr(text, "catch") && strstr(text, "class ") && (without = reads_throw(&w))) return without;
+  if (strstr(text, ".Add(") && strstr(text, "Dictionary<") && strstr(text, "class ") && (without = added_twice(&w))) return without;
   if (strstr(text, "record Made") && strstr(text, ".Item") && (without = item_names(&w))) return without;
   if (strstr(text, "enum ") && (without = kind_itself(&w))) return without;
   if (strstr(text, "enum ") && (without = fields_themselves(&w))) return without;
@@ -3099,7 +3106,7 @@ static char *unwrapped(char *text) { /* using System; namespace Shop{...} static
   if (strstr(text, "new Dictionary<") && (without = tables_apart(&w))) return without;
   if (strstr(text, "out ") && strstr(text, "class ") && strstr(text, "=>") && (without = outs_in_lambdas(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "out ") && strstr(text, "override ") && (without = outs_of_families(&w))) return without;
-  if (strstr(text, "throw ") && ((strstr(text, " switch") && (without = switch_throws(&w))) || (without = throw_first(&w)) || (without = throw_apart(&w)) || (without = lambda_apart(&w)) || (strstr(text, "catch") && ((without = said_apart(&w)) || (without = choices_apart(&w)))) || (strstr(text, "finally") && (without = finally_apart(&w))))) return without;
+  if (strstr(text, "throw ") && ((strstr(text, " switch") && (without = switch_throws(&w))) || (without = throw_first(&w)) || (without = throw_apart(&w)) || (without = lambda_apart(&w)) || (without = table_apart(&w)) || (without = table_first(&w)) || (strstr(text, "catch") && ((without = said_apart(&w)) || (without = choices_apart(&w)))) || (strstr(text, "finally") && (without = finally_apart(&w))))) return without;
   if ((strstr(text, "=>{") || strstr(text, "=> {") || strstr(text, "=>\n") || strstr(text, "=>\r")) && strstr(text, "static ") && (without = lambda_apart(&w))) return without;
   if (strstr(text, "throw ") && strstr(text, "class ") && strstr(text, "Main") && (without = with_defaults(&w))) return without; /* as long as Add gives an Order, not a Result */
   if (strstr(text, "static ") && strstr(text, "throw ") && strstr(text, "Main") && strstr(text, "class ") && (without = kept_by_all(&w))) return without; /* and again below */

@@ -25,7 +25,15 @@ static char *filled_all(Words *w) { /* Array.Fill(d,9);  default(int)  long b=de
     if (same_word(w, i, "Array") && sign(w, i + 1, '.') && same_word(w, i + 2, "Fill") && sign(w, i + 3, '(') && !of_it(w, i)) {
       int c = closing(w, i + 3, w->n), m = next_comma(w, i + 4, c);
       bool plain = m < c && next_comma(w, m + 1, c) == c && sign(w, c + 1, ';');
-      for (int k = i + 4; k < c && plain; k++) plain = !(sign(w, k, '(') || sign(w, k, '{')) && !same_word(w, k, "new");
+      int from_ = m < c ? next_comma(w, m + 1, c) : c, many = from_ < c ? next_comma(w, from_ + 1, c) : c;
+      bool part_ = many < c && next_comma(w, many + 1, c) == c && sign(w, c + 1, ';'); /* Array.Fill(d,9,from,count); */
+      for (int k = i + 4; k < c && (plain || part_); k++) if (sign(w, k, '(') || sign(w, k, '{') || same_word(w, k, "new")) plain = part_ = false;
+      if (part_) {
+        char *it = free_name(w, "fill"), *F = part(w, from_ + 1, many);
+        cut_words(w, i, c + 2, fmt("for(int %s=%s;%s<%s+%s;%s++){%s[%s]=%s;}", it, F, it, F, part(w, many + 1, c), it, part(w, i + 4, m), it, part(w, m + 1, from_)));
+        i = c;
+        continue;
+      }
       if (!plain) continue;
       char *it = free_name(w, "fill"), *of = part(w, i + 4, m);
       cut_words(w, i, c + 2, fmt("for(int %s=0;%s<%s.Length;%s++){%s[%s]=%s;}", it, it, of, it, of, it, part(w, m + 1, c)));

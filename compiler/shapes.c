@@ -340,8 +340,9 @@ static char *no_folds(Words *w) { /* xs.Aggregate(0,(a,b)=>a+b): a loop in front
       if (v < 1) v = arrow_property(w, i);
       if (v < 1 || z >= w->n || word_in(w, v, z, "switch")) continue;
       nhabits = 0;
-      cut_words(w, v, v + 2, way ? same_word(w, opens_at(w, v - 2) - 2, "void") ? "{" : "{return " : "{get{return ");
-      cut_words(w, z, z + 1, way ? ";}" : ";}}");
+      char *kept = way ? 0 : free_name(w, "folded_all"); /* {get{return x;}} would be =>x again */
+      cut_words(w, v, v + 2, way ? same_word(w, opens_at(w, v - 2) - 2, "void") ? "{" : "{return " : fmt("{get{var %s=", kept));
+      cut_words(w, z, z + 1, way ? ";}" : fmt(";return %s;}}", kept));
       return with_habits(w->s);
     }
     if (bare_place(w, s) || same_word(w, s, "while") || same_word(w, s, "for") || same_word(w, s, "foreach")) continue;

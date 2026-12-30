@@ -195,7 +195,8 @@ static int shape_from, shape_end; /* the function that is being put right */
 static int opens_at(Words *w, int i);
 static const char *arrow_opens(Words *w, int m) { /* static void F(int a)=>G(a); with its => at m: what stands there when it gets a { } */
   int o = sign(w, m - 1, ')') ? opens_at(w, m - 2) : -1;
-  return o > 1 && same_word(w, o - 2, "void") ? "{" : "{return ";
+  char *C = o > 1 ? class_around(w, o) : 0; /* Plan(int n)=>N=n; makes one */
+  return o > 1 && (same_word(w, o - 2, "void") || (C && same_word(w, o - 1, C))) ? "{" : "{return ";
 }
 static char *named_anew(const char *code, const char *old, const char *new_) { /* a variable, also in $"{i}" */
   Buf b = {0};
@@ -3084,7 +3085,7 @@ static void tidy_value(Words *w, Piece *p) { /* int[] DAYS=new int[]{1,2};  List
     return;
   }
   if (same_word(w, v, "new") && sign(w, v + 1, 'a') && sign(w, path_end(w, v + 1) + 1, '(')) cut_words(w, v, v + 1, ""); /* Pattern DATE=new Pattern(...); */
-  if (sign(w, v, '[')) for (int k = v + 1; k + 2 < p->b; k++) if (same_word(w, k, "new") && (strchr("[,", w->w[k - 1].k) || (sign(w, k - 1, ':') && sign(w, k - 2, 'a') && strchr("(,", w->w[k - 3].k))) && sign(w, k + 1, 'a') && isupper((unsigned char)*word_at(w, k + 1)) && sign(w, k + 2, '(') && (own_file(word_at(w, k + 1)) || class_named(w, word_at(w, k + 1)) >= 0)) cut_words(w, k, k + 1, ""); /* P[] All=[new P(1),new P(2)]; */
+  if (sign(w, v, '[') || same_word(w, v, "new")) for (int k = v + 1; k + 2 < p->b; k++) if (same_word(w, k, "new") && (strchr("[,(", w->w[k - 1].k) || (sign(w, k - 1, ':') && sign(w, k - 2, 'a') && strchr("(,", w->w[k - 3].k))) && sign(w, k + 1, 'a') && isupper((unsigned char)*word_at(w, k + 1)) && sign(w, k + 2, '(') && (own_file(word_at(w, k + 1)) || class_named(w, word_at(w, k + 1)) >= 0)) cut_words(w, k, k + 1, ""); /* P[] All=[new P(1),new P(2)]; */
   small_habits(w, v, p->b - 1);
 }
 static void tidy_head(Words *w, Piece *p) { /* what stands in front of the { */
@@ -3781,6 +3782,21 @@ static void mend_own_text(Node *n, bool maybe) { /* $"{pet}" where Pet has strin
   if (n->k == N_TRY && s[i] && !shut) { int had = nmends, from = first_at(n, n->at); put_right(F, from, i, fmt("(%s).to_string()", slice(s, from, i))); own_text |= nmends > had; return; }
   if (s[i]) { int had = nmends; put_right(F, i, i, ".to_string()"); own_text |= nmends > had; }
 }
+static void mend_shown(Node *n, const char *type) { /* $"{pets.get(k)}" where Pet has string to_string(), and there can be none: $"{shown_pet(pets.get(k))}", a function of its own */
+  char *s = F->text, *name, low[80];
+  int i = first_at(n, n->at), from = i, deep = 0, had = nmends, m = 0;
+  for (; s[i]; i++) { if (strchr("([{", s[i])) deep++; if (strchr(")]}", s[i]) && !deep--) break; if (strchr(",:", s[i]) && !deep) break; if (strchr("+-*/%\"?", s[i]) && !deep) return; }
+  if (!s[i] || strlen(type) > 60 || F->lib) return;
+  for (const char *t = type; *t; t++) { if (!name_sign(*t)) return; if (t > type && isupper((unsigned char)*t) && !isupper((unsigned char)t[-1])) low[m++] = '_'; low[m++] = (char)tolower((unsigned char)*t); }
+  low[m] = 0;
+  name = fmt("shown_%s", low);
+  Def *there = find_def(F, n->at, name, D_FUNCTION, D_FUNCTION);
+  bool told = there != 0;
+  for (int k = 0; k < nmends && !told; k++) told = strstr(mends[k].text, fmt("string %s(", name)) != 0;
+  put_right(F, from, i, fmt("%s(%s)", name, slice(s, from, i)));
+  if (!told) { int e = (int)strlen(s); put_right(F, e, e, fmt("\nstring %s(%s value){\n  if(value==null){\n    return \"null\";\n  }\n  return value.to_string();\n}\n", name, type)); }
+  own_text |= nmends > had;
+}
 static void mend_letter(Node *n) { /* vowels.contains(c) with a char: vowels.contains($"{c}") */
   Words w = words_at(F, first_at(n, n->at));
   int i = word_index(&w, first_at(n, n->at)), e = value_end(&w, i, w.n);
@@ -3819,6 +3835,46 @@ static void mend_out(Node *n) { /* xs.Remove(x); of C#: at=xs.find(x);if(at!=nul
   if (a == first && sign(&w, c + 1, ';')) { put_right(F, w.w[a].from, w.w[c + 1].to, does); return; }
   put_right(F, w.w[a].from, w.w[a].from, does);
   put_right(F, w.w[first].from, w.w[c].to, sign(&w, first - 1, '!') ? fmt("(%s!=null)", at) : fmt("%s!=null", at));
+}
+static int next_comma(Words *w, int k, int c);
+static int opening(Words *w, int c);
+static void mend_added(Node *n) { /* ages.Add(k,v); of C# stops when the key is there: if(ages.contains(k)){...process.exit(134);}ages.put(k,v); */
+  Words w = words_at(F, n->at);
+  int i = word_index(&w, n->at);
+  if (same_word(&w, i, n->s)) i--;
+  if (F->lib || !sign(&w, i, '.') || !same_word(&w, i + 1, n->s) || !sign(&w, i + 2, '(')) return;
+  int c = closing(&w, i + 2, w.n), m = next_comma(&w, i + 3, c), a = i - 1, o = 0;
+  while (a > 1 && sign(&w, a, 'a') && sign(&w, a - 1, '.') && sign(&w, a - 2, 'a')) a -= 2;
+  if (a < 1 || !sign(&w, a, 'a') || !strchr("{};", w.w[a - 1].k) || c >= w.n || !sign(&w, c + 1, ';') || m >= c || next_comma(&w, m + 1, c) < c) return;
+  char *map = part(&w, a, i), *key = part(&w, i + 3, m), *front = "", *asks;
+  bool plain = plain_path(&w, i + 3, m), lone = m == i + 4 && strchr("0\"'", w.w[i + 3].k) && *key != '$', known = false;
+  for (o = a - 1; o > 0 && !(sign(&w, o, '{') && sign(&w, o - 1, ')') && opens_at(&w, o - 2) > 1 && !in_words(&w, opens_at(&w, o - 2) - 1, (const char *const[]){"if", "for", "while", "match", "foreach", "switch", 0})); o--) if (sign(&w, o, '}')) { o = opening(&w, o); if (o < 1) break; } /* the function around it */
+  asks = fmt("%s.contains(%s)", map, key);
+  for (int k = o > 0 ? o : 0; k + 3 < a && (plain || lone) && !known; k++) { /* it was asked before, or taken as found: if(!ages.contains(k)){ */
+    if (!same_word(&w, k, word_at(&w, a))) continue;
+    int q = k;
+    while (sign(&w, q + 1, '.') && sign(&w, q + 2, 'a')) q += 2;
+    if (!sign(&w, q + 1, '(') || !in_words(&w, q, (const char *const[]){"contains", "ContainsKey", "get", "has", "contains_key", "TryGetValue", 0}) || !eq(part(&w, k, q - 1), map)) continue;
+    int z = closing(&w, q + 1, w.n);
+    known = z < a && eq(part(&w, q + 2, next_comma(&w, q + 2, z)), key);
+  }
+  if (known) return;
+  if (lone) { /* ages.Add("a",1);ages.Add("b",2);: all of them are said here, and no two are the same */
+    bool first = false, twice = false;
+    for (int k = o > 0 ? o : 0; k < a; k++) {
+      if (!same_word(&w, k, word_at(&w, a)) || of_it(&w, k)) continue;
+      if (a == i - 1 && sign(&w, k + 1, '=') && (sign(&w, k + 2, 'a')) && sign(&w, k + 3, '(') && sign(&w, k + 4, ')')) { first = true; twice = false; continue; } /* ages=Map(); */
+      int q = k;
+      while (sign(&w, q + 1, '.') && sign(&w, q + 2, 'a')) q += 2;
+      if (!sign(&w, q + 1, '(') || !in_words(&w, q, (const char *const[]){"put", "Add", 0})) { twice = true; continue; }
+      int y = next_comma(&w, q + 2, closing(&w, q + 1, w.n));
+      twice |= y != q + 3 || !strchr("0\"'", w.w[q + 2].k) || eq(part(&w, q + 2, y), key);
+    }
+    for (int k = o > 0 ? o : 0; k < a; k++) if (in_words(&w, k, (const char *const[]){"for", "while", "foreach", 0}) && sign(&w, k + 1, '(') && statement_end(&w, k, w.n) > a) twice = true;
+    if (first && !twice) return;
+  }
+  if (!plain && !lone) { char *name = free_name(&w, "key_"); front = fmt("%s=%s;", name, key); asks = fmt("%s.contains(%s)", map, name); key = name; }
+  put_right(F, w.w[a].from, w.w[c + 1].to, fmt("%sif(%s){io.print_error($\"Unhandled exception. System.ArgumentException: An item with the same key has already been added. Key: {%s}\");process.exit(134);}%s.put(%s,%s);", front, asks, *key == '"' ? "\"\"" : key, map, key, part(&w, m + 1, c)));
 }
 static bool call_is_asked(Node *n) {
   Words w = words_at(F, n->at);

@@ -301,7 +301,7 @@ static char *no_newer(Words *w) {
       return with_habits(w->s);
     }
     if (leaves) continue;
-    cut_words(w, z + 1, c + 1, fmt("catch(Exception %s){%s throw %s;}%s", free_name(w, "error"), does, free_name(w, "error"), does));
+    cut_words(w, z + 1, c + 1, fmt("catch(Exception %s){%s throw %s;}%s", free_name(w, "passing"), does, free_name(w, "passing"), does));
     return with_habits(w->s);
   }
   for (int i = 1; i + 1 < w->n; i++) { /* catch(E e){...throw;}: throw e; */
@@ -440,6 +440,8 @@ static const char in_base[] = "\nstatic class Based{public static string Written
   "public static long ReadIn(string s,int b,int bits){long n=0;if(b==16&&(s.StartsWith(\"0x\")||s.StartsWith(\"0X\")))s=s.Substring(2);if(s.Length==0)throw new FormatException(\"Could not find any recognizable digits.\");foreach(char c in s){int d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:99;if(d>=b&&n==0)throw new FormatException(\"Could not find any recognizable digits.\");if(d>=b)throw new FormatException(\"Additional non-parsable characters are at the end of the string.\");n=n*b+d;"
   "if(bits==32&&n>4294967295L)throw new OverflowException(\"Value was either too large or too small for a UInt32.\");}return bits==32&&n>2147483647L?n-4294967296L:n;}}\n";
 static char *in_holes(Words *w, int i, char *(*step)(Words *, int, int));
+static Words hole_words(Words *w, int i, const char *x);
+static char *hole_after(Words *w, int i, const char *now);
 static char *bases_in(Words *w, int from, int to) {
   nhabits = 0;
   for (int i = from; i + 4 < to; i++) {

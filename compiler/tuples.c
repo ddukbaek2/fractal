@@ -150,6 +150,20 @@ static int rec_of_value(Words *w, int i) { /* (a,b): which one? */
     while (b > s && (strchr("a.", w->w[b - 1].k) && w->w[b - 1].k)) { if (in_words(w, b - 1, (const char *const[]){"return", "in", "if", "while", "else", 0})) break; b--; }
     r = rec_of_path(w, b, e + (sign(w, k, '[') ? 0 : 1));
     if (r >= 0 && tuples_[r].n == n) return r;
+    if (sign(w, k, '(') && sign(w, e, 'a') && !of_it(w, e)) { /* new Cart(1,(0,0))  Far((0,0)): what stands there where it is written */
+      int nth = 0, found = -1;
+      bool one = true;
+      for (int q = k + 1; q < i; nth++) { int m = next_comma(w, q, closing(w, k, w->n)); if (m >= i) break; q = m + 1; }
+      for (int m = 0; m < nplaces; m++) {
+        int o = opens_at(w, places_[m].o - 1), p = o + 1;
+        if (o < 2 || o == k || !sign(w, o, '(') || !same_word(w, o - 1, word_at(w, e)) || in_words(w, o - 2, (const char *const[]){"new", "return", 0}) || tuples_[places_[m].rec].n != n) continue;
+        for (int q = 0; q < nth && p < places_[m].o; q++) p = comma_between(w, p, closing(w, o, w->n)) + 1;
+        if (p != places_[m].o) continue;
+        if (found >= 0 && found != places_[m].rec) one = false;
+        found = places_[m].rec;
+      }
+      if (found >= 0 && one) return found;
+    }
     if (sign(w, k, '(') && sign(w, e, 'a') && of_it(w, e)) { /* order.AddFirst((key,value)), and order is of a class of the program: what its AddFirst takes */
       int v = value_start(w, e - 1), nth = 0;
       char *T = v < 0 ? 0 : guess(w, v, e - 1);

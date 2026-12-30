@@ -1474,7 +1474,10 @@ static char *gen_try(Node *n) {
   level++;
   char *e = temp(t->key, load_in(fmt("%s->e", v), t->key));
   if (n->i) { char *s = next_temp(); line("char *%s = rt_top;", s); put_text(e, t->key, 0); e = temp(&t_text, fmt("sb_end(%s)", s)); }
-  else if (is_ref(t->key)) line("rt_stays(to, %s, %s, %s);", e, block_at(0), lifter(t->key));
+  else if (is_ref(t->key)) {
+    line("rt_stays(to, %s, %s, %s);", e, block_at(0), lifter(t->key));
+    if (holding(m->carried)) line("rt_hand(to, %s, %s);", hold_of(m->carried), e); /* x=try f(x); in a loop: what failed was made where the new x would be */
+  }
   if (n->s) { /* Case(e) */
     Def *d = real(r->key)->def;
     int c = (int)(n->field - d->fields);
