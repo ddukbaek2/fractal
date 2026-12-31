@@ -1,0 +1,1 @@
+list[int] last_of(int n){v=null;for(i in 0..n){got=one(i);v=got.value;if(i==5){v=got.item.marks;}}return v;}

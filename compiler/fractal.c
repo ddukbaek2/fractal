@@ -412,6 +412,7 @@ typedef struct Slot {
   Type *type;
   bool param, grows; /* grows: text that is made longer with s=$"{s}..." */
   int home, need, inner, site, pull, loop; /* levels: where it is declared, how long its value is needed, and what is in that. the outermost loop that gives it a new value. who else needs that */
+  int until; /* what leaves the function has need CALLER. this is the level that needs it until then */
   Life life;
   bool again, mine; /* again: in each round of `loop` it gets a new object, and nothing else has the old one. mine: a C variable knows whether the loop made it */
   struct Slot *feeds; /* its value goes to such a variable */
@@ -421,6 +422,7 @@ typedef struct Slot {
   struct Field *in_case; /* match(v){Many(items){...}} */
   Node *by; /* the line that begins it. a variable with the same name in another block is another one */
   bool outs, twice, stored; /* c=undo.pop(); outs: a line gives it what left a list. twice: the same value can be put into two places. stored: it is put into one */
+  struct Slot *parts[4]; int nparts; /* the variables that get only a part of its value */
   bool asks; Node *sure; /* asks: a C variable says whether nothing else has its value. sure: the only line that puts it anywhere, and that always comes */
   bool in_branch; /* the statement that branches_own() looks at gives it a value */
   bool looked; /* alone() and deep() are at it: a=b;b=a; */
@@ -478,6 +480,8 @@ struct Node {
   char *left;   /* C, of that pop: did it belong to undo? */
   int lets;     /* of that pop. 1: somebody asks `left`. 2: and takes it for sure, so it stays where it is until then */
   bool had;     /* return c; it was put somewhere before */
+  int stands_at; /* v=got.value; the level of the block that keeps it */
+  bool parts, entire; /* v=got.value; in a loop: only that part lasts longer than the round. entire: no, all of got has to */
   bool copies;  /* an enum value is put into an object here, and something else has it too: it gets its own, as it would with a number or a text */
   uint64_t *lost; /* of a loop: a bit for each type of which something can lose its place in it, see can_end() */
   bool swaps;   /* t=a[i];a[i]=a[j];a[j]=t; one of the two that give: the list has the same things after it */

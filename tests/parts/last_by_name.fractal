@@ -1,0 +1,2 @@
+list[int] last_by_name(int n){v=[0];for(i in 0..n){got=deep(i);x=got.value;v=x;}return v;}
+test{v=last_by_name(7);last_by_name(3);w=last_by_name(8);v==[6,1]&&w==[7,1];}

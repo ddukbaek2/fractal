@@ -1,0 +1,2 @@
+list[int] last_match(list[Got] all){v=null;for(g in all){for(it in g.items){v=it.marks;}}return v;}
+test{v=null;for(i in 0..9){v=last_match([deep(i),deep(i+1)]);last_match([deep(50)]);}v==[9,3];}

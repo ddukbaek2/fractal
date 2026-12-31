@@ -184,12 +184,13 @@ static char *block_at(int level_) { /* C: the block of a level, or who owns what
   owns[id] = true;
   return fmt("own%d", id);
 }
-static char *hold_of(Slot *s) { /* C: the block for the new objects of a variable that a loop gives one in each round */
-  int id = scopes[loop_scopes[s->loop]].objects, i = s->need + 1;
+static char *hold_at(Slot *s, int level_) { /* C: the block for the new objects of a variable that a loop gives one in each round */
+  int id = scopes[loop_scopes[s->loop]].objects, i = level_ + 1;
   owns[id] = s->mine = true;
-  if (!(holds[id].bits >> i & 1)) { holds[id].bits |= 1u << i; holds[id].keep[i] = block_at(s->need); }
+  if (!(holds[id].bits >> i & 1)) { holds[id].bits |= 1u << i; holds[id].keep[i] = block_at(level_); }
   return fmt("hold%d_%d", id, i);
 }
+static char *hold_of(Slot *s) { return hold_at(s, s->need); }
 static bool holding(Slot *s) { return s && s->again && s->loop <= depth_now && loop_scopes[s->loop] >= 0; }
 static char *made_in(Node *n) { return n->into ? n->into : holding(n->carried) ? hold_of(n->carried) : block_at(n->level); }
 static void hand_over(char *v, Type *t, int level_) { /* return v; in a loop */
@@ -1504,7 +1505,11 @@ static void gen_set(Node *n) {
       line("%s = %s;", left_of(s), cut ? fmt("%s%s", cut->left, out ? " * 2" : "") : new_there(n->b) ? "1" : "0");
     }
     if (n->copies) v = temp(s->type, fmt("rt_load(%s(%s, %s))", helper(H_OWN, s->type, 0), made_in(n->copy), v));
-    if (n->level >= s->loop && holding(s)) {
+    if (n->parts) {
+      v = temp(s->type, v);
+      if (n->level >= s->loop && holding(s)) line("rt_renew_part(%s, %s, own%d, &mine%d, %s, %s, %s);", block_at(n->stands_at), hold_at(s, n->stands_at), scopes[loop_scopes[s->loop]].objects, s->id, var(s), v, lifter(s->type));
+      else { if (s->again) { s->mine = true; line("mine%d = 0;", s->id); } line("rt_part_lasts(%s, %s, %s);", block_at(n->stands_at), v, lifter(s->type)); }
+    } else if (n->level >= s->loop && holding(s)) {
       v = temp(s->type, v);
       line("rt_renew(%s, %s, &mine%d, %s, %s);", block_at(s->need), hold_of(s), s->id, var(s), v);
     } else if (s->again) { s->mine = true; line("mine%d = 0;", s->id); }

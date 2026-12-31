@@ -1,0 +1,41 @@
+bool good(list[list[int]] all){for(i in 0..all.length()){for(x in all[i]){if(x!=i){return false;}}}return all.length()==40;}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;all.push(v);}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;all.push(got.value);}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);all.push(got.value);v=got.value;}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);w=got.value;v=got.value;all.push(w);}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);w=got.value;all.push(w);v=got.value;}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;got.give(all);}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);got.give(all);v=got.value;}good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;all.push(got);}v[0]==39&&good([x.value for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);all.push(got);v=got.value;}v[0]==39&&good([x.value for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;store(all,got);}v[0]==39&&good([x.value for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);same=got;v=got.value;store(all,same);}v[0]==39&&good([x.value for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;box=Got(value:got.value);all.push(box);}v[0]==39&&good([x.value for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);v=got.value;box=Item(marks:[]);box.marks=got.value;all.push(box);}v[0]==39&&good([x.marks for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=one(i);box=Item(marks:[]);all.push(box);v=got.value;box.marks=v;}v[0]==39&&good([x.marks for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=shared(i);v=got.value;all.push(got.item);}v[0]==39&&good([x.marks for x in all]);}
+test{all=[];v=[];for(i in 0..40){got=shared(i);it=got.item;v=got.value;all.push(it.marks);}v[0]==39&&good(all);}
+test{all=[];v=[];for(i in 0..40){it=Item(marks:[i,i]);got=around(it);v=got.value;all.push(it);}v[0]==39&&good([x.marks for x in all]);}
+test{all=[];v=[];for(i in 0..40){it=Item(marks:[i,i]);got=around(it);v=got.items[0].marks;all.push(it);}v[0]==39&&good([x.marks for x in all]);}
+test{all=[];v=[];for(i in 0..40){x=[i,i];got=one(3);got.value=x;v=got.value;all.push(x);}v[0]==39&&good(all);}
+test{all=[];v=[];for(i in 0..40){x=[i,i];got=one(3);v=got.value;got.value=x;all.push(x);v=got.value;}v[0]==39&&good(all);}
+test{all=[];v=[];for(i in 0..40){got=one(i);it=Item(marks:[]);got.fill(it);v=got.value;all.push(it);}v==[7,7,7]&&[x for x in all if x.marks==[7,7,7]].length()==40;}
+test{v=null;kept=[];for(i in 0..40){got=one(i);v=got.items;x=Item(marks:[i,i,i],name:$"x{i}");v.push(x);got.items.push(x);if(i%2==0){kept=v;}}v.length()==4&&v[3].marks==[39,39,39]&&kept[2].name=="x38";}
+test{v=null;for(i in 0..40){got=one(i);v=got.item;got.item.marks=[i,1,i];got.item.name=$"late {i}";}v.marks==[39,1,39]&&v.name=="late 39";}
+test{v=null;for(i in 0..40){got=one(i);it=got.item;v=got.item;it.marks=[i,1,i];it.name=$"late {i}";}v.marks==[39,1,39]&&v.name=="late 39";}
+test{v=null;w=null;for(i in 0..40){got=one(i);v=got.item;w=got.value;if(i%3==0){w=v.marks;}}v.marks==[39,39]&&w==[39,39];}
+test{v=null;w=null;for(i in 0..40){got=one(i);v=got.item;w=v.marks;}v.marks==[39,39]&&w==[39,39];}
+test{v=null;w=null;for(i in 0..40){got=one(i);v=got.item;if(i==20){w=v;}}v.marks==[39,39]&&w.marks==[20,20]&&w.name=="n20";}
+test{v=null;w=null;for(i in 0..40){got=one(i);v=got.item;if(i==20){w=got;}}v.marks==[39,39]&&w.item.marks==[20,20]&&w.item.name=="n20";}
+test{v=null;for(i in 0..40){v=one(i).items[1];}v.marks==[40]&&v.name=="b";}
+test{v=null;for(i in 0..40){got=one(i);v=got.inner.value;}v==[39,39];}
+test{v=one(0);for(i in 0..40){v=one(i).inner;}v.value==[39,39];}
+test{v=null;for(i in 0..40){got=one(i);v=got.item;got=one(i+1);if(v.marks!=[i,i]||v.name!=$"n{i}"){v=null;break;}}v.name=="n39";}
+test{v=null;old=null;bad=0;for(i in 0..40){got=one(i);if(v!=null){old=v;}v=got.item;if(old!=null&&old.marks!=[i-1,i-1]){bad+=1;}}bad==0&&old.name=="n38";}
+test{last_of(40)==[39,39,39]&&last_of(6)==[5,5];}
+test{in_loops(30)==in_loops(30);}
+test{m=map();v=null;for(i in 0..40){got=one(i);v=got.item;m[$"{i%4}"]=v;}v.name=="n39"&&m["0"].name=="n36"&&m["1"].marks==[37,37];}
+test{v=null;for(i in 0..40){got=one(i);v=got.items.pop();}v.name=="b"&&v.marks==[40];}
+test{c=channel();v=null;for(i in 0..40){got=one(i);v=got.item;c.send(got.item);}c.close();n=0;for(x in c){if(x.name==$"n{n}"){n+=1;}}n==40&&v.name=="n39";}
+test{v=null;for(i in 0..40){got=one(i);for(j in 0..2){v=got.items[0];v=got.items[1];}}v.marks==[40]&&v.name=="b";}
+test{v=null;for(i in 0..40){got=one(i);for(j in 0..3){v=got.items[0];if(j<2){v=got.items[1];}}}v.marks==[39]&&v.name=="a";}

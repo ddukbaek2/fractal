@@ -1,0 +1,6 @@
+Got deep(int i){return Got(value:[i,1],items:[Item(marks:[i,2],name:"a"),Item(marks:[i,3],name:"b")],inner:Got(value:[i,4],items:[Item(marks:[i,5],name:"c"),Item(marks:[i,6],name:"d")],inner:Got(value:[i,7])));}
+test{v=null;for(i in 0..40){got=deep(i);v=got.inner;v=got.inner.inner;}v.value==[39,7];}
+test{v=null;for(i in 0..40){got=deep(i);v=got.inner.inner;v=got.inner;}v.value==[39,4]&&v.inner.value==[39,7];}
+test{v=null;w=null;for(i in 0..40){got=deep(i);w=got.inner.inner;if(i<30){v=got.inner;}}v.inner.value==[29,7]&&w.value==[39,7];}
+test{v=null;w=null;for(i in 0..40){got=deep(i);if(i<30){v=got.inner;}w=got.inner;}v.value==[29,4]&&v.inner.value==[29,7]&&w.value==[39,4];}
+test{v=null;w=null;for(i in 0..40){got=deep(i);v=got.items;got.items[1]=got.items[0];if(i==20){w=got.items[1];}}v[1].marks==[39,2]&&w.marks==[20,2];}

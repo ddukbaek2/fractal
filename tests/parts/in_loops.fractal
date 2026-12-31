@@ -1,0 +1,16 @@
+int in_loops(int n){
+v=[0];
+sum=0;
+for(i in 0..n){
+got=one(i);
+for(j in 0..3){
+if(j==1){v=got.value;}else{v=got.items[0].marks;}
+sum+=v[0]+got.value[1]+got.items[0].marks[0];
+other=one(j);
+v=other.item.marks;
+sum+=v[1]+got.value[2];
+}
+sum+=v[0];
+}
+return sum;
+}

@@ -2071,3 +2071,28 @@ void loop(int frames){for(i in 0..frames){this.pos=Pos(x:i,y:i);this.label=$"fra
 }
 --- Pos.fractal
 struct Pos{int x;int y;}
+=== a variable takes a part of what each round makes, and the rest ends with the round
+--- main.fractal
+int main(){
+v=[0];
+direct=[0];
+best=null;
+last=null;
+for(i in 0..500000){
+got=one(v,i);
+v=got.value;
+direct=one(direct,i).value;
+if(best==null||got.value[1]%1000==0){best=got.rest;}
+last=got.items[1];
+}
+io.print($"{v} {direct} {best} {last}");
+return 0;
+}
+--- Got.fractal
+struct Got{list[int] value;string name;list[int] rest;list[Item] items;}
+--- Item.fractal
+struct Item{int n;string name;}
+--- one.fractal
+Got one(list[int] v,int i){
+return Got(value:[v[0]+1,i],name:$"n{i}",rest:[i,i,i,i],items:[Item(n:i,name:"a"),Item(n:i+1,name:$"b{i}")]);
+}

@@ -1,0 +1,3 @@
+Got one(int i){
+return Got(value:[i,i,i],item:Item(marks:[i,i],name:$"n{i}"),items:[Item(marks:[i],name:"a"),Item(marks:[i+1],name:"b")],inner:Got(value:[i,i]));
+}

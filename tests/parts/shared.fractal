@@ -1,0 +1,4 @@
+Got shared(int i){
+x=[i,i,i];
+return Got(value:x,item:Item(marks:x,name:"s"),items:[],inner:null);
+}

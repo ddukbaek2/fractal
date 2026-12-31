@@ -1215,7 +1215,7 @@ static inline rt_obj *rt_hold(rt_obj *keep) { rt_obj *b = rt_block(); b->depth =
 static inline void rt_renew(rt_obj *keep, rt_obj *hold, _Bool *mine, void *was, void *v) { /* mine: the loop made what the variable holds */
   rt_obj *old = was, *o = v;
   if (old == o) return;
-  if (*mine && !NO_OBJECT(old) && old->parent == NO(keep)) rt_put(hold, old);
+  if (*mine && !NO_OBJECT(old) && old->parent == NO(keep) && !old->known) rt_put(hold, old);
   *mine = !NO_OBJECT(o) && o->parent == NO(hold);
   if (*mine) rt_put(keep, o);
 }
@@ -1494,6 +1494,26 @@ __attribute__((noinline)) static void rt_lift(rt_obj *to, void *v, rt_lifter *f)
   rt_rise(v, f);
   while (rt_nrisen) { rt_rising x = rt_risen[--rt_nrisen]; x.f(x.o); }
   if (rt_rise_room > 64) rt_raw_end(rt_risen);
+}
+/* got=step(v);v=got.value; in a loop: got ends with the round, and v has a part of it. what belonged to got belongs to nobody else, so the variable alone keeps it from now on */
+static inline _Bool rt_part_lasts(rt_obj *keep, void *v, rt_lifter *f) {
+  rt_obj *o = v;
+  if (NO_OBJECT(o)) return 0;
+  if (o->depth <= keep->depth) { /* another variable has it already: then it stays, whatever they get later */
+    if (AT(o->parent)->kind == BLOCK) { if (o->parent != o->depth) rt_put(rt_home(o), o); o->known = 1; }
+    return 0;
+  }
+  _Bool mine = AT(o->parent)->kind != BLOCK && !o->known;
+  rt_lift(keep, o, f);
+  return mine && o->parent == NO(keep);
+}
+static inline void rt_renew_part(rt_obj *keep, rt_obj *hold, const rt_obj *own, _Bool *mine, void *was, void *v, rt_lifter *f) {
+  rt_obj *old = was;
+  if (old == v) return;
+  if (*mine && !NO_OBJECT(old) && old->parent == NO(keep) && !old->known) rt_put(hold, old);
+  rt_obj *o = v;
+  if (NO_OBJECT(o) || o->parent != NO(hold)) { _Bool new_ = !NO_OBJECT(o) && o->depth >= NO(own); *mine = rt_part_lasts(keep, v, f) && new_; }
+  else { rt_put(keep, o); *mine = 1; } /* it was replaced in this round, and is back */
 }
 static inline ref rt_take(void *h, void *v, rt_lifter *f) { /* nothing but h refers to v, and variables: it ends with h */
   rt_obj *o = v;

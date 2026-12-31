@@ -1,0 +1,2 @@
+list[int] last_of_two(int n){v=null;for(i in 0..n){got=deep(i);if(i%2==1){v=got.inner.value;}else{v=got.value;}}return v;}
+test{v=last_of_two(7);last_of_two(3);w=last_of_two(8);v==[6,1]&&w==[7,4];}

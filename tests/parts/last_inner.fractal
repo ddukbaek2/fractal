@@ -1,0 +1,2 @@
+Item last_inner(int n){kept=deep(100);v=null;for(i in 0..n){got=deep(i);got.inner=kept;v=got.inner.items[i%2];}return v;}
+test{v=last_inner(7);last_inner(3);w=last_inner(8);v.marks==[100,2]&&w.marks==[100,3];}

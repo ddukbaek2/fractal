@@ -96,7 +96,7 @@ static void demand(Node *n, int level, int in, uint64_t up) { /* the value of n 
   case N_NAME:
     if (!n->slot) return;
     if (pulling) { if (!turned(n)) lower(&n->slot->pull, below); }
-    else { lower(&n->slot->need, level); lower(&n->slot->inner, in); rise(&n->slot->up, up); }
+    else { if (level >= 0) lower(&n->slot->until, level); lower(&n->slot->need, level); lower(&n->slot->inner, in); rise(&n->slot->up, up); }
     return;
   case N_SOME: demand(n->a, level, in, up); return;
   case N_FIELD: if (!new_one(n)) demand_part(n->a, below, below, up); return;
@@ -128,6 +128,81 @@ static void demand_part(Node *n, int level, int in, uint64_t up) { /* something 
 static void demand_as(Node *n, Slot *s, bool part) { /* the variable can be n, or a part of it */
   int level = !pulling ? s->need : s->again ? s->home : s->pull; /* again: b=a; between two loops. b has it while the second one gives a and b new values */
   if (part) demand_part(n, level, s->inner, pulling ? 0 : s->up); else demand(n, level, s->inner, pulling ? 0 : s->up);
+  if (!pulling && (s->need < 0 || s->inner < 0)) demand_part(n, least(s->home, s->until), least(s->home, s->until), 0); /* for(...){v=got.value;} return v; only that part leaves the function, but until then all of got has to be there */
+}
+/* for(...){got=step(v);v=got.value;} v has only a part of what step() made. so got ends with its round, and before that the part is taken out of it: see rt_renew_part.
+   that is only so when nobody but got can refer to that part: step() made all of it, and got never is anything else */
+static bool given(Slot *s);
+static Node *without_some(Node *n);
+static Field *kept_in(Node *n);
+static bool all_new(Node *n) { /* what n gives was made there, with everything in it */
+  n = without_some(n);
+  if (n->k == N_NULL) return true;
+  Node *m = maker(n);
+  if (!m || m->k != N_CALL || m->value || !m->inst || m->te || m->foreign || of_library(m)) return false;
+  Def *d = m->inst->d;
+  return its_own(m) && !(every(d->gives) & (GIVEN | ANYTHING)) && !d->stands_in;
+}
+static Node *whole_of(Node *n) { /* got.value  got.lists[0] */
+  n = without_some(n);
+  while (!n->value && ((n->k == N_FIELD && !new_one(n)) || n->k == N_INDEX)) n = without_some(n->a);
+  return n;
+}
+static Node **parted; /* of this function: the lines that take a part */
+static int nparted;
+static int path_of(Node *n, Node **path) { /* from the whole to the part */
+  int k = 0;
+  for (Node *r = whole_of(n); (n = without_some(n)) != r; n = n->a) { if (k == 16) return -1; path[k++] = n; }
+  for (int i = 0; i < k / 2; i++) { Node *x = path[i]; path[i] = path[k - 1 - i]; path[k - 1 - i] = x; }
+  return k;
+}
+static bool only_there(Node *n) { /* no line of the program puts what it reads from these fields anywhere else, so each part has one place in the whole */
+  for (Node *r = whole_of(n); (n = without_some(n)) != r; n = n->a) if (n->k == N_FIELD && (!kept_in(n) || kept_in(n)->leaks & 7)) return false;
+  return true;
+}
+static bool apart(Node *a, Node *b) { /* is neither of the two parts in the other one? */
+  Node *x[16], *y[16];
+  int n = path_of(a, x), m = path_of(b, y);
+  if (n < 0 || m < 0) return false;
+  for (int i = 0; i < n && i < m; i++) {
+    if (x[i]->k != y[i]->k) return false;
+    if (x[i]->k == N_FIELD && kept_in(x[i]) != kept_in(y[i])) return kept_in(x[i]) && kept_in(y[i]);
+  }
+  return n == m;
+}
+static bool by_part(Node *set, Slot *s) {
+  Node *b = without_some(set->b), *r = whole_of(b);
+  if (set->entire || late || r == b || r->value || !is_ref(s->type) || !is_ref(b->t) || is_cell(b->t) || !is_ref(r->t)) return false;
+  Slot *u = r->k == N_NAME ? r->slot : 0;
+  if (u) {
+    if (u == s || !u->first || u->home <= s->home || u->mixed || u->in_case || given(u)) return false;
+    bool there = false, more = set->level > u->home;
+    for (int i = 0; i < nparted; i++) {
+      if (parted[i] == set) { there = true; continue; }
+      if (whole_of(parted[i]->b)->slot != u) continue;
+      if (!apart(parted[i]->b, b)) return false;
+      more = true;
+    }
+    if (!there) { ADD(parted, nparted, set); moved = true; }
+    return !more || only_there(b);
+  }
+  return set->level > s->home && all_new(r);
+}
+static int part_level(Slot *s) { return s->need < 0 ? least(s->home, s->until) : s->need; } /* a part that leaves the function does so when that returns, and not before */
+static void demand_set(Node *set, Slot *s) {
+  if (pulling || !by_part(set, s)) { demand_as(set->b, s, false); return; }
+  demand(whole_of(set->b), NEVER, least(part_level(s), s->inner < 0 ? NEVER : s->inner), s->up);
+}
+static void part_feeds(Node *n, Slot *v) { /* a part of what n gives goes to v */
+  Node *r = whole_of(n);
+  Slot *u = r->k == N_NAME ? r->slot : 0;
+  if (!u) { if (!all_new(r)) spoiled = v; }
+  else if (u->again) spoiled = u;
+  else if (u->feeds) spoiled = u->feeds;
+  else {
+    for (int i = 0; i < u->nparts; i++) if (u->parts[i] == v) return;
+    if (u->nparts == 4) spoiled = v; else { u->parts[u->nparts++] = v; moved = true; }
+  }
 }
 
 /* ---------- does something else refer to it? ----------
@@ -142,7 +217,7 @@ static Field *first_field(Def *d, const char *name) { /* as the struct has it th
   return field_of(d, name);
 }
 static Field *value_of_case(Field *c, const char *name) { for (int i = 0; c && i < c->nsub; i++) if (eq(c->sub[i].name, name)) return &c->sub[i]; return 0; }
-static Field *kept_in(Node *n) { return n->k == N_FIELD && core(n->a->t)->k == T_STRUCT ? first_field(core(n->a->t)->def, n->field->name) : 0; }
+static Field *kept_in(Node *n) { /* the field that n reads */ return n->k == N_FIELD && core(n->a->t)->k == T_STRUCT ? first_field(core(n->a->t)->def, n->field->name) : 0; }
 static void marked(Field *f, int bits) {
   if (!f || (f->leaks | bits) == f->leaks) return;
   if (getenv("FRACTAL_WHY")) fprintf(stderr, "%s: something else knows %s%s, see %s\n", f->name, bits & 1 ? "it" : bits & 2 ? "something in it" : "what is put there", bits & 4 && bits & 3 ? " before" : "", I->d->f->path);
@@ -933,7 +1008,8 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
   if (n->k == N_NAME && n->slot) {
     Slot *u = n->slot;
     if (u == v) return;
-    if (u->again) spoiled = u;
+    if (u->nparts) spoiled = u->parts[0];
+    else if (u->again) spoiled = u;
     else if (u->feeds && u->feeds != v) spoiled = u->feeds;
     else if (!u->feeds) { u->feeds = v; moved = true; }
     return;
@@ -1015,8 +1091,13 @@ static void follow(Node *n) {
         n->copies = moved = true;
       }
       if (n->copies) { gets_copy(n, s, l, to); return; }
-      if (to) feeds(n->b, to);
-      if (!pulling || !s->again || !to) demand_as(n->b, s, false);
+      bool part = n->parts = by_part(n, s);
+      if (part && telling && getenv("FRACTAL_WHY2")) fprintf(stderr, "  part %s in %s\n", s->name, I->d->name);
+      if (pulling && s->nparts && !all_new(n->b)) spoiled = s->parts[0];
+      if (to && part) part_feeds(n->b, to);
+      else if (to) feeds(n->b, to);
+      if (!pulling || !s->again || !to) demand_set(n, s);
+      if (part) { n->stands_at = part_level(s); Life longer_ = made_at(n->stands_at, s->up); join(&s->life, longer_); absorb(whole_of(n->b), longer_); } /* what is put into that part, by whatever name, has to last as long */
       bool out = handy(s) && let_out(n->b);
       if (n->level > s->home && !out && can_end(n, s)) leaks(n->b, 1); /* it lasts longer than the round */
       if (telling && out && n->level > s->home) s->asks = true;
@@ -1123,7 +1204,7 @@ static void prepare(Node *n) { /* before the first look: nothing is known */
   if (!n) return;
   n->level = late ? 0 : around;
   n->inner = NEVER;
-  n->fits = n->sound = n->inside = n->sole = n->take = n->lent = n->filters = n->copies = n->swaps = false;
+  n->fits = n->sound = n->inside = n->sole = n->take = n->lent = n->filters = n->copies = n->parts = n->swaps = false;
   n->over = 0;
   n->asks = n->tells = 0;
   n->lets = 0;
@@ -1189,9 +1270,18 @@ static void leaves_first(Node *n) { /* what is returned is made for the caller, 
   case N_WHILE: case N_FOR: leaves_first(n->b); return;
   case N_MATCH: for (int i = 0; i < n->n; i++) leaves_first(n->kids[i]->b); return;
   case N_RETURN: if (n->a && is_ref(n->a->t)) demand(n->a, CALLER, CALLER, 0); return;
-  case N_SET: if (n->a->k == N_NAME && n->a->slot && is_ref(n->a->slot->type) && is_ref(n->b->t) && !is_cell(n->b->t)) demand_as(n->b, n->a->slot, false); return;
+  case N_SET: if (n->a->k == N_NAME && n->a->slot && is_ref(n->a->slot->type) && is_ref(n->b->t) && !is_cell(n->b->t)) demand_set(n, n->a->slot); return;
   default: return;
   }
+}
+static bool not_by_part(Node *n) { /* the variable does not give its old values back: then what it has a part of stays, as it is */
+  if (!n) return false;
+  bool found = false;
+  if (n->k == N_SET && n->parts && !n->a->slot->again) { n->parts = false; n->entire = found = true; }
+  for (int i = 0; i < n->n; i++) found |= not_by_part(n->kids[i]);
+  found |= not_by_part(n->a);
+  if (n->k != N_CALL) { found |= not_by_part(n->b); found |= not_by_part(n->c); }
+  return found;
 }
 static void settle(Node **code, int n) {
   int rounds = 0;
@@ -1212,11 +1302,13 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   around = 0;
   late = getenv("FRACTAL_LATE");
   telling = pulling = false;
+  nparted = 0;
   spoiled = 0;
   for (int i = 0; i < nslots; i++) {
     Slot *s = slots[i];
     s->home = s->site = NEVER;
     s->feeds = 0;
+    s->nparts = 0;
     s->again = s->mine = s->mixed = false;
     s->leaks = 0;
     s->sink = s->goal = s->filled = s->stands = 0;
@@ -1241,15 +1333,17 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   }
   given_lives();
   for (int i = 0; i < I->d->nfields; i++) for (int j = 0; j < nslots; j++) if (eq(slots[j]->name, I->d->fields[i].name)) { slots[j]->home = 0; slots[j]->mixed = I->d->shared & bit_of(i); break; }
-  for (int i = 0; i < nslots; i++) { slots[i]->home = slots[i]->home == NEVER ? 0 : slots[i]->home; slots[i]->need = slots[i]->home; slots[i]->inner = NEVER; }
+  for (int i = 0; i < nslots; i++) { slots[i]->home = slots[i]->home == NEVER ? 0 : slots[i]->home; slots[i]->need = slots[i]->until = slots[i]->home; slots[i]->inner = NEVER; }
   if (!late) for (int i = n - 1; i >= 0; i--) leaves_first(code[i]);
+again:
+  nparted = 0;
   settle(code, n);
   /* state=step(state); in a loop. when nothing else can hold an old value, it goes with the round that replaced it */
   bool any = giving.again = giving.site != NEVER && !late;
   for (int i = 0; i < nslots; i++) any |= slots[i]->again = is_ref(slots[i]->type) && slots[i]->site != NEVER && slots[i]->need < 30 && !late;
   for (pulling = true; any;) {
     spoiled = 0;
-    for (int i = 0; i < nslots; i++) { slots[i]->feeds = 0; slots[i]->pull = slots[i]->again ? NEVER : slots[i]->home; }
+    for (int i = 0; i < nslots; i++) { slots[i]->feeds = 0; slots[i]->nparts = 0; slots[i]->pull = slots[i]->again ? NEVER : slots[i]->home; }
     giving.pull = NEVER;
     for (int i = 0; i < n; i++) forget(code[i]);
     settle(code, n);
@@ -1257,7 +1351,7 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
       Slot *s = i < 0 ? &giving : slots[i];
       if (!s->again) continue;
       int to = least(s->pull, s->site);
-      for (int j = 0; j < nslots; j++) if (slots[j]->feeds == s) to = least(to, slots[j]->pull);
+      for (int j = 0; j < nslots; j++) { bool his = slots[j]->feeds == s; for (int k = 0; k < slots[j]->nparts; k++) his |= slots[j]->parts[k] == s; if (his) to = least(to, slots[j]->pull); }
       s->loop = to;
       if (to <= s->home) spoiled = s;
     }
@@ -1268,6 +1362,9 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   }
   pulling = false;
   spoiled = 0;
+  bool other = false;
+  for (int i = 0; i < n; i++) other |= not_by_part(code[i]);
+  if (other) { given_lives(); goto again; }
   given_lives(); /* again, now that every level is known */
   settle(code, n);
   telling = true;
