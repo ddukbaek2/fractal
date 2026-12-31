@@ -5830,3 +5830,47 @@ return 7;
 --- ../expected
 [1,2,3] 3 [1,2] 7 []
 {"a":[1]} [1] {} null
+=== += and the others: a variable, a field, an element, a small number, and a place that is worked out once
+--- main.fractal
+int main(){
+x=7;
+x+=3;
+x-=1;
+x*=4;
+x/=5;
+x%=4;
+f=1.5;
+f*=2;
+u8 small=250;
+small+=10;
+u8[] bytes=[250];
+bytes[0]+=10;
+c=Counter(n:0,xs:[1,2,3],rows:[[1,2],[3,4]]);
+c.n+=2-1;
+c.xs[c.next()]+=10;
+c.row(1)[c.next()-2]*=5;
+c.me().n+=100;
+for(i in 0..3){c.xs[i]-=i;}
+io.print($"{x} {f} {small} {bytes} {c}");
+return 0;
+}
+--- Counter.fractal
+struct Counter{
+int n;
+int[] xs;
+int[][] rows;
+int next(){
+this.n+=1;
+return this.n;
+}
+int[] row(int i){
+io.write("row ");
+return this.rows[i];
+}
+Counter me(){
+io.write("me ");
+return this;
+}
+}
+--- ../expected
+row me 3 3 4 [4] Counter(n:103,xs:[1,1,11],rows:[[1,2],[3,20]])

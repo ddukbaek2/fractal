@@ -73,7 +73,8 @@ A3 b=a.clone();  a separate one, with copies of everything in it.  b=a.clone(hp:
 A4 x=null;  no value, type stays. any variable, field, element or result can be null. a field left out when building is null
    what may be null is used like everything else: x.hp. compare x==null where null is an answer
 A5 destroy(x);  ends the object now (M2): a struct, a list, a Map, a Set. the value of an enum is a value like a number: it ends with what it is in
-A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. no += or ++: x=x+1;. fields and parameters keep their declared type
+A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. fields and parameters keep their declared type
+   x+=1; xs[i]-=2; boss.hp*=d; /= %=  the one form to change a number by itself: x+=1; is x=x+1; and the place is worked out once. a statement, it gives no value. no ++. texts: s=$"{s}...";
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
 
 ## Lifetime

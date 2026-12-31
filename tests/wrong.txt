@@ -842,3 +842,15 @@ int[] DAYS=[1,2];
 void fill(int[] xs){ xs.push(3); }
 === a Result is never null
 int main(){ if(file.read("nofile")==null){ return 1; } return 0; }
+=== build text with $"{a}{b}"
+int main(){ s="a"; s+="b"; return 0; }
+=== DAYS
+int main(){ DAYS[0]+=1; return 0; }
+--- DAYS.fractal
+int[] DAYS=[1,2];
+=== expected
+int main(){ x=1; y=(x+=1); return 0; }
+=== cannot give this a value
+int main(){ 5+=1; return 0; }
+=== n has no value yet
+int main(){ n+=1; return 0; }

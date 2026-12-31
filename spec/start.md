@@ -10,7 +10,7 @@ string name;
 int hp;
 Enemy target;
 bool alive(){return this.hp>0;}
-void hit(int damage){this.hp=this.hp-damage;}
+void hit(int damage){this.hp-=damage;}
 }
 struct Boss from Enemy{
 int armor;
@@ -29,7 +29,7 @@ int LIMIT=80;
 string[] DAYS=["mon","tue"];
 int total(int[] prices){
 sum=0;
-for(price in prices){sum=sum+price;}
+for(price in prices){sum+=price;}
 return sum;
 }
 test total([1,2])==3;
@@ -52,12 +52,12 @@ return 0;
 ## Variables and values
 - `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types.
 - Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut.
-- `x=x+1;` is the only way to count. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
+- `x+=1;` counts, and so do `-= *= /= %=`, also in a field or an element: `this.counts[i]+=1;`. There is no `++`. A text gets longer with `s=$"{s}{word}";`. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
 - An object is made with the names of its fields: `Enemy(name:"Bat",hp:9)`. A field that is left out is null. `boss.clone()` and `boss.clone(hp:50)` give a separate one, `b=a;` names the same one.
 - A case with values is made without names: `Shape.Circle(2.0)`. Cases are written with their enum, except in the patterns of a match.
 - Anything can be null: `if(x==null){...}`. Then x is used like any other value.
 - Numbers mix: `1.0*a/b` is a float, `7/2` is 3. From float to int: `math.floor(x)`. From text: `text.parse_int()`. From a char: `c.code()`, and back `char.from_code(n)`. There are no casts.
-- Text with values in it: `$"{name}: {count+1}"`. This is how texts are joined, `+` is for numbers. `{x:F2}` two digits behind the point, `{n:D3}` 007, `{n:X}` hex, `{s,-12}` and `{n,6}` fill up to a width, `{{ }}` are braces. Characters are `'a'`, in both `\n \t \" \' \\ \u{1F600}`.
+- Text with values in it: `$"{name}: {count+1}"`. This is how texts are joined, `+` is for numbers. `{x:F2}` two digits behind the point, `{n:D3}` 007, `{n:X}` hex, `{s,-12}` and `{n,6}` fill up with spaces to a width in characters, which can be a variable too: `{s,-width}`, `{{ }}` are braces. Characters are `'a'`, in both `\n \t \" \' \\ \u{1F600}`.
 - `== != < <= > >= && || !`. `==` compares the contents of everything, texts and lists too.
 - Lists: `[a,b]`, `xs[i]`, `xs[a..b]` (without b), `xs[a..]`, `[f(x) for x in xs if c]`.
 - When an object ends is the work of the compiler. `destroy(x);` ends one early, only where a long running program needs it.
@@ -86,7 +86,7 @@ text=try file.read(path);
 cities=Map();
 number=0;
 for(line in text.lines()){
-number=number+1;
+number+=1;
 if(line.trim()==""){continue;}
 parts=line.split(",");
 amount=null;
@@ -97,8 +97,8 @@ if(city==null){
 city=City(name:parts[0],days:0,rain:0.0);
 cities.put(parts[0],city);
 }
-city.days=city.days+1;
-city.rain=city.rain+amount;
+city.days+=1;
+city.rain+=amount;
 }
 return Ok(cities.values());
 }
@@ -128,7 +128,7 @@ numbers string char bool  Comparison compare(other)     enum Comparison{Less,Equ
 T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
 int         7/2 is 3, -7/2 is -3, -7%2 is -1. more than 64 bits go around at the end.  bits.and(a,b) or xor not(a) shift_left(a,n) shift_right(a,n)
-string      int length() (bytes)  char s[i]  s[a..b]  string[] split(between)  string[] lines()  char[] chars()  u8[] bytes()  trim() trim_start() trim_end()  upper() lower()
+string      int length() (bytes. characters: s.chars().length())  char s[i]  s[a..b]  string[] split(between)  string[] lines()  char[] chars()  u8[] bytes()  trim() trim_start() trim_end()  upper() lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 u8[]        string text() or null (it is not UTF-8)
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()

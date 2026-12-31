@@ -297,7 +297,7 @@ static void lex(Lex *L, File *f, int a, int b) { /* spaces and line ends mean no
       i++;
       continue;
     }
-    static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", 0};
+    static const char *two[] = {"==", "!=", "<=", ">=", "&&", "||", "..", "+=", "-=", "*=", "/=", "%=", 0};
     int len = 1;
     for (int k = 0; two[k]; k++) if (!strncmp(s + i, two[k], 2)) len = 2;
     if (len == 1 && !strchr("+-*/%<>!=|()[]{},.:;_", c)) fail(f, i, "'%c' is not used in Fractal", c);
@@ -366,7 +366,7 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
     bool space = wordy && before;
     bool opens = S(t, "<") && takes_types(p), closes = generic && S(t, ">");
     if (open && p && !line && !opens && !closes) {
-      static const char *both[] = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "=", "|", 0};
+      static const char *both[] = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "=", "|", "+=", "-=", "*=", "/=", "%=", 0};
       bool sign = S(p, "-") && (i < 2 || (L.t[i - 2].k == K_SYM && !S(&L.t[i - 2], ")") && !S(&L.t[i - 2], "]")) || W(&L.t[i - 2], "return"));
       bool typed = S(p, "<") && i > 1 && takes_types(&L.t[i - 2]);
       for (int k = 0; both[k] && !(typed || (S(p, ">") && !wordy)); k++) space |= S(t, both[k]) || (S(p, both[k]) && !sign);
@@ -899,6 +899,53 @@ static Node *pattern(Lex *L) { /* a number, a text, null, a case, or Case(names)
   return n;
 }
 static Node *condition(Lex *L) { want(L, "("); Node *n = expr(L); want(L, ")"); return n; }
+static bool has_call(Node *n) {
+  if (!n) return false;
+  if (n->k == N_CALL || n->k == N_TRY) return true;
+  for (int i = 0; i < n->n; i++) if (has_call(n->kids[i])) return true;
+  return has_call(n->a) || has_call(n->b) || has_call(n->c);
+}
+static Node *kept_as(Lex *L, Node *all, const char *name, Node *v) { /* name=v; in front of what uses it. gives the name */
+  Node *n = node(L, N_SET, v->at);
+  n->a = node(L, N_NAME, v->at);
+  n->a->s = fmt("%s", name);
+  n->b = v;
+  ADD(all->kids, all->n, n);
+  Node *u = node(L, N_NAME, v->at);
+  u->s = n->a->s;
+  return u;
+}
+static Node *changed_by(Lex *L, int from, Node *e) { /* xs[i]+=v; is xs[i]=xs[i]+v; and xs[f()]+=v; calls f once */
+  char *op = fmt("%c", cur(L)->s[0]);
+  Node *n = node(L, N_SET, cur(L)->at), *all = 0;
+  if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, "cannot give this a value");
+  L->p++;
+  Node *v = expr(L);
+  int end = L->p;
+  L->p = from;
+  Node *was = expr(L); /* the same words once more */
+  L->p = end;
+  if (has_call(e)) {
+    all = node(L, N_BLOCK, e->at);
+    e->a = kept_as(L, all, "place_", e->a);
+    was->a = node(L, N_NAME, e->a->at);
+    was->a->s = e->a->s;
+    if (e->k == N_INDEX) {
+      e->b = kept_as(L, all, "index_", e->b);
+      was->b = node(L, N_NAME, e->b->at);
+      was->b->s = e->b->s;
+    }
+  }
+  n->a = e;
+  n->b = node(L, N_BIN, n->at);
+  n->b->s = op;
+  n->b->a = was;
+  n->b->b = v;
+  if (e->k == N_NAME) n->te = small_of(e->s);
+  if (!all) return n;
+  ADD(all->kids, all->n, n);
+  return all;
+}
 static Node *statement(Lex *L) {
   Tok *t = cur(L);
   Node *n;
@@ -966,8 +1013,10 @@ static Node *statement(Lex *L) {
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
     if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list || has_type(t))) fail(L->f, t->at, "a variable is written without a type: %s=...;", L->t[L->p + 1].k == K_ID ? L->t[L->p + 1].s : "x");
+    int from = L->p;
     Node *e = expr(L);
-    if (is(L, "=")) {
+    if (cur(L)->k == K_SYM && strlen(cur(L)->s) == 2 && cur(L)->s[1] == '=' && strchr("+-*/%", cur(L)->s[0])) n = changed_by(L, from, e);
+    else if (is(L, "=")) {
       n = node(L, N_SET, cur(L)->at);
       L->p++;
       if (e->k != N_NAME && e->k != N_FIELD && e->k != N_INDEX) fail(L->f, e->at, "cannot give this a value");
