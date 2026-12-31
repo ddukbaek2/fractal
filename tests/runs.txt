@@ -6023,3 +6023,41 @@ Right{}
 }
 --- ../expected
 1 true a true Point(n:3) true 1 true
+=== the value of a void function is null, wherever it is taken
+--- main.fractal
+int main(){
+box=Box(all:[],text:"old");
+x=box.add(3);
+box.text=say("a");
+m=map();
+m["a"]=1;
+m["b"]=say("b");
+if(say("c")==null){io.print($"{x} {box} {m} {[1,say("d")]}");}
+if(sometimes(2)==say("i")||say("j")!=say("k")){io.print("wrong");}
+w=await coroutine say("e");
+io.print($"{w} {[say("f") for i in 0..2].length()} {sometimes(0)} {sometimes(1)} {size(say("g"))}");
+return 0;
+}
+--- Box.fractal
+struct Box{list[int] all;string text;void add(int n){this.all.push(n);}}
+--- say.fractal
+void say(string s){io.print(s);}
+--- size.fractal
+int size(string s){if(s==null){return -1;}return s.length();}
+--- sometimes.fractal
+int sometimes(int n){if(n>0){return n;}return say("h");}
+--- ../expected
+a
+b
+c
+d
+null Box(all:[3],text:null) {"a":1,"b":null} [1,null]
+i
+j
+k
+e
+f
+f
+h
+g
+null 2 null 1 -1

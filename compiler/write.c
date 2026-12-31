@@ -704,7 +704,7 @@ static Inst *registered(Inst *in) { /* the one copy of a function for these type
   return in;
 }
 static char *finish_call(Node *n, char *call, Type *gives) {
-  if (real(gives)->k == T_NONE) { line("%s;", call); return ""; }
+  if (real(gives)->k == T_NONE) { line("%s;", call); return "0"; }
   char *v = temp(n->t, convert(call, wide(gives), n->t, n));
   if (n->lets) { n->left = fmt("left%d", temps++); ADD(lefts, nlefts, n->left); line("%s = %s;", n->left, n->inst && n->inst->d->hands ? "rt_left" : "0"); }
   return v;
@@ -940,9 +940,10 @@ static char *gen_equal(Node *n) {
   bool not = n->s[0] == '!';
   Type *a = real(n->a->t), *b = real(n->b->t);
   if (a->k == T_NULL || b->k == T_NULL) {
-    Node *o = a->k == T_NULL ? n->b : n->a;
-    char *v = o->k == N_NULL ? "0" : gen(o);
-    return temp(&t_bool, o->k == N_NULL ? (not ? "0" : "1") : fmt("%s(%s)", not ? "!" : "", is_null(v, o->t)));
+    char *x = n->a->k == N_NULL ? "0" : gen(n->a);
+    if (a->k != T_NULL && calls(n->b)) x = temp(a, x);
+    char *y = n->b->k == N_NULL ? "0" : gen(n->b); /* if(say()==null): it is called, also if that is always null */
+    return temp(&t_bool, a->k == b->k ? (not ? "0" : "1") : fmt("%s(%s)", not ? "!" : "", a->k == T_NULL ? is_null(y, b) : is_null(x, a)));
   }
   Type *w = core(a)->k == T_FLOAT || core(b)->k == T_FLOAT ? &t_float : core(a)->k == T_STRUCT ? &common(core(a)->def, core(b)->def)->type : core(a);
   if (a->k == T_MAYBE || b->k == T_MAYBE) w = maybe(w);

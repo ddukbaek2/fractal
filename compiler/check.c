@@ -762,9 +762,9 @@ static bool made_here(Node *n) { /* [a,b], [[a],[b]], [x*y for x in xs]: nobody 
   for (int i = 0; i < n->n; i++) if (core(n->kids[i]->t)->k != T_INT && !made_here(n->kids[i])) return false;
   return true;
 }
+static Type *taken_value(Node *n) { if (real(n->t)->k == T_NONE) n->t = &t_null; return n->t; } /* a function that returns nothing gives null to who asks */
 static void fits(Node *n, Type *want, const char *where) {
-  Type *t = real(n->t), *w = real(want), *t0 = n->t;
-  if (t->k == T_NONE) fail(F, n->at, "this gives no value");
+  Type *t = real(taken_value(n)), *w = real(want), *t0 = n->t;
   if (t->k == T_NULL && (is_ref(w) || w->k == T_PTR || w->k == T_MAYBE || w->k == T_NULL || w->k == T_OPEN)) return;
   if (t->k == T_NULL && in_place(w)) { not_flat(w); return; }
   if (t->k == T_NULL) fail(F, n->at, "%s cannot be null", where);
@@ -788,7 +788,7 @@ static void fits(Node *n, Type *want, const char *where) {
 }
 /* a field, a parameter or a result that is given null holds null from now on */
 static bool keep(Node *n, Type **place, const char *where) {
-  Type *t = real(n->t);
+  Type *t = real(taken_value(n));
   bool more = (t->k == T_NULL || t->k == T_MAYBE) && plain(*place);
   if (more) *place = maybe(*place);
   fits(n, *place, where);
@@ -796,13 +796,13 @@ static bool keep(Node *n, Type **place, const char *where) {
 }
 static bool keep_field(Node *n, Field *f) {
   if (!from_foreign(f->by, "CStruct")) return keep(n, &f->t, f->name);
-  if (real(n->t)->k == T_NULL && real(f->t)->k != T_PTR) fail(F, n->at, "%s is a number of C and cannot be null", f->name);
+  if (real(taken_value(n))->k == T_NULL && real(f->t)->k != T_PTR) fail(F, n->at, "%s is a number of C and cannot be null", f->name);
   fits(n, f->t, f->name);
   return false;
 }
 /* a value goes into a list or a Map. null makes it one that holds null */
 static void keep_in(Node *n, Type *list, const char *where) {
-  Type *t = real(n->t);
+  Type *t = real(taken_value(n));
   if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) { if (in_place(core(real(list)->of))) { not_flat(real(list)->of); return; } fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where); }
   fits(n, real(list)->of, where);
 }
@@ -1347,7 +1347,7 @@ static Type *check_call(Node *n) {
       me->s = "this";
       put_first(n, me);
     }
-    for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
+    for (int i = 0; i < n->n; i++) { check(n->kids[i]); taken_value(n->kids[i]); }
     return call_this(n, original(n), false);
   }
   if (n->a && !n->i && !n->fmt) { /* object.f(...) or codespace.f(...) */
@@ -1359,7 +1359,7 @@ static Type *check_call(Node *n) {
       n->a = 0;
     }
   }
-  for (int i = 0; i < n->n; i++) if (real(check(n->kids[i]))->k == T_NONE) fail(F, n->kids[i]->at, "this gives no value");
+  for (int i = 0; i < n->n; i++) { check(n->kids[i]); taken_value(n->kids[i]); }
   n->inst = 0;
   n->slot = 0;
   n->d = 0;
@@ -1518,8 +1518,9 @@ static Type *check_(Node *n) {
     for (int i = 0; i < n->n; i++) {
       Node *p = n->kids[i];
       if (p->k != N_EXPR) continue;
-      Type *t = real(check(p->a));
-      if (t->k != T_MAYBE) t = real(used(&p->a)); /* what is null has a text too: null */
+      check(p->a);
+      Type *t = real(taken_value(p->a));
+      if (t->k != T_MAYBE && t->k != T_NULL) t = real(used(&p->a)); /* what is null has a text too: null */
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
       if (k == T_TASK) fail(F, p->at, "a job has no text: write {await job}");
@@ -1560,7 +1561,8 @@ static Type *check_(Node *n) {
       number(n->b);
       return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : huge(a) || huge(b) ? &t_i128 : a->w == -64 || b->w == -64 ? &t_u64 : &t_int;
     }
-    if (a->k == T_NONE || b->k == T_NONE) fail(F, n->at, "this gives no value");
+    if (a->k == T_NONE) a = real(taken_value(n->a));
+    if (b->k == T_NONE) b = real(taken_value(n->b));
     if (numeric(a) && numeric(b)) { not_minus_one(n); return &t_bool; }
     if (equal && (a->k == T_NULL || b->k == T_NULL)) return &t_bool;
     if (equal && a->k == T_STRUCT && b->k == T_STRUCT) {
@@ -1590,7 +1592,8 @@ static Type *check_(Node *n) {
     n->slot = slot_for(n->s, element(n->b), n);
     new_var(n->s, n->slot, n->at);
     if (n->c) { value(&n->c); only(n->c, &t_bool); known(n->c, true); }
-    if (real(check(n->a))->k == T_NONE) fail(F, n->a->at, "this gives no value");
+    check(n->a);
+    taken_value(n->a);
     filled_after(was);
     nvars = keep_vars;
     memcpy(vars, before, sizeof *vars * (size_t)nvars);
@@ -1778,8 +1781,8 @@ static void check_loop(Node *n, Node *body, char *name, Type *of) {
   broken_n = keep_n;
 }
 static void check_set(Node *n) {
-  Type *t = check(n->b);
-  if (real(t)->k == T_NONE) fail(F, n->b->at, "this gives no value");
+  check(n->b);
+  Type *t = taken_value(n->b);
   if (n->a->k == N_FIELD) {
     check(n->a);
     not_constant(n->a);

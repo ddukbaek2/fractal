@@ -42,7 +42,7 @@ io.print($"{names.join(",")} {boss.hp} {Shape.Square(2.0).area():F1} {total([LIM
 return 0;
 }
 ```
-- The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `list[string] names`, `map[string,int] counts`. A function without a result is `void`. All others always give a value: null when they reach their end or say `return;`. A value that nobody takes is dropped. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
+- The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `list[string] names`, `map[string,int] counts`. A function without a result is `void`. Every function gives a value: null when it is void, reaches its end or says `return;`. A value that nobody takes is dropped. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
 - Types: `int` (64 bits) `float` `bool` `string` `char` `list[T]` `map[K,V]` `set[T]`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
 - `struct Boss from Enemy{...}` is a copy of all that Enemy has: a new name adds, a known name replaces, `-name;` removes. `base.hit(x)` is the function as Enemy has it. A Boss goes wherever an Enemy is asked for. A function without a body, `int power();`, has to be written by every copy.
 - What an object does is a function in its struct, and says `this.` in front of every field and function of its own. What makes an object from something else is a function in a file of its own: `Maze parse_maze(string text)`.

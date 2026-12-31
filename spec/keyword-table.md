@@ -40,7 +40,7 @@ D1 struct Name{T a;U b;}          fields first, then what belongs to it: functio
    }
    }
 D2 R name(T p,U q){...}           a function. no result: void name(T p){...}
-   it always gives a value: return; and its end give null. a value that nobody takes is dropped
+   it always gives a value: return; and its end give null, and so does every void function. a value that nobody takes is dropped
    what an object does is written in its struct and called on the object: enemy.hit(10). never pass the object as a parameter
    a function without an object stands in its own file: main, calculations, work on several objects, making one from something else: Maze parse_maze(string text)
 D3 this                           the object, inside its own functions. always this.hp, this.hit(5): a bare name is a parameter or variable
