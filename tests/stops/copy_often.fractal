@@ -8,11 +8,11 @@ return 1;
 }
 test{here=channel();
 folder=file.temporary();
-task=spawn copy_often(folder,here);
+task=thread copy_often(folder,here);
 here.receive();
 here.receive();
 task.stop();
-ended=task.join();
+ended=await task;
 for(place in [$"{folder}/a.txt",$"{folder}/b.txt",folder]){
 file.delete(place);
 }

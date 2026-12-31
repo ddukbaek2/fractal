@@ -10,7 +10,7 @@ return words[1];
 return said.split("||")[1..].join("||");
 }
 test{ports=channel();
-task=spawn mirror(ports);
+task=thread mirror(ports);
 port=ports.receive();
 get="GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n";
 post="POST / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n";

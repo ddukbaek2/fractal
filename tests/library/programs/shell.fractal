@@ -77,8 +77,8 @@ fine=ran.output==ran.errors&&ran.output.lines().length()==20000;
 fine=false;
 }
 fine;}
-test{tasks=[spawn shell($"echo {i}") for i in 0..20];
+test{tasks=[thread shell($"echo {i}") for i in 0..20];
 fine=true;
-for(i in 0..20){if(tasks[i].join()!=$"0|{i}\n|"){fine=false;}}
+for(i in 0..20){if(await tasks[i]!=$"0|{i}\n|"){fine=false;}}
 fine;}
 test process.platform()!=null;

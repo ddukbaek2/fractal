@@ -2,7 +2,7 @@ void quiet(channel[int] go){
 go.receive();
 }
 test{go=channel();
-task=spawn quiet(go);
-early=task.join(0.01);
+task=thread quiet(go);
+early=task.within(0.01);
 go.send(1);
-early==null&&task.join(9.0)==true;}
+early==null&&task.within(9.0)==true;}

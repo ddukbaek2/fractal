@@ -1025,7 +1025,7 @@ static inline ref rt_store(const void *h, void *v, rt_lifter *f) {
 
 /* ending */
 #ifdef TASKS
-#define HANDLE 0xFFFFF /* the type of a Task and a Channel */
+#define HANDLE 0xFFFFF /* the type of a job and a Channel */
 static void rt_handle_ends(rt_obj *o);
 #define HANDLE_ENDS(o) if (RARE(o->type == HANDLE)) rt_handle_ends(o);
 #else
@@ -1091,7 +1091,7 @@ static inline rt_obj *rt_block(void) {
   return b;
 }
 static inline void rt_block_end(rt_obj *b) { if (b->child) rt_end_all(b); rt_blocks--; }
-#if defined(TASKS) || defined(DIRTY) /* a Task ends with its owner, not later */
+#if defined(TASKS) || defined(DIRTY) /* a job ends with its owner, not later */
 #define rt_block_ends rt_block_end
 #else
 static void rt_block_ends(rt_obj *b) { /* of a function that runs only once */
@@ -3854,7 +3854,7 @@ static int rt_file_two(str from, str to, int copy) { /* it is copied or moved, o
    claims it with rt_claim: only the first one succeeds. Then rt_ready puts it where the threads look for work. Before it goes on, it takes its rt_wait
    out again if that is still there. So nobody can claim it for something that it waited for before */
 typedef struct { u32 pieces, handles; } rt_kept; /* what is left of a heap that nobody works with */
-typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Channel (0), a Task (1), a socket (2), a program (3) or an answer (4) */
+typedef struct { int count; int task; } rt_shared; /* count: how many handles refer to it. a Channel (0), a job (1), a socket (2), a program (3) or an answer (4) */
 typedef struct { rt_obj h; rt_shared *what; u32 next, prev; } rt_handle; /* the object that stands for it in a heap */
 typedef struct rt_wait { struct rt_wait *next, *before; rt_context *who; void *got; int in; } rt_wait; /* in: it is still in the list */
 typedef struct { rt_wait *first, *last; } rt_line; /* they stand in a line: the first one gets the next message */
@@ -4063,7 +4063,7 @@ static void rt_stuck(void) { /* nothing runs and nothing ever will */
   static char all[2048];
   i64 n = 0;
   int count = 0, receives = 0;
-  const char *seen[8], *s = "every task waits, so none can go on: ";
+  const char *seen[8], *s = "everything waits, so nothing can go on: ";
   while (*s) all[n++] = *s++;
   for (u32 i = 0; i < rt_ncontexts; i++) { /* the first task first. it always waits here */
     rt_context *c = &rt_contexts[i];
@@ -4606,7 +4606,7 @@ static void rt_let(rt_shared *x) { /* one handle less. a task that nobody can jo
   else if (x->task == 4) rt_stream_end(x);
   else if (x->task) {
     rt_task *t = (rt_task *)x;
-    rt_wait_for(t, t->where, "the end of the task spawned", 2, 0);
+    rt_wait_for(t, t->where, "the end of the thread started", 2, 0);
     rt_let_all(t->out);
   } else for (rt_message *m = ((rt_channel *)x)->first, *next; m; m = next) { next = m->next; rt_let_all(m->kept); rt_shared_end(m); }
   rt_shared_end(x);
@@ -4694,14 +4694,14 @@ static void rt_go_(rt_task *t, int alone) {
 }
 static rt_handle *rt_go(rt_obj *to, rt_task *t) { rt_handle *h = rt_handle_new(to, &t->h); rt_go_(t, 0); return h; }
 static void rt_alone_end(void) { /* main is done */
-  rt_will_wait("the end of main", "the end of the tasks spawned", 2);
+  rt_will_wait("the end of main", "the end of the threads started", 2);
   __atomic_store_n(&rt_alone_ends, 1, __ATOMIC_SEQ_CST);
   if (__atomic_load_n(&rt_alone, __ATOMIC_SEQ_CST) || !rt_claim(rt_me, 0)) rt_rest(0, 0);
 }
 static rt_task *rt_join_task(rt_handle *h, const char *at, i64 ns) { /* ns < 0: as long as it takes. 0: the time is over, or stop() ended it */
   rt_task *t = (rt_task *)h->what;
   rt_may_stop();
-  int why = rt_wait_for(t, at, "join()", 1, ns < 0 ? 0 : os_clock() + ns);
+  int why = rt_wait_for(t, at, "await", 1, ns < 0 ? 0 : os_clock() + ns);
   if (why == 2) rt_quit();
   return why || t->none ? 0 : t;
 }

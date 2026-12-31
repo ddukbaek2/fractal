@@ -1,11 +1,11 @@
 IntOutcome quarter(int x){
-first=spawn half(x);
-got=first.join();
+first=thread half(x);
+got=await first;
 if(got.wrong!=null){
 return IntOutcome(wrong:got.wrong);
 }
-second=spawn half(got.value);
-got2=second.join();
+second=thread half(got.value);
+got2=await second;
 if(got2.wrong!=null){
 return IntOutcome(wrong:got2.wrong);
 }

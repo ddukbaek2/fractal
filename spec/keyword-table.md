@@ -109,7 +109,7 @@ E3 what fails gives null, what only does something gives false: files, network, 
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
-   every value but a Task or channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
+   every value but a job or channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  2 digits behind the point, thousands apart, hex, filled up with zeros, exponent. same on every machine. {s,-10} {n,6} {s,-width} pad
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}, also in $"". string is UTF-8 and never changes in place. char is a Unicode scalar
 
@@ -132,17 +132,17 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
    these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
-K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task[R], Task[void]
-   tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
-   f is a function of the project, x.f(y) too. a Task that nothing refers to any more is waited for
-   spawn f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
-   task.join(2.0) waits at most 2 seconds: null when the time is over. task.stop(); ends it at its next wait, with all that it started: join() gives null
-   tasks are cheap: start one for every connection
-K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
-K3 channel[T] sends values between tasks, as copies:  channel=channel();task=spawn f(channel);for(x in channel){...}
+K1 job=thread f(x);   f runs at the same time as what follows, on the threads of the computer.  v=await job;  waits for it and gives what it returned. type job[R], job[void]
+   jobs=[thread f(x) for x in xs];results=[await job for job in jobs];   (await job).length()
+   f is a function of the project, x.f(y) too. any function can await: there is no async. a job that nothing refers to any more is waited for
+   thread f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
+   job.within(2.0) waits at most 2 seconds: null when the time is over. job.stop(); ends it at its next wait, with all that it started: await gives null
+   threads are cheap: start one for every connection
+K2 threads share nothing, so there are no locks: f gets copies of what it is given, await gives a copy of the result
+K3 channel[T] sends values between threads, as copies:  names=channel();job=thread f(names);for(name in names){...}
    channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.receive(2.0) at most 2 seconds, then null. channel.close() ends it, for the receivers too
-   several tasks may send and receive: to wait for several things let them all send into one channel. Tasks and channels are not copied: every copy means the same one
-   when every task waits, the program stops and says where
+   several threads may send and receive: to wait for several things let them all send into one channel. jobs and channels are not copied: every copy means the same one
+   when everything waits, the program stops and says where
 
 ## System code
 X1 raw{...}   the only place for C functions and pointers. a block like any other: hand results out with return
@@ -166,5 +166,5 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
-void struct enum public from if else match for in while break continue return test where it this base raw spawn true false null
+void struct enum public from if else match for in while break continue return test where it this base raw thread await true false null
 from where test raw base it may be names of variables too   [c] use

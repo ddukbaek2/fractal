@@ -558,7 +558,7 @@ static void want(Lex *L, const char *s) {
 static bool symbol(Tok *t, const char *s);
 static bool copying; /* inside a struct or enum that is a copy: base is the original there */
 static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
-  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "this", "spawn", "true", "false", "null", 0};
+  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "this", "thread", "await", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -566,7 +566,7 @@ static char *ident(Lex *L, const char *what) {
   Tok *t = cur(L);
   if (t->k != K_ID) fail(L->f, t->at, "expected %s but found %s", what, seen(L));
   if (L->p > 0 && t[1].k == K_ID && symbol(t + 2, "(") && !symbol(t - 1, ".") && eq(t->s, "void")) fail(L->f, t->at, "no functions inside functions: %s gets a definition of its own, and what it uses as parameters", t[1].s);
-  if (word(t->s)) fail(L->f, t->at, eq(t->s, "spawn") && L->p && symbol(t - 1, ".") ? "write Command(program:\"git\",arguments:[\"log\"]).start()" : "'%s' is a keyword", t->s);
+  if (word(t->s)) fail(L->f, t->at, "'%s' is a keyword", t->s);
   if (copying && eq(t->s, "base")) fail(L->f, t->at, "base is a word of the language: base.f(...) calls the function this struct was copied from");
   L->p++;
   return t->s;
@@ -580,18 +580,18 @@ static char *path_name(Lex *L, const char *what) { /* Name, or codespace.Name */
   while (got(L, ".")) s = fmt("%s.%s", s, ident(L, what));
   return s;
 }
-static bool container(char *s) { return eq(s, "list") || eq(s, "map") || eq(s, "set") || eq(s, "channel"); }
+static bool container(char *s) { return eq(s, "list") || eq(s, "map") || eq(s, "set") || eq(s, "channel") || eq(s, "job"); }
 /* a type: N_NAME with kids for map[K,V], N_LIST of a, or N_FN: a function that gives a and takes kids */
 static Node *type_expr(Lex *L) {
   int at = cur(L)->at;
   Node *n = node(L, N_NAME, at);
   if (got(L, "void")) { n->s = "void"; if (!is(L, "(")) fail(L->f, at, "void is not a type of a value"); }
   else n->s = path_name(L, "a type");
-  if (is(L, "[") && !container(n->s) && !eq(n->s, "Task") && !eq(n->s, "Ptr")) fail(L->f, at, "a list is written list[int], a map map[string,int], a set set[int]");
+  if (is(L, "[") && !container(n->s) && !eq(n->s, "Ptr")) fail(L->f, at, "a list is written list[int], a map map[string,int], a set set[int]");
   if (got(L, "[")) {
     do {
       Node *k;
-      if (eq(n->s, "Task") && is(L, "void")) { k = node(L, N_NAME, cur(L)->at); k->s = "void"; L->p++; }
+      if (eq(n->s, "job") && is(L, "void")) { k = node(L, N_NAME, cur(L)->at); k->s = "void"; L->p++; }
       else k = type_expr(L);
       ADD(n->kids, n->n, k);
     } while (got(L, ","));
@@ -703,7 +703,7 @@ static Node *primary(Lex *L) {
     Tok *e = t + 1;
     while (symbol(e, ".") && e[1].k == K_ID) e += 2;
     Tok *then = behind_type(e);
-    if (then && symbol(then, "(") && container(t->s)) fail(L->f, t->at, eq(t->s, "list") ? "a new list is []: what goes in says the type" : "write %s(): what goes in says the type", t->s);
+    if (then && symbol(then, "(") && container(t->s)) fail(L->f, t->at, eq(t->s, "list") ? "a new list is []: what goes in says the type" : eq(t->s, "job") ? "a job begins with thread: job=thread f(x);" : "write %s(): what goes in says the type", t->s);
     if (then && !symbol(then, ".") && container(t->s) && ((container(e[1].s) && symbol(e + 2, "[")) || eq(e[1].s, "int") || eq(e[1].s, "float") || eq(e[1].s, "string") || eq(e[1].s, "bool") || eq(e[1].s, "char"))) fail(L->f, t->at, "a type stands here only in list[Enemy].from_json(text). a new list is [], a new map is map()");
     if (then && symbol(then, ".") && then[1].k == K_ID && eq(then[1].s, "from_json")) { /* Enemy.from_json(text) is a call like others. list[Enemy].from_json(text), map[string,int].from_json(text) */
       n = node(L, N_CALL, t->at);
@@ -808,11 +808,16 @@ static Node *unary(Lex *L) {
     return n;
   }
   if (got(L, "!")) { Node *n = node(L, N_NOT, at); n->a = unary(L); return n; }
-  if (got(L, "spawn")) {
+  if (got(L, "await")) {
+    Node *n = node(L, N_CALL, at);
+    n->a = unary(L);
+    n->s = "await";
+    return n;
+  }
+  if (got(L, "thread")) {
     Node *n = node(L, N_SPAWN, at);
     n->a = postfix(L);
-    if (n->a->k == N_CALL && !n->a->n && n->a->a && n->a->a->k == N_CALL && eq(n->a->s, "join")) fail(L->f, at, "spawn f(x) gives a Task: task=spawn f(x); and later task.join()");
-    if (n->a->k != N_CALL) fail(L->f, at, "spawn stands in front of a call: task=spawn f(x);");
+    if (n->a->k != N_CALL) fail(L->f, at, "thread stands in front of a call: job=thread f(x);");
     return n;
   }
   return postfix(L);

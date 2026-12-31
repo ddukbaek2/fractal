@@ -14,10 +14,10 @@ return TextOutcome(wrong:io.error());
 }
 return TextOutcome(value:text);
 }
-test{tasks=[spawn save_and_read("tests/tasks/build/files",i) for i in 0..20];
+test{tasks=[thread save_and_read("tests/tasks/build/files",i) for i in 0..20];
 good=0;
 for(i in 0..20){
-got8=tasks[i].join();
+got8=await tasks[i];
 if(got8.wrong==null){
 text=got8.value;
 if(text==$"text {i}"){good=good+1;}
@@ -27,9 +27,9 @@ io.print($"{e}");
 }
 }
 good==20;}
-test{task=spawn save_and_read("",1);
+test{task=thread save_and_read("",1);
 found=false;
-got9=task.join();
+got9=await task;
 if(got9.wrong==null){
 found=true;
 }else{

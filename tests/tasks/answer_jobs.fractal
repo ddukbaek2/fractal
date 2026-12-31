@@ -5,7 +5,7 @@ job.answer.send($"{job.id} {job.text} {names.join("+")}");
 }
 }
 test{jobs=channel();
-workers=[spawn answer_jobs(jobs) for i in 0..3];
+workers=[thread answer_jobs(jobs) for i in 0..3];
 answers=[];
 for(i in 0..50){
 part=Job(id:0,text:$"p{i}",parts:[],answer:null);

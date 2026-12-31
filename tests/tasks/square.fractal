@@ -1,9 +1,9 @@
 int square(int x){return x*x;}
-test{task=spawn square(7);task.join()==49;}
-test{tasks=[spawn square(i) for i in 0..100];
-results=[task.join() for task in tasks];
+test{task=thread square(7);await task==49;}
+test{tasks=[thread square(i) for i in 0..100];
+results=[await task for task in tasks];
 results==[i*i for i in 0..100];}
-test{task=spawn square(3);a=task.join();b=task.join();a==9&&b==9;}
+test{task=thread square(3);a=await task;b=await task;a==9&&b==9;}
 test{total=0;
-for(i in 0..200){task=spawn square(i);total=total+task.join();}
+for(i in 0..200){task=thread square(i);total=total+await task;}
 total==2646700;}

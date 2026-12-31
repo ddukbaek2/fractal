@@ -3,11 +3,11 @@ here.send(1);
 while(true){time.sleep(time.milliseconds(5));}
 }
 test{here=channel();
-task=spawn forever(here);
+task=thread forever(here);
 here.receive();
 task.stop();
-task.join();
-task.join(0)==null;}
+await task;
+task.within(0)==null;}
 test{here=channel();
-for(i in 0..100){task=spawn forever(here);task.stop();task.join();}
+for(i in 0..100){task=thread forever(here);task.stop();await task;}
 true;}

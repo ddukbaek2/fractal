@@ -1,2 +1,2 @@
 int apply(int(int) f,int x){return f(x);}
-test{a=spawn apply(square,5);b=spawn apply(fibonacci,10);a.join()==25&&b.join()==55;}
+test{a=thread apply(square,5);b=thread apply(fibonacci,10);await a==25&&await b==55;}

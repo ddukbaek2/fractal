@@ -7,7 +7,7 @@ while(true){
 got13=door.accept();
 if(got13!=null){
 connection=got13;
-spawn answer_all(connection);
+thread answer_all(connection);
 }else{
 break;
 }
@@ -17,7 +17,7 @@ ports.send(0);
 }
 }
 test{ports=channel();
-task=spawn serve_all(ports);
+task=thread serve_all(ports);
 port=ports.receive();
 said="";
 rest="";
@@ -31,7 +31,7 @@ line=got16;
 said=line;
 }
 task.stop();
-task.join();
+await task;
 got17=connection.read_line();
 if(got17!=null){
 line=got17;
@@ -50,7 +50,7 @@ late="closed";
 said=="HI"&&rest=="closed"&&late=="closed";}
 test{ports=channel();
 for(i in 0..30){
-task=spawn serve_all(ports);
+task=thread serve_all(ports);
 if(i%3>0){
 port=ports.receive();
 if(i%3>1){
@@ -62,6 +62,6 @@ connection.send("a\nb");
 }
 }
 task.stop();
-task.join();
+await task;
 }
 true;}

@@ -82,7 +82,7 @@ lines=0;
 got104=Command(program:"cat").start();
 if(got104!=null){
 running=got104;
-sender=spawn send_all(running,big);
+sender=thread send_all(running,big);
 open=true;
 while(open){
 got105=running.read_line();
@@ -92,7 +92,7 @@ lines=lines+1;
 open=false;
 }
 }
-sender.join();
+await sender;
 }
 lines==50000;}
 test{big=["0123456789abcdef" for i in 0..50000].join("\n");

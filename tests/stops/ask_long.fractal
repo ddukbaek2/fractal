@@ -9,11 +9,11 @@ return 0;
 }
 test{start=time.now();
 ports=channel();
-server=spawn serve_never(ports);
-task=spawn ask_long(ports.receive());
-early=task.join(0.5);
+server=thread serve_never(ports);
+task=thread ask_long(ports.receive());
+early=task.within(0.5);
 task.stop();
-ended=task.join();
+ended=await task;
 server.stop();
-server.join();
+await server;
 early==null&&ended==null&&start.elapsed().seconds()<60;}

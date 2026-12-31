@@ -34,8 +34,8 @@ bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   
 map: int length()   m[k] or null   m[k]=v;   V remove(k) or null   bool contains(k)   list[K] keys()   list[V] values()
 set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool contains(v)   a new one: a.union(b) a.intersection(b) a.difference(b)
 
-## Task[R], channel[T]  (see K1-K3)
-Task: R join()   R join(seconds) or null   stop()     channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
+## job[R], channel[T]  (see K1-K3)
+job: R await job   R within(seconds) or null   stop()     channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
 absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2) truncate(x)   bool is_nan(x) is_finite(x)   PI E   i128 wide(x) (the same number: math.wide(a)*b%m)
@@ -81,12 +81,12 @@ a Request that came has its method, url, headers, body and bytes, and: string pa
 server=http.listen(8080);
 while(true){request=server.next();
 if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
-Response(body:"hi") is 200 and text/plain. a slow answer: spawn reply(request);
+Response(body:"hi") is 200 and text/plain. a slow answer: thread reply(request);
 Outgoing start_answer(response)   of a request, instead of answer: it goes out in parts, and is complete when nothing refers to the Outgoing any more
 going=request.start_answer(Response(type:"text/event-stream"));going.send($"data: {x.json()}\n\n");   bool send(text) send_bytes(bytes): false when the other side is gone
 string encode(text) decode(text): %20 in a url
 WebSocket: in the server WebSocket request.accept()   from here to a server: WebSocket Request(url:"ws://localhost:8080/live").connect() (no wss)
-WebSocket: bool send(text) send_bytes(bytes)   Message receive() waits for one, null when the other side closed   close()   one task can receive while another one sends
+WebSocket: bool send(text) send_bytes(bytes)   Message receive() waits for one, null when the other side closed   close()   one thread can receive while another one sends
 Message: string body ("" when it came as bytes) list[u8] bytes (always there)
 
 ## net   (TCP)
@@ -126,7 +126,7 @@ Date add(duration) add_days(n) add_months(n) (31 January + 1 month = 28 February
 ## random
 dice=random.from_system();   random.from_seed(5): always the same numbers   list[u8] random.secret(count): for keys and passwords
 Random: int below(n) (0..n-1)   float fraction() (0.0 to below 1.0)   T pick(xs)   shuffle(xs) (in place)   int next() (any int)
-a task gets a copy: it draws the same numbers. give it random.from_seed(dice.next())
+a thread gets a copy: it draws the same numbers. give it random.from_seed(dice.next())
 
 ## json
 string json()   of every type: enemy.json() enemies.json()     pretty_json(): on many lines, for people

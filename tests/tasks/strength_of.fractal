@@ -1,9 +1,9 @@
 int strength_of(Creature creature){return creature.strength();}
 test{creatures=[Creature(hp:1),Giant(hp:2,size:10)];
-tasks=[spawn creature.strength() for creature in creatures];
-[task.join() for task in tasks]==[1,20];}
-test{tasks=[spawn strength_of(Giant(hp:3,size:3)),spawn strength_of(Creature(hp:3))];
-[task.join() for task in tasks]==[9,3];}
+tasks=[thread creature.strength() for creature in creatures];
+[await task for task in tasks]==[1,20];}
+test{tasks=[thread strength_of(Giant(hp:3,size:3)),thread strength_of(Creature(hp:3))];
+[await task for task in tasks]==[9,3];}
 test{creatures=channel();
 creatures.send(Creature(hp:4));
 creatures.send(Giant(hp:4,size:2));

@@ -979,8 +979,8 @@ c=v.clone(y:9.0);
 io.print($"{c} {v.y}");
 both=[v,null];
 io.print($"{both}");
-t=spawn far(v);
-io.print($"{t.join()}");
+t=thread far(v);
+io.print($"{await t}");
 return 0;
 }
 --- nearest.fractal
@@ -1100,8 +1100,8 @@ list.tasks.push(Task(name:"cup",state:Task.State.Done));
 channel=Channel(name:"news");
 first=list.first();
 io.print($"{first} {channel} {list.colors.all} {list.done().length()}");
-seen=[spawn length_of(t.name) for t in list.tasks];
-io.print($"{[t.join() for t in seen]}");
+seen=[thread length_of(t.name) for t in list.tasks];
+io.print($"{[await t for t in seen]}");
 return 0;
 }
 --- Board.fractal
@@ -1124,8 +1124,8 @@ struct Set{list[string] all;}
 --- length_of.fractal
 int length_of(string s){return s.length();}
 --- wait_all.fractal
-list[int] wait_all(list[Task[int]] all){return [t.join() for t in all];}
-test wait_all([spawn length_of("ab")])==[2];
+list[int] wait_all(list[job[int]] all){return [await t for t in all];}
+test wait_all([thread length_of("ab")])==[2];
 --- ../expected
 Task(name:"pen",state:Idle) Channel(name:"news") ["red"] 1
 [3,3]
@@ -2755,13 +2755,13 @@ io.print("none");
 pairs=[Pair(x:factorial(i+20),y:i)for i in 0..5];
 io.print($"{pairs}");
 io.print($"{math.maximum(3,factorial(22))} {math.minimum(factorial(22),3)} {math.clamp(5,factorial(21),factorial(22))} {math.absolute(-factorial(23))}");
-tasks=[spawn later(factorial(i+15))for i in 0..4];
+tasks=[thread later(factorial(i+15))for i in 0..4];
 for(task in tasks){
-io.print($"{task.join()}");
+io.print($"{await task}");
 }
-task=spawn perhaps(2);
-x=task.join();
-io.print($"{x} {(spawn perhaps(5)).join()}");
+task=thread perhaps(2);
+x=await task;
+io.print($"{x} {await thread perhaps(5)}");
 channel[i128]channel=channel();
 channel.send(factorial(28));
 io.print($"{channel.receive()}");
@@ -2936,8 +2936,8 @@ bad x
 === process.exit in a task and in a match
 --- main.fractal
 int main(){
-task=spawn work(5);
-io.print($"{task.join()}");
+task=thread work(5);
+io.print($"{await task}");
 return 0;
 }
 --- half.fractal
@@ -3833,8 +3833,8 @@ io.print(s);
 e=first.wrong;
 io.print(e);
 }
-t=spawn name_of(7);
-got4=t.join();
+t=thread name_of(7);
+got4=await t;
 if(got4.wrong==null){
 s=got4.value;
 io.print(s);
@@ -3842,8 +3842,8 @@ io.print(s);
 e=got4.wrong;
 io.print(e);
 }
-u=spawn box_of(14);
-got5=u.join();
+u=thread box_of(14);
+got5=await u;
 if(got5.wrong==null){
 b=got5.value;
 io.print(b.name);
@@ -4707,7 +4707,7 @@ return 0;
 --- work.fractal
 void work(int n,channel[int] go,channel[string] here){
 if(n==1){
-task=spawn wait_for(go,here);
+task=thread wait_for(go,here);
 here.send("started");
 }
 here.send("behind the branch");

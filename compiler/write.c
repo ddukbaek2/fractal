@@ -11,7 +11,7 @@ static bool careful; /* this function, or one it calls, can destroy something: v
 static bool anywhere_ends, anywhere_drops; /* some function of the program can. only a call through a variable needs to know */
 static bool keeps_text; /* this function makes text: its place on the text stack is given back at return */
 static bool has_tasks; /* the program uses spawn or a Channel */
-static bool knows_tasks; /* a pass found that out: a Task is waited for where its owner ends, so the owner is the function then and no branch of it */
+static bool knows_tasks; /* a pass found that out: a job is waited for where its owner ends, so the owner is the function then and no branch of it */
 
 static void line(const char *f, ...) {
   va_list a, b;
@@ -759,7 +759,7 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
 }
 static Inst **spawned; /* the functions that tasks run */
 static int nspawned;
-static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the Task */
+static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the job */
   Node *c = n->a;
   Inst *in = c->inst = by_itself(c->inst);
   char **v = need(sizeof *v * (size_t)(c->n + 1));

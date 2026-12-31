@@ -17,4 +17,4 @@ good=good+1;
 }
 good==150;
 }
-test{jobs=[spawn spans("[a-z]+",$"ab {i}") for i in 0..20];[job.join() for job in jobs]==["0-2" for i in 0..20];}
+test{jobs=[thread spans("[a-z]+",$"ab {i}") for i in 0..20];[await job for job in jobs]==["0-2" for i in 0..20];}

@@ -11,8 +11,8 @@ return 0;
 }
 test{start=time.now();
 here=channel();
-task=spawn feed(here);
+task=thread feed(here);
 here.receive();
-early=task.join(0.3);
+early=task.within(0.3);
 task.stop();
-early==null&&task.join()==null&&start.elapsed().seconds()<60;}
+early==null&&await task==null&&start.elapsed().seconds()<60;}

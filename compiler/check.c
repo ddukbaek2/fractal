@@ -124,7 +124,7 @@ static char *tname(Type *t) {
   case T_LIST: return fmt("list[%s]", tname(t->of));
   case T_MAP: return fmt("map[%s,%s]", tname(t->key), tname(t->of));
   case T_SET: return fmt("set[%s]", tname(t->of));
-  case T_TASK: return fmt("Task[%s]", t->of->k == T_NONE ? "void" : tname(t->of));
+  case T_TASK: return fmt("job[%s]", t->of->k == T_NONE ? "void" : tname(t->of));
   case T_CHANNEL: return fmt("channel[%s]", tname(t->of));
   case T_FN: {
     if (t->def) return fmt("the function %s", t->def->name);
@@ -321,7 +321,7 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   if (!d) fail(from, at, "%s is not defined", name);
   return d;
 }
-static Def *own_type(File *f, int at, const char *name) { /* the project's own struct or enum of this name: it goes before Task[R] and the others that belong to the language */
+static Def *own_type(File *f, int at, const char *name) { /* the project's own struct or enum of this name: it goes before job[R] and the others that belong to the language */
   Def *d = f->lib ? 0 : find_def(f, at, name, D_STRUCT, D_ENUM);
   return d && !d->f->lib ? d : 0;
 }
@@ -399,11 +399,11 @@ static Type *type_of(File *f, Node *n) {
     if (n->n && eq(n->kids[0]->s ? n->kids[0]->s : "", "int")) fail(f, n->at, "C has an int of 32 bits: write i32, or i64");
     return t;
   }
-  int takes = eq(n->s, "map") ? 2 : eq(n->s, "set") || eq(n->s, "Task") || eq(n->s, "channel") || eq(n->s, "list") ? 1 : 0;
+  int takes = eq(n->s, "map") ? 2 : eq(n->s, "set") || eq(n->s, "job") || eq(n->s, "channel") || eq(n->s, "list") ? 1 : 0;
   if (takes && !n->n) { Def *d = own_type(f, n->at, n->s); if (d) return &d->type; }
   if (n->n != takes) fail(f, n->at, takes ? "write %s[%s]" : "%s takes no [%s]", n->s, takes == 2 ? "string,int" : takes ? "int" : "...");
   if (takes) {
-    Type *t = new_type(eq(n->s, "map") ? T_MAP : eq(n->s, "set") ? T_SET : eq(n->s, "Task") ? T_TASK : T_CHANNEL), *a = type_of(f, n->kids[0]);
+    Type *t = new_type(eq(n->s, "map") ? T_MAP : eq(n->s, "set") ? T_SET : eq(n->s, "job") ? T_TASK : T_CHANNEL), *a = type_of(f, n->kids[0]);
     if (t->k == T_MAP) { t->key = a; t->of = type_of(f, n->kids[1]); }
     else t->of = a;
     return t->k == T_SET || t->k == T_CHANNEL || a->k == T_NONE ? t : written_as(t, f, n);
@@ -1183,7 +1183,7 @@ static const char *space_of(Type *t) { /* where the library keeps the functions 
   case T_CHAR: return "char";
   case T_MAP: return "map";
   case T_SET: return "set";
-  case T_TASK: return "task";
+  case T_TASK: return "job";
   case T_CHANNEL: return "channel";
   case T_INT: case T_FLOAT: return "math";
   case T_PTR: return "pointer";
@@ -1213,7 +1213,7 @@ static void put_first(Node *n, Node *object) { /* x.f(a) is kept as f with the v
   n->i = 1;
 }
 static bool on_objects(const char *name) { /* library functions that belong to a value: x.f(...) */
-  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "task.", "channel.", "pointer.", 0};
+  static const char *spaces[] = {"list.", "string.", "char.", "map.", "set.", "job.", "channel.", "pointer.", 0};
   if (eq(name, "char.from_code")) return false;
   for (int i = 0; spaces[i]; i++) if (!strncmp(name, spaces[i], strlen(spaces[i]))) return true;
   return eq(name, "clone") || eq(name, "hash") || eq(name, "compare") || eq(name, "json") || eq(name, "pretty_json");
@@ -1248,7 +1248,7 @@ static Inst *date_json(Type *t, int at, bool reads) { /* a Date is a text in JSO
 }
 static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what) { /* can values of this type be written as JSON, or be read from it? */
   t = core(bare(core(t)));
-  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a channel" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
+  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a job" : t->k == T_CHANNEL ? "is a channel" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
   if (no) fail(F, n->at, "%s %s: it has no JSON", what, no);
   if (is_json(t)) return;
   if (is_date(t)) { date_json(t, n->at, reads); return; }
@@ -1382,6 +1382,7 @@ static Type *check_call(Node *n) {
       not_known(t, n->at);
       int b = built(F, name);
       if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
+      if (eq(n->s, "await") && t->k != T_TASK) fail(F, n->at, "await takes a job, and this is %s: job=thread f(x); and later await job", tname(n->kids[0]->t));
       if (t->k == T_MAP && !n->keyed && (eq(n->s, "get") || eq(n->s, "put"))) { /* told at once, and then it counts: what goes into the Map is known from it */
         complain(F, n->at, eq(n->s, "get") ? "write m[key]" : "write m[key]=value;");
       }
@@ -1511,7 +1512,7 @@ static Type *check_(Node *n) {
       if (t->k != T_MAYBE) t = real(used(&p->a)); /* what is null has a text too: null */
       TKind k = core(t)->k;
       if (k == T_FN || k == T_PTR || k == T_CHANNEL) fail(F, p->at, "%s has no text", tname(t));
-      if (k == T_TASK) fail(F, p->at, "a Task has no text: write {task.join()}");
+      if (k == T_TASK) fail(F, p->at, "a job has no text: write {await job}");
       if (p->b) { value(&p->b); only(p->b, &t_int); }
       if (p->fmt) {
         char c = p->fmt[0], *e;
@@ -1662,7 +1663,7 @@ static Type *check_(Node *n) {
   }
   case N_SPAWN: {
     Type *t = new_type(T_TASK), *r = check(n->a);
-    if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and spawn that" : n->a->v ? "%s belongs to the library: write a function that calls it, and spawn that" : "%s is a variable: spawn needs the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
+    if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and start that" : n->a->v ? "%s belongs to the library: write a function that calls it, and start that" : "%s is a variable: thread needs the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
     t->of = real(r)->k == T_NONE ? &t_none : r;
     return t;
   }

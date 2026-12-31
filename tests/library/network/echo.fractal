@@ -27,7 +27,7 @@ ports.send(0);
 return served;
 }
 test{ports=channel();
-task=spawn echo(ports);
+task=thread echo(ports);
 said=[];
 got68=net.connect("localhost",ports.receive());
 if(got68!=null){
@@ -48,7 +48,7 @@ connection.close();
 e=io.error();
 said.push($"{e}");
 }
-said==["ONE","É TWO","","A"]&&task.join()==4;}
+said==["ONE","É TWO","","A"]&&await task==4;}
 test{
 got71=net.listen(0);
 if(got71!=null){

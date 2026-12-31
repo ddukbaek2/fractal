@@ -34,7 +34,7 @@ ports.send(0);
 return heard;
 }
 test{ports=channel();
-task=spawn chat(ports);
+task=thread chat(ports);
 said=[];
 got51=Request(url:$"ws://localhost:{ports.receive()}/live").connect();
 if(got51!=null){
@@ -61,4 +61,4 @@ socket.close();
 }else{
 said.push(false);
 }
-said==[true,true,true,true,true]&&task.join()==5;}
+said==[true,true,true,true,true]&&await task==5;}

@@ -3,13 +3,13 @@ match(shape){
 Shape.Point{return 1;}
 Shape.Circle(radius){return radius;}
 Shape.Group(shapes){
-tasks=[spawn weight(one) for one in shapes];
+tasks=[thread weight(one) for one in shapes];
 total=0;
-for(task in tasks){total=total+task.join();}
+for(task in tasks){total=total+await task;}
 return total;
 }
 }
 }
 test{inner=Group([Shape.Point,Circle(5)]);
-task=spawn weight(Group([inner,inner,Shape.Point]));
-task.join()==13;}
+task=thread weight(Group([inner,inner,Shape.Point]));
+await task==13;}

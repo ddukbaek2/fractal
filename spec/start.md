@@ -147,7 +147,7 @@ Exactly:
 - Texts are ordered by the numbers of their characters: `"B"<"a"`. To sort by two things sort by the second one first: `xs.sort_by([x.name for x in xs]);xs.sort_by([-x.size for x in xs]);`.
 - A function that gets a list or an object gets the same one: what it changes, the caller sees.
 - `{x}` of a float is the shortest text for it, 2.0 is `2`. `{x:F1}` takes the even digit when it is exactly between two, `math.round` goes away from zero.
-`fractal language http json` prints all about these parts: task channel (code that runs at the same time) process http net window image sound time date random json pattern math bits file foreign (C functions).
+`fractal language http json` prints all about these parts: thread channel (code that runs at the same time) process http net window image sound time date random json pattern math bits file foreign (C functions).
 
 ## Commands
 ```

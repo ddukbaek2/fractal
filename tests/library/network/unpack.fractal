@@ -24,8 +24,8 @@ return $"{e}";
 }
 }
 test{ports=channel();
-task=spawn pack(ports,9);
+task=thread pack(ports,9);
 home=$"http://127.0.0.1:{ports.receive()}";
 said=[unpack(home,"",""),unpack(home,"br, gzip",""),unpack(home,"gzip;q=0",""),unpack(home,"","bytes=1-5"),unpack($"{home}/own","",""),unpack($"{home}/noise","gzip",""),unpack($"{home}/image","gzip",""),unpack($"{home}/small","gzip",""),unpack($"{home}/damaged","","")];
-task.join();
+await task;
 said==["200 none 6001 [\"accept-encoding\"]","200 gzip true 6001 [\"accept-encoding\"]","200 none 6001 [\"accept-encoding\"]","206 none 5 [null]","200 set 6001 [null]","200 none 3000 [\"accept-encoding\"]","200 none 6001 [null]","200 none 1000 [null]","this answer cannot be unpacked: this is not gzip"];}

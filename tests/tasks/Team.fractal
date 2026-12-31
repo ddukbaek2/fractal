@@ -1,12 +1,12 @@
 struct Team{
 channel[string] messages;
-list[Task[void]] members;
+list[job[void]] members;
 void start(int count){
 this.messages=channel();
-this.members=[spawn say(this.messages,i) for i in 0..count];
+this.members=[thread say(this.messages,i) for i in 0..count];
 }
 list[string] finish(){
-for(member in this.members){member.join();}
+for(member in this.members){await member;}
 this.messages.close();
 all=[message for message in this.messages];
 all.sort();

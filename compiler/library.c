@@ -75,8 +75,8 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"set.add", B_ADD, 2, .changes = true},
   {"set.remove", B_TAKE, 2, .changes = true},
   {"set.contains", B_HAS, 2},
-  {"task.join", B_JOIN, 1}, /* join and receive may get seconds, too: at most that long */
-  {"task.stop", B_STOP, 1},
+  {"job.await", B_JOIN, 1}, {"job.within", B_JOIN, 2}, /* receive may get seconds, too: at most that long */
+  {"job.stop", B_STOP, 1},
   {"channel.send", B_SEND, 2},
   {"channel.receive", B_RECEIVE, 1},
   {"channel.close", B_CLOSE, 1},
@@ -190,7 +190,7 @@ static char *library_name(File *from, const char *s) { /* where the library has 
 static char *names_in(const char *space) { /* the functions of a codespace of the library: ": a, b, c" */
   Buf all = {0}, *b = &all;
   size_t k = strlen(space);
-  for (int i = 0; i < LIBRARY; i++) if (!strncmp(library[i].name, space, k) && library[i].name[k] == '.' && !eq(space, "inner") && library[i].b != B_GET && library[i].b != B_PUT) NAME(library[i].name + k + 1);
+  for (int i = 0; i < LIBRARY; i++) if (!strncmp(library[i].name, space, k) && library[i].name[k] == '.' && !eq(space, "inner") && library[i].b != B_GET && library[i].b != B_PUT && !eq(library[i].name, "job.await")) NAME(library[i].name + k + 1);
   for (int i = 0; i < ndefs; i++) if (defs[i]->f->lib && !defs[i]->outer && !is_type(defs[i]) && !strncmp(full_name(defs[i]), space, k) && full_name(defs[i])[k] == '.' && !(eq(space, "list") && strpbrk(defs[i]->name, "123468"))) NAME(defs[i]->name); /* not u16_le and the like */
   return b->n ? b->p : "";
 }
@@ -238,7 +238,7 @@ static void needs_order(Node *n, Type *t, Type *other) { /* can values of this t
 static Type *order_type(Node *n) { return &lookup(&library_file, n->at, "Comparison", D_ENUM, D_ENUM)->type; }
 static Node *length_of(Node *n) { return n->k == N_CALL && n->v && !n->inst && library[n->v - 1].b == B_LENGTH ? n->kids[0] : 0; }
 static bool stops; /* the program has a task.stop() */
-static Type **stopped; /* what the Tasks give that it stops: join() of such a Task can give null. objects can be null anyway */
+static Type **stopped; /* what the jobs give that it stops: await of such a job can give null. objects can be null anyway */
 static int nstopped;
 static bool can_be_stopped(Type *of) {
   Type *t = core(of);
@@ -249,7 +249,7 @@ static Type *check_built(Node *n, int at) {
   if (at + 1 < LIBRARY && n->n == library[at].args + 1 && n->n == library[at + 1].args && eq(library[at].name, library[at + 1].name)) at++; /* s.find(part,start), s.trim(" ") */
   Built b = library[at].b;
   const char *name = library[at].name;
-  if (n->n != library[at].args && b != B_CLONE && !(n->n == 2 && (b == B_JOIN || b == B_RECEIVE))) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
+  if (n->n != library[at].args && b != B_CLONE && !(n->n == 2 && b == B_RECEIVE)) fail(F, n->at, "%s takes %d values but got %d", name, library[at].args - n->i, n->n - n->i);
   n->v = at + 1;
   if (library[at].changes && n->n) not_constant(n->kids[0]);
   if (b == B_SIGN) {
@@ -613,7 +613,7 @@ static char *show(Type *t, char *v) { /* C: writes a value as it would stand in 
   case T_NULL: return put_word("null");
   case T_FN: return put_word("a function");
   case T_PTR: return put_word("a Ptr");
-  case T_TASK: return put_word("a Task");
+  case T_TASK: return put_word("a job");
   case T_CHANNEL: return put_word("a channel");
   case T_OPEN: case T_NONE: return put_word("");
   default: return is_ref(t) || in_place(t) ? fmt("%s(%s)", helper(H_SHOW, t, 0), v) : fmt("%s(%s)", helper(H_NAME, t, 0), v);

@@ -1,14 +1,14 @@
 int leave_early(channel[int] out){
-task=spawn numbers_to(5,out);
+task=thread numbers_to(5,out);
 return 7;
 }
 test{out=channel();
 result=leave_early(out);
 result==7&&[x for x in out].length()==5;}
 test{out=channel();
-if(true){task=spawn numbers_to(3,out);}
+if(true){task=thread numbers_to(3,out);}
 [x for x in out].length()==3;}
 test{out=channel();
-task=spawn numbers_to(3,out);
+task=thread numbers_to(3,out);
 destroy(task);
 out.receive()==0;}

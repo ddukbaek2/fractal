@@ -1,7 +1,7 @@
 list[string]results(list[string]urls){
 done=channel();
 for(u in urls){
-spawn fetch(u,done);
+thread fetch(u,done);
 }
 out=[];
 for(u in urls){

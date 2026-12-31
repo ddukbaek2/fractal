@@ -19,7 +19,7 @@ return -1;
 }
 test{start=time.now();
 out=channel();
-task=spawn read_all("echo a;sleep 100",out);
+task=thread read_all("echo a;sleep 100",out);
 first=out.receive();
 task.stop();
-first=="a"&&task.join()==null&&start.elapsed().seconds()<60;}
+first=="a"&&await task==null&&start.elapsed().seconds()<60;}

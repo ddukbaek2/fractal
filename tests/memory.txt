@@ -1567,7 +1567,7 @@ this.size=0;
 int main(){
 c=channel();
 back=channel();
-spawn send_all(c,back);
+thread send_all(c,back);
 saved=[];
 n=0;
 for(a in c){
@@ -1601,7 +1601,7 @@ c.close();
 int main(){
 c=channel();
 back=channel();
-spawn send_all(c,back);
+thread send_all(c,back);
 m=map();
 n=0;
 for(a in c){

@@ -1,13 +1,13 @@
 list[int] primes_up_to(int last){
 numbers=channel();
-tasks=[spawn count_to(last,numbers)];
+tasks=[thread count_to(last,numbers)];
 primes=[];
 while(true){
 prime=numbers.receive();
 if(prime==null){return primes;}
 primes.push(prime);
 next=channel();
-tasks.push(spawn not_divided_by(prime,numbers,next));
+tasks.push(thread not_divided_by(prime,numbers,next));
 numbers=next;
 }
 }

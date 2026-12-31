@@ -1,5 +1,5 @@
-Task[string] begin(string text){
-return spawn shout(text,2);
+job[string] begin(string text){
+return thread shout(text,2);
 }
-test{task=begin("a");task.join()=="A!A!";}
-test{outer=spawn begin("b");outer.join().join()=="B!B!";}
+test{task=begin("a");await task=="A!A!";}
+test{outer=thread begin("b");await await outer=="B!B!";}

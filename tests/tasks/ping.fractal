@@ -8,6 +8,6 @@ return last;
 }
 test{a=channel();
 b=channel();
-one=spawn ping(a,b,2000);
-two=spawn ping(b,a,2000);
-one.join()==1999&&two.join()==1999;}
+one=thread ping(a,b,2000);
+two=thread ping(b,a,2000);
+await one==1999&&await two==1999;}

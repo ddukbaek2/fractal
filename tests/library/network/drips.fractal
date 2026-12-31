@@ -8,9 +8,9 @@ tasks=[];
 for(i in 0..count){
 request=server.next();
 if(request.path()=="/slow"){
-tasks.push(spawn drip(request,300));
+tasks.push(thread drip(request,300));
 }else if(request.path()=="/endless"){
-tasks.push(spawn drip(request,1000000));
+tasks.push(thread drip(request,1000000));
 }else if(request.path()=="/moved"){
 moved=Response(status:302,headers:map());
 moved.headers["location"]="/bytes";
@@ -25,7 +25,7 @@ request.answer(Response(body:"plain"));
 }
 }
 for(task in tasks){
-got61=task.join();
+got61=await task;
 if(got61.wrong!=null){
 stopped=stopped+1;
 }
@@ -36,7 +36,7 @@ ports.send(0);
 return stopped;
 }
 test{ports=channel();
-task=spawn drips(ports,7);
+task=thread drips(ports,7);
 port=ports.receive();
 home=$"http://127.0.0.1:{port}";
 slow=lines_of(Request(url:$"{home}/slow"),1000);
@@ -62,6 +62,6 @@ good=false;
 }
 old=speak(port,["GET /bytes HTTP/1.0\r\n\r\n"]);
 head=speak(port,["HEAD /slow HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n"]);
-good&&size==100003&&old.starts("HTTP/1.1 201 Created|connection: close||")&&head=="HTTP/1.1 200 OK|transfer-encoding: chunked|connection: close|"&&task.join()==1;}
+good&&size==100003&&old.starts("HTTP/1.1 201 Created|connection: close||")&&head=="HTTP/1.1 200 OK|transfer-encoding: chunked|connection: close|"&&await task==1;}
 test lines_of(Request(url:"http://127.0.0.1:1/"),5)==["nobody answers at this address"];
 test lines_of(Request(url:"file:///etc/hosts"),5)==["this address does not begin with http:// or https://"];
