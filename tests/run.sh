@@ -60,10 +60,44 @@ case $out in *"no comments in Fractal"*) ;; *) bad=1; echo "FAILED write takes a
 "$fractal" write "$dir/piece" > /dev/null 2>&1 <<'END'
 int main(){n=3;for(i in 1..n+1){io.write($"{i}");}return 0;}
 END
-out=$(printf 'main{for(i in 1..n+1){}={for(i in 2..n+1){}\n' | "$fractal" write "$dir/piece" 2>&1)
-case $out in *"braces in pairs"*) ;; *) bad=1; echo "FAILED a piece with an open brace: $out" ;; esac
-out=$(printf 'main{1..n+1}={2..n+1}\n' | "$fractal" write "$dir/piece" -- 2>&1)
-case $out in *23) ;; *) bad=1; echo "FAILED a piece of a line: $out" ;; esac
+out=$(printf 'main{for(i in 1..n+1){}={for(i in 2..n+1){}\n' | "$fractal" write "$dir/piece" -- 2>&1)
+case $out in *23) ;; *) bad=1; echo "FAILED a piece with an open brace: $out" ;; esac
+"$fractal" write "$dir/cut" > /dev/null 2>&1 <<'END'
+int main(){
+for(i in 0..5){
+if(i==1){
+io.write("a");
+}else if(i==2){
+io.write("b");
+}else{
+io.write($"{i}");
+}
+}
+return 0;
+}
+END
+out=$("$fractal" write "$dir/cut" -- 2>&1 <<'END'
+main{}else if(i==2){io.write("b");}}={}else if(i==2||i==4){
+io.write("b");
+}else if(i==3){
+io.write("c");
+}}
+main{i==1){io.write("a");}={i==1){io.write("A");}
+main{else{io}={else{io}
+int more(){return 1;}
+END
+)
+case $out in *0Abcb) ;; *) bad=1; echo "FAILED pieces from the middle of the code: $out" ;; esac
+[ -f "$dir/cut/more.fractal" ] || { bad=1; echo "FAILED what stands behind a piece"; }
+out=$(printf 'else if(i==9){io.write("z");}
+' | "$fractal" write "$dir/cut" 2>&1)
+case $out in *"not a definition"*) ;; *) bad=1; echo "FAILED else is no definition: $out" ;; esac
+out=$(printf 'main{}else if(i==2||i==4){io.write("b");}}={}else if(i==2){io.write("b");}\nint most(){return 2;}\n' | "$fractal" write "$dir/cut" 2>&1)
+case $out in *"a brace is missing"*"1 { and 2 } in the old words, 1 { and 1 } in the new"*) ;; *) bad=1; echo "FAILED a piece without its last brace: $out" ;; esac
+[ -f "$dir/cut/most.fractal" ] || { bad=1; echo "FAILED what stands behind a piece without its last brace"; }
+[ -f "$dir/cut/if.fractal" ] && { bad=1; echo "FAILED a function with the name if"; }
+out=$(printf 'main{2..n+1}={1..n+1}\n' | "$fractal" write "$dir/piece" -- 2>&1)
+case $out in *123) ;; *) bad=1; echo "FAILED a piece of a line: $out" ;; esac
 echo "the guide is right"
 # a word without a part of its own is answered with the lines that say it
 "$fractal" language match bytes | grep -q "^S2 match" || { bad=1; echo "FAILED language match"; }

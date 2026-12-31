@@ -11,7 +11,7 @@
 /* The words alone say where a definition begins and ends. So this works on code with mistakes too: it is written into its file, and the check says what is wrong. */
 typedef struct { int from, to; char k; } Word; /* k: a = a name, 0 = a number, " = text, ' = a character, or the sign itself */
 typedef struct { char *s; Word *w; int n; char *comment; } Words; /* comment: the first one, or 0 */
-typedef struct { char k; int a, b, open, path, name, second; } Piece;
+typedef struct { char k; int a, b, open, path, name, second, last; } Piece; /* second, last: the braces around the new words of {old}={new} */
 /* a..b: its words. open: its { or -1. path..name: the words of its name.
    k: s struct, e enum, f function, c constant, v field, t test, - to be taken away, = gets another name, { something in it is replaced by what is in the second { }, / a folder, ? unknown */
 
@@ -58,6 +58,33 @@ static int find_sign(Words *w, int i, int end, char c) { /* the next c that is n
   return i < end ? i : end;
 }
 static int path_end(Words *w, int i) { while (sign(w, i + 1, '.') && sign(w, i + 2, 'a')) i += 2; return i; }
+static Piece piece_at(Words *w, int a, int end, bool top);
+static int balance(Words *w, int a, int b) { int n = 0; for (; a < b; a++) n += sign(w, a, '{') - sign(w, a, '}'); return n; }
+static bool cut_piece(Words *w, Piece *p, int end) { /* main{else if(b){for(x in l)}={else if(b||c){for(x in l)}: words from the middle of the code. the new ones open and close as many braces as the old ones */
+  int i = p->open + 1, first = -1;
+  while (i < end && !(sign(w, i, '}') && sign(w, i + 1, '=') && sign(w, i + 2, '{'))) i++;
+  if (i >= end) return false;
+  p->second = i + 2;
+  int same = balance(w, p->open + 1, i), now = 0;
+  for (i += 3; i < end; i++) {
+    if (sign(w, i, '}') && now == same && (i + 1 == end || memchr(w->s + w->w[i].to, '\n', (size_t)(w->w[i + 1].from - w->w[i].to)))) {
+      if (first < 0) first = i;
+      if (i + 1 == end || piece_at(w, i + 1, end, true).k != '?') { first = i; break; }
+    }
+    now += sign(w, i, '{') - sign(w, i, '}');
+  }
+  if (first < 0) { /* nothing ends them: the next line goes on with something else */
+    for (i = p->second; i + 1 < end && !memchr(w->s + w->w[i].to, '\n', (size_t)(w->w[i + 1].from - w->w[i].to)); i++) {}
+    p->k = '!';
+    p->last = i;
+    p->b = i + 1;
+    return false;
+  }
+  p->k = '{';
+  p->last = first;
+  p->b = first + 1;
+  return true;
+}
 static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside of a struct or enum */
   Piece p = {.k = '?', .a = a, .b = end, .open = -1, .path = -1, .name = -1, .second = -1};
 #define UP_TO(I) ((I) < end ? (I) + 1 : end)
@@ -89,7 +116,8 @@ static Piece piece_at(Words *w, int a, int end, bool top) { /* top: not inside o
       p.open = q + 1;
       i = closing(w, q + 1, end);
       p.b = UP_TO(i);
-      if (sign(w, i + 1, '=') && sign(w, i + 2, '{')) { p.k = '{'; p.second = i + 2; i = closing(w, i + 2, end); p.b = UP_TO(i); if (sign(w, p.b, ';')) p.b++; }
+      if (sign(w, i + 1, '=') && sign(w, i + 2, '{')) { p.k = '{'; p.second = i + 2; p.last = i = closing(w, i + 2, end); p.b = UP_TO(i); if (sign(w, p.b, ';')) p.b++; }
+      else cut_piece(w, &p, end);
       return p;
     }
   }
@@ -516,7 +544,7 @@ static void replace_inside(File *f, char *rest, Words *code, Piece *p) { /* main
     else problem("%s does not have this: %s", name, old.p);
     return;
   }
-  int end_ = closing(code, p->second, code->n);
+  int end_ = p->last;
   f->text = splice(f->text, w.w[at].from, w.w[at + n - 1].to, slice(code->s, code->w[p->second].to, end_ < code->n ? code->w[end_].from : code->w[code->n - 1].to));
 }
 static int nwritten; /* how many files the last change went into */
@@ -551,11 +579,18 @@ static void change(char *text) { /* what the AI wrote goes into the files */
       if (!there) last->text = fmt("%s\n%s", last->text, one);
       continue;
     }
-    if (p.k == '?' || p.path < 0) {
+    if (p.k == '!') {
+      int to = p.last + !sign(&w, p.last, '}'), n[4] = {0};
+      for (int k = p.open + 1; k < to; k++) if (k < p.second - 2 || k > p.second) { n[k > p.second ? 2 : 0] += sign(&w, k, '{'); n[k > p.second ? 3 : 1] += sign(&w, k, '}'); }
+      last = 0;
+      problem("a brace is missing, so nothing is changed here: %s... has %d { and %d } in the old words, %d { and %d } in the new ones, and one more } ends them", beginning(&w, &p), n[0], n[1], n[2], n[3]);
+      continue;
+    }
+    if (p.k == '?' || p.path < 0 || (strchr("fvc", p.k) && word(word_at(&w, p.name)))) { /* else if(...){...}: no function has the name if */
       char *said = beginning(&w, &p);
       const char *brace = strchr(said, '{'), *space = strpbrk(said, " (=[;");
       last = 0;
-      problem("this is not a definition: %s%s", said, brace && brace > said && (!space || brace < space) ? " (a piece of a function is replaced with main{words}={other words}, any words in a row, braces in pairs)" : "");
+      problem("this is not a definition: %s%s", said, brace && brace > said && (!space || brace < space) ? " (a piece of a function is replaced with main{words}={other words}, any words in a row)" : "");
       continue;
     }
     Buf b = {0};
