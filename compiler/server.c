@@ -551,7 +551,13 @@ static void change(char *text) { /* what the AI wrote goes into the files */
       if (!there) last->text = fmt("%s\n%s", last->text, one);
       continue;
     }
-    if (p.k == '?' || p.path < 0) { last = 0; problem("this is not a definition: %s", beginning(&w, &p)); continue; }
+    if (p.k == '?' || p.path < 0) {
+      char *said = beginning(&w, &p);
+      const char *brace = strchr(said, '{'), *space = strpbrk(said, " (=[;");
+      last = 0;
+      problem("this is not a definition: %s%s", said, brace && brace > said && (!space || brace < space) ? " (a piece of a function is replaced with main{words}={other words}, any words in a row, braces in pairs)" : "");
+      continue;
+    }
     Buf b = {0};
     put_words(&b, &w, p.path, p.name + 1);
     path = b.p;

@@ -57,6 +57,13 @@ set -- "$dir"/one/build/one*
 for made in "$@"; do case "$made" in */one|*/one.exe|*/one.parts) ;; *) bad=1; echo "FAILED build/ has $made" ;; esac; done
 out=$(printf '// a note\nint main(){\nreturn 0;\n}\n' | "$fractal" write "$dir/comment" 2>&1)
 case $out in *"no comments in Fractal"*) ;; *) bad=1; echo "FAILED write takes a comment: $out" ;; esac
+"$fractal" write "$dir/piece" > /dev/null 2>&1 <<'END'
+int main(){n=3;for(i in 1..n+1){io.write($"{i}");}return 0;}
+END
+out=$(printf 'main{for(i in 1..n+1){}={for(i in 2..n+1){}\n' | "$fractal" write "$dir/piece" 2>&1)
+case $out in *"braces in pairs"*) ;; *) bad=1; echo "FAILED a piece with an open brace: $out" ;; esac
+out=$(printf 'main{1..n+1}={2..n+1}\n' | "$fractal" write "$dir/piece" -- 2>&1)
+case $out in *23) ;; *) bad=1; echo "FAILED a piece of a line: $out" ;; esac
 echo "the guide is right"
 # a word without a part of its own is answered with the lines that say it
 "$fractal" language match bytes | grep -q "^S2 match" || { bad=1; echo "FAILED language match"; }

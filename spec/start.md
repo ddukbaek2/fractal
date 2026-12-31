@@ -51,11 +51,11 @@ return 0;
 
 ## Variables and values
 - `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types. An empty `[]` needs nothing more, also inside of a list: `this.rows.push([]);`.
-- Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut.
+- Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut. Back to an int: `n=0;n=big/1000;`.
 - `x+=1;` counts, and so do `-= *= /= %=`, also in a field or an element: `this.counts[i]+=1;`. There is no `++`. A text gets longer with `s=$"{s}{word}";`. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
 - An object is made with the names of its fields: `Enemy(name:"Bat",hp:9)`. A field that is left out is null. `boss.clone()` and `boss.clone(hp:50)` give a separate one, `b=a;` names the same one.
 - A case with values is made without names: `Shape.Circle(2.0)`. Cases are written with their enum, except in the patterns of a match.
-- Anything can be null: `if(x==null){...}`. Then x is used like any other value.
+- Anything can be null: `if(x==null){...}`. Then x is used like any other value. No type says so: `int number(string s)` can `return null;`.
 - Numbers mix: `1.0*a/b` is a float, `7/2` is 3. From float to int: `math.floor(x)`. From text: `text.parse_int()`. From a char: `c.code()`, and back `char.from_code(n)`. There are no casts.
 - Text with values in it: `$"{name}: {count+1}"`. This is how texts are joined, `+` is for numbers. `{x:F2}` two digits behind the point, `{n:D3}` 007, `{n:X}` hex, `{s,-12}` and `{n,6}` fill up with spaces to a width in characters, which can be a variable too: `{s,-width}`, `{{ }}` are braces. Characters are `'a'`, in both `\n \t \" \' \\ \u{1F600}`.
 - `== != < <= > >= && || !`. `==` compares the contents of everything, texts and lists too.
@@ -153,11 +153,12 @@ Exactly:
 
 ## Commands
 ```
-fractal write shop --release -- a.txt <<'END'
+fractal write shop --release <<'END'
 struct City{...}
 int main(){...}
 END
-shop/build/shop b.txt; shop/build/shop
+try(){ printf "$1" >t.txt; shift; shop/build/shop "$@"; echo "= $?"; }
+try 'Rome,3\nOslo,5\n' t.txt; try 'Rome\n' t.txt; try '' t.txt; try '' none.txt; try ''
 ```
-takes definitions, any number of them one after the other, puts each into its file, checks and tests everything, builds `shop/build/shop` and runs it with what stands behind `--`. More tries stand behind END in the same command. In the folder itself it is `fractal write .`, and `./build/shop`. The same command changes a program: a definition takes the place of the old one, `int City.days;` and `float City.average(){...}` add or replace what is in a struct, `-City.days;` takes it away, `main{x=1;}={x=2;}` replaces a piece of main, `City.average{x=1;}={x=2;}` a piece of a function in a struct. Every brace that opens in a piece closes in it. Change with this and not with sed: the files have one statement on each line, however you sent them. `orders/` in front of definitions says their folder.
+takes definitions, any number of them one after the other, puts each into its file, checks and tests everything, and builds `shop/build/shop`. Everything that you want to see tried stands behind END in this first command: the usual input, the edges and every error. When it does not build, you see what is wrong and lose nothing; when all that it prints is right, you are finished with one command. With `-- a.txt` in the first line it also runs the program with a.txt. In the folder itself it is `fractal write .`, and `./build/shop`. The same command changes a program: a definition takes the place of the old one, `int City.days;` and `float City.average(){...}` add or replace what is in a struct, `-City.days;` takes it away, `main{x=1;}={x=2;}` replaces a piece of main, `City.average{x=1;}={x=2;}` a piece of a function in a struct. A piece is any words in a row, only those that change: `main{1..n+1}={2..n+1}`. Braces in it come in pairs. Change with this and not with sed: the files have one statement on each line, however you sent them. `orders/` in front of definitions says their folder.
 `fractal build shop --release` builds what is in the files. An error names the file, the line and what does not fit the grammar or the types.
