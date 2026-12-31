@@ -140,6 +140,14 @@ file        Result<string,IoError> read(path)  Result<u8[],IoError> read_bytes(p
 math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)  PI
 process     exit(code)
 ```
+Exactly:
+- `parse_int` takes a sign and the digits 0 to 9. Everything else gives null: `""`, spaces, `1.5`, more than 64 bits. `parse_float` takes `.5` `5.` `1e3` too.
+- `split` keeps empty parts: `"a,,b,"` has 4, `""` has 1. `lines` ends a line at `\n` or `\r\n`, behind the last one is no empty line.
+- `is_digit is_letter is_space` are for all of Unicode. A digit 0 to 9: `c>='0'&&c<='9'`, its number: `c.code()-48`.
+- A place outside of a text or list stops the program, also in `xs[a..b]`. `xs[n..]` is empty when n is the length. `xs[a..b]` is a list of its own. `for(i in a..b)` has no round when b<=a.
+- Texts are ordered by the numbers of their characters: `"B"<"a"`. To sort by two things sort by the second one first: `xs.sort_by([x.name for x in xs]);xs.sort_by([-x.size for x in xs]);`.
+- A function that gets a list or an object gets the same one: what it changes, the caller sees.
+- `{x}` of a float is the shortest text for it, 2.0 is `2`. `{x:F1}` takes the even digit when it is exactly between two, `math.round` goes away from zero.
 `fractal language http json` prints all about these parts: task channel (code that runs at the same time) process http net window image sound time date random json pattern math bits file foreign (C functions).
 
 ## Commands
