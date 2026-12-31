@@ -23,6 +23,7 @@ static const struct { const char *name; Built b; int args; const char *sign, *c;
   {"inner.read_all", B_SIGN, 0, "s?:", "rt_read_line(1)"},
   {"inner.error", B_SIGN, 0, "i:", "rt_error"},
   {"inner.error_text", B_SIGN, 0, "s:", "rt_error_text()"},
+  {"inner.fail", B_SIGN, 1, "n:s", "rt_fail($1)"},
   {"list.length", B_LENGTH, 1},
   {"list.push", B_PUSH, 2, .changes = true},
   {"list.pop", B_POP, 1, .changes = true},
@@ -383,7 +384,7 @@ static Type *check_built(Node *n, int at) {
 }
 
 /* ---------- a function for each type: made when first needed ---------- */
-typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_LIFT, H_OWN, H_STAY, H_OPEN, H_PACK, H_BOX, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
+typedef enum { H_NAME, H_EQUAL, H_HASH, H_CLONE, H_ORDER, H_SORT, H_RANK, H_FIND, H_PUT, H_SUM, H_SHOW, H_JOIN, H_SEND, H_RECEIVE, H_JSON, H_READ, H_CASE, H_FROM, H_LIFT, H_OWN, H_STAY, H_OPEN, H_PACK, H_ONLY } HKind; /* H_ONLY + one: for just this struct, not its copies */
 typedef struct { HKind k; Type *t; } Helper;
 static Helper *made;
 static int nmade;
@@ -395,8 +396,8 @@ static char *struct_name(Def *d);
 static bool boxed(Type *t);
 static char *is_null(char *v, Type *t);
 static int place_of(Type ***all, int *n, Type *t);
-static Type **results, **maps;
-static int nresults, nmaps;
+static Type **maps;
+static int nmaps;
 static Inst *registered(Inst *in);
 static Inst *by_itself(Inst *in);
 static char *helper(HKind k, Type *t, Inst *order);
@@ -511,7 +512,7 @@ static Part *parts_of(Field *f, int n, char *prefix, int *count) {
   for (int i = 0; i < n; i++) { Part x = {fmt("%sf_%s", prefix, f[i].name), f[i].t}; ADD(p, *count, x); }
   return p;
 }
-static void each_part(Buf *b, Type *t, void (*one)(Buf *, Part, int), char *otherwise) { /* struct, or the case an enum is in, or Ok and Err */
+static void each_part(Buf *b, Type *t, void (*one)(Buf *, Part, int)) { /* struct, or the case an enum is in */
   if (t->k == T_STRUCT) {
     int n = 0;
     Part *p = parts_of(t->def->fields, t->def->nfields, "", &n);
@@ -526,14 +527,7 @@ static void each_part(Buf *b, Type *t, void (*one)(Buf *, Part, int), char *othe
       put(b, "    break;\n");
     }
     put(b, "  }\n");
-  } else {
-    put(b, "  if (a->ok) {\n");
-    one(b, (Part){"v", t->of}, -1);
-    put(b, "  } else {\n");
-    one(b, (Part){"e", t->key}, -1);
-    put(b, "  }\n");
   }
-  (void)otherwise;
 }
 static void one_equal(Buf *b, Part p, int i) {
   (void)i;
@@ -549,7 +543,7 @@ static void one_own(Buf *b, Part p, int i) {
 }
 static void one_clone(Buf *b, Part p, int i) {
   char *skip = i >= 0 && i < 64 ? fmt("if (!(skip >> %d & 1)) ", i) : "";
-  if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_%s(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, eq(p.name, "v") || eq(p.name, "e") ? "held" : "ref", p.name, helper(H_CLONE, p.t, 0)));
+  if (is_ref(p.t)) put(b, fmt("  %so->%s = rt_clone_ref(c, a, o, a->%s, (rt_cloner *)%s);\n", skip, p.name, p.name, helper(H_CLONE, p.t, 0)));
   else if (core(p.t)->k == T_TEXT) put(b, fmt("  %so->%s = rt_store_text(o, a->%s);\n", skip, p.name, p.name));
   else put(b, fmt("  o->%s = a->%s;\n", p.name, p.name));
 }
@@ -592,7 +586,7 @@ static char *stays(Type *t, int leaks) { /* C: the function that saves what may 
   Type *x = core(t);
   if (leaks & 2) return "rt_all_stay";
   if (!parts_known(t)) return "0";
-  if (x->k == T_RESULT || (x->k == T_MAP && is_ref(x->key)) || x->k == T_SET) return "rt_all_stay";
+  if ((x->k == T_MAP && is_ref(x->key)) || x->k == T_SET) return "rt_all_stay";
   return helper(H_STAY, x, 0);
 }
 static void put_stay(Buf *b, char *place, Type *t, int leaks) { /* what x is when it stands there */
@@ -840,14 +834,6 @@ static char *helper(HKind k, Type *t, Inst *order) {
     if (k == H_EQUAL) open = fmt("  %s w_;\n  if (IS_WORD(a)) { if (IS_WORD(b)) return 0; a = %s(&w_, a); }\n  if (IS_WORD(b)) b = %s(&w_, b);\n", struct_name(t->def), helper(H_OPEN, t, 0), helper(H_OPEN, t, 0));
   }
   switch (k) {
-  case H_BOX: { /* a Result that stands beside its function, as an object: see direct_result */
-    int r = place_of(&results, &nresults, t);
-    head = fmt("static %s %s(rt_obj *to, struct V%d *r)", c, name, r);
-    put(&b, fmt("  %s o = rt_new(to, sizeof *o, 0);\n  o->ok = r->ok;\n", c));
-    for (int ok = 1; ok >= 0; ok--) { char *f = ok ? "v" : "e"; put(&b, fmt(core(ok ? t->of : t->key)->k == T_TEXT ? "  %so->%s = rt_store_text(o, r->%s);\n" : "  %so->%s = r->%s;\n", ok ? "if (r->ok) " : "else ", f, f)); }
-    put(&b, "  return o;\n");
-    break;
-  }
   case H_OPEN: case H_PACK: /* a word as an object that nobody keeps, and an object that somebody filled as a word */
     head = k == H_OPEN ? fmt("static %s %s(%s o, void *w)", c, name, c) : fmt("static %s %s(%s o)", c, name, c);
     if (k == H_OPEN) put(&b, fmt("  o->tag = WORD_CASE(w, %d);\n", word_bits(t)));
@@ -883,8 +869,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
       put(&b, fmt("  int more = 0;\n  sb_c('{');\n  for (i64 i = 0; i < (i64)a->e->n; i++) {\n    struct M%d *x = &((struct M%d *)a->e->p)[i];\n    if (!x->h) continue;\n    if (more++) sb_c(',');\n    %s;\n", m, m, show(key, load_in("x->k", key))));
       if (t->k == T_MAP) put(&b, fmt("    sb_c(':');\n    %s;\n", show(t->of, load_in("x->v", t->of))));
       put(&b, "  }\n  sb_c('}');\n");
-    } else if (t->k == T_RESULT) put(&b, fmt("  if (a->ok) {\n    %s;\n    %s;\n  } else {\n    %s;\n    %s;\n  }\n  sb_c(')');\n", put_word("Ok("), show(t->of, load_in("a->v", t->of)), put_word("Err("), show(t->key, load_in("a->e", t->key))));
-    else if (t->k == T_STRUCT) {
+    }     else if (t->k == T_STRUCT) {
       put(&b, fmt("  %s;\n", put_word(fmt("%s(", type))));
       show_parts(&b, t->def->fields, t->def->nfields, "");
       put(&b, "  sb_c(')');\n");
@@ -930,8 +915,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
       put(&b, "  }\n  return 1;\n");
     } else {
       if (t->k == T_ENUM) put(&b, "  if (a->tag != b->tag) return 0;\n");
-      if (t->k == T_RESULT) put(&b, "  if (a->ok != b->ok) return 0;\n");
-      each_part(&b, t, one_equal, 0);
+      each_part(&b, t, one_equal);
       put(&b, "  return 1;\n");
     }
     break;
@@ -954,7 +938,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
       put(&b, apart ? ");\n  }\n  rt_hash_left = left;\n  rt_hash_deep--;\n  return rt_mix(h);\n" : ");\n  }\n  return rt_mix(h);\n");
     } else {
       put(&b, t->k == T_ENUM ? "  u64 h = rt_mix((u64)a->tag);\n" : "  u64 h = 11;\n");
-      each_part(&b, t, one_hash, 0);
+      each_part(&b, t, one_hash);
       put(&b, "  return h;\n");
     }
     break;
@@ -977,7 +961,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
         if (v_ref) put(&b, fmt("    rt_rises(x->v, %s);\n", helper(H_LIFT, t->of, 0)));
         put(&b, "  }\n");
       }
-    } else each_part(&b, t, one_lift, 0);
+    } else each_part(&b, t, one_lift);
     put(&b, "  (void)a;\n");
     break;
   case H_STAY: { /* it ends early: what may be known elsewhere goes to the block `to` */
@@ -1015,7 +999,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
   case H_OWN: /* an enum value for the object h alone. those without values are there once for all */
     head = fmt("static ref %s(void *h, void *v)", name);
     put(&b, fmt("  %s a = v;\n  if (NO_OBJECT(a)) return (ref)(u64)a;\n  if (!((rt_obj *)a)->parent) return REF((rt_obj *)a);\n  %s o = rt_new((rt_obj *)h, sizeof *o, W%d);\n  rt_copy((char *)o + sizeof(rt_obj), (char *)a + sizeof(rt_obj), sizeof *o - sizeof(rt_obj));\n", c, c, walked(t)));
-    each_part(&b, t, one_own, 0);
+    each_part(&b, t, one_own);
     put(&b, "  return REF((rt_obj *)o);\n");
     break;
   case H_CLONE: /* skip: fields that get another value anyway */
@@ -1044,8 +1028,7 @@ static char *helper(HKind k, Type *t, Inst *order) {
     } else {
       put(&b, fmt("  %s o = rt_new(to, sizeof *o, W%d);\n  rt_copied(c, a, o);\n", c, walked(t)));
       if (t->k == T_ENUM) put(&b, "  o->tag = a->tag;\n");
-      if (t->k == T_RESULT) put(&b, "  o->ok = a->ok;\n");
-      each_part(&b, t, one_clone, 0);
+      each_part(&b, t, one_clone);
       put(&b, "  return o;\n");
     }
     break;
@@ -1118,16 +1101,26 @@ static char *helper(HKind k, Type *t, Inst *order) {
     for (int i = 0; i < t->def->nfields; i++) put(&b, fmt("  if (rt_eq(s, (str){\"%s\", %d})) { *to = %lldll; return 1; }\n", t->def->fields[i].name, (int)strlen(t->def->fields[i].name), (long long)t->def->fields[i].where->v));
     put(&b, fmt("  { rt_json_fail(j, was, \"%s\"); return 0; }\n", cases_of(t->def)));
     break;
-  case H_FROM:
-    head = fmt("static int %s_in(rt_json *j, %s o, rt_obj *to)", name, c);
-    read_value(&b, t->of, "o->v", is_ref(t->of) ? "to" : "o", false);
+  case H_FROM: { /* the value, or null with the reason for io.error() */
+    bool r = is_ref(t), text = core(t)->k == T_TEXT;
+    char *place = r ? "ref" : ctype(t);
+    head = fmt("static int %s_in(rt_json *j, %s *o%s)", name, place, r ? ", rt_obj *to" : "");
+    if (text) {
+      put(&b, "  str x;\n  rt_json_space(j);\n  const char *was = j->p;\n  if (!rt_json_string(j, &x, \"a text\")) return 0;\n");
+      read_checked(&b, t, "x");
+      put(&b, "  (void)was;\n  *o = x;\n");
+    } else read_value(&b, t, "*o", "to", false);
     put(&b, "  return rt_json_end(j);\n");
     put(&protos, fmt("%s;\n", head));
     put(&helpers, fmt("%s {\n%s}\n", head, b.p));
     b = (Buf){0};
-    head = fmt("static %s %s(rt_obj *to, str text)", c, name);
-    put(&b, fmt("  char *mark = rt_top;\n  %s o = rt_new(to, sizeof *o, 0);\n  rt_json j = {text.p, text.p + text.n, text.p, 0, 0, {0}};\n  if (%s_in(&j, o, to)) { o->ok = 1; return o; }\n  while (to->child != NO(o)) rt_gone(AT(to->child));\n  if (o->h.child) rt_end_all((rt_obj *)o);\n  memset(&o->v, 0, sizeof o->v);\n  o->e = rt_store_text(o, j.bad);\n  rt_top = mark;\n  return o;\n", c, name));
+    head = fmt("static %s %s(%sstr text)", ctype(t), name, r ? "rt_obj *to, " : "");
+    put(&b, fmt("  char *mark = rt_top;\n%s  rt_json j = {text.p, text.p + text.n, text.p, 0, 0, {0}};\n  %s o = %s;\n", r ? "  u32 before = to->child;\n" : "", place, r ? "0" : empty(t)));
+    put(&b, fmt("  if (%s_in(&j, &o%s)) return %s;\n", name, r ? ", to" : "", load_in("o", t)));
+    if (r) put(&b, "  while (to->child != before) rt_gone(AT(to->child));\n");
+    put(&b, fmt("  rt_fail(j.bad);\n  rt_top = mark;\n  return %s;\n", empty(t)));
     break;
+  }
   case H_JOIN: {
     Type *gives = maybe(wide(t->of));
     head = fmt("static %s %s(%srt_handle *a, i64 most, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");

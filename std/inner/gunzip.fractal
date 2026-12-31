@@ -1,7 +1,8 @@
-Result<u8[],string> gunzip(u8[] bytes,int limit){
+u8[] gunzip(u8[] bytes,int limit){
 from=inner.gzip_start(bytes,0);
 if(from==null){
-return Err("this is not gzip");
+inner.fail("this is not gzip");
+return null;
 }
 work=inner.Inflater(source:bytes,at:from,waiting:0,count:0,made:inner.inflate_room(bytes,bytes.u32_le(bytes.length()-4)),start:0,length:0,limit:limit);
 while(true){
@@ -13,18 +14,20 @@ if(wrong==null&&(bytes.u32_le(work.at)!=inner.crc(work.made,work.start,work.leng
 wrong="is damaged";
 }
 if(wrong!=null){
-return Err($"the gzip {wrong}");
+inner.fail($"the gzip {wrong}");
+return null;
 }
 work.at=work.at+8;
 while(work.at<bytes.length()&&bytes[work.at]==0){
 work.at=work.at+1;
 }
 if(work.at==bytes.length()){
-return Ok(work.result());
+return work.result();
 }
 from=inner.gzip_start(bytes,work.at);
 if(from==null){
-return Err("something that is not gzip follows the gzip");
+inner.fail("something that is not gzip follows the gzip");
+return null;
 }
 work.at=from;
 work.start=work.length;

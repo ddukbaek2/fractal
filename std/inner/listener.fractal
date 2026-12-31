@@ -1,7 +1,7 @@
-Result<Listener,IoError> listener(int port,bool open){
+Listener listener(int port,bool open){
 socket=inner.listen(port,open);
 if(socket==null){
-return Err(inner.io_error());
+return null;
 }
-return Ok(Listener(socket:socket,port:inner.port(socket)));
+return Listener(socket:socket,port:inner.port(socket));
 }

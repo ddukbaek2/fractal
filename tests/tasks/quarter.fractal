@@ -1,7 +1,33 @@
-Result<int,string> quarter(int x){
+IntOutcome quarter(int x){
 first=spawn half(x);
-second=spawn half(try first.join());
-return Ok(try second.join());
+got=first.join();
+if(got.wrong!=null){
+return IntOutcome(wrong:got.wrong);
 }
-test{text="";match(quarter(12)){Ok(x){text=$"{x}";}Err(e){text=e;}}text=="3";}
-test{text="";match(quarter(14)){Ok(x){text=$"{x}";}Err(e){text=e;}}text=="7 is odd";}
+second=spawn half(got.value);
+got2=second.join();
+if(got2.wrong!=null){
+return IntOutcome(wrong:got2.wrong);
+}
+return IntOutcome(value:got2.value);
+}
+test{text="";
+got3=quarter(12);
+if(got3.wrong==null){
+x=got3.value;
+text=$"{x}";
+}else{
+e=got3.wrong;
+text=e;
+}
+text=="3";}
+test{text="";
+got4=quarter(14);
+if(got4.wrong==null){
+x=got4.value;
+text=$"{x}";
+}else{
+e=got4.wrong;
+text=e;
+}
+text=="7 is odd";}

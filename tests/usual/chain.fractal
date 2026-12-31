@@ -1,7 +1,15 @@
-Result<int,string>chain(int a,int b,int c){
-x=try divide(a,b);
-y=try divide(x,c);
-return Ok(y);
+IntOutcome chain(int a,int b,int c){
+got2=divide(a,b);
+if(got2.wrong!=null){
+return IntOutcome(wrong:got2.wrong);
 }
-test chain(100,5,2)==Ok(10);
-test chain(100,0,2)==Err("division by zero");
+x=got2.value;
+got3=divide(x,c);
+if(got3.wrong!=null){
+return IntOutcome(wrong:got3.wrong);
+}
+y=got3.value;
+return IntOutcome(value:y);
+}
+test chain(100,5,2)==IntOutcome(value:10);
+test chain(100,0,2)==IntOutcome(wrong:"division by zero");

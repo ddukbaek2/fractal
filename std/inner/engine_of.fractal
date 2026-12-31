@@ -1,13 +1,9 @@
 Engine engine_of(string text){
 engine=inner.engines().get(text);
 if(engine==null){
-match(inner.read_engine(text)){
-Ok(new){
-engine=new;
-}
-Err(wrong){
-inner.stop(wrong);
-}
+engine=inner.read_engine(text);
+if(engine==null){
+inner.stop(io.error());
 }
 }
 engine.from=0;

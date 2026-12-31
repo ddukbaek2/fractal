@@ -1,11 +1,15 @@
-Result<Program,string> program_of(string text){
+Program program_of(string text){
 reader=inner.PatternReader(text:text,at:0,names:[null],fold:false,lines:false,dot_all:false,inside:0);
-node=try reader.read();
+node=reader.read();
+if(node==null){
+return null;
+}
 made=inner.Assembler(what:[],one:[],two:[],sets:[],known:Map(),work:0);
 end=made.add(5,0,0);
 start=made.place(node,end);
 if(made.is_full()){
-return Err("the pattern is too large");
+inner.fail("the pattern is too large");
+return null;
 }
 last=made.what.length()-1;
 looks=made.what.contains(4);
@@ -37,5 +41,5 @@ program.sides[i]=2;
 }
 program.sides.push(0);
 program.find_before();
-return Ok(program);
+return program;
 }

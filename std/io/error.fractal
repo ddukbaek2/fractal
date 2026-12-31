@@ -1,0 +1,19 @@
+string error(){
+match(inner.error()){
+0{
+return null;
+}
+1{
+return "not found";
+}
+2{
+return "not allowed";
+}
+3{
+return "the end";
+}
+_{
+return inner.error_text();
+}
+}
+}

@@ -1,22 +1,25 @@
 string speak(int port,string[] parts){
 said=[];
-match(net.connect("127.0.0.1",port)){
-Ok(connection){
+got77=net.connect("127.0.0.1",port);
+if(got77!=null){
+connection=got77;
 for(part in parts){
-match(connection.send(part)){Ok(sent){}Err(e){}}
+connection.send(part);
 }
 while(true){
-match(connection.read_line()){
-Ok(line){
+got79=connection.read_line();
+if(got79!=null){
+line=got79;
 if(!line.starts("date: ")&&!line.starts("content-type: ")){
 said.push(line);
 }
+}else{
+break;
 }
-Err(e){break;}
 }
-}
-}
-Err(e){return $"{e}";}
+}else{
+e=io.error();
+return $"{e}";
 }
 return said.join("|");
 }

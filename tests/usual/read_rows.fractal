@@ -1,4 +1,4 @@
-Result<Row[],string>read_rows(string text){
+RowListOutcome read_rows(string text){
 rows=[];
 number=0;
 for(line in text.lines()){
@@ -6,16 +6,16 @@ number=number+1;
 if(number>1){
 parts=line.split(",");
 if(parts.length()!=2){
-return Err($"line {number}: expected 2 fields");
+return RowListOutcome(wrong:$"line {number}: expected 2 fields");
 }
 amount=parts[1].parse_int();
 if(amount==null){
-return Err($"line {number}: bad amount {parts[1]}");
+return RowListOutcome(wrong:$"line {number}: bad amount {parts[1]}");
 }
 rows.push(Row(name:parts[0],amount:amount));
 }
 }
-return Ok(rows);
+return RowListOutcome(value:rows);
 }
-test read_rows("name,amount\na,1\nb,x")==Err("line 3: bad amount x");
-test read_rows("name,amount\na,1")==Ok([Row(name:"a",amount:1)]);
+test read_rows("name,amount\na,1\nb,x")==RowListOutcome(wrong:"line 3: bad amount x");
+test read_rows("name,amount\na,1")==RowListOutcome(value:[Row(name:"a",amount:1)]);

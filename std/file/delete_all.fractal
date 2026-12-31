@@ -1,8 +1,13 @@
-Result<bool,IoError> delete_all(string path){
+bool delete_all(string path){
 if(!file.is_file(path)&&!inner.file_link(path)){
-names=try file.list(path);
+names=file.list(path);
+if(names==null){
+return false;
+}
 for(name in names){
-try file.delete_all(name);
+if(!file.delete_all(name)){
+return false;
+}
 }
 }
 return file.delete(path);

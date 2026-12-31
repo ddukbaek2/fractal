@@ -1,16 +1,20 @@
-Result<Node,string> over_twice(int limit){
+NodeOutcome over_twice(int limit){
 for(i in 0..3){
 found=first_over(limit+i*limit);
 return found;
 }
-return Err("no round");
+return NodeOutcome(wrong:"no round");
 }
 test{
 text="";
 for(limit in [50,100000]){
-match(over_twice(limit)){
-Ok(n){text=$"{text}{n.name} {n.kids[0].v};";}
-Err(e){text=$"{text}{e};";}
+got2=over_twice(limit);
+if(got2.wrong==null){
+n=got2.value;
+text=$"{text}{n.name} {n.kids[0].v};";
+}else{
+e=got2.wrong;
+text=$"{text}{e};";
 }
 }
 text=="n51 102;nothing over 100000;";

@@ -1,8 +1,12 @@
-Result<int,ParseError>sum_of(string text){
+IntOrParseError sum_of(string text){
 sum=0;
 for(part in text.split("+")){
-sum=sum+try parse(part.trim());
+got4=parse(part.trim());
+if(got4.wrong!=null){
+return IntOrParseError(wrong:got4.wrong);
 }
-return Ok(sum);
+sum=sum+got4.value;
 }
-test sum_of("1 + 2 + 3")==Ok(6)&&sum_of("1 + a")==Err(NotNumber("a"));
+return IntOrParseError(value:sum);
+}
+test sum_of("1 + 2 + 3")==IntOrParseError(value:6)&&sum_of("1 + a")==IntOrParseError(wrong:NotNumber("a"));

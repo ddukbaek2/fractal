@@ -11,7 +11,7 @@ static Def *written, *home; /* the struct or enum the code stands in, and the co
 
 static Type *new_type(TKind k) { Type *t = need(sizeof *t); t->k = k; return t; }
 static bool in_place(Type *t) { return (t->k == T_STRUCT || t->k == T_ENUM) && t->def->flat; }
-static bool object_type(Type *t) { return !in_place(t) && (t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_RESULT || t->k == T_TASK || t->k == T_CHANNEL || (t->k == T_ENUM && t->def->data)); }
+static bool object_type(Type *t) { return !in_place(t) && (t->k == T_LIST || t->k == T_STRUCT || t->k == T_MAP || t->k == T_SET || t->k == T_TASK || t->k == T_CHANNEL || (t->k == T_ENUM && t->def->data)); }
 static Type *real(Type *t) {
   while (t->k == T_OPEN && t->of) t = t->of;
   if (t->k != T_MAYBE) return t;
@@ -71,11 +71,11 @@ static void learn(void) { /* there was a mistake. what the whole function told a
     }
   }
 }
-static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code makes */
+static void made_by(Type *t, Node *n) { /* a list or Map that this code makes */
   t->from = n;
   if (n->nulls == epoch) t->of = maybe(t->of);
 }
-static bool holds_null(Type *t) { /* the values in this list, Map or Result can be null from now on. false: it is made in the library */
+static bool holds_null(Type *t) { /* the values in this list or Map can be null from now on. false: it is made in the library */
   t = real(t);
   if (is_ref(t->of) || real(t->of)->k == T_MAYBE) return true;
   if (t->maker) { /* s.chars() gets null: it is made anew then, see each_of */
@@ -124,7 +124,6 @@ static char *tname(Type *t) {
   case T_LIST: return fmt(real(t->of)->k == T_MAYBE ? "(%s)[]" : "%s[]", tname(t->of));
   case T_MAP: return fmt("Map<%s,%s>", tname(t->key), tname(t->of));
   case T_SET: return fmt("Set<%s>", tname(t->of));
-  case T_RESULT: return fmt("Result<%s,%s>", tname(t->of), tname(t->key));
   case T_TASK: return fmt("Task<%s>", t->of->k == T_NONE ? "void" : tname(t->of));
   case T_CHANNEL: return fmt("Channel<%s>", tname(t->of));
   case T_FN: {
@@ -173,18 +172,13 @@ static bool loosen(Type *t, Type *to) { /* a list that was only guessed to hold 
 }
 static Type *function_type(Def *d), *written_type(Def *d);
 static bool same(Type *a, Type *b);
-static bool same_error(Type *a, Type *b) { /* what two Results have for an Err. a Boss goes where an Enemy is asked */
-  Type *x = real(a), *y = real(b);
-  Def *c = x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def ? common(x->def, y->def) : 0;
-  return c ? (c == x->def || loosen(a, &c->type)) && (c == y->def || loosen(b, &c->type)) : same(a, b);
-}
 static bool endless(Type *t, Type *open);
-static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hold. when one of them holds null, both do */
+static bool same_held(Type *a, Type *b) { /* what two lists or Maps hold. when one of them holds null, both do */
   Type *x = real(a->of), *y = real(b->of);
   if (x->k == T_MAYBE && y->k == T_MAYBE) return same(x->of, y->of);
   if (x->k == T_MAYBE && y->k != T_OPEN && !is_ref(y)) return same(x->of, b->of) && holds_null(b);
   if (y->k == T_MAYBE && x->k != T_OPEN && !is_ref(x)) return same(a->of, y->of) && holds_null(a);
-  if (x->k == T_MAYBE && is_ref(y) && real(x->of)->k == T_OPEN) { if (endless(y, real(x->of))) return false; real(x->of)->of = b->of; return true; } /* Ok(null) and Ok([1]) */
+  if (x->k == T_MAYBE && is_ref(y) && real(x->of)->k == T_OPEN) { if (endless(y, real(x->of))) return false; real(x->of)->of = b->of; return true; } /* [null] and [[1]] */
   if (y->k == T_MAYBE && is_ref(x) && real(y->of)->k == T_OPEN) { if (endless(x, real(y->of))) return false; real(y->of)->of = a->of; return true; }
   if (x->k == T_STRUCT && y->k == T_STRUCT && x->def != y->def) {
     Def *c = common(x->def, y->def);
@@ -195,7 +189,7 @@ static bool same_held(Type *a, Type *b) { /* what two lists, Maps or Results hol
 static bool endless(Type *t, Type *open) { /* xs.push(xs): no type can be written for that */
   t = real(t);
   if (t == open) return true;
-  if (t->k != T_LIST && t->k != T_MAP && t->k != T_SET && t->k != T_RESULT && t->k != T_MAYBE && t->k != T_CHANNEL && t->k != T_TASK && (t->k != T_FN || t->def || t->lib)) return false;
+  if (t->k != T_LIST && t->k != T_MAP && t->k != T_SET && t->k != T_MAYBE && t->k != T_CHANNEL && t->k != T_TASK && (t->k != T_FN || t->def || t->lib)) return false;
   for (int i = 0; i < t->nin; i++) if (endless(t->in[i], open)) return true;
   return (t->of && endless(t->of, open)) || (t->key && endless(t->key, open));
 }
@@ -211,7 +205,7 @@ static bool same(Type *a, Type *b) { /* binds what is still open */
   if (x->k == T_FN && (x->def || x->lib)) return true;
   if (x->k == T_PTR) return !x->of || !y->of || same(x->of, y->of);
   for (int i = 0; i < x->nin; i++) if (!same(x->in[i], y->in[i])) return false;
-  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || x->k == T_RESULT || (x->k == T_TASK && x->of->k != T_NONE && y->of->k != T_NONE)) return same_held(x, y) && (!x->key || (x->k == T_RESULT ? same_error(x->key, y->key) : same(x->key, y->key)));
+  if (x->k == T_LIST || x->k == T_MAP || x->k == T_SET || (x->k == T_TASK && x->of->k != T_NONE && y->of->k != T_NONE)) return same_held(x, y) && (!x->key || same(x->key, y->key));
   return (!x->of || same(x->of, y->of)) && (!x->key || same(x->key, y->key));
 }
 
@@ -405,13 +399,13 @@ static Type *type_of(File *f, Node *n) {
     if (n->n && eq(n->kids[0]->s ? n->kids[0]->s : "", "int")) fail(f, n->at, "C has an int of 32 bits: write i32, or i64");
     return t;
   }
-  int takes = eq(n->s, "Map") || eq(n->s, "Result") ? 2 : eq(n->s, "Set") || eq(n->s, "Task") || eq(n->s, "Channel") ? 1 : 0;
+  int takes = eq(n->s, "Map") ? 2 : eq(n->s, "Set") || eq(n->s, "Task") || eq(n->s, "Channel") ? 1 : 0;
   if (takes && !n->n) { Def *d = own_type(f, n->at, n->s); if (d) return &d->type; }
-  if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? (eq(n->s, "Map") ? "K,V" : "T,E") : takes ? "T" : "...");
+  if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? "K,V" : takes ? "T" : "...");
   if (takes) {
-    Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : eq(n->s, "Task") ? T_TASK : eq(n->s, "Channel") ? T_CHANNEL : T_RESULT), *a = type_of(f, n->kids[0]);
+    Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : eq(n->s, "Task") ? T_TASK : T_CHANNEL), *a = type_of(f, n->kids[0]);
     if (t->k == T_MAP) { t->key = a; t->of = type_of(f, n->kids[1]); }
-    else { t->of = a; if (takes == 2) t->key = type_of(f, n->kids[1]); }
+    else t->of = a;
     return t->k == T_SET || t->k == T_CHANNEL || a->k == T_NONE ? t : written_as(t, f, n);
   }
   if (f->lib && isupper((unsigned char)n->s[0]) && !n->s[1]) {
@@ -526,7 +520,7 @@ static int ninsts;
 static int loops;
 static Known *soft, *first, *wider; /* of this function: variables that also hold null, what a variable that starts as null becomes, and Enemy for one that is a Boss on some path */
 static int nsoft, nfirst, nwider;
-/* match(f(x)){Ok(text){all=text;}Err(e){return 1;}} use(all);  all belongs to the block around the match, because every way that goes on gave it a value */
+/* match(x){Named(text){all=text;}_{return 1;}} use(all);  all belongs to the block around the match, because every way that goes on gave it a value */
 typedef struct { char *name; Node *block; } Lifted; /* a variable that is used in block, behind a statement that gives it its first value further inside */
 static Lifted *lifted; /* of this function */
 static int nlifted;
@@ -762,12 +756,6 @@ static void only(Node *n, Type *t) {
 }
 static bool fits_function(Node *n, Type *w);
 /* may this value be stored where want is declared? */
-static bool error_fits(Type *place, Type *t) { /* the error of a try goes on as this one */
-  Type *w = core(place), *e = core(t);
-  if (w->k != T_STRUCT || e->k != T_STRUCT || w->def == e->def || !copy_of(e->def, w->def)) return same(place, t);
-  mix(w->def, e->def);
-  return true;
-}
 static bool made_here(Node *n) { /* [a,b], [[a],[b]], [x*y for x in xs]: nobody else has it */
   if (n->k == N_COMP) return core(n->a->t)->k == T_INT || made_here(n->a);
   if (n->k != N_LIST) return false;
@@ -812,7 +800,7 @@ static bool keep_field(Node *n, Field *f) {
   fits(n, f->t, f->name);
   return false;
 }
-/* a value goes into a list, a Map or a Result. null makes it one that holds null */
+/* a value goes into a list or a Map. null makes it one that holds null */
 static void keep_in(Node *n, Type *list, const char *where) {
   Type *t = real(n->t);
   if ((t->k == T_NULL || t->k == T_MAYBE) && !holds_null(list)) { if (in_place(core(real(list)->of))) { not_flat(real(list)->of); return; } fail(F, n->at, "%s was made by the library and cannot hold null: make a new one, [x for x in xs]", where); }
@@ -1136,24 +1124,9 @@ static Type *check_build(Node *n) {
     if (t->k == T_MAP) made_by(t, n);
     return opened(n, t);
   }
-  if (eq(name, "Ok") || eq(name, "Err")) {
-    if (n->n != 1) fail(F, n->at, "%s(value) holds one value", name);
-    check(n->kids[0]);
-    bool ok = eq(name, "Ok");
-    if (!ok && real(n->kids[0]->t)->k == T_NULL) fail(F, n->kids[0]->at, "an Err says what went wrong: null says nothing");
-    if (!ok) used(&n->kids[0]);
-    Type *t = new_type(T_RESULT), *held = open_type(n), *a = real(n->kids[0]->t);
-    t->of = ok ? held : new_type(T_OPEN);
-    t->key = ok ? new_type(T_OPEN) : held;
-    made_by(t, n);
-    if (ok && (a->k == T_NULL || a->k == T_MAYBE)) holds_null(t);
-    if (held->of) fits(n->kids[0], held, name);
-    else if (a->k != T_NULL) held->of = a->k == T_MAYBE ? a->of : n->kids[0]->t;
-    return t;
-  }
   Def *d = find_def(F, n->at, n->s, D_STRUCT, D_STRUCT), *owner = 0;
   Field *c = find_case(F, n->at, n->s, &owner);
-  if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Other of the project is not IoError.Other */
+  if (d && c && !d->f->lib && owner->f->lib) c = 0; /* a struct Left of the project is not the Key.Left of the library */
   if (d && c && n->n) { /* Items(values:xs): only a struct is made with names */
     bool named = true;
     for (int i = 0; i < n->n; i++) { bool there = false; for (int k = 0; k < d->nfields; k++) there |= n->names[i] && eq(n->names[i], d->fields[k].name); named &= there; }
@@ -1188,7 +1161,7 @@ static Type *check_build(Node *n) {
   if (d && d->f->lib && !F->lib && eq(name, "Pattern")) {
     Node *text = n->n ? n->kids[0] : 0;
     while (text && text->k != N_TEXT) text = text->k == N_SOME ? text->a : text->value;
-    if (!text) fail(F, n->at, "Pattern(text:\"...\") takes a text that is written in the program. for any other: pattern.parse(text) gives a Result<Pattern,string>");
+    if (!text) fail(F, n->at, "Pattern(text:\"...\") takes a text that is written in the program. for any other: pattern.parse(text) gives a Pattern, or null");
     char *wrong = wrong_pattern(text->s, text->v);
     if (wrong) fail(F, n->kids[0]->at, "%s", wrong);
   }
@@ -1274,7 +1247,7 @@ static Inst *date_json(Type *t, int at, bool reads) { /* a Date is a text in JSO
 }
 static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what) { /* can values of this type be written as JSON, or be read from it? */
   t = core(bare(core(t)));
-  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a Channel" : t->k == T_RESULT ? "is a Result" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
+  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a Channel" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
   if (no) fail(F, n->at, "%s %s: it has no JSON", what, no);
   if (is_json(t)) return;
   if (is_date(t)) { date_json(t, n->at, reads); return; }
@@ -1303,16 +1276,14 @@ static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char
   if (!reads && t->k == T_STRUCT) for (int i = 0; i < d->nkept; i++) has_json(&d->kept[i]->type, n, reads, seen, count, d->kept[i]->name);
 }
 static Type *check_from_json(Node *n) {
-  Type *t = new_type(T_RESULT);
+  Type *t = type_of(F, n->te);
   Def **seen = 0;
   int count = 0;
-  t->of = type_of(F, n->te);
-  t->key = &t_text;
   value(&n->kids[0]);
   only(n->kids[0], &t_text);
-  has_json(t->of, n, true, &seen, &count, tname(t->of));
-  made_by(t, n);
-  return t;
+  has_json(t, n, true, &seen, &count, tname(t));
+  if (real(t)->k == T_LIST || real(t)->k == T_MAP) made_by(t, n);
+  return is_ref(t) ? t : maybe(t);
 }
 static Type *check_build(Node *n);
 static Type *check_call(Node *n) {
@@ -1399,7 +1370,6 @@ static Type *check_call(Node *n) {
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
-      if (t->k == T_RESULT) fail(F, n->at, "this is a Result: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
       char *other = space && *names_in(space) ? 0 : library_name(F, n->s);
       Def *mine = find_def(F, n->at, n->s, D_FUNCTION, D_FUNCTION);
       char *full = n->kids[0]->k == N_NAME ? fmt("%s.%s", n->kids[0]->s, n->s) : 0;
@@ -1563,7 +1533,6 @@ static Type *check_(Node *n) {
     }
     if (a->k == T_NONE || b->k == T_NONE) fail(F, n->at, "this gives no value");
     if (numeric(a) && numeric(b)) { not_minus_one(n); return &t_bool; }
-    if (equal && (a->k == T_NULL || b->k == T_NULL) && (n->a->t->k == T_RESULT || n->b->t->k == T_RESULT)) fail(F, n->at, "a Result is never null: match(r){Ok(x){...}Err(e){...}}, or x=try f(...);");
     if (equal && (a->k == T_NULL || b->k == T_NULL)) return &t_bool;
     if (equal && a->k == T_STRUCT && b->k == T_STRUCT) {
       Def *c = common(a->def, b->def);
@@ -1652,22 +1621,6 @@ static Type *check_(Node *n) {
     return wide(f->t);
   }
   case N_BUILD: return check_build(n);
-  case N_TRY: {
-    Type *t = real(check(n->a)), *r = real(I->rt);
-    if (t->k != T_RESULT) fail(F, n->at, "try needs a Result but this is %s", tname(t));
-    if (r->k != T_RESULT) fail(F, n->at, "%s gives no Result, so try cannot pass the error on: match on it here", I->d->name);
-    n->field = 0;
-    n->i = !n->s && core(r->key)->k == T_TEXT && (core(t->key)->k == T_ENUM || core(t->key)->k == T_STRUCT); /* text=try file.read(path); where errors are texts: what $"{e}" gives */
-    if (n->i) return wide(t->of);
-    if (n->s) {
-      Def *owner = 0;
-      n->field = find_case(F, n->at, n->s, &owner);
-      if (!n->field || n->field->nsub != 1) fail(F, n->at, "%s is not a case that holds one value", n->s);
-      if (!error_fits(n->field->sub[0].t, t->key)) fail(F, n->at, "%s holds %s but the error is %s", n->s, tname(n->field->sub[0].t), tname(t->key));
-      if (!same(r->key, &owner->type)) fail(F, n->at, "%s gives errors of %s, not %s", I->d->name, tname(r->key), owner->name);
-    } else if (!error_fits(r->key, t->key)) fail(F, n->at, "%s gives errors of %s but this one is %s: write try f(x) as Case", I->d->name, tname(r->key), tname(t->key));
-    return wide(t->of);
-  }
   case N_CALL: {
     if (n->nulls && n->nulls == epoch) { /* a list of the library that holds null from now on */
       Node *call = node(0, N_CALL, n->at), *l;
@@ -1861,13 +1814,7 @@ static void check_pattern(Node *p, Type *t, bool alone) {
   p->field = 0;
   Field *sub = 0;
   int nsub = 0;
-  Type *held = 0;
-  if (t->k == T_RESULT) {
-    if (!eq(p->s, "Ok") && !eq(p->s, "Err")) fail(F, p->at, "a Result is Ok(value) or Err(error)");
-    p->i = eq(p->s, "Ok");
-    held = p->i ? t->of : t->key;
-    nsub = 1;
-  } else if (t->k == T_ENUM) {
+  if (t->k == T_ENUM) {
     char *name = last_part(p->s), *left = name > p->s ? slice(p->s, 0, (int)(name - p->s) - 1) : 0;
     Def *said = left ? lookup(F, p->at, left, D_ENUM, D_ENUM) : 0;
     if (said && !copy_of(t->def, said)) fail(F, p->at, "this is %s, not %s", t->def->name, left);
@@ -1889,8 +1836,8 @@ static void check_pattern(Node *p, Type *t, bool alone) {
   if (!p->kids) for (int i = 0, k = 0; i < p->n; i++) { Node *name = node(0, N_NAME, p->at); name->s = p->names[i]; ADD(p->kids, k, name); }
   for (int i = 0; i < p->n; i++) {
     if (eq(p->names[i], "_")) continue;
-    for (int j = 0; j < nsub && sub; j++) if (i != j && eq(p->names[i], sub[j].name)) fail(F, p->at, "%s is value %d of %s, not value %d", p->names[i], j + 1, p->s, i + 1);
-    Slot *s = slot_for(p->names[i], wide(sub ? sub[i].t : held), p);
+    for (int j = 0; j < nsub; j++) if (i != j && eq(p->names[i], sub[j].name)) fail(F, p->at, "%s is value %d of %s, not value %d", p->names[i], j + 1, p->s, i + 1);
+    Slot *s = slot_for(p->names[i], wide(sub[i].t), p);
     p->kids[i]->slot = s;
     p->kids[i]->t = s->type;
     new_var(p->names[i], s, p->at);
@@ -1902,7 +1849,7 @@ static void check_match(Node *n) {
   for (int i = 0; i < n->n; i++) for (int j = 0; j < n->kids[i]->n; j++) nulls |= n->kids[i]->kids[j]->k == N_NULL;
   if (!nulls) { if (null_or_flat(n->a->t)) there(&n->a); else used(&n->a); }
   Type *t = core(n->a->t);
-  if (t->k == T_FLOAT || t->k == T_FN || t->k == T_NONE || (is_ref(t) && t->k != T_ENUM && t->k != T_RESULT && !nulls)) fail(F, n->a->at, "cannot match on %s", tname(t));
+  if (t->k == T_FLOAT || t->k == T_FN || t->k == T_NONE || (is_ref(t) && t->k != T_ENUM && !nulls)) fail(F, n->a->at, "cannot match on %s", tname(t));
   int base = nvars;
   Var *before = snap(), *sum = 0;
   Filled was = filled_now();
@@ -1916,7 +1863,7 @@ static void check_match(Node *n) {
     for (int j = 0; j < arm->n; j++) {
       Node *p = arm->kids[j];
       check_pattern(p, t, arm->n == 1);
-      int c = p->k == N_CASE && t->k == T_ENUM ? (int)(p->field - t->def->fields) : t->k == T_RESULT && p->k == N_CASE ? p->i : t->k == T_BOOL && p->k == N_BOOL ? (int)p->v : -1;
+      int c = p->k == N_CASE && t->k == T_ENUM ? (int)(p->field - t->def->fields) : t->k == T_BOOL && p->k == N_BOOL ? (int)p->v : -1;
       if (c >= 0 && covered[c]) fail(F, p->at, "nothing is left for this pattern");
       if (c >= 0) covered[c] = true;
     }
@@ -1930,7 +1877,6 @@ static void check_match(Node *n) {
   filled_after(was);
   if (rest) return;
   if (t->k == T_ENUM) { for (int c = 0; c < t->def->nfields; c++) if (!covered[c]) fail(F, n->at, "%s.%s is not covered", t->def->name, t->def->fields[c].name); }
-  else if (t->k == T_RESULT) { if (!covered[0] || !covered[1]) fail(F, n->at, "%s is not covered", covered[0] ? "Ok(value)" : "Err(error)"); }
   else if (t->k != T_BOOL || !covered[0] || !covered[1]) fail(F, n->at, "add _ for everything else");
 }
 static Node *asked; /* the last line of a test */
@@ -1946,12 +1892,8 @@ static void check_statement_(Node *n) {
   case N_EXPR:
     if (n == asked) { value(&n->a); only(n->a, &t_bool); break; }
     check(n->a);
-    if (n->a->k == N_SPAWN) { /* it belongs to the program */
-      if (real(real(n->a->t)->of)->k == T_RESULT) fail(F, n->a->at, "the Result of %s would be ignored: match on it in a function that gives nothing, and spawn that", n->a->a->s);
-      break;
-    }
-    if (n->a->k != N_CALL && n->a->k != N_TRY) fail(F, n->a->at, "this value is not used");
-    if (real(n->a->t)->k == T_RESULT) fail(F, n->a->at, "this Result is ignored: match on it, or write try");
+    if (n->a->k == N_SPAWN) break; /* it belongs to the program */
+    if (n->a->k != N_CALL) fail(F, n->a->at, "this value is not used");
     break;
   case N_SET:
     check_set(n);

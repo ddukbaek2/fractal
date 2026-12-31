@@ -28,7 +28,8 @@ typedef struct { u32 v; _Bool some; } mc;
 #ifdef TASKS
 #define LOCAL _Thread_local
 #define CELL (1ull << 29)
-#define STACK_TOP (CELL - 1024) /* LOCAL variables from here on. the text begins 512 bytes after it */
+#define OWNS 1024 /* bytes for the LOCAL variables */
+#define STACK_TOP (CELL - OWNS - 512) /* LOCAL variables from here on, and behind them the text. all of it is in the last page of the cell */
 __attribute__((const, always_inline)) static inline char *rt_cell(void) {
   char *p;
 #if defined(__x86_64__)
@@ -1063,9 +1064,6 @@ static void rt_gone(void *v) { /* this one, before its owner ends: nothing refer
   HANDLE_ENDS(o)
   rt_give_back(o);
 }
-static void rt_leaves(void *whole, void *v, rt_obj *to) { /* an error that was made in something that will never be complete */
-  if (whole && !NO_OBJECT(v)) for (rt_obj *o = v; o->parent; o = AT(o->parent)) if (o == whole) { rt_put(to, v); return; }
-}
 /* the last number for a loop was given out: count again from the loops that run now. every text counts as old as the round it lives in */
 __attribute__((noinline)) static void rt_count_again(void) {
   u32 age = 0;
@@ -1684,13 +1682,6 @@ static ref rt_clone_ref(rt_copies *c, void *from, void *to, ref r, rt_cloner *f)
   if (!(k = rt_copy_of(c, o))) k = f(own ? me : c->made ? c->made : c->to, o, c, 0);
   else if (own && k->parent != NO(me)) rt_put(me, k); /* something else in there referred to it first */
   return rt_ref(k);
-}
-static ref rt_clone_held(rt_copies *c, void *from, void *to, ref r, rt_cloner *f) { /* the value of a Result stands beside it */
-  rt_obj *o = rt_load(r), *k;
-  (void)from;
-  if (NO_OBJECT(o)) return r;
-  k = rt_copy_of(c, o);
-  return rt_ref(k ? k : f(AT(((rt_obj *)to)->parent), o, c, 0));
 }
 static void *rt_clone(void *to, void *o, rt_cloner *f, u64 skip) {
   rt_copies c = {.top = o, .to = to};
@@ -2911,16 +2902,32 @@ static void rt_eprint(str s) { OUTPUT_BEGIN; rt_flush_(); os_write(2, s.p, s.n);
 
 /* ---------- input, files, time ---------- */
 static i64 rt_no_zero(str s) { for (i64 i = 0; i < s.n; i++) if (!s.p[i]) return 0; return s.n; } /* for the system a text ends at a 0: "a.txt\0.png" would be a.txt. it is "" there, which is nowhere */
-static LOCAL i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else */
+static LOCAL i64 rt_error, rt_error_code; /* 1 not found, 2 not allowed, 3 the end of the input, 4 something else, 5 what rt_said says */
+static LOCAL char rt_said[400];
 #ifdef TASKS
-struct rt_my9 { struct rt_my8 before; OWN(rt_error); OWN(rt_error_code); };
+struct rt_my9 { struct rt_my8 before; OWN(rt_error); OWN(rt_error_code); OWN(rt_said); };
 #define rt_error MY(rt_my9)->rt_error
 #define rt_error_code MY(rt_my9)->rt_error_code
+#define rt_said MY(rt_my9)->rt_said
 static str rt_net_text(i64 e);
 #else
 #define rt_net_text(e) ((str){0})
 #endif
-static str rt_error_text(void) { str known = rt_net_text(rt_error_code); if (known.p) return known; char *s = rt_top; sb_put("system error ", 13); sb_int(rt_error_code, 0, 0); return sb_end(s); }
+static void rt_fail(str s) { /* the reason that io.error() gives. of a long one the start and the end are kept, cut between two characters */
+  i64 n = s.n;
+  if (n > 400) {
+    i64 a = 150, b = s.n - 240;
+    while (a && (s.p[a] & 0xC0) == 0x80) a--;
+    while (b < s.n && (s.p[b] & 0xC0) == 0x80) b++;
+    rt_copy(rt_said, s.p, a);
+    rt_copy(rt_said + a, "...", 3);
+    rt_copy(rt_said + a + 3, s.p + b, s.n - b);
+    n = a + 3 + s.n - b;
+  } else rt_copy(rt_said, s.p, n);
+  rt_error = 5;
+  rt_error_code = n;
+}
+static str rt_error_text(void) { if (rt_error == 5) { char *s = rt_top; sb_put(rt_said, rt_error_code); return sb_end(s); } str known = rt_net_text(rt_error_code); if (known.p) return known; char *s = rt_top; sb_put("system error ", 13); sb_int(rt_error_code, 0, 0); return sb_end(s); }
 #if defined(_WIN32)
 typedef unsigned short wide;
 static wide *os_wide(str s) { /* a text for the system, on the text stack, ends with 0 */
@@ -4109,11 +4116,10 @@ static rt_task *rt_next_task(rt_worker *w) { /* the next one for this thread. it
 }
 
 /* contexts */
-#define OWNS 512 /* bytes for the LOCAL variables */
 static void rt_begun(void);
 static void rt_context_open(rt_context *c) { /* its memory. most tasks need three pages: the end of the stack with the LOCAL variables and the first text, the first blocks, and one that makes the stack grow */
   char *top = c->cell + STACK_TOP;
-  if (!os_cell_open(top - 3072, c->cell + CELL / 2) || !os_commit(c->row, 4096)) rt_stop("program", "out of memory: too many tasks wait");
+  if (!os_cell_open(top + OWNS + 512 - 4096, c->cell + CELL / 2) || !os_commit(c->row, 4096)) rt_stop("program", "out of memory: too many tasks wait");
   os_lock(&rt_memory);
   c->row_usable = c->row + 4096;
   os_unlock(&rt_memory);
@@ -4561,7 +4567,7 @@ __attribute__((noreturn)) static void rt_tasks_begin(u64 blocks, void (*f)(rt_ta
 #if defined(__linux__) && !defined(FOREIGN)
   if (os_most < CELL) lowest += CELL - os_most; /* see rt_stack */
 #endif
-  if (!os_cell_open(top - 3072, lowest)) rt_stop("program", "out of memory");
+  if (!os_cell_open(top + OWNS + 512 - 4096, lowest)) rt_stop("program", "out of memory");
 #if defined(_WIN32)
   os_spare = VirtualAlloc(0, 64 << 10, 0x3000, 4);
 #endif
@@ -4905,6 +4911,7 @@ enum { SYS_SOCKET = 198, SYS_CONNECT = 203, SYS_ACCEPT4 = 242, SYS_SENDTO = 206,
 #define os_net()
 static LOCAL int os_net_error;
 struct rt_my10 { struct rt_my9 before; OWN(os_net_error); };
+_Static_assert(sizeof(struct rt_my10) <= OWNS, "the LOCAL variables have no room");
 #define os_net_error MY(rt_my10)->os_net_error
 static i64 n_did(i64 r) { if (r < 0) { os_net_error = (int)-r; return -1; } return r; }
 static int n_error(void) { return os_net_error; }

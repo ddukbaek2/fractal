@@ -7,13 +7,11 @@ test{found=Pattern(text:"(?s)(.*)(.)").find(["abc" for i in 0..340000].join(""))
 test{
 good=0;
 for(i in 0..150){
-match(pattern.parse($"^(x{i})(?<rest>.*)$")){
-Ok(x){
+got84=pattern.parse($"^(x{i})(?<rest>.*)$");
+if(got84!=null){
+x=got84;
 if(x.find($"x{i}!").named("rest")=="!"){
 good=good+1;
-}
-}
-Err(wrong){
 }
 }
 }

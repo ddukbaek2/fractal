@@ -1,11 +1,10 @@
-string describe(Result<int,string>r){
-match(r){
-Ok(v){
+string describe(IntOutcome r){
+if(r.wrong==null){
+v=r.value;
 text=$"ok {v}";
-}
-Err(e){
+}else{
+e=r.wrong;
 text=$"no: {e}";
-}
 }
 return text;
 }

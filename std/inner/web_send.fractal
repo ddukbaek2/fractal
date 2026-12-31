@@ -1,13 +1,7 @@
-Result<bool,IoError> web_send(WebSocket socket,int kind,u8[] bytes){
+bool web_send(WebSocket socket,int kind,u8[] bytes){
 frame=inner.web_frame(kind,bytes,socket.masks);
-wrong=null;
 socket.turn.receive();
-if(!inner.stream_send_bytes(socket.stream,frame)){
-wrong=inner.io_error();
-}
+sent=inner.stream_send_bytes(socket.stream,frame);
 socket.turn.send(true);
-if(wrong!=null){
-return Err(wrong);
-}
-return Ok(true);
+return sent;
 }

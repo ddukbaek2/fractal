@@ -1,11 +1,12 @@
 int feed(Channel<int> here){
-match(Command(program:"sh",arguments:["-c","sleep 100"]).start()){
-Ok(running){
+got7=Command(program:"sh",arguments:["-c","sleep 100"]).start();
+if(got7!=null){
+running=got7;
 here.send(1);
-match(running.send(["0123456789" for i in 0..100000].join(""))){Ok(x){}Err(e){}}
+running.send(["0123456789" for i in 0..100000].join(""));
 return 1;
-}
-Err(e){return 0;}
+}else{
+return 0;
 }
 }
 test{start=time.now();

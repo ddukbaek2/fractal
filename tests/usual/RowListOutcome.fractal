@@ -1,0 +1,4 @@
+struct RowListOutcome{
+Row[] value;
+string wrong;
+}

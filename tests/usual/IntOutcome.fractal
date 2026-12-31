@@ -1,0 +1,4 @@
+struct IntOutcome{
+int value;
+string wrong;
+}

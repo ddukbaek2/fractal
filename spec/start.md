@@ -43,7 +43,7 @@ return 0;
 }
 ```
 - The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `string[] names`, `Map<string,int> counts`. A function without a result is `void`. All others always give a value: null when they reach their end or say `return;`. A value that nobody takes is dropped. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
-- Types: `int` (64 bits) `float` `bool` `string` `char` `T[]` `Map<K,V>` `Set<T>` `Result<T,E>`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
+- Types: `int` (64 bits) `float` `bool` `string` `char` `T[]` `Map<K,V>` `Set<T>`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
 - `struct Boss from Enemy{...}` is a copy of all that Enemy has: a new name adds, a known name replaces, `-name;` removes. `base.hit(x)` is the function as Enemy has it. A Boss goes wherever an Enemy is asked for. A function without a body, `int power();`, has to be written by every copy.
 - What an object does is a function in its struct, and says `this.` in front of every field and function of its own. What makes an object from something else is a function in a file of its own: `Maze parse_maze(string text)`.
 - A function can be given to a function by its name: `int most(Enemy[] enemies,int(Enemy) key)`, called `most(enemies,Enemy.power)`. There are no functions inside functions, no lambdas, no default arguments.
@@ -70,10 +70,10 @@ match(word){"add"|"put"{...}null{...}_{...}}
 for(x in xs){...}   for(i in 0..n){...}   for(key in map){value=map.get(key);...}   for(c in text){...}
 while(c){...}   break;   continue;   return x;
 ```
-These are statements and give no value: `if(c){x=a;}else{x=b;}`. A match covers every case, `_` is everything else, `Idle|Run{...}` are two cases. A pattern goes one level deep: `Err(e){match(e){NotFound{...}_{...}}}`. The variable of a for or a pattern has a name that no variable has there. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
+These are statements and give no value: `if(c){x=a;}else{x=b;}`. Backwards: `for(i in 0..n){j=n-1-i;...}`. A match covers every case, `_` is everything else, `Idle|Run{...}` are two cases. A pattern goes one level deep: `Named(kind){match(kind){...}}`. The variable of a for or a pattern has a name that no variable has there. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
 
 ## What can fail
-What comes from outside gives a `Result<T,E>`: `Ok(value)` or `Err(error)`. There is nothing to catch and no other way out of a function.
+What fails gives null, and what only does something gives false: `file.read(path)` without such a file, `file.write(path,s)` in a folder that is locked, `parse_int` of a word. `io.error()` is a string that says why the last such call to files, network, programs or JSON failed. Your own functions do the same. There is nothing to catch.
 ```
 struct City{
 string name;
@@ -81,8 +81,9 @@ int days;
 float rain;
 float average(){return this.rain/this.days;}
 }
-Result<City[],string> read_cities(string path){
-text=try file.read(path);
+City[] read_cities(string path){
+text=file.read(path);
+if(text==null){io.print_error($"{path}: {io.error()}");return null;}
 cities=Map();
 number=0;
 for(line in text.lines()){
@@ -91,7 +92,7 @@ if(line.trim()==""){continue;}
 parts=line.split(",");
 amount=null;
 if(parts.length()==2){amount=parts[1].trim().parse_float();}
-if(amount==null){return Err($"line {number}: bad line {line}");}
+if(amount==null){io.print_error($"line {number}: bad line {line}");return null;}
 city=cities.get(parts[0]);
 if(city==null){
 city=City(name:parts[0],days:0,rain:0.0);
@@ -100,13 +101,13 @@ cities.put(parts[0],city);
 city.days+=1;
 city.rain+=amount;
 }
-return Ok(cities.values());
+return cities.values();
 }
 int main(){
 arguments=io.arguments();
 if(arguments.length()==0){io.print_error("which file?");return 2;}
-match(read_cities(arguments[0])){
-Ok(cities){
+cities=read_cities(arguments[0]);
+if(cities==null){return 1;}
 cities.sort_by([-city.average() for city in cities]);
 for(i in 0..cities.length()){
 city=cities[i];
@@ -114,11 +115,8 @@ io.print($"{i+1,3}. {city.name,-12}{city.average(),9:F1}");
 }
 return 0;
 }
-Err(message){io.print_error(message);return 1;}
-}
-}
 ```
-`try f(x)` gives the Ok value or returns the Err to the caller, whose result has to be a Result too. A Result that is not used is an error: match on it or `try` it. Where the caller's errors are strings the error becomes its text.
+Where the caller has to know the reason give an object that has both: `struct Parsed{int value;string wrong;}`.
 
 ## Library
 A function of a value is called on it: `xs.push(v)`. All others stand behind their group: `math.floor(x)`. "or null": null when there is none.
@@ -134,9 +132,9 @@ u8[]        string text() or null (it is not UTF-8)
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()
 Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   in the order in which keys came in
 Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)
-io          print(s) (a line)  write(s) (without \n)  print_error(s)  Result<string,IoError> read_line() read_all()  string[] arguments()
-file        Result<string,IoError> read(path)  Result<u8[],IoError> read_bytes(path)  Result<bool,IoError> write(path,s) append(path,s) delete(path)
-            Result<string[],IoError> list(folder) (full paths, sorted)  bool exists(path) is_file(path)     enum IoError{NotFound,Denied,End,Other(string message)}
+io          print(s) (a line)  write(s) (without \n)  print_error(s)  string read_line() or null (the end) read_all()  string error() (why it failed)  string[] arguments()
+file        string read(path) or null  u8[] read_bytes(path) or null  bool write(path,s) append(path,s) delete(path)
+            string[] list(folder) or null (full paths, sorted)  bool exists(path) is_file(path)
 math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)  PI
 process     exit(code)
 ```
@@ -145,7 +143,7 @@ Exactly:
 - `split` keeps empty parts: `"a,,b,"` has 4, `""` has 1. `lines` ends a line at `\n` or `\r\n`, behind the last one is no empty line.
 - `is_digit is_letter is_space` are for all of Unicode. A digit 0 to 9: `c>='0'&&c<='9'`, its number: `c.code()-48`.
 - A place outside of a text or list stops the program, also in `xs[a..b]`. `xs[n..]` is empty when n is the length. `xs[a..b]` is a list of its own. `for(i in a..b)` has no round when b<=a.
-- `file.read` leaves out a BOM at the start, and bytes that are not UTF-8 become `\u{FFFD}`. Where such a file has to be refused: `data=try file.read_bytes(path);text=data.text();`, text is null then, and a BOM stays in it.
+- `file.read` leaves out a BOM at the start, and bytes that are not UTF-8 become `\u{FFFD}`. Where such a file has to be refused: `data=file.read_bytes(path);text=data.text();`, text is null then, and a BOM stays in it.
 - Texts are ordered by the numbers of their characters: `"B"<"a"`. To sort by two things sort by the second one first: `xs.sort_by([x.name for x in xs]);xs.sort_by([-x.size for x in xs]);`.
 - A function that gets a list or an object gets the same one: what it changes, the caller sees.
 - `{x}` of a float is the shortest text for it, 2.0 is `2`. `{x:F1}` takes the even digit when it is exactly between two, `math.round` goes away from zero.

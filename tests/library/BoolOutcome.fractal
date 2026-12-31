@@ -1,0 +1,4 @@
+struct BoolOutcome{
+bool value;
+string wrong;
+}

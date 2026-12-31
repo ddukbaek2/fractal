@@ -1,0 +1,4 @@
+struct TextOutcome{
+string value;
+string wrong;
+}

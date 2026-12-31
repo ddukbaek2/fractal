@@ -1,10 +1,9 @@
 bool gives_other(u8[] packed,u8[] bytes){
-match(packed.from_gzip()){
-Ok(made){
+got83=packed.from_gzip();
+if(got83!=null){
+made=got83;
 return made!=bytes;
-}
-Err(wrong){
+}else{
 return false;
-}
 }
 }

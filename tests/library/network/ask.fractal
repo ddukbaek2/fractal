@@ -1,9 +1,13 @@
 string ask(Request request){
-match(request.send()){
-Ok(response){response.headers=null;
+got45=request.send();
+if(got45!=null){
+response=got45;
+response.headers=null;
 if(response.body!=""){response.bytes=null;}
-return $"{response}";}
-Err(e){return $"{e}";}
+return $"{response}";
+}else{
+e=io.error();
+return $"{e}";
 }
 }
 test{ports=Channel();

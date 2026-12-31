@@ -1,16 +1,20 @@
 int read_all(string line,Channel<string> out){
 count=0;
-match(Command(program:"sh",arguments:["-c",line]).start()){
-Ok(running){
+got9=Command(program:"sh",arguments:["-c",line]).start();
+if(got9!=null){
+running=got9;
 while(true){
-match(running.read_line()){
-Ok(text){out.send(text);count=count+1;}
-Err(e){break;}
+got10=running.read_line();
+if(got10!=null){
+text=got10;
+out.send(text);count=count+1;
+}else{
+break;
 }
 }
 return running.wait();
-}
-Err(e){return -1;}
+}else{
+return -1;
 }
 }
 test{start=time.now();

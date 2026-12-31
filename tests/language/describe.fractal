@@ -1,9 +1,9 @@
-string describe(Result<int,ParseError>result){
-match(result){
-Ok(value){
+string describe(IntOrParseError result){
+if(result.wrong==null){
+value=result.value;
 return $"{value}";
-}
-Err(error){
+}else{
+error=result.wrong;
 match(error){
 NotNumber(text){
 return $"{text} is not a number";
@@ -13,7 +13,6 @@ return "too large";
 }
 File(_){
 return "file";
-}
 }
 }
 }

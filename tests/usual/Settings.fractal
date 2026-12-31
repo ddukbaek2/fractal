@@ -6,13 +6,12 @@ string[]tags;
 }
 test{
 s=Settings(width:3,title:"t",wide:true,tags:["a"]);
-match(Settings.from_json(s.json())){
-Ok(b){
+got=Settings.from_json(s.json());
+if(got!=null){
+b=got;
 same=b==s;
-}
-Err(e){
+}else{
 same=false;
-}
 }
 same;
 }

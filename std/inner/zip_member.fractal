@@ -1,13 +1,16 @@
-Result<u8[],string> zip_member(u8[] bytes,int at,int packed,int size,int method,int crc,int limit){
+u8[] zip_member(u8[] bytes,int at,int packed,int size,int method,int crc,int limit){
 if(at<0||packed<0||at>bytes.length()-30||bytes.u32_le(at)!=0x04034b50){
-return Err("is damaged");
+inner.fail("is damaged");
+return null;
 }
 start=at+30+bytes.u16_le(at+26)+bytes.u16_le(at+28);
 if(packed>bytes.length()||start+packed>bytes.length()){
-return Err("is cut off");
+inner.fail("is cut off");
+return null;
 }
 if(size>limit){
-return Err("is too large");
+inner.fail("is too large");
+return null;
 }
 made=null;
 if(method==0){
@@ -17,14 +20,17 @@ source=bytes[start..start+packed];
 work=inner.Inflater(source:source,at:0,waiting:0,count:0,made:inner.inflate_room(source,size),start:0,length:0,limit:limit);
 wrong=work.run();
 if(wrong!=null){
-return Err(wrong);
+inner.fail(wrong);
+return null;
 }
 made=work.result();
 }else{
-return Err($"is packed with method {method}, only deflate is known here");
+inner.fail($"is packed with method {method}, only deflate is known here");
+return null;
 }
 if(made.length()!=size||made.crc32()!=crc){
-return Err("is damaged");
+inner.fail("is damaged");
+return null;
 }
-return Ok(made);
+return made;
 }

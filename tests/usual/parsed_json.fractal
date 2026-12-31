@@ -1,11 +1,10 @@
 Json parsed_json(string t){
-match(Json.from_json(t)){
-Ok(j){
+got5=Json.from_json(t);
+if(got5!=null){
+j=got5;
 return j;
-}
-Err(e){
+}else{
 return null;
-}
 }
 }
 test parsed_json("{\"a\":[1,2]}").get("a").items()[1].number()==2.0;

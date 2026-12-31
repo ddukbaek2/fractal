@@ -1,10 +1,15 @@
-Result<Sound,IoError>read(string path){
+Sound read(string path){
 if(process.platform()!=Platform.Windows){
-return Err(IoError.Other("sounds play only on Windows so far"));
+inner.fail("sounds play only on Windows so far");
+return null;
 }
-bytes=try file.read_bytes(path);
+bytes=file.read_bytes(path);
+if(bytes==null){
+return null;
+}
 if(bytes.length()<12||bytes.u32_be(0)!=0x52494646||bytes.u32_be(8)!=0x57415645){
-return Err(IoError.Other($"{path} is not a WAV"));
+inner.fail($"{path} is not a WAV");
+return null;
 }
 kind=[];
 samples=[];
@@ -20,7 +25,8 @@ samples=bytes[at+8..end];
 at=end+end%2;
 }
 if(kind.length()<16||samples.length()==0||![1,3,0xFFFE].contains(kind.u16_le(0))){
-return Err(IoError.Other($"{path} is damaged, or of a kind of WAV that is not known"));
+inner.fail($"{path} is damaged, or of a kind of WAV that is not known");
+return null;
 }
 if(kind.length()<18){
 kind.push(0);
@@ -31,5 +37,5 @@ voice=inner.new_voice(made);
 if(voice!=null){
 made.voices.push(voice);
 }
-return Ok(made);
+return made;
 }

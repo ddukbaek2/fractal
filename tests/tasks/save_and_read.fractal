@@ -1,15 +1,39 @@
-Result<string,IoError> save_and_read(string folder,int id){
+TextOutcome save_and_read(string folder,int id){
 path=$"{folder}/{id}.txt";
-try file.write(path,$"text {id}");
-text=try file.read(path);
-try file.delete(path);
-return Ok(text);
+got5=file.write(path,$"text {id}");
+if(!got5){
+return TextOutcome(wrong:io.error());
+}
+text=file.read(path);
+if(text==null){
+return TextOutcome(wrong:io.error());
+}
+got7=file.delete(path);
+if(!got7){
+return TextOutcome(wrong:io.error());
+}
+return TextOutcome(value:text);
 }
 test{tasks=[spawn save_and_read("tests/tasks/build/files",i) for i in 0..20];
 good=0;
-for(i in 0..20){match(tasks[i].join()){Ok(text){if(text==$"text {i}"){good=good+1;}}Err(e){io.print($"{e}");}}}
+for(i in 0..20){
+got8=tasks[i].join();
+if(got8.wrong==null){
+text=got8.value;
+if(text==$"text {i}"){good=good+1;}
+}else{
+e=got8.wrong;
+io.print($"{e}");
+}
+}
 good==20;}
 test{task=spawn save_and_read("",1);
 found=false;
-match(task.join()){Ok(text){found=true;}Err(e){found=e!=null;}}
+got9=task.join();
+if(got9.wrong==null){
+found=true;
+}else{
+e=got9.wrong;
+found=e!=null;
+}
 found;}

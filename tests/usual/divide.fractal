@@ -1,6 +1,6 @@
-Result<int,string>divide(int a,int b){
+IntOutcome divide(int a,int b){
 if(b==0){
-return Err("division by zero");
+return IntOutcome(wrong:"division by zero");
 }
-return Ok(a/b);
+return IntOutcome(value:a/b);
 }

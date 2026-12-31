@@ -1,6 +1,7 @@
 void pack(Channel<int> ports,int count){
-match(http.listen(0)){
-Ok(server){
+got75=http.listen(0);
+if(got75!=null){
+server=got75;
 ports.send(server.port);
 for(i in 0..count){
 request=server.next();
@@ -20,7 +21,7 @@ response=Response(body:["a" for j in 0..1000].join(""));
 }
 request.answer(response);
 }
-}
-Err(e){ports.send(0);}
+}else{
+ports.send(0);
 }
 }

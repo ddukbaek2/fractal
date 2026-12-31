@@ -1,24 +1,19 @@
 string saved(){
 path=file.temporary();
-match(file.write(path,"x\ny")){
-Ok(done){}
-Err(e){
+got6=file.write(path,"x\ny");
+if(!got6){
 return "cannot write";
 }
-}
-match(file.read(path)){
-Ok(text){
+got7=file.read(path);
+if(got7!=null){
+text=got7;
 content=text;
-}
-Err(e){
+}else{
 content="";
 }
-}
-match(file.delete(path)){
-Ok(done){}
-Err(e){
+got8=file.delete(path);
+if(!got8){
 return "left";
-}
 }
 return content;
 }

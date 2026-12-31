@@ -1,6 +1,6 @@
-Result<bool,IoError> move(string path,string to){
+bool move(string path,string to){
 if(inner.file_two(path,to,false)){
-return Ok(true);
+return true;
 }
-return Err(inner.io_error());
+return false;
 }

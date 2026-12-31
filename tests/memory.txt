@@ -209,21 +209,20 @@ if(r.a%100000==0){
 out.push(r);
 }
 }
-=== result
+=== outcome
 --- main.fractal
 int main(){
 out=[];
 bad=0;
 for(i in 0..500000){
-match(parse(i)){
-Ok(r){
+got=parse(i);
+if(got.wrong==null){
+r=got.value;
 if(r.a%100000==1){
 out.push(r);
 }
-}
-Err(e){
+}else{
 bad=bad+1;
-}
 }
 }
 io.print($"{out.length()} {bad}");
@@ -235,11 +234,16 @@ int a;
 int[]b;
 }
 --- parse.fractal
-Result<Row,string>parse(int i){
+RowOutcome parse(int i){
 if(i%10==0){
-return Err($"bad {i}");
+return RowOutcome(wrong:$"bad {i}");
 }
-return Ok(Row(a:i,b:[i]));
+return RowOutcome(value:Row(a:i,b:[i]));
+}
+--- RowOutcome.fractal
+struct RowOutcome{
+Row value;
+string wrong;
 }
 === maybe-null
 --- main.fractal
@@ -1939,7 +1943,7 @@ return 0;
 enum V{
 Int(int n),Many(V[]items)
 }
-=== numbers in an enum and in a Result, a million of them in a list for a short while
+=== numbers in an enum and in a struct, a million of them in a list for a short while
 --- main.fractal
 int main(){
 v=Value.Int(0);
@@ -1947,35 +1951,14 @@ w=Value.Num(1.0);
 few=[];
 bad=0;
 for(i in 0..1000000){
-match(twice(v,i)){
-Ok(x){
-v=x;
-}
-Err(e){
-bad=bad+e.length();
-}
-}
-match(twice(w,i)){
-Ok(x){
-w=x;
-}
-Err(e){
-bad=bad+1;
-}
-}
+x=twice(v,i);
+if(x!=null){v=x;}else{bad+=1;}
+y=twice(w,i);
+if(y!=null){w=y;}else{bad+=1;}
 few.push(v);
-if(few.length()>100){
-few=[];
-}
+if(few.length()>100){few=[];}
 if(i%3==0){
-match(add(Value.Text($"text {i}"),i)){
-Ok(x){
-bad=0;
-}
-Err(e){
-bad=bad+e.length()%2;
-}
-}
+if(add(Value.Text($"text {i}"),i)==null){bad+=1;}else{bad=0;}
 }
 }
 io.print($"{v} {w} {bad}");
@@ -1986,25 +1969,20 @@ enum Value{
 Int(int n),Num(float x),Text(string text)
 }
 --- add.fractal
-Result<Value,string>add(Value a,int i){
+Value add(Value a,int i){
 match(a){
 Int(n){
-if(n<0){
-return Err($"negative at {i}");
+if(n<0){return null;}
+return Value.Int(n+i);
 }
-return Ok(Value.Int(n+i));
-}
-Num(x){
-return Ok(Value.Num(x+0.5));
-}
-Text(t){
-return Err(t);
-}
+Num(x){return Value.Num(x+0.5);}
+Text(t){return null;}
 }
 }
 --- twice.fractal
-Result<Value,string>twice(Value a,int i){
-b=try add(a,i);
+Value twice(Value a,int i){
+b=add(a,i);
+if(b==null){return null;}
 return add(b,1);
 }
 === texts in a list that is a queue, a stack, and one with random places
@@ -2015,7 +1993,16 @@ int main(){queue=[];stack=["first"];places=["" for i in 0..1000];x=1;n=0;for(i i
 int main(){m=Map();x=1;n=0;for(i in 0..1000000){x=(x*1103515245+12345)%2147483648;m.put($"key {x/65536%1000}",$"value {i}");m.put($"goes {i}","soon");m.remove($"goes {i-50}");n=n+m.length();}io.print($"{n}");return 0;}
 === patterns that are made while the program runs
 --- main.fractal
-int main(){n=0;for(i in 0..20000){match(pattern.parse($"^(a+)-{i}(b*)$")){Ok(p){m=p.find($"aaa-{i}bb");if(m!=null){n=n+m.groups[1].length()+m.groups[2].length();}}Err(e){io.print(e);}}}io.print($"{n}");return 0;}
+int main(){n=0;for(i in 0..20000){
+got=pattern.parse($"^(a+)-{i}(b*)$");
+if(got!=null){
+p=got;
+m=p.find($"aaa-{i}bb");if(m!=null){n=n+m.groups[1].length()+m.groups[2].length();}
+}else{
+e=io.error();
+io.print(e);
+}
+}io.print($"{n}");return 0;}
 === lists that are made only to count them, and that grow and go
 --- main.fractal
 int main(){n=0;for(i in 0..3000000){xs=[i,i+1,i+2];n=n+[x for x in xs if x%2==0].length()+[x*2 for x in xs].sum()%3;if(i%1000==0){big=[];for(k in 0..5000){big.push(k);}n=n+big.length();}}io.print($"{n}");return 0;}
@@ -2054,4 +2041,11 @@ return all[8][1];
 }
 === a gzip that is cut off does not take what its last four bytes say
 --- main.fractal
-int main(){dice=random.from_seed(4);u8[] d=[dice.below(256) for i in 0..300000];z=d.gzip();bad=0;for(cut in 9..29){match(z[0..z.length()-cut].from_gzip()){Ok(b){io.print("read");}Err(e){bad=bad+1;}}}io.print($"{bad}");return 0;}
+int main(){dice=random.from_seed(4);u8[] d=[dice.below(256) for i in 0..300000];z=d.gzip();bad=0;for(cut in 9..29){
+got=z[0..z.length()-cut].from_gzip();
+if(got!=null){
+io.print("read");
+}else{
+bad=bad+1;
+}
+}io.print($"{bad}");return 0;}

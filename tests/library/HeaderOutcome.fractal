@@ -1,0 +1,4 @@
+struct HeaderOutcome{
+Header value;
+string wrong;
+}

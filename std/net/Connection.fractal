@@ -1,31 +1,31 @@
 struct Connection{
 Channel<u8> socket;
 inner.Lines rest;
-Result<bool,IoError> send(string text){
+bool send(string text){
 if(inner.send(this.socket,text)){
-return Ok(true);
+return true;
 }
-return Err(inner.io_error());
+return false;
 }
-Result<bool,IoError> send_bytes(u8[] bytes){
+bool send_bytes(u8[] bytes){
 if(inner.send_bytes(this.socket,bytes)){
-return Ok(true);
+return true;
 }
-return Err(inner.io_error());
+return false;
 }
-Result<u8[],IoError> receive(){
+u8[] receive(){
 taken=this.rest.rest();
 if(taken.length()>0){
 this.rest.clear();
-return Ok(taken);
+return taken;
 }
 got=inner.receive(this.socket,-1);
 if(got==null){
-return Err(inner.io_error());
+return null;
 }
-return Ok(got);
+return got;
 }
-Result<string,IoError> read_line(){
+string read_line(){
 while(true){
 line=this.rest.next();
 if(line!=null){
@@ -36,13 +36,14 @@ return inner.line_of(line);
 }
 got=inner.receive(this.socket,-1);
 if(got==null){
-return Err(inner.io_error());
+return null;
 }
 if(got.length()==0){
 line=this.rest.rest();
 this.rest.clear();
 if(line.length()==0){
-return Err(IoError.End);
+inner.fail("the end");
+return null;
 }
 return inner.line_of(line);
 }

@@ -56,16 +56,15 @@ static bool only_joins(Node *n) { /* [f(x) for x in xs if ...].join(", ") and [c
   return between && of == T_TEXT && eq(library[n->v - 1].name, "list.join") && (between->k == N_TEXT || between->k == N_NAME);
 }
 static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
-static bool is_result(Node *n) { return n->k == N_BUILD && !n->value && real(n->t)->k == T_RESULT; } /* Ok(x) is x, with a word about it: who holds the one holds the other */
 static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it existed before */
-  while (n->k == N_SOME || n->k == N_TRY) n = n->a;
+  while (n->k == N_SOME) n = n->a;
   if (!is_ref(n->t)) return 0;
   if (n->value) return n;
   if (n->k == N_CALL) return gives_part(n) || kept_map(n) ? 0 : n;
   return n->k == N_BUILD || n->k == N_LIST || n->k == N_COMP || n->k == N_SPAWN || n->k == N_SLICE ? n : 0;
 }
 static bool only_new(Node *m) { /* nobody else can have what it gives */
-  if (m->value || is_result(m)) return false;
+  if (m->value) return false;
   if (m->k == N_CALL && m->inst && m->inst->d->known) return false;
   return m->k != N_CALL || m->te || m->foreign || of_library(m) || (m->inst && !(m->inst->d->gives.is & ~MINE || m->inst->d->gives.part));
 }
@@ -99,15 +98,11 @@ static void demand(Node *n, int level, int in, uint64_t up) { /* the value of n 
     if (pulling) { if (!turned(n)) lower(&n->slot->pull, below); }
     else { lower(&n->slot->need, level); lower(&n->slot->inner, in); rise(&n->slot->up, up); }
     return;
-  case N_SOME: case N_TRY: demand(n->a, level, in, up); return;
+  case N_SOME: demand(n->a, level, in, up); return;
   case N_FIELD: if (!new_one(n)) demand_part(n->a, below, below, up); return;
   case N_INDEX: demand_part(n->a, below, below, up); return;
   case N_SLICE: if (of_text(n)) demand(n->a, level, in, up); else { stands(n, level, in, up); if (up) demand_part(n->a, NEVER, NEVER, up); } return;
-  case N_BUILD:
-    stands(n, level, in, up);
-    if (is_result(n)) demand(n->kids[0], level, in, up);
-    return;
-  case N_LIST: case N_COMP: case N_SPAWN: stands(n, level, in, up); return;
+  case N_BUILD: case N_LIST: case N_COMP: case N_SPAWN: stands(n, level, in, up); return;
   case N_CALL:
     if (of_text(n)) { /* it can be a part of what was given, except when a function gave it */
       if (of_library(n)) for (int i = 0; i < n->n; i++) demand_part(n->kids[i], below, below, up);
@@ -163,11 +158,10 @@ static void lend(Def *d, Field *f, int how) { /* what d returns stands in f, or 
 }
 static void known_in(Field *f, int how) { if (!f) return; marked(f, how & 3); if (how & 12) lend(I->d, f, how >> 2 & 3); }
 static bool fresh(Node *n) { /* nothing else refers to it */
-  while (n->k == N_SOME || n->k == N_TRY) n = n->a;
+  while (n->k == N_SOME) n = n->a;
   if (n->k == N_NULL || n->value || !is_ref(n->t)) return true;
   Node *m = maker(n);
   if (!m) return new_one(n);
-  if (is_result(m)) return fresh(m->kids[0]);
   if (m->k != N_CALL || m->te || m->foreign || of_library(m)) return true;
   return m->inst && !m->inst->d->known;
 }
@@ -176,19 +170,13 @@ static void parts_shared(Type *t, int how) { /* each has its own value, but what
   t = core(t);
   for (int i = 0; i < t->def->nfields; i++) for (int j = 0; j < t->def->fields[i].nsub; j++) if (is_ref(t->def->fields[i].sub[j].t)) known_in(&t->def->fields[i].sub[j], how);
 }
-static bool cells_kept; /* a Result only refers to its value. does the program keep one that holds such a value? */
 static bool of_cells(Type *t) { /* a list or a Map of such values. each has its own in every place, so that nothing else can refer to one that is in here */
   t = core(t);
-  return !cells_kept && (t->k == T_LIST || t->k == T_MAP || t->k == T_SET) && ((t->of && is_cell(t->of)) || (t->key && is_cell(t->key))) && (!t->of || is_cell(t->of) || !is_ref(t->of)) && (!t->key || is_cell(t->key) || !is_ref(t->key));
+  return (t->k == T_LIST || t->k == T_MAP || t->k == T_SET) && ((t->of && is_cell(t->of)) || (t->key && is_cell(t->key))) && (!t->of || is_cell(t->of) || !is_ref(t->of)) && (!t->key || is_cell(t->key) || !is_ref(t->key));
 }
 static void leaks(Node *n, int how) {
-  while (n->k == N_SOME || n->k == N_TRY) n = n->a;
+  while (n->k == N_SOME) n = n->a;
   if (!how || n->value || !is_ref(n->t)) return;
-  if (how & 3 && !cells_kept && core(n->t)->k == T_RESULT && core(n->t)->of && is_ref(core(n->t)->of) && !new_one(n)) {
-    Type *t = core(core(n->t)->of);
-    while (t->k == T_RESULT && t->of && is_ref(t->of)) t = core(t->of);
-    if (is_cell(t)) { cells_kept = dirty = true; if (getenv("FRACTAL_WHY")) fprintf(stderr, "a Result with a %s is kept, see %s\n", t->def->name, I->d->f->path); }
-  }
   if (how & 10 && of_cells(n->t)) { /* more=a.concatenate(b): what the values refer to is the same in both */
     Type *t = core(n->t);
     if (t->of && is_cell(t->of)) parts_shared(t->of, how >> 1 & 5);
@@ -210,7 +198,7 @@ static void leaks(Node *n, int how) {
     if (!is_ref(real(n->t)->of) || n->filters) return;
     if (n->copies) how = behind(how); /* fall through */
   case N_INDEX: leaks(n->a, inside_of(how)); return;
-  case N_BUILD: if (is_result(n)) leaks(n->kids[0], how); return;
+  case N_BUILD: return;
   case N_CALL:
     if (n->te || n->foreign) return;
     if (of_library(n)) { if (gives_part(n)) leaks(n->kids[0], inside_of(how)); return; }
@@ -237,7 +225,7 @@ static bool parts_known(Type *t) { /* could something else refer to what is in i
   static Def *seen[64];
   static int depth;
   t = core(t);
-  if ((t->k == T_LIST || t->k == T_SET || t->k == T_MAP || t->k == T_RESULT) && ((t->of && parts_known(t->of)) || (t->key && parts_known(t->key)))) return true;
+  if ((t->k == T_LIST || t->k == T_SET || t->k == T_MAP) && ((t->of && parts_known(t->of)) || (t->key && parts_known(t->key)))) return true;
   if (t->k != T_STRUCT && (t->k != T_ENUM || !t->def->data)) return false;
   for (int i = 0; i < depth; i++) if (seen[i] == t->def) return false;
   if (depth == 64) return true;
@@ -267,7 +255,7 @@ static bool found_in(Type *t, Type *what, bool itself) { /* could a value of the
     Type *x = core(todo[done++]);
     bool here = itself || done > 1;
     if (ntodo > 180) return true;
-    if (x->k == T_LIST || x->k == T_SET || x->k == T_MAP || x->k == T_RESULT) {
+    if (x->k == T_LIST || x->k == T_SET || x->k == T_MAP) {
       if (here && equal_type(x, what)) return true;
       if (x->of && is_ref(x->of)) todo[ntodo++] = x->of;
       if (x->key && is_ref(x->key)) todo[ntodo++] = x->key;
@@ -328,11 +316,8 @@ static bool can_end(Node *set, Slot *s) { /* what the variable gets here, before
   Node *l = set->round;
   while (l && l->round && l->level > s->home) l = l->round;
   if (!l || l->lost[3] >> 63) return true;
-  Type *t = core(s->type);
-  for (;; t = core(t->of)) { /* a Result only refers to its value */
-    for (int i = 0; i < nlost_types; i++) if (l->lost[i / 64] >> i % 64 & 1 && found_in(lost_types[i], t, true)) return true;
-    if (t->k != T_RESULT || !t->of || !is_ref(t->of)) return false;
-  }
+  for (int i = 0; i < nlost_types; i++) if (l->lost[i / 64] >> i % 64 & 1 && found_in(lost_types[i], core(s->type), true)) return true;
+  return false;
 }
 static bool gives_it(Node *n, Slot *s) { /* does n give the variable another value? */
   if (!n) return false;
@@ -347,7 +332,7 @@ static bool just_made(Slot *s, Node *mark) { /* e=m.get(k);if(e==null){e=Entry(k
   if (!in || i == in->n) return false;
   while (--i >= 0) {
     Node *x = in->kids[i];
-    if (x->k == N_SET && x->a->k == N_NAME && x->a->slot == s) return maker(x->b) && fresh(x->b) && !is_result(maker(x->b));
+    if (x->k == N_SET && x->a->k == N_NAME && x->a->slot == s) return maker(x->b) && fresh(x->b);
     if (gives_it(x, s)) return false;
   }
   return false;
@@ -452,13 +437,13 @@ static bool taken_over(Node *v, Node *mark) { /* next=[]; for(s in this.shots){i
 static bool let_out(Node *n) { /* undo.pop()  queue.next() */
   n = without_some(n);
   if (late || !is_ref(n->t) || is_cell(n->t) || n->k != N_CALL || n->te || n->foreign || n->value) return false;
-  if (n->inst) return !n->inst->d->others && real(n->t)->k != T_RESULT && !only_new(n);
+  if (n->inst) return !n->inst->d->others && !only_new(n);
   if (!of_library(n)) return false;
   Built b = which(n);
   return (b == B_POP || b == B_REMOVE || b == B_TAKE) && alone(n->kids[0]);
 }
 static bool new_there(Node *n) { Node *m = maker(n); return m && !m->value && only_new(m); }
-static bool handy(Slot *s) { return s->outs && !late && !s->twice && !(s->leaks & 3) && !s->in_case && !given(s) && is_ref(s->type) && !is_cell(s->type) && real(s->type)->k != T_RESULT; }
+static bool handy(Slot *s) { return s->outs && !late && !s->twice && !(s->leaks & 3) && !s->in_case && !given(s) && is_ref(s->type) && !is_cell(s->type); }
 static bool gives_up(Node *v, Life h, Node *mark) { /* does what v is put into get it, when it belongs to nothing else? */
   if (late) return false;
   v = without_some(v);
@@ -555,8 +540,7 @@ static void absorb(Node *h, Life v) { /* v was put into h: it can be found in ev
   if (!h || (v.lo == NEVER && v.in == NEVER)) return;
   switch (h->k) {
   case N_NAME: if (h->slot) { Life in = {NEVER, -NEVER, least(v.lo, v.in), NEVER, 0, 0, every(v)}; join(&h->slot->life, in); } return;
-  case N_FIELD: case N_INDEX: case N_SLICE: case N_SOME: case N_TRY: absorb(h->a, v); return;
-  case N_BUILD: if (is_result(h)) absorb(h->kids[0], v); return;
+  case N_FIELD: case N_INDEX: case N_SLICE: case N_SOME: absorb(h->a, v); return;
   case N_CALL:
     if (h->te || h->foreign) return;
     if (of_library(h)) { if (gives_part(h)) absorb(h->kids[0], v); return; }
@@ -605,7 +589,6 @@ static void same_lifetimes(Def *d, Def *m) { /* calling d can call m */
   all.holds |= m->gives.holds;
   d->gives = all;
   if (was.is != all.is || was.part != all.part || was.holds != all.holds) dirty = true;
-  if (m->old_result && !d->old_result) d->old_result = dirty = true;
   if (m->known && !d->known) d->known = dirty = true;
   if (!d->others) d->others = dirty = true;
   for (int i = 0; i < 3; i++) if ((d->leaks[i] | m->leaks[i]) != d->leaks[i]) { d->leaks[i] |= m->leaks[i]; dirty = true; }
@@ -620,7 +603,7 @@ static void same_lifetimes(Def *d, Def *m) { /* calling d can call m */
 }
 static Node *root_of(Node *n) { while (n && ((n->k == N_FIELD && !new_one(n)) || n->k == N_INDEX)) n = n->a; return n && n->k == N_NAME && n->slot ? n : 0; }
 static Slot *stem(Node *n) { /* the variable that n is a part of */
-  while (n && (n->k == N_SOME || n->k == N_TRY || (n->k == N_FIELD && !new_one(n)) || n->k == N_INDEX || (n->k == N_CALL && gives_part(n)))) n = n->k == N_CALL ? n->kids[0] : n->a;
+  while (n && (n->k == N_SOME || (n->k == N_FIELD && !new_one(n)) || n->k == N_INDEX || (n->k == N_CALL && gives_part(n)))) n = n->k == N_CALL ? n->kids[0] : n->a;
   return n && n->k == N_NAME ? n->slot : 0;
 }
 static bool belongs(Node *v, Life vl, Slot *s) { /* all that is in s belongs to s, and v does too: it lasts as long as s, and s is not needed longer because of it */
@@ -631,14 +614,14 @@ static bool belongs(Node *v, Life vl, Slot *s) { /* all that is in s belongs to 
 }
 static bool disturbs(Node *n) { /* could it give a field another value? */
   if (!n) return false;
-  if (n->k == N_TRY || n->k == N_SPAWN || (n->k == N_CALL && (!of_library(n) || library[n->v - 1].changes || n->b))) return true;
+  if (n->k == N_SPAWN || (n->k == N_CALL && (!of_library(n) || library[n->v - 1].changes || n->b))) return true;
   for (int i = 0; i < n->n; i++) if (disturbs(n->kids[i])) return true;
   return disturbs(n->a) || (n->k != N_CALL && (disturbs(n->b) || disturbs(n->c)));
 }
 static bool calls(Node *n);
 static void aim(Node *h, Life hl, Node *v, Field *f, bool element) { /* before v is looked at: it goes into h, so it is made there. sole: it ends with h, or when h lets it go */
   Node *m = is_ref(v->t) ? maker(v) : 0;
-  if (!m || m->value || is_result(m) || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
+  if (!m || m->value || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
   bool out = hl.lo != NEVER && hl.hi < 0 && hl.lo == OUTER && !calls(h);
   bool only = (element ? lets_go(h) : f && !(f->leaks & 5) && !late) && !calls(h) && its_own(m), quiet = h->k == N_NAME || !disturbs(v);
   m->sole = only && quiet;
@@ -654,7 +637,7 @@ static void put_once(Slot *s, Node *h, Node *mark) { /* the variable s is put in
 static Node top; /* the block of the function */
 static bool leaves(Node *n) { /* could it end the function or the round? */
   if (!n) return false;
-  if (n->k == N_RETURN || n->k == N_BREAK || n->k == N_CONTINUE || n->k == N_TRY) return true;
+  if (n->k == N_RETURN || n->k == N_BREAK || n->k == N_CONTINUE) return true;
   for (int i = 0; i < n->n; i++) if (leaves(n->kids[i])) return true;
   return leaves(n->a) || (n->k != N_CALL && (leaves(n->b) || leaves(n->c)));
 }
@@ -669,7 +652,7 @@ static bool sure_to_come(Node *from, Node *to) { /* two statements of a block: d
 static void aim_later(Node *set) { /* one=Tree();one.grow();this.left=one; it is made where it will be put, when nothing decides whether that happens */
   Slot *s = set->a->slot;
   Node *m = is_ref(set->b->t) ? maker(set->b) : 0, *h = s->put && s->put != &several && sure_to_come(set, s->put) ? root_of(s->into) : 0;
-  if (!m || m->value || is_result(m) || real(m->t)->k == T_RESULT || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
+  if (!m || m->value || (m->k == N_CALL && m->inst && m->inst->d->gives.is & ~MINE)) return;
   if (pulling || late || s->changes || s->leaks & 44 || (h && (!given(h->slot) || h->slot->first))) h = 0;
   if (m->goes == h) return;
   m->goes = h;
@@ -878,21 +861,6 @@ static Life visit(Node *n) {
     l.need = n->slot->inner;
     if (n->slot->up && l.lo != NEVER) { l.lo = OUTER; l.part |= n->slot->up; }
     return l;
-  case N_TRY: { /* the error goes to the caller at once */
-    Type *e = core(n->a->t)->key;
-    l = visit(n->a);
-    Life g = I->d->gives;
-    if (I->rt && is_ref(I->rt)) g.is |= MINE;
-    if (I->rt && is_ref(I->rt) && e && is_ref(e)) {
-      g.is |= l.is & GIVEN;
-      g.part |= l.part;
-      g.holds |= l.holds;
-      leaks(n->a, 4);
-      if (telling && !fresh(n->a) && !I->d->known) I->d->known = dirty = true;
-    }
-    gives_more(g);
-    return is_ref(n->t) ? l : nothing;
-  }
   case N_SOME: l = visit(n->a); return is_ref(n->t) ? l : nothing;
   case N_FIELD:
     if (new_one(n) || !n->a || !n->field) return nothing;
@@ -915,16 +883,6 @@ static Life visit(Node *n) {
     r.holds = every(l);
     return r;
   case N_BUILD:
-    if (is_result(n)) {
-      Node *v = n->kids[0], *m = maker(v);
-      if (!is_ref(v->t)) { visit(v); return r; }
-      if (m) m->inside = true;
-      if (!(pulling && n->carried)) demand(v, n->level, n->inner, n->up);
-      l = visit(v);
-      if (telling) n->sound = longer(l, r);
-      if (n->level < 0 && l.lo != NEVER && l.hi >= 0) l.is |= MINE;
-      return either(r, l);
-    }
     visit(n->a);
     for (int i = 0; i < n->n; i++) put_in(n, &r, n->kids[i], n->field ? value_of_case(n->field, n->names[i]) : core(n->t)->k != T_STRUCT ? 0 : first_field(core(n->t)->def, n->names[i]));
     return is_ref(n->t) ? r : nothing;
@@ -949,9 +907,8 @@ static Life visit(Node *n) {
 }
 
 /* ---------- statements ---------- */
-static bool new_result(Node *n) { return is_result(n) || (n->k == N_CALL && (n->te || (n->inst && !n->inst->d->old_result))); }
 static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, which a loop gives new ones */
-  while (n->k == N_SOME || n->k == N_TRY) n = n->a;
+  while (n->k == N_SOME) n = n->a;
   if (n->k == N_NAME && n->slot) {
     Slot *u = n->slot;
     if (u == v) return;
@@ -962,7 +919,7 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
   }
   Node *m = maker(n);
   if (!m) { demand(n, v->need, v->inner, 0); return; }
-  if (is_result(m) || !its_own(m)) { spoiled = v; return; }
+  if (!its_own(m)) { spoiled = v; return; }
   m->carried = v;
   if (m->k != N_CALL || m->te || m->foreign || of_library(m)) return;
   for (int i = 0; i < m->n; i++) {
@@ -972,12 +929,7 @@ static void feeds(Node *n, Slot *v) { /* the value of n goes to the variable v, 
   }
 }
 static void hands(Node *n) { /* return n; in a loop */
-  while (n->k == N_SOME || is_result(n)) {
-    if (n->k == N_SOME) { n = n->a; continue; }
-    if (!is_ref(n->kids[0]->t)) return;
-    n->carried = &giving;
-    n = n->kids[0];
-  }
+  n = without_some(n);
   if (n->k != N_NAME || !n->slot || !n->slot->again) feeds(n, &giving); /* else it is in the right place already */
 }
 static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)]; the new list takes what is in the old one. b=a;b=[x for x in b]; a still has the old one */
@@ -994,7 +946,7 @@ static void filter(Node *set) { /* this.shots=[s for(s in this.shots) if(s.on)];
   if (f != c->filters) moved = true;
   c->filters = set->filters = f;
 }
-static Slot *returned(Node *n) { while (n->k == N_SOME || is_result(n)) n = n->k == N_SOME ? n->a : n->kids[0]; return n->k == N_NAME ? n->slot : 0; }
+static Slot *returned(Node *n) { n = without_some(n); return n->k == N_NAME ? n->slot : 0; }
 static void gets_copy(Node *n, Slot *s, Life l, Slot *to) { /* best=v; for a value of an enum: the variable has its own */
   Node *c = n->copy;
   if (to) c->carried = to;
@@ -1065,7 +1017,6 @@ static void follow(Node *n) {
     return;
   case N_MATCH: {
     l = visit(n->a);
-    bool whole = core(n->a->t)->k == T_RESULT;
     for (int i = 0; i < n->n; i++) {
       Node *arm = n->kids[i], *p = arm->n == 1 && arm->kids[0]->k == N_CASE ? arm->kids[0] : 0;
       if (p && p->v) for (int j = 0; j < p->n; j++) {
@@ -1073,10 +1024,9 @@ static void follow(Node *n) {
         if (!s || eq(p->names[j], "_")) continue;
         if (pulling && core(s->type)->k == T_TEXT) demand(n->a, n->level, NEVER, 0);
         if (!is_ref(s->type)) continue;
-        if (pulling && whole && s->feeds) feeds(n->a, s->feeds);
-        demand_as(n->a, s, !whole);
-        Field *f = whole || !p->field ? 0 : &p->field->sub[j]; /* named by its place: Num(n) of Num(int value) */
-        if (f) takes_part(s, part_of(l), n->a, f); else takes(s, whole ? l : part_of(l), n->a, !whole);
+        demand_as(n->a, s, true);
+        Field *f = !p->field ? 0 : &p->field->sub[j]; /* named by its place: Num(n) of Num(int value) */
+        if (f) takes_part(s, part_of(l), n->a, f); else takes(s, part_of(l), n->a, true);
       }
       follow(arm->b);
     }
@@ -1094,7 +1044,7 @@ static void follow(Node *n) {
     if (telling && !I->d->known && !new) I->d->known = dirty = true;
     if (without_some(n->a)->k != N_NULL && !I->d->others) { /* return this.jobs.remove(0); */
       Node *v = without_some(n->a), *m = maker(v);
-      bool over = real(I->rt)->k != T_RESULT && (v->k == N_NAME ? s && !v->value && handy(s) && !n->had : let_out(v));
+      bool over = (v->k == N_NAME ? s && !v->value && handy(s) && !n->had : let_out(v));
       if (!over && !(new && (m ? !m->value && only_new(m) : s != 0))) I->d->others = dirty = true;
       else if (telling && over) {
         if (v->k == N_NAME) { n->asks = s; s->asks = true; } else { n->over = v; v->lets = 1; }
@@ -1107,7 +1057,6 @@ static void follow(Node *n) {
     g.part |= l.part;
     g.holds |= l.holds | (l.in != NEVER && l.in >= 0 ? MINE : 0);
     gives_more(g);
-    if (core(I->rt)->k == T_RESULT && !new_result(n->a) && !I->d->old_result) I->d->old_result = dirty = true;
     if (!telling) return;
     n->fits = l.lo == NEVER || (l.hi < 0 && !(n->level > 0 && l.part)); /* what lost its place in this round ends with it */
     return;
@@ -1137,7 +1086,7 @@ static bool swaps(Node *x, Node *y, Node *z) {
   if (i->k != N_INDEX || j->k != N_INDEX || t->k != N_NAME || t->slot != s || t->value || real(y->a->a->t)->k != T_LIST || real(z->a->a->t)->k != T_LIST) return false;
   Type *of = real(y->a->a->t)->of;
   if (!equal_type(of, real(z->a->a->t)->of) || !equal_type(real(of), real(s->type))) return false;
-  if (is_ref(of) ? is_cell(of) || real(of)->k == T_RESULT || !same_steady(y->a->a, z->a->a, true) : heavy(of)) return false;
+  if (is_ref(of) ? is_cell(of) || !same_steady(y->a->a, z->a->a, true) : heavy(of)) return false;
   return same_steady(i, y->a, true) && same_steady(j, z->a, true) && !has_slot(i, s) && !has_slot(j, s);
 }
 static void gets_another(Node *n) { /* the field n does, and so does that of each struct made of this one */
@@ -1275,7 +1224,7 @@ static void find_lifetimes(Node **code, int n) { /* the statements of a function
   settle(code, n);
   /* state=step(state); in a loop. when nothing else can hold an old value, it goes with the round that replaced it */
   bool any = giving.again = giving.site != NEVER && !late;
-  for (int i = 0; i < nslots; i++) any |= slots[i]->again = is_ref(slots[i]->type) && real(slots[i]->type)->k != T_RESULT && slots[i]->site != NEVER && slots[i]->need < 30 && !late;
+  for (int i = 0; i < nslots; i++) any |= slots[i]->again = is_ref(slots[i]->type) && slots[i]->site != NEVER && slots[i]->need < 30 && !late;
   for (pulling = true; any;) {
     spoiled = 0;
     for (int i = 0; i < nslots; i++) { slots[i]->feeds = 0; slots[i]->pull = slots[i]->again ? NEVER : slots[i]->home; }

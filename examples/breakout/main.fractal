@@ -1,11 +1,7 @@
 int main(){
-match(play()){
-Ok(_){
-return 0;
-}
-Err(error){
-io.print_error($"{error}");
+if(!play()){
+io.print_error(io.error());
 return 1;
 }
-}
+return 0;
 }

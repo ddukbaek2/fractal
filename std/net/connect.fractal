@@ -1,3 +1,3 @@
-Result<Connection,IoError> connect(string host,int port){
+Connection connect(string host,int port){
 return inner.connection(host,port,30000);
 }

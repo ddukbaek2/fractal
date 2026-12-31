@@ -72,7 +72,7 @@ made.pixels[row*width+column]=this.pixels[(row+y)*this.columns()+column+x];
 }
 return made;
 }
-Result<bool,IoError>write(string path){
+bool write(string path){
 return file.write_bytes(path,inner.png_bytes(this.pixels,this.columns(),this.rows()));
 }
 }

@@ -1,4 +1,4 @@
-Result<Token[],string>tokens(string text){
+TokenListOutcome tokens(string text){
 out=[];
 cs=text.chars();
 i=0;
@@ -36,14 +36,14 @@ t=Token.Open;
 t=Token.Close;
 }
 _{
-return Err($"unexpected {c}");
+return TokenListOutcome(wrong:$"unexpected {c}");
 }
 }
 out.push(t);
 i=i+1;
 }
 }
-return Ok(out);
+return TokenListOutcome(value:out);
 }
-test tokens("1+x")==Ok([Token.Number(1.0),Token.Plus,Token.Name("x")]);
-test tokens("1?")==Err("unexpected ?");
+test tokens("1+x")==TokenListOutcome(value:[Token.Number(1.0),Token.Plus,Token.Name("x")]);
+test tokens("1?")==TokenListOutcome(wrong:"unexpected ?");

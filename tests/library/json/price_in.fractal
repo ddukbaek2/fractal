@@ -1,7 +1,10 @@
 float price_in(string text){
-match(Json.from_json(text)){
-Ok(json){return json.get("items").items()[1].get("price").number();}
-Err(e){return -1.0;}
+got40=Json.from_json(text);
+if(got40!=null){
+json=got40;
+return json.get("items").items()[1].get("price").number();
+}else{
+return -1.0;
 }
 }
 test price_in("{\"items\":[null,{\"price\":2.5}]}")==2.5&&price_in("{")==-1.0;
@@ -10,13 +13,33 @@ object.put("name",Json.Text("a"));
 object.put("list",Json.List([Json.Number(1.0),null,Json.Bool(true)]));
 Json.Object(object).json()=="{\"name\":\"a\",\"list\":[1,null,true]}";}
 test{same=false;
-match(Json.from_json("{\"b\":[1,2.5,\"x\",{}],\"a\":null}")){Ok(json){same=json.json()=="{\"b\":[1,2.5,\"x\",{}],\"a\":null}"&&json.get("a")==null&&json.get("zz")==null&&json.text()==null&&json.get("b").items().length()==4;}Err(e){io.print(e);}}
+got41=Json.from_json("{\"b\":[1,2.5,\"x\",{}],\"a\":null}");
+if(got41!=null){
+json=got41;
+same=json.json()=="{\"b\":[1,2.5,\"x\",{}],\"a\":null}"&&json.get("a")==null&&json.get("zz")==null&&json.text()==null&&json.get("b").items().length()==4;
+}else{
+e=io.error();
+io.print(e);
+}
 same;}
 test{deep="";
 for(i in 0..900){deep=$"{deep}[";}
 for(i in 0..900){deep=$"{deep}]";}
 good=false;
-match(Json.from_json(deep)){Ok(json){good=json.json()==deep;}Err(e){io.print(e);}}
+got42=Json.from_json(deep);
+if(got42!=null){
+json=got42;
+good=json.json()==deep;
+}else{
+e=io.error();
+io.print(e);
+}
 bad=false;
-match(Json.from_json($"{deep.replace("]","")}{deep}")){Ok(json){bad=true;}Err(e){bad=!e.contains("nested");}}
+got43=Json.from_json($"{deep.replace("]","")}{deep}");
+if(got43!=null){
+bad=true;
+}else{
+e=io.error();
+bad=!e.contains("nested");
+}
 good&&!bad;}

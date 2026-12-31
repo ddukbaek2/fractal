@@ -1,11 +1,11 @@
 string spans(string rule,string text){
-match(pattern.parse(rule)){
-Ok(found){
+got85=pattern.parse(rule);
+if(got85!=null){
+found=got85;
 return [$"{x.start}-{x.end}" for x in found.find_all(text)].join(" ");
-}
-Err(wrong){
+}else{
+wrong=io.error();
 return wrong;
-}
 }
 }
 test spans("a+","baac")=="1-3"&&spans("a*","baac")=="0-0 1-3 3-3 4-4"&&spans("a+?","aa")=="0-1 1-2"&&spans("","가")=="0-0 3-3";

@@ -1,11 +1,11 @@
 string files_in(u8[] zip){
-match(zip.from_zip()){
-Ok(files){
+got82=zip.from_zip();
+if(got82!=null){
+files=got82;
 return $"{[$"{name}: {files.get(name).length()}" for name in files]}";
-}
-Err(wrong){
+}else{
+wrong=io.error();
 return wrong;
-}
 }
 }
 test files_in("UEsDBBQAAAAIAFuSl11Gve6PQQAAAE8BAAAKAAAAcmVhZG1lLnR4dAvJSFUoLM1MzlZIKsovz1NIy69QyCrNLShWyC9LLVIoAUrnJFZVKqTkp+sphAx3xa82NLxumvG6e8nruXvI4gAAUEsDBBQAAAgIAFuSl13sB5etBQAAAAMAAAAOAAAAZm9sZGVyL+qwgC50eHR73TQDAFBLAwQUAAAACABbkpddAAAAAAIAAAAAAAAADQAAAGVtcHR5IGZvbGRlci8DAFBLAQIUABQAAAAIAFuSl11Gve6PQQAAAE8BAAAKAAAAAAAAAAAAAACAAQAAAAByZWFkbWUudHh0UEsBAhQAFAAACAgAW5KXXewHl60FAAAAAwAAAA4AAAAAAAAAAAAAAIABaQAAAGZvbGRlci/qsIAudHh0UEsBAhQAFAAAAAgAW5KXXQAAAAACAAAAAAAAAA0AAAAAAAAAAAAQAP1BmgAAAGVtcHR5IGZvbGRlci9QSwUGAAAAAAMAAwCvAAAAxwAAAAAA".from_base64())=="[\"readme.txt: 335\",\"folder/가.txt: 3\"]";

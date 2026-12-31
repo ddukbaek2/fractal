@@ -1,6 +1,6 @@
 string[] look_up(string host){
-match(file.read("/etc/hosts")){
-Ok(text){
+text=file.read("/etc/hosts");
+if(text!=null){
 for(line in text.lines()){
 words=inner.words(line.split("#")[0]);
 if(words.length()>1&&words[1..].contains(host)){
@@ -8,12 +8,10 @@ return [words[0]];
 }
 }
 }
-Err(e){}
-}
 servers=[];
 names=[];
-match(file.read("/etc/resolv.conf")){
-Ok(text){
+text=file.read("/etc/resolv.conf");
+if(text!=null){
 for(line in text.lines()){
 words=inner.words(line);
 if(words.length()>1&&words[0]=="nameserver"){
@@ -23,8 +21,6 @@ if(words.length()>1&&words[0]=="search"&&!host.contains(".")){
 names=[$"{host}.{ending}" for ending in words[1..]];
 }
 }
-}
-Err(e){}
 }
 if(servers.length()==0){
 servers.push("127.0.0.1");

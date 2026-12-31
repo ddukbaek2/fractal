@@ -1,24 +1,34 @@
-Result<Payment,Coin> pay_twice(Node by,int value){
-first=try pay(by,value);
-second=try pay(by,value-5);
+PaymentOrCoin pay_twice(Node by,int value){
+got3=pay(by,value);
+if(got3.wrong!=null){
+return PaymentOrCoin(wrong:got3.wrong);
+}
+first=got3.value;
+got4=pay(by,value-5);
+if(got4.wrong!=null){
+return PaymentOrCoin(wrong:got4.wrong);
+}
+second=got4.value;
 by.next=Node(v:value);
 if(value%2==0){
-return Ok(first);
+return PaymentOrCoin(value:first);
 }
-return Ok(second);
+return PaymentOrCoin(value:second);
 }
 test{
 by=Node(v:7,name:"me");
 sum=0;
 for(i in 0..10){
-match(pay_twice(by,i)){
-Ok(state){
+got5=pay_twice(by,i);
+if(got5.wrong==null){
+state=got5.value;
 match(state){
 Paid(coin,who){sum=sum+coin.value+who.v;}
 Payment.Waiting{}
 }
-}
-Err(coin){sum=sum+coin.mark.length()*100;}
+}else{
+coin=got5.wrong;
+sum=sum+coin.mark.length()*100;
 }
 }
 sum==1555&&by.next.v==9;

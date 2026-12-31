@@ -1,7 +1,10 @@
 int run_line(string line){
-match(Command(program:"sh",arguments:["-c",line]).run()){
-Ok(ran){return ran.code;}
-Err(e){return -1;}
+got11=Command(program:"sh",arguments:["-c",line]).run();
+if(got11!=null){
+ran=got11;
+return ran.code;
+}else{
+return -1;
 }
 }
 test{start=time.now();

@@ -17,9 +17,23 @@ hero.counts.put("a b",1);
 hero.titles.add("t");
 text=hero.json();
 again="";
-match(Hero.from_json(text)){Ok(copy){if(copy==hero){again=copy.json();}}Err(e){again=e;}}
+got25=Hero.from_json(text);
+if(got25!=null){
+copy=got25;
+if(copy==hero){again=copy.json();}
+}else{
+e=io.error();
+again=e;
+}
 again==text&&text=="{\"name\":\"Ann \\\"A\\\"\",\"level\":3,\"speed\":1.5,\"alive\":true,\"mark\":\"é\",\"weapons\":[{\"name\":\"x\",\"kind\":\"Bow\",\"power\":7}],\"counts\":{\"a b\":1},\"titles\":[\"t\"],\"figure\":{\"Circle\":{\"radius\":2}},\"friend\":null,\"color\":200,\"grid\":[[1,2],[]]}";}
 test{a=Hero(name:"a",level:1,speed:1.0,alive:true,mark:'a',weapons:[],counts:Map(),titles:Set(),figure:Figure.Point,friend:null,color:0,grid:[]);
 text="";
-match(Hero.from_json("{\"friend\":{\"friend\":{\"name\":\"c\"}},\"unknown\":[1,{\"x\":null}]}")){Ok(hero){text=$"{hero.name==null} {hero.level==null} {hero.friend.friend.name} {hero.weapons==null}";}Err(e){text=e;}}
+got26=Hero.from_json("{\"friend\":{\"friend\":{\"name\":\"c\"}},\"unknown\":[1,{\"x\":null}]}");
+if(got26!=null){
+hero=got26;
+text=$"{hero.name==null} {hero.level==null} {hero.friend.friend.name} {hero.weapons==null}";
+}else{
+e=io.error();
+text=e;
+}
 text=="true true c true"&&a.json().contains("\"figure\":\"Point\"");}

@@ -1,15 +1,21 @@
-Result<string[],IoError> list_all(string folder){
+string[] list_all(string folder){
 found=[];
-names=try file.list(folder);
+names=file.list(folder);
+if(names==null){
+return null;
+}
 for(name in names){
 if(file.is_file(name)){
 found.push(name);
 }else if(!inner.file_link(name)){
-more=try file.list_all(name);
+more=file.list_all(name);
+if(more==null){
+return null;
+}
 for(path in more){
 found.push(path);
 }
 }
 }
-return Ok(found);
+return found;
 }

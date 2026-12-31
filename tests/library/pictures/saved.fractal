@@ -1,23 +1,44 @@
-Result<Image,IoError> saved(Image picture){
+ImageOutcome saved(Image picture){
 path=file.temporary();
-try picture.write(path);
-back=try image.read(path);
-try file.delete(path);
-return Ok(back);
+got86=picture.write(path);
+if(!got86){
+return ImageOutcome(wrong:io.error());
+}
+back=image.read(path);
+if(back==null){
+return ImageOutcome(wrong:io.error());
+}
+got88=file.delete(path);
+if(!got88){
+return ImageOutcome(wrong:io.error());
+}
+return ImageOutcome(value:back);
 }
 test{same=false;
 made=flag();
-match(saved(made)){Ok(back){same=back.width==6&&back.height==4&&back.pixels==made.pixels;}Err(e){}}
+got89=saved(made);
+if(got89.wrong==null){
+back=got89.value;
+same=back.width==6&&back.height==4&&back.pixels==made.pixels;
+}
 same;}
 test{same=false;
 dice=random.from_seed(5);
 made=image.empty(173,61);
 for(i in 0..made.pixels.length()){made.pixels[i]=dice.below(0x1000000)+dice.below(255)*0x1000000;}
-match(saved(made)){Ok(back){same=back.pixels==made.pixels;}Err(e){}}
+got90=saved(made);
+if(got90.wrong==null){
+back=got90.value;
+same=back.pixels==made.pixels;
+}
 same;}
 test{path=file.temporary();
 wrong="";
-match(file.write_bytes(path,[0x89,0x50,0x4E,0x47,13,10,26,10,0,0])){Ok(_){}Err(e){}}
-match(image.read(path)){Ok(back){}Err(e){wrong=$"{e}";}}
-match(file.delete(path)){Ok(_){}Err(e){}}
+file.write_bytes(path,[0x89,0x50,0x4E,0x47,13,10,26,10,0,0]);
+got92=image.read(path);
+if(got92==null){
+e=io.error();
+wrong=$"{e}";
+}
+file.delete(path);
 wrong.contains("damaged");}

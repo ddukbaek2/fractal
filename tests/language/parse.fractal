@@ -1,11 +1,11 @@
-Result<int,ParseError>parse(string text){
+IntOrParseError parse(string text){
 value=text.parse_int();
 if(value==null){
-return Err(NotNumber(text));
+return IntOrParseError(wrong:NotNumber(text));
 }
 if(value>100){
-return Err(ParseError.TooLarge);
+return IntOrParseError(wrong:ParseError.TooLarge);
 }
-return Ok(value);
+return IntOrParseError(value:value);
 }
-test parse("7")==Ok(7)&&parse("x")==Err(NotNumber("x"))&&parse("101")==Err(ParseError.TooLarge);
+test parse("7")==IntOrParseError(value:7)&&parse("x")==IntOrParseError(wrong:NotNumber("x"))&&parse("101")==IntOrParseError(wrong:ParseError.TooLarge);

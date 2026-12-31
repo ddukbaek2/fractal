@@ -1,77 +1,128 @@
 string beside(string line,string input){
 seen="";
-match(Command(program:"sh",arguments:["-c",line],input:input).start()){
-Err(e){return $"{e}";}
-Ok(running){
+got94=Command(program:"sh",arguments:["-c",line],input:input).start();
+if(got94!=null){
+running=got94;
 open=true;
 while(open){
-match(running.read_line()){
-Ok(text){seen=$"{seen}{text}|";}
-Err(e){open=false;seen=$"{seen}{e==IoError.End}|";}
+got95=running.read_line();
+if(got95!=null){
+text=got95;
+seen=$"{seen}{text}|";
+}else{
+e=io.error();
+open=false;seen=$"{seen}{e=="the end"}|";
 }
 }
 return $"{seen}{running.wait()}|{running.wait()}";
-}
+}else{
+e=io.error();
+return $"{e}";
 }
 }
 test beside("echo a;echo b >&2;printf c;exit 4","")=="a|b|c|true|4|4";
 test beside("cat","x\r\ny\n")=="x|y|true|0|0";
 test beside("exit 0",null)=="true|0|0";
 test{told=[];
-match(Command(program:"sh",arguments:["-c","while read line;do echo \"got $line\";done;echo over"]).start()){
-Err(e){}
-Ok(running){
+got96=Command(program:"sh",arguments:["-c","while read line;do echo \"got $line\";done;echo over"]).start();
+if(got96!=null){
+running=got96;
 for(word in ["one","two","three"]){
-match(running.send($"{word}\n")){Ok(x){}Err(e){}}
-match(running.read_line()){Ok(line){told.push(line);}Err(e){}}
+running.send($"{word}\n");
+got98=running.read_line();
+if(got98!=null){
+line=got98;
+told.push(line);
+}
 }
 running.end_input();
-match(running.read_line()){Ok(line){told.push(line);}Err(e){}}
-told.push($"{running.wait()}");
+got99=running.read_line();
+if(got99!=null){
+line=got99;
+told.push(line);
 }
+told.push($"{running.wait()}");
 }
 told==["got one","got two","got three","over","0"];}
 test{start=time.now();
 code=0;
-match(Command(program:"sh",arguments:["-c","sleep 20"]).start()){Err(e){}Ok(running){running.stop();code=running.wait();}}
+got100=Command(program:"sh",arguments:["-c","sleep 20"]).start();
+if(got100!=null){
+running=got100;
+running.stop();code=running.wait();
+}
 code!=0&&start.elapsed().seconds()<10;}
 test{start=time.now();
 said="";
-match(Command(program:"sh",arguments:["-c","echo x;sleep 20"],timeout:time.milliseconds(300)).run()){Err(e){said=$"{e}";}Ok(ran){}}
+got101=Command(program:"sh",arguments:["-c","echo x;sleep 20"],timeout:time.milliseconds(300)).run();
+if(got101==null){
+e=io.error();
+said=$"{e}";
+}
 said.contains("was stopped after 0.3 seconds")&&start.elapsed().seconds()<10;}
 test{fine=false;
 more=Map();
 more.put("FRUIT","사과 = apple");
 more.put("EMPTY","");
-match(Command(program:"sh",arguments:["-c","echo $FRUIT-$EMPTY-;test -n \"$PATH\"&&echo path"],environment:more,timeout:time.seconds(20)).run()){Err(e){}Ok(ran){fine=ran.output=="사과 = apple--\npath\n";}}
+got102=Command(program:"sh",arguments:["-c","echo $FRUIT-$EMPTY-;test -n \"$PATH\"&&echo path"],environment:more,timeout:time.seconds(20)).run();
+if(got102!=null){
+ran=got102;
+fine=ran.output=="사과 = apple--\npath\n";
+}
 fine;}
-test{missing=false;match(Command(program:"no_such_program_here").start()){Ok(running){}Err(e){missing=e==IoError.NotFound;}}missing;}
+test{missing=false;
+got103=Command(program:"no_such_program_here").start();
+if(got103==null){
+e=io.error();
+missing=e=="not found";
+}
+missing;}
 test{big=["0123456789abcdef" for i in 0..50000].join("\n");
 lines=0;
-match(Command(program:"cat").start()){
-Err(e){}
-Ok(running){
+got104=Command(program:"cat").start();
+if(got104!=null){
+running=got104;
 sender=spawn send_all(running,big);
 open=true;
-while(open){match(running.read_line()){Ok(line){lines=lines+1;}Err(e){open=false;}}}
-sender.join();
+while(open){
+got105=running.read_line();
+if(got105!=null){
+lines=lines+1;
+}else{
+open=false;
 }
+}
+sender.join();
 }
 lines==50000;}
 test{big=["0123456789abcdef" for i in 0..50000].join("\n");
 lines=0;
-match(Command(program:"cat",input:big).start()){
-Err(e){}
-Ok(running){
+got106=Command(program:"cat",input:big).start();
+if(got106!=null){
+running=got106;
 open=true;
-while(open){match(running.read_line()){Ok(line){lines=lines+1;}Err(e){open=false;}}}
+while(open){
+got107=running.read_line();
+if(got107!=null){
+lines=lines+1;
+}else{
+open=false;
+}
 }
 }
 lines==50000;}
 test{big=["0123456789abcdef" for i in 0..50000].join("\n");
 code=0;
-match(Command(program:"sh",arguments:["-c","exit 3"],input:big).start()){Err(e){}Ok(running){code=running.wait();}}
+got108=Command(program:"sh",arguments:["-c","exit 3"],input:big).start();
+if(got108!=null){
+running=got108;
+code=running.wait();
+}
 code==3;}
 test{code=-1;
-match(Command(program:"cat").start()){Err(e){}Ok(running){code=running.wait();}}
+got109=Command(program:"cat").start();
+if(got109!=null){
+running=got109;
+code=running.wait();
+}
 code==0;}

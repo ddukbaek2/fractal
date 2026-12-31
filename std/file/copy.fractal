@@ -1,6 +1,6 @@
-Result<bool,IoError> copy(string path,string to){
+bool copy(string path,string to){
 if(inner.file_two(path,to,true)){
-return Ok(true);
+return true;
 }
-return Err(inner.io_error());
+return false;
 }

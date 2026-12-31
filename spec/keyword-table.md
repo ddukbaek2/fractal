@@ -90,7 +90,7 @@ M2 destroy(x) ends x now. every variable, field and element that refers to it is
 ## Statements
 S1 if(c){...}else if(d){...}else{...}   bool only
 S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
-     Circle(radius)          names the values. Ok(order) and Err(e) too
+     Circle(radius)          names the values
      Idle|Run                cases without values, numbers, strings, null, joined by |
      _                       everything else. required when the value came from outside
 S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
@@ -103,10 +103,9 @@ E1 index out of range, use of null or of an ended object, integer / 0, a false w
    and reports file and line. certain at build time = build error. never write a check only to avoid this
 E2 where c   which values the caller may give. only after a parameter: T p where it>0, or after all: R f(int a,int b)where a<b{...}
    the program stops at the caller. nowhere else: use if
-E3 Result<T,E> = Ok(T) or Err(E)   for what comes from outside: files, network, input, text to read. return Ok(x); return Err(e); an Err is never null
-E4 try f(x)   gives the Ok value, or returns the Err to the caller.  try f(x) as Case   returns Err(Case(e))
-   where the caller's errors are strings the error becomes what $"{e}" gives: text=try file.read(path);  in a Result<int,string>
-E5 ignoring a Result = build error
+E3 what fails gives null, what only does something gives false: files, network, input, text to read. text=file.read(path);if(text==null){...}
+   io.error()  a string: why the last call of the library failed that gave null or false for such a reason. "not found" "not allowed" "the end" or a sentence
+   a caller that has to know the reason of your own function gets an object with both: struct Parsed{int value;string wrong;}
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
@@ -115,7 +114,7 @@ T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  2 digits behind the point, thousands apar
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}, also in $"". string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
-V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0) IoError.Other("x")  a case: its values in order, without names.
+V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0)  a case: its values in order, without names.
    Name(..x,f:v)  takes the fields with the same name from an x of another struct
 V2 [a,b] []  list. Map(), Set() empty. element type from first use
    [f(x) for x in xs if c]  the only way to make a list from a loop
@@ -166,5 +165,5 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
-void struct enum public from if else match for in while break continue return try as test where it this base raw spawn true false null
-from where as test raw base it may be names of variables too   [c] use
+void struct enum public from if else match for in while break continue return test where it this base raw spawn true false null
+from where test raw base it may be names of variables too   [c] use

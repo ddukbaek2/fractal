@@ -1,4 +1,4 @@
-Result<string[],IoError> curl_options(Request request,string place){
+string[] curl_options(Request request,string place){
 options=["silent","include","location","globoff","suppress-connect-headers","connect-timeout = 30","proto = \"=http,https\"",$"url = {inner.quoted(request.url)}"];
 is_text=inner.is_text(request.body,request.bytes);
 sends=is_text||request.bytes!=null&&(request.bytes.length()>0||!["GET","HEAD"].contains(request.method));
@@ -19,13 +19,17 @@ options.push($"header = {inner.quoted(inner.one_line($"{name}: {request.headers.
 }
 if(place!=null){
 if(is_text){
-try file.write(place,request.body);
+if(!file.write(place,request.body)){
+return null;
+}
 }else{
-try file.write_bytes(place,request.bytes);
+if(!file.write_bytes(place,request.bytes)){
+return null;
+}
 }
 options.push($"data-binary = {inner.quoted($"@{place}")}");
 }else if(sends){
 options.push($"data-raw = {inner.quoted(request.body)}");
 }
-return Ok(options);
+return options;
 }

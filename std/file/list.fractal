@@ -1,12 +1,12 @@
-Result<string[],IoError> list(string folder){
+string[] list(string folder){
 names=inner.file_list(folder);
 if(names==null){
-return Err(inner.io_error());
+return null;
 }
 names.sort();
 start=folder;
 if(!folder.ends("/")){
 start=$"{folder}/";
 }
-return Ok([$"{start}{name}" for name in names]);
+return [$"{start}{name}" for name in names];
 }

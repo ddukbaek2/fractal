@@ -1,0 +1,4 @@
+struct TokenListOutcome{
+Token[] value;
+string wrong;
+}

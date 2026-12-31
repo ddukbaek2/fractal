@@ -1,16 +1,22 @@
 string[] lines_of(Request request,int most){
 lines=[];
-match(request.start()){
-Ok(answer){
+got72=request.start();
+if(got72!=null){
+answer=got72;
 lines.push($"{answer.status} {answer.type}");
 while(lines.length()<most){
-match(answer.read_line()){
-Ok(line){if(line!=""){lines.push(line);}}
-Err(e){lines.push($"{e}");break;}
+got73=answer.read_line();
+if(got73!=null){
+line=got73;
+if(line!=""){lines.push(line);}
+}else{
+e=io.error();
+lines.push($"{e}");break;
 }
 }
-}
-Err(e){lines.push($"{e}");}
+}else{
+e=io.error();
+lines.push($"{e}");
 }
 return lines;
 }

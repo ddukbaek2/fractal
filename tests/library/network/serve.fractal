@@ -1,6 +1,7 @@
 void serve(Channel<int> ports,int count){
-match(http.listen(0)){
-Ok(server){
+got76=http.listen(0);
+if(got76!=null){
+server=got76;
 ports.send(server.port);
 for(i in 0..count){
 request=server.next();
@@ -8,7 +9,7 @@ if(request.path()!="/forgotten"){
 request.answer(reply(request));
 }
 }
-}
-Err(e){ports.send(0);}
+}else{
+ports.send(0);
 }
 }

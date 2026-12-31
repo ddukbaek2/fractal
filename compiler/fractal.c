@@ -335,7 +335,7 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
   put(b, slice(s, done, t->end));
 }
 static bool takes_types(Tok *t) { /* Map<K,V> */
-  static const char *w[] = {"Map", "Set", "Result", "Task", "Channel", "Ptr", 0};
+  static const char *w[] = {"Map", "Set", "Task", "Channel", "Ptr", 0};
   if (t && t->k == K_ID) for (int i = 0; w[i]; i++) if (eq(t->s, w[i])) return true;
   return false;
 }
@@ -400,15 +400,15 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
 }
 
 /* ---------- tree ---------- */
-typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_RESULT, T_TASK, T_CHANNEL, T_FN, T_PTR, T_MAYBE, T_NULL, T_OPEN } TKind;
+typedef enum { T_NONE, T_INT, T_FLOAT, T_BOOL, T_CHAR, T_TEXT, T_LIST, T_MAP, T_SET, T_STRUCT, T_ENUM, T_TASK, T_CHANNEL, T_FN, T_PTR, T_MAYBE, T_NULL, T_OPEN } TKind;
 typedef struct Type Type;
 typedef struct Def Def;
 typedef struct Node Node;
 /* T_INT and T_FLOAT: w = bits in a field or an element, negative when unsigned, 0 = the usual 64. u64 and i128 have theirs in a variable too.
-   of: the element, the value of a Map, the Ok of a Result, the result of a function, what a T_MAYBE is when it is not null.
-   key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it.
+   of: the element, the value of a Map, the result of a function, what a T_MAYBE is when it is not null.
+   key: the key of a Map.  T_FN with def or lib: this very function, so calls go straight to it.
    T_PTR: of = what it points to, 0 when nobody said. always can be null.
-   from: the code that made the list, Map or Result, or, if written, the type in a definition: that is where it says that it holds null. */
+   from: the code that made the list or Map, or, if written, the type in a definition: that is where it says that it holds null. */
 struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from, *maker; bool written; }; /* maker: the call of the library that made this list */
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_i128 = {T_INT, .w = 128}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
@@ -442,7 +442,7 @@ typedef struct Slot {
 typedef struct { char *name; Slot *slot; bool mixed, gone, unset, some; Type *was; } Var; /* unset: some way that leads here gave it no value. some: could hold null, but does not here */
 typedef struct Inst Inst;
 typedef enum {
-  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_TRY, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
+  N_INT, N_FLOAT, N_BOOL, N_CHAR, N_TEXT, N_NULL, N_NAME, N_KNOWN, N_SOME, N_SLICE, N_SPAWN, N_FN, N_CASE, N_DESTROY, N_INTERP, N_CALL, N_BUILD, N_FIELD, N_INDEX, N_LIST, N_COMP, N_RANGE, N_NEG, N_NOT, N_BIN,
   N_SET, N_IF, N_WHILE, N_FOR, N_BREAK, N_CONTINUE, N_RETURN, N_EXPR, N_BLOCK, N_MATCH, N_ARM
 } NKind;
 typedef struct Field Field;
@@ -537,7 +537,6 @@ struct Def {
   bool no_fill; /* it gives a list of numbers, but not one that its caller could have made for it: see fills() */
   bool known; /* something else can refer to what it gives */
   bool others, hands; /* Job next(){return this.jobs.remove(0);} hands: it gives what it took out of a list. others: not in every return, something else may refer to that */
-  bool old_result; /* the Result it gives may have existed before */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */
   bool family; /* it is one of them, or has some: its objects say what they are */
   bool limits; /* the function that checks a value for a struct with a condition */
@@ -567,7 +566,7 @@ static void want(Lex *L, const char *s) {
 static bool symbol(Tok *t, const char *s);
 static bool copying; /* inside a struct or enum that is a copy: base is the original there */
 static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
-  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "try", "this", "spawn", "true", "false", "null", 0};
+  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "this", "spawn", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -742,13 +741,13 @@ static Node *postfix(Lex *L) {
       n->s = e->s;
       if (isupper((unsigned char)e->s[0])) { n->k = N_BUILD; n->s = path_text(e); if (!n->s) fail(L->f, e->at, "a type is written by its name"); }
       else if (e->k == N_FIELD) { n->a = e->a; n->at = e->at; } /* object.f(...) or codespace.f(...) */
-      bool plain = eq(e->s, "Ok") || eq(e->s, "Err"), copies = n->k == N_CALL && eq(e->s, "clone");
+      bool copies = n->k == N_CALL && eq(e->s, "clone");
       while (!is(L, ")")) {
         if (n->k == N_BUILD && !n->a && (!n->n || (n->n == 1 && !n->names[0])) && got(L, "..")) { n->a = expr(L); if (!got(L, ",")) break; continue; }
         char *name = 0;
         Tok *next = &L->t[L->p + 1];
         bool named = cur(L)->k == K_ID && next->k == K_SYM && eq(next->s, ":");
-        if (n->k == N_BUILD && !plain && !named) { /* User32.MessageBoxW(...) keeps its C name */
+        if (n->k == N_BUILD && !named) { /* User32.MessageBoxW(...) keeps its C name */
           if (e->k == N_FIELD && !n->a && !n->n) {
             n->k = N_CALL;
             n->a = e->a;
@@ -808,12 +807,6 @@ static Node *unary(Lex *L) {
     return n;
   }
   if (got(L, "!")) { Node *n = node(L, N_NOT, at); n->a = unary(L); return n; }
-  if (got(L, "try")) {
-    Node *n = node(L, N_TRY, at);
-    n->a = postfix(L);
-    if (got(L, "as")) n->s = path_name(L, "a case");
-    return n;
-  }
   if (got(L, "spawn")) {
     Node *n = node(L, N_SPAWN, at);
     n->a = postfix(L);
@@ -902,7 +895,7 @@ static Node *pattern(Lex *L) { /* a number, a text, null, a case, or Case(names)
 static Node *condition(Lex *L) { want(L, "("); Node *n = expr(L); want(L, ")"); return n; }
 static bool has_call(Node *n) {
   if (!n) return false;
-  if (n->k == N_CALL || n->k == N_TRY) return true;
+  if (n->k == N_CALL) return true;
   for (int i = 0; i < n->n; i++) if (has_call(n->kids[i])) return true;
   return has_call(n->a) || has_call(n->b) || has_call(n->c);
 }

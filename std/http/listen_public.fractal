@@ -1,3 +1,3 @@
-Result<Server,IoError> listen_public(int port){
+Server listen_public(int port){
 return inner.server(port,true);
 }

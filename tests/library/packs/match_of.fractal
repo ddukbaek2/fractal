@@ -1,10 +1,6 @@
-string match_of(Result<u8[],string> result){
-match(result){
-Ok(bytes){
+string match_of(u8[] bytes){
+if(bytes==null){
+return $"error: {io.error()}";
+}
 return bytes.text();
-}
-Err(wrong){
-return $"error: {wrong}";
-}
-}
 }

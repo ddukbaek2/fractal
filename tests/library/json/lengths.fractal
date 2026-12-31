@@ -1,23 +1,78 @@
 int lengths(string text){
-match(Map<string,string[]>.from_json(text)){
-Ok(map){
+got32=Map<string,string[]>.from_json(text);
+if(got32!=null){
+map=got32;
 sum=0;
 for(key in map){for(word in map.get(key)){sum=sum+word.length();}}
 return sum;
-}
-Err(e){return -1;}
+}else{
+return -1;
 }
 }
 test lengths("{\"a\":[\"xy\",\"\\u00e9\\n\"],\"b\":[],\"c\":[\"\\ud83d\\ude00\"]}")==9;
 test lengths("{\"a\":[1]}")==-1&&lengths("{\"a\":[\"\\ud83d\"]}")==-1;
-test{matched=false;match(int[].from_json("[1,-2,3e2]")){Ok(numbers){matched=numbers==[1,-2,300];}Err(e){io.print(e);}}matched;}
-test{matched=false;match(Map<int,bool>.from_json("{\"1\":true,\"-5\":false}")){Ok(map){matched=map.get(1)&&!map.get(-5)&&map.json()=="{\"1\":true,\"-5\":false}";}Err(e){io.print(e);}}matched;}
-test{matched=false;match(Map<Weapon.Kind,char>.from_json("{\"Bow\":\"b\"}")){Ok(map){matched=map.get(Weapon.Kind.Bow)=='b';}Err(e){io.print(e);}}matched;}
-test{matched=false;match(int.from_json(" 9223372036854775807 ")){Ok(x){matched=x==9223372036854775807;}Err(e){io.print(e);}}matched;}
-test{matched=true;match(int.from_json("9223372036854775808")){Ok(x){matched=false;}Err(e){matched=e.contains("fits");}}matched;}
+test{matched=false;
+got33=int[].from_json("[1,-2,3e2]");
+if(got33!=null){
+numbers=got33;
+matched=numbers==[1,-2,300];
+}else{
+e=io.error();
+io.print(e);
+}
+matched;}
+test{matched=false;
+got34=Map<int,bool>.from_json("{\"1\":true,\"-5\":false}");
+if(got34!=null){
+map=got34;
+matched=map.get(1)&&!map.get(-5)&&map.json()=="{\"1\":true,\"-5\":false}";
+}else{
+e=io.error();
+io.print(e);
+}
+matched;}
+test{matched=false;
+got35=Map<Weapon.Kind,char>.from_json("{\"Bow\":\"b\"}");
+if(got35!=null){
+map=got35;
+matched=map.get(Weapon.Kind.Bow)=='b';
+}else{
+e=io.error();
+io.print(e);
+}
+matched;}
+test{matched=false;
+got36=int.from_json(" 9223372036854775807 ");
+if(got36!=null){
+x=got36;
+matched=x==9223372036854775807;
+}else{
+e=io.error();
+io.print(e);
+}
+matched;}
+test{matched=true;
+got37=int.from_json("9223372036854775808");
+if(got37!=null){
+matched=false;
+}else{
+e=io.error();
+matched=e.contains("fits");
+}
+matched;}
 test [1.5,2.0,0.1].json()=="[1.5,2,0.1]"&&["a","\t\u{1}\\"].json()=="[\"a\",\"\\t\\u0001\\\\\"]"&&(1.0/0.0).json()=="null"&&"x".json()=="\"x\""&&7.json()=="7"&&'"'.json()=="\"\\\"\""&&true.json()=="true";
 test{text="{\"a\":[1,[],{}],\"b{,\":{\"c\":\"x\\\",[\"},\"d\":null}";matched=false;
-match(Json.from_json(text)){Ok(json){pretty=json.pretty_json();
+got38=Json.from_json(text);
+if(got38!=null){
+json=got38;
+pretty=json.pretty_json();
 matched=pretty=="{\n  \"a\": [\n    1,\n    [],\n    {}\n  ],\n  \"b{,\": {\n    \"c\": \"x\\\",[\"\n  },\n  \"d\": null\n}"&&json.json()==text;
-match(Json.from_json(pretty)){Ok(again){matched=matched&&again==json;}Err(e){matched=false;}}}Err(e){}}
+got39=Json.from_json(pretty);
+if(got39!=null){
+again=got39;
+matched=matched&&again==json;
+}else{
+matched=false;
+}
+}
 matched&&5.pretty_json()=="5";}

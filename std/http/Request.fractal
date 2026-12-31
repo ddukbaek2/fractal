@@ -134,23 +134,25 @@ inner.stream_send_bytes(going.socket,response.bytes);
 destroy(this.socket);
 return going;
 }
-Result<WebSocket,IoError> accept(){
+WebSocket accept(){
 wrong=inner.web_refusal(this);
 if(wrong!=null){
 this.answer(wrong);
-return Err(IoError.Other("this request does not ask for a WebSocket"));
+inner.fail("this request does not ask for a WebSocket");
+return null;
 }
 made=inner.web_socket(this.socket,false,[],this.limit);
 if(!inner.stream_send(made.stream,$"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {inner.web_key(this.headers.get("sec-websocket-key"))}\r\n\r\n")){
-return Err(inner.io_error());
+return null;
 }
 destroy(this.socket);
-return Ok(made);
+return made;
 }
-Result<WebSocket,IoError> connect(){
+WebSocket connect(){
 address=inner.web_address(this.url);
 if(address==null){
-return Err(IoError.Other("the address of a WebSocket is like ws://localhost:8080/path"));
+inner.fail("the address of a WebSocket is like ws://localhost:8080/path");
+return null;
 }
 patience=30000;
 if(this.timeout!=null){
@@ -158,13 +160,16 @@ patience=math.maximum(this.timeout.milliseconds(),1);
 }
 return inner.web_open(this,address,patience);
 }
-Result<Incoming,IoError> start(){
+Incoming start(){
 place=null;
 if(inner.is_large(this)){
 place=file.temporary();
 inner.fleeting(place);
 }
-options=try inner.curl_options(this,place);
+options=inner.curl_options(this,place);
+if(options==null){
+return null;
+}
 if(this.timeout==null){
 options.push("speed-limit = 1");
 options.push("speed-time = 300");
@@ -172,25 +177,26 @@ options.push("speed-time = 300");
 options.push($"max-time = {this.timeout.seconds():F3}");
 }
 options.push("no-buffer");
+running=Command(program:"curl",arguments:["--config","-"],input:options.join("\n")).start();
 arriving=null;
-match(Command(program:"curl",arguments:["--config","-"],input:options.join("\n")).start()){
-Ok(running){
+if(running==null){
+inner.no_curl();
+}else{
 arriving=inner.arriving(running,this.url);
-}
-Err(e){
-arriving=Err(inner.no_curl(e));
-}
 }
 inner.let_go(place);
 return arriving;
 }
-Result<Response,IoError> send(){
+Response send(){
 place=null;
 if(inner.is_large(this)){
 place=file.temporary();
 inner.fleeting(place);
 }
-options=try inner.curl_options(this,place);
+options=inner.curl_options(this,place);
+if(options==null){
+return null;
+}
 seconds=300.0;
 if(this.timeout!=null){
 seconds=this.timeout.seconds();
@@ -202,13 +208,12 @@ options.push("header = \"accept-encoding: gzip\"");
 options.push("show-error");
 options.push($"max-time = {seconds:F3}");
 came=inner.run_bytes("curl",["--config","-"],"",options.join("\n"),[],0);
-wrong=null;
 if(came==null){
-wrong=inner.no_curl(inner.io_error());
+inner.no_curl();
 }
 inner.let_go(place);
-if(wrong!=null){
-return Err(wrong);
+if(came==null){
+return null;
 }
 size=came.i64_le(8);
 if(came.i64_le(0)!=0){
@@ -216,11 +221,15 @@ said=came[16+size..].text();
 if(said==null){
 said="curl failed";
 }
-return Err(IoError.Other(said.trim()));
+inner.fail(said.trim());
+return null;
 }
-response=try inner.response_in(came[16..16+size]);
+response=inner.response_in(came[16..16+size]);
+if(response==null){
+return null;
+}
 if(own){
-return Ok(response);
+return response;
 }
 return inner.unpacked(response);
 }

@@ -33,7 +33,7 @@ static void own_line(int id, const char *text) { /* a line that is left out when
 }
 
 /* ---------- types in C ---------- */
-/* results, maps: every Result and Map in use. each is one C struct */
+/* maps: every Map in use. each is one C struct */
 static int place_of(Type ***all, int *n, Type *t) {
   for (int i = 0; i < *n; i++) if (equal_type((*all)[i], t)) return i;
   ADD(*all, *n, t);
@@ -52,7 +52,6 @@ static char *ctype(Type *t) { /* in a variable */
   case T_NONE: return "void";
   case T_LIST: return "rt_list *";
   case T_MAP: case T_SET: return "rt_map *";
-  case T_RESULT: return fmt("struct R%d *", place_of(&results, &nresults, t));
   case T_TASK: case T_CHANNEL: has_tasks = true; if (in_place(core(t->of)) && flat_size(t->of) > 16) not_flat(t->of); return "rt_handle *";
   case T_STRUCT: return fmt(in_place(t) ? "%s" : "%s *", struct_name(t->def));
   case T_ENUM: return in_place(t) ? struct_name(t->def) : t->def->data ? fmt("%s *", struct_name(t->def)) : "i64";
@@ -114,7 +113,6 @@ static char *literal(const char *s, int64_t n) {
 /* ---------- values on their way ---------- */
 static char *gen(Node *n);
 static void dropping(void);
-static char *gen_try(Node *n);
 static char *pointer(Type *from, Type *to, Node *n, bool c);
 static char *empty(Type *t) { /* null */
   t = real(t);
@@ -175,8 +173,6 @@ static bool sure(Node *n) { return n->k == N_BUILD || n->k == N_SPAWN || n->k ==
 static char *object(Node *n);
 static int depth_now; /* loops around the code that is written now */
 static int loop_scopes[256]; /* for each of them: its place in scopes, or -1 */
-static char **building; /* C: objects that are not complete yet, and that do not end with this function */
-static int nbuilding;
 typedef struct { uint32_t bits; char *keep[32]; } Holds; /* the blocks of rt_hold: a bit for each level of variables, + 1, and C: the block that such a variable is kept in */
 static Holds *holds;
 static int nholds;
@@ -194,16 +190,10 @@ static char *hold_of(Slot *s) { /* C: the block for the new objects of a variabl
   return fmt("hold%d_%d", id, i);
 }
 static bool holding(Slot *s) { return s && s->again && s->loop <= depth_now && loop_scopes[s->loop] >= 0; }
-static char *made_in(Node *n) { return n->into ? n->into : holding(n->carried) && !is_result(n) ? hold_of(n->carried) : block_at(n->level); }
-static void held_too(char *v, Type *t, const char *how) { /* what is true for a Result has to be true for the value in it */
-  Type *c = core(t);
-  if (c->k == T_RESULT) for (int ok = 0; ok < 2; ok++) if (is_ref(ok ? c->of : c->key)) line("if (%s && %s->ok == %d) %s", v, v, ok, fmt(how, fmt("rt_load(%s->%s)", v, ok ? "v" : "e")));
-}
+static char *made_in(Node *n) { return n->into ? n->into : holding(n->carried) ? hold_of(n->carried) : block_at(n->level); }
 static void hand_over(char *v, Type *t, int level_) { /* return v; in a loop */
   if (!holding(&giving) || level_ < giving.loop) return;
-  char *how = fmt("rt_hand(to, %s, %%s);", hold_of(&giving));
-  line("%s", fmt(how, v));
-  held_too(v, t, how);
+  line("rt_hand(to, %s, %s);", hold_of(&giving), v);
 }
 static void made_for(Node *v, char *h) { /* C: v is put into the object h, so it is made where that lives */
   Node *m = maker(v);
@@ -285,7 +275,7 @@ static Node *readable(Node *n) { /* n is only read here: a constant list of numb
 static bool simple(Node *n) { return n->k == N_NAME || n->k == N_INT || n->k == N_FLOAT || n->k == N_BOOL || n->k == N_CHAR || n->k == N_KNOWN; }
 static bool calls(Node *n) {
   if (!n) return false;
-  if (n->k == N_CALL || n->k == N_TRY) return true;
+  if (n->k == N_CALL) return true;
   for (int i = 0; i < n->n; i++) if (calls(n->kids[i])) return true;
   return calls(n->a) || calls(n->b) || calls(n->c);
 }
@@ -548,7 +538,7 @@ static int pushes(Node *n, Room *r) { /* how often on each way through n. -1: no
 }
 static bool stops_early(Node *n, bool own) { /* own: a break of this loop */
   if (!n) return false;
-  if (n->k == N_RETURN || n->k == N_TRY || n->k == N_DESTROY || (own && (n->k == N_BREAK || n->k == N_CONTINUE))) return true;
+  if (n->k == N_RETURN || n->k == N_DESTROY || (own && (n->k == N_BREAK || n->k == N_CONTINUE))) return true;
   bool in = own && n->k != N_FOR && n->k != N_WHILE;
   for (int i = 0; i < n->n; i++) if (stops_early(n->kids[i], in)) return true;
   return stops_early(n->a, in) || stops_early(n->b, in) || stops_early(n->c, in);
@@ -716,14 +706,7 @@ static char *finish_call(Node *n, char *call, Type *gives) {
   if (n->lets) { n->left = fmt("left%d", temps++); ADD(lefts, nlefts, n->left); line("%s = %s;", n->left, n->inst && n->inst->d->hands ? "rt_left" : "0"); }
   return v;
 }
-/* Result<int,string> f(): when each return gives a new Result, there is no object for it. the caller has a place for it, and f writes it there: rv.
-   what it has lives as long as the object would. x=try f(); and match(f()) read it from there, for everything else it becomes an object */
-static bool direct_result(Inst *in) { return !late && real(in->rt)->k == T_RESULT && !in->chooses && in->d->body && !in->d->old_result; }
-static Node *beside(Node *n) { n = without_some(n); return n->k == N_CALL && !n->value && !n->te && !n->foreign && n->inst && direct_result(registered(n->inst)) ? n : 0; }
-static int *rooms_for, nrooms_for; /* the Results that this function has a place for */
-static char *gen_inst_(Node *n, char *rv);
-static char *gen_inst(Node *n) { return gen_inst_(n, 0); }
-static char *gen_inst_(Node *n, char *rv) { /* rv: where the Result goes, when nobody needs an object */
+static char *gen_inst(Node *n) {
   Inst *in = n->inst = registered(n->inst);
   if (depth_now || in_comp) in->often = true;
   else { Edge call = {I, in}; ADD(edges, nedges, call); }
@@ -745,25 +728,13 @@ static char *gen_inst_(Node *n, char *rv) { /* rv: where the Result goes, when n
   }
   for (int i = 0; i < n->n; i++) held(v[i], in->pt[i], more[i]);
   put(&b, fmt("f%d_%s(", in->id, in->d->name));
-  bool direct = direct_result(in);
-  int r = direct ? place_of(&results, &nresults, real(in->rt)) : 0;
-  char *to = direct && rv && *rv ? rv : fmt("(&rv%d)", r);
   bool fill = fills(in);
-  if (is_ref(in->rt)) put(&b, fmt("%s%s", made_in(n), n->n || told(in) || direct || fill ? ", " : ""));
+  if (is_ref(in->rt)) put(&b, fmt("%s%s", made_in(n), n->n || told(in) || fill ? ", " : ""));
   if (fill) put(&b, fmt("%s%s", n->lone ? n->lone : fmt("rt_list_new(%s)", made_in(n)), n->n || told(in) ? ", " : ""));
-  if (direct) {
-    put(&b, fmt("%s%s", to, n->n || told(in) ? ", " : ""));
-    int i = 0;
-    while (i < nrooms_for && rooms_for[i] != r) i++;
-    if (i == nrooms_for && !(rv && *rv)) ADD(rooms_for, nrooms_for, r);
-  }
   if (told(in)) put(&b, fmt("%s%s", where(n), n->n ? ", " : ""));
   for (int i = 0; i < n->n; i++) { put(&b, i ? ", " : ""); put(&b, v[i]); }
   put(&b, ")");
-  if (!direct) return finish_call(n, b.p, in->rt);
-  line("%s;", b.p);
-  if (n->lets) { n->left = fmt("left%d", temps++); ADD(lefts, nlefts, n->left); line("%s = %s;", n->left, in->d->hands ? "rt_left" : "0"); }
-  return rv ? to : temp(n->t, fmt("%s(%s, %s)", helper(H_BOX, in->rt, 0), made_in(n), to));
+  return finish_call(n, b.p, in->rt);
 }
 static bool foreign_code; /* the program calls C */
 static char *gen_foreign(Node *n) { /* found by name when it is called for the first time */
@@ -816,12 +787,10 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   put(&b, fmt("static void task%d(rt_task *t) {\n  struct T%d *g = (struct T%d *)t->given;\n  rt_obj *own = rt_block();\n", id, id, id));
   Type *r = real(in->rt);
   bool gives = is_ref(r);
-  bool direct = direct_result(in);
-  put(&b, direct ? fmt("  struct V%d rv;\n  ", place_of(&results, &nresults, r)) : r->k == T_NONE ? "  " : fmt("  %s v = ", ctype(r)));
-  put(&b, fmt("f%d_%s(%s%s", id, d->name, direct ? "own, &rv" : fills(in) ? "own, rt_list_new(own)" : gives ? "own" : "", told(in) ? gives ? ", t->where" : "t->where" : ""));
+  put(&b, r->k == T_NONE ? "  " : fmt("  %s v = ", ctype(r)));
+  put(&b, fmt("f%d_%s(%s%s", id, d->name, fills(in) ? "own, rt_list_new(own)" : gives ? "own" : "", told(in) ? gives ? ", t->where" : "t->where" : ""));
   for (int i = 0; i < d->nfields; i++) put(&b, fmt("%sg->a%d", i || told(in) || gives ? ", " : "", i));
   put(&b, ");\n");
-  if (direct) put(&b, fmt("  %s v = %s(own, &rv);\n", ctype(r), helper(H_BOX, r, 0)));
   if (heavy(r)) put(&b, fmt("  rt_pack p;\n  rt_pack_begin(&p);\n  *(%s *)t->result = %s;\n  t->out = rt_kept_of(rt_pack_end(&p));\n", is_ref(r) ? "void *" : ctype(r), packed(r, "v")));
   else if (r->k != T_NONE) put(&b, fmt("  *(%s *)t->result = v;\n", ctype(r)));
   put(&b, "}\n");
@@ -837,7 +806,7 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   put(&bodies, b.p);
 }
 static char *gen_call(Node *n) {
-  if (n->te) { char *text = temp(&t_text, as(n->kids[0], &t_text)); return temp(n->t, fmt("%s(%s, %s)", helper(H_FROM, n->t, 0), made_in(n), text)); }
+  if (n->te) { char *text = temp(&t_text, as(n->kids[0], &t_text)); return temp(n->t, is_ref(n->t) ? fmt("%s(%s, %s)", helper(H_FROM, n->t, 0), made_in(n), text) : fmt("%s(%s)", helper(H_FROM, n->t, 0), text)); }
   if (n->foreign) return gen_foreign(n);
   if (n->inst) return gen_inst(n);
   if (n->v) return gen_built(n);
@@ -954,7 +923,7 @@ static bool gives_to(Node *n, Slot *s) { /* could running n give this variable a
 }
 static bool gives_field(Node *n, Field *f) {
   if (!n) return false;
-  if (n->k == N_FN || n->k == N_SPAWN || n->k == N_TRY || n->k == N_DESTROY || (n->k == N_CALL && (n->inst || !n->v)) || (n->k == N_SET && n->a->k == N_FIELD && eq(n->a->field->name, f->name))) return true;
+  if (n->k == N_FN || n->k == N_SPAWN || n->k == N_DESTROY || (n->k == N_CALL && (n->inst || !n->v)) || (n->k == N_SET && n->a->k == N_FIELD && eq(n->a->field->name, f->name))) return true;
   for (int i = 0; i < n->n; i++) if (gives_field(n->kids[i], f)) return true;
   return gives_field(n->a, f) || gives_field(n->b, f) || gives_field(n->c, f);
 }
@@ -1037,16 +1006,10 @@ static char *gen_binary(Node *n) {
   if (big) return temp(n->t, fmt("(i128)((u128)%s %s (u128)%s)", x, op, y));
   return temp(n->t, fmt("(%s)((u64)%s %s (u64)%s)", u ? "u64" : "i64", x, op, y));
 }
-static bool begins(Node *n, char *o) { /* its values come next. if one of them is an error, it has to go: see gen_try */
-  bool stays = n->into || n->level < 0;
-  if (stays) ADD(building, nbuilding, parts_known(n->t) ? 0 : o);
-  return stays;
-}
 static Def **empty_of; /* the cases without values that the program uses, of enums that also have others */
 static int *empty_tags, nempty;
 static char *gen_build(Node *n) {
   Type *t = real(n->t);
-  char *name = last_part(n->s);
   if (in_place(t)) {
     if (n->a) { char *from = temp(n->a->t, object(n->a)); if (n->d) n->d->s = from; } /* no d: every field is given, or x has none of the others */
     char *o = temp(t, "{0}"), *at = n->field ? fmt("u.c%d.", (int)(n->field - t->def->fields)) : "";
@@ -1063,24 +1026,11 @@ static char *gen_build(Node *n) {
   }
   if (t->k == T_MAP || t->k == T_SET) return temp(t, fmt("rt_map_new(%s)", to));
   if (t->k == T_CHANNEL) { has_tasks = true; return temp(t, fmt("rt_channel_new(%s)", to)); }
-  if (t->k == T_RESULT) { /* what it has stands beside it */
-    bool ok = eq(name, "Ok");
-    Type *held_ = ok ? t->of : t->key;
-    Node *m = maker(n->kids[0]);
-    if (m && m->inside) m->into = to;
-    char *v = temp(held_, as(n->kids[0], held_));
-    if (n->carried && is_ref(held_)) hand_over(v, held_, depth_now);
-    char *o = temp(t, fmt("rt_new(%s, sizeof(struct R%d), 0)", to, place_of(&results, &nresults, t)));
-    line("%s->ok = %d;", o, ok);
-    line("%s->%s = %s;", o, ok ? "v" : "e", stored(v, held_, o, n->sound, n->kids[0]));
-    return o;
-  }
   Def *d = t->def;
   Field *all = n->field ? n->field->sub : d->fields;
   int count = n->field ? n->field->nsub : d->nfields;
   if (n->a) { char *from = temp(n->a->t, object(n->a)); if (n->d) n->d->s = from; } /* no d: every field is given, or x has none of the others */
   char *o = temp(t, fmt("rt_new(%s, sizeof(%s), W%d)", to, struct_name(d), walked(t))), *at = n->field ? fmt("u.c%d.", (int)(n->field - d->fields)) : "";
-  bool more = begins(n, o);
   if (n->field) line("%s->tag = %d;", o, (int)(n->field - d->fields));
   for (int i = 0; i < n->n; i++) {
     Type *ft = 0;
@@ -1088,7 +1038,6 @@ static char *gen_build(Node *n) {
     char *v = temp(ft, gen_into(n->kids[i], ft, o));
     line("%s->%sf_%s = %s;", o, at, n->names[i], stored(v, ft, o, n->kids[i]->fits, n->kids[i]));
   }
-  if (more) nbuilding--;
   return o;
 }
 static char *gen(Node *n) {
@@ -1149,20 +1098,17 @@ static char *gen(Node *n) {
   case N_LIST: {
     char *l = temp(n->t, n->lone ? fmt("rt_clear(%s)", n->lone) : fmt("rt_list_new(%s)", made_in(n)));
     Type *of = real(real(n->t)->of);
-    bool more = !n->lone && begins(n, l);
     if (n->n) line(n->lone ? "rt_room(%s, sizeof(%s), %d, \"\");" : "rt_grow(%s, sizeof(%s), %d);", l, stype(of), n->n);
     for (int i = 0; i < n->n; i++) {
       char *v = temp(of, gen_into(n->kids[i], of, l)), *k = next_temp();
       line("%s %s = %s;", stype(of), k, stored(v, of, l, n->kids[i]->fits, n->kids[i]));
       line("RT_ADD(%s, %s, %s);", stype(of), l, k);
     }
-    if (more) nbuilding--;
     return l;
   }
   case N_COMP: {
     char *l = temp(n->t, n->lone ? fmt("rt_clear(%s)", n->lone) : fmt("rt_list_new(%s)", made_in(n)));
     Type *of = real(real(n->t)->of);
-    bool more = !n->lone && begins(n, l);
     bool known = n->b->k == N_RANGE && !n->c;
     char *va = 0, *vb = 0, *nth = 0;
     if (known) {
@@ -1188,12 +1134,10 @@ static char *gen(Node *n) {
     level--;
     line("}");
     if (known) line("%s->n = (rt_len)(%s < %s ? (u64)%s - (u64)%s : 0);", l, va, vb, vb, va);
-    if (more) nbuilding--;
     return l;
   }
   case N_BUILD: return gen_build(n);
   case N_BIN: return gen_binary(n);
-  case N_TRY: return gen_try(n);
   default: fail(F, n->at, "not a value");
   }
 }
@@ -1249,7 +1193,7 @@ static char *gen_counted(Node *n, bool sum) { /* [x for x in xs if ...].length()
 
 /* ---------- statements ---------- */
 static void gen_block(Node *n);
-/* match(op){Add{...}Call{args=[...];...}} return Ok(next); when nothing in front of it makes an object that ends with the function, and what a branch makes is not
+/* match(op){Add{...}Call{args=[...];...}} return next; when nothing in front of it makes an object that ends with the function, and what a branch makes is not
    needed behind it, each branch has a block of its own: most calls need none. they stand in place of the block of the function, scopes[0] */
 static int branches[64], nbranches; /* those that are open */
 static struct { Node *block; int at; } running[128]; /* the statements that are written now, outside of loops */
@@ -1318,7 +1262,7 @@ static void gen_body(Node *n, Rounds *r) { /* a loop body, in the block of its r
 static bool makes(Node *n) { /* could this code make text or objects? */
   if (!n) return false;
   if (only_counts(n)) { n = n->kids[0]; return makes(n->a) || makes(n->b) || makes(n->c); }
-  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || (n->k == N_BUILD && is_ref(n->t)) || n->k == N_TRY || n->k == N_SPAWN || n->k == N_SLICE || new_one(n)) return true;
+  if (n->k == N_INTERP || n->k == N_LIST || n->k == N_COMP || (n->k == N_BUILD && is_ref(n->t)) || n->k == N_SPAWN || n->k == N_SLICE || new_one(n)) return true;
   if (n->k == N_CALL && heavy(n->t)) return true;
   for (int i = 0; i < n->n; i++) if (makes(n->kids[i])) return true;
   return makes(n->a) || makes(n->b) || makes(n->c);
@@ -1339,7 +1283,7 @@ static bool sets(Node *n, const char *name) { /* could running n change the vari
   if (!n) return false;
   if (n->k == N_SET && n->a->k == N_NAME && eq(n->a->s, name)) return true;
   if ((n->k == N_FOR || n->k == N_COMP) && eq(n->s, name)) return true;
-  if (n->k == N_DESTROY || n->k == N_TRY || n->k == N_MATCH) return true;
+  if (n->k == N_DESTROY || n->k == N_MATCH) return true;
   if (n->k == N_CALL && (n->inst || !n->v || library[n->v - 1].changes)) return true;
   for (int i = 0; i < n->n; i++) if (sets(n->kids[i], name)) return true;
   return sets(n->a, name) || sets(n->b, name) || sets(n->c, name);
@@ -1434,100 +1378,14 @@ static void gen_return(char *v, Type *t, bool fits, Node *at) { /* v leaves the 
   }
   line("return %s;", v);
 }
-static void result_side(char *v, char *f, Type *held, bool fits) { /* v leaves the function in rv. before the blocks end */
-  if (core(held)->k == T_TEXT) line("rv->%s = rt_keep_copy(mark0, %s);", f, v);
-  else {
-    line("rv->%s = %s;", f, !is_ref(held) ? v : fits ? fmt("rt_ref(%s)", v) : fmt("rt_store(to, %s, %s)", v, lifter(held)));
-    if (keeps_text) line("rt_top = mark0;");
-  }
-}
-static void leave_with_result(void) { for (int i = nscopes - 1; i > 0; i--) end_block(scopes[i].objects, true); end_function(); line("return;"); }
-static void gen_result(Node *n) { /* return n->a; */
-  Type *t = real(I->rt);
-  Node *a = without_some(n->a);
-  if (is_result(a)) {
-    bool ok = eq(last_part(a->s), "Ok");
-    Type *held_ = ok ? t->of : t->key;
-    Node *m = maker(a->kids[0]);
-    if (m && m->inside) m->into = made_in(a);
-    char *v = temp(held_, as(a->kids[0], held_));
-    if (a->carried && is_ref(held_)) hand_over(v, held_, depth_now);
-    if (I->d->hands && !I->d->others) line("rt_left = %s;", n->over ? n->over->left : n->asks ? left_of(n->asks) : "1");
-    line("rv->ok = %d;", ok);
-    result_side(v, ok ? "v" : "e", held_, a->sound);
-    leave_with_result();
-    return;
-  }
-  Node *c = beside(n->a);
-  bool same = c && place_of(&results, &nresults, real(c->t)) == place_of(&results, &nresults, t);
-  char *v = c ? gen_inst_(c, same ? "rv" : "") : temp(t, as(n->a, t));
-  if (holding(&giving) && n->level >= giving.loop) held_too(v, t, fmt("rt_hand(to, %s, %%s);", hold_of(&giving)));
-  if (I->d->hands && !I->d->others) line("rt_left = %s;", n->over ? n->over->left : n->asks ? left_of(n->asks) : "1");
-  if (!same) line("rv->ok = %s->ok;", v);
-  line("if (rv->ok) {");
-  level++;
-  for (int ok = 1; ok >= 0; ok--) {
-    Type *held_ = ok ? t->of : t->key;
-    char *f = ok ? "v" : "e", *from = fmt("%s->%s", v, f);
-    if (!same || core(held_)->k == T_TEXT || (is_ref(held_) && !n->fits)) result_side(load_in(from, held_), f, held_, n->fits);
-    else if (keeps_text) line("rt_top = mark0;");
-    level--;
-    line(ok ? "} else {" : "}");
-    level++;
-  }
-  level--;
-  leave_with_result();
-}
-static char *gen_try(Node *n) {
-  Type *t = real(n->a->t), *r = real(I->rt);
-  Node *m = maker(n->a), *c = beside(n->a);
-  char *v = c ? gen_inst_(c, "") : object(n->a);
-  line("if (!%s->ok) {", v);
-  level++;
-  char *e = temp(t->key, load_in(fmt("%s->e", v), t->key));
-  if (n->i) { char *s = next_temp(); line("char *%s = rt_top;", s); put_text(e, t->key, 0); e = temp(&t_text, fmt("sb_end(%s)", s)); }
-  else if (is_ref(t->key)) {
-    line("rt_stays(to, %s, %s, %s);", e, block_at(0), lifter(t->key));
-    if (holding(m->carried)) line("rt_hand(to, %s, %s);", hold_of(m->carried), e); /* x=try f(x); in a loop: what failed was made where the new x would be */
-  }
-  if (n->s) { /* Case(e) */
-    Def *d = real(r->key)->def;
-    int c = (int)(n->field - d->fields);
-    if (word_bits(r->key) && word_case(n->field)) e = temp(r->key, word_of(r->key, c, temp(n->field->sub[0].t, convert(e, t->key, n->field->sub[0].t, n)), "to"));
-    else {
-      char *o = temp(r->key, fmt("rt_new(to, sizeof(%s), W%d)", struct_name(d), walked(r->key)));
-      line("%s->tag = %d;", o, c);
-      line("%s->u.c%d.f_%s = %s;", o, c, n->field->sub[0].name, stored(convert(e, t->key, n->field->sub[0].t, n), n->field->sub[0].t, o, false, n));
-      e = o;
-    }
-  }
-  if (!n->s && !n->i) e = convert(e, t->key, r->key, n); /* the error of f can be a copy of the one that this function gives */
-  bool direct = direct_result(I);
-  char *o = 0;
-  if (direct) { e = temp(r->key, convert(e, r->key, r->key, n)); line("rv->ok = 0;"); result_side(e, "e", r->key, false); }
-  else {
-    o = temp(r, fmt("rt_new(to, sizeof(struct R%d), 0)", place_of(&results, &nresults, r)));
-    line("%s->e = %s;", o, stored(e, r->key, o, false, n));
-  }
-  if (nbuilding && is_ref(r->key)) line("rt_leaves(%s, %s, to);", building[0] ? building[0] : "0", e);
-  if (nbuilding && building[0]) line("rt_gone(%s);", building[0]); /* what needs this value will never be complete */
-  else if (!c && m && m->into && new_result(m)) line("rt_gone(%s);", v);
-  if (direct) leave_with_result(); else gen_return(o, r, true, n);
-  level--;
-  line("}");
-  char *got_ = temp(n->t, convert(load_in(fmt("%s->v", v), t->of), wide(t->of), n->t, n));
-  if (!c && core(t->of)->k != T_TEXT && new_result(n->a)) line("rt_gone(%s);", v); /* nobody else has it */
-  return got_;
-}
 static void gen_match(Node *n) {
   Type *t = real(n->a->t), *c = core(t);
-  Node *call = t->k == T_RESULT ? beside(n->a) : 0;
-  char *v = call ? gen_inst_(call, "") : temp(t, gen(n->a)), *in = boxed(t) ? fmt("%s.v", v) : v;
+  char *v = temp(t, gen(n->a)), *in = boxed(t) ? fmt("%s.v", v) : v;
   int open = 0;
   bool data = c->k == T_ENUM && c->def->data, nulls = false;
   char *of_it = in_place(c) ? fmt("%s.", in) : fmt("%s->", v);
   for (int i = 0; i < n->n; i++) for (int j = 0; j < n->kids[i]->n; j++) nulls |= n->kids[i]->kids[j]->k == N_NULL;
-  if (is_ref(t) && !nulls && !call) line("rt_some(%s, %s);", v, where_null(n->a));
+  if (is_ref(t) && !nulls) line("rt_some(%s, %s);", v, where_null(n->a));
   int bits = data && !in_place(c) ? word_bits(c) : 0;
   char *which = !bits ? 0 : temp(&t_int, fmt("%sIS_WORD(%s) ? WORD_CASE(%s, %d) : %s->tag", nulls ? fmt("!%s ? -1 : ", v) : "", v, v, bits, v));
   char *there = !nulls ? "" : boxed(t) ? fmt("%s.some && ", v) : c->k == T_TEXT ? fmt("%s.p && ", v) : fmt("%s && ", v);
@@ -1540,8 +1398,7 @@ static void gen_match(Node *n) {
       put(&b, j ? " || " : "");
       if (p->k == N_NULL) put(&b, is_null(v, t));
       else if (p->k == N_CASE && !p->value) {
-        if (c->k == T_RESULT) put(&b, fmt("(%s%s->ok == %d)", there, v, p->i));
-        else if (which) put(&b, fmt("(%s == %d)", which, (int)(p->field - c->def->fields)));
+        if (which) put(&b, fmt("(%s == %d)", which, (int)(p->field - c->def->fields)));
         else put(&b, data ? fmt("(%s%stag == %d)", there, of_it, (int)(p->field - c->def->fields)) : fmt("(%s%s == %s)", there, in, gen(p->field->where)));
       } else {
         char *k = p->value ? as(p->value, c) : gen(p);
@@ -1554,8 +1411,8 @@ static void gen_match(Node *n) {
     Node *p = arm->n == 1 && arm->kids[0]->k == N_CASE ? arm->kids[0] : 0;
     if (p && p->v) for (int j = 0; j < p->n; j++) {
       if (eq(p->names[j], "_")) continue;
-      Type *of = c->k == T_RESULT ? (p->i ? c->of : c->key) : p->field->sub[j].t;
-      char *from = c->k == T_RESULT ? fmt("%s->%s", v, p->i ? "v" : "e") : fmt("%su.c%d.f_%s", of_it, (int)(p->field - c->def->fields), p->field->sub[j].name);
+      Type *of = p->field->sub[j].t;
+      char *from = fmt("%su.c%d.f_%s", of_it, (int)(p->field - c->def->fields), p->field->sub[j].name);
       if (which && word_case(p->field)) {
         char *w = from_word(c, (int)(p->field - c->def->fields), v);
         each_is(p->kids[j]->slot, always_fits(of) ? w : fmt("(IS_WORD(%s) ? %s : %s)", v, w, from), of);
@@ -1629,7 +1486,7 @@ static void gen_set(Node *n) {
     if (!o->safe) line("rt_at(%s, %s, %s);", owner, i, where(o));
     to = fmt("((%s *)%s->p)[%s]", stype(t), owner, i);
   }
-  Field *f = is_ref(t) && core(t)->k != T_RESULT && !late ? kept_in(o) : 0;
+  Field *f = is_ref(t) && !late ? kept_in(o) : 0;
   if (n->filters) line("rt_moves(%s, rt_%s(%s));", v, mortal(t) ? "load" : "get", to);
   if (f ? !(f->leaks & 5) : is_ref(t) && o->k == N_INDEX && lets_go(o->a)) {
     v = stored(v, t, owner, n->fits, n);
@@ -1718,7 +1575,6 @@ static void gen_statement(Node *n) {
   case N_RETURN: {
     Type *t = real(I->rt);
     if (!n->a) { close_scopes(0); line("return;"); break; }
-    if (direct_result(I)) { gen_result(n); break; }
     if (n->a && I->pt && fills(I)) {
       if (!alone_there(n->a)) {
         n->a->lone = "rv";
@@ -1730,9 +1586,9 @@ static void gen_statement(Node *n) {
       break;
     }
     char *v = temp(t, as(n->a, t));
-    if (is_ref(t) && !is_result(n->a)) hand_over(v, t, n->level);
+    if (is_ref(t)) hand_over(v, t, n->level);
     if (I->d->hands && !I->d->others) line("rt_left = %s;", n->over ? n->over->left : n->asks ? left_of(n->asks) : "1");
-    gen_return(v, t, n->fits || is_result(n->a), n->a);
+    gen_return(v, t, n->fits, n->a);
     break;
   }
   default: fail(F, n->at, "not a statement");
@@ -1790,10 +1646,6 @@ static void gen_types(void) { /* when everything else is known */
       put(&types, "};\n");
     }
   }
-  for (int i = 0; i < nresults; i++) {
-    Type *t = results[i];
-    put(&types, fmt("struct R%d { rt_obj h; _Bool ok; %s v; %s e; };\nstruct V%d { _Bool ok; %s v; %s e; };\n", i, stype(t->of), stype(t->key), i, stype(t->of), stype(t->key)));
-  }
   for (int i = 0; i < nmaps; i++) {
     Type *t = maps[i];
     if (t->k == T_MAP) {
@@ -1817,9 +1669,7 @@ static void begin(void) { /* one round of checking */
   here = 0;
 }
 static void begin_code(Buf *body, Node *code) {
-  temps = nscopes = scope_ids = depth_now = nbuilding = in_comp = nranges = nrooms_for = 0;
-  rooms_for = 0;
-  building = 0;
+  temps = nscopes = scope_ids = depth_now = in_comp = nranges = 0;
   owns = 0;
   holds = 0;
   nowns = nholds = 0;
@@ -1845,7 +1695,6 @@ static void finish(const char *head, Buf *body) {
     if (slots[i]->fixed && !slots[i]->not_fixed) put(&bodies, fmt("  %s few%s[%d];\n", stype(real(slots[i]->type)->of), var(slots[i]), slots[i]->fixed->b->n));
   }
   for (int i = 0; i < nkept; i++) put(&bodies, fmt("  rt_list *kept%d = 0;\n", i));
-  for (int i = 0; i < nrooms_for; i++) put(&bodies, fmt("  struct V%d rv%d;\n", rooms_for[i], rooms_for[i]));
   for (int i = 0; i < nslots; i++) if (slots[i]->asks) put(&bodies, fmt("  char %s = 0;\n", left_of(slots[i])));
   for (int i = 0; i < nlefts; i++) put(&bodies, fmt("  char %s = 0;\n", lefts[i]));
   nlefts = 0;
@@ -1918,9 +1767,8 @@ static void compile_function(Inst *in) {
   find_lifetimes(all, count);
   begin_code(&body, d->body);
   bool gives = is_ref(in->rt), says = told(in);
-  bool direct = direct_result(in);
-  char *rv = fills(in) ? ", rt_list *rv" : direct ? fmt(", struct V%d *rv", place_of(&results, &nresults, real(in->rt))) : "";
-  put(&head, fmt("static %s f%d_%s(%s%s", direct ? "void" : ctype(in->rt), in->id, d->name, gives ? fmt(says || d->nfields ? "rt_obj *to%s, " : "rt_obj *to%s", rv) : "", says ? d->nfields ? "const char *at, " : "const char *at" : d->nfields || gives ? "" : "void"));
+  char *rv = fills(in) ? ", rt_list *rv" : "";
+  put(&head, fmt("static %s f%d_%s(%s%s", ctype(in->rt), in->id, d->name, gives ? fmt(says || d->nfields ? "rt_obj *to%s, " : "rt_obj *to%s", rv) : "", says ? d->nfields ? "const char *at, " : "const char *at" : d->nfields || gives ? "" : "void"));
   for (int i = 0; i < d->nfields; i++) {
     Slot *s = 0;
     for (int j = 0; j < nslots && !s; j++) if (eq(slots[j]->name, d->fields[i].name)) s = slots[j];
@@ -2220,8 +2068,8 @@ static Program write_program(bool test) {
     nedges = in_comp = 0;
     edges = 0;
     replaces = false;
-    ninsts = nmade = nresults = nmaps = nthunks = nfamily = nspawned = 0;
-    insts = spawned = 0; made = 0; results = maps = family = 0; thunks = 0;
+    ninsts = nmade = nmaps = nthunks = nfamily = nspawned = 0;
+    insts = spawned = 0; made = 0; maps = family = 0; thunks = 0;
     entry = 0;
     p.tests = 0;
     lib_file = 0;

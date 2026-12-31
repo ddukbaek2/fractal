@@ -1,20 +1,20 @@
 string first_line(string path){
-match(file.read(path)){
-Ok(text){
+got4=file.read(path);
+if(got4!=null){
+text=got4;
 lines=text.lines();
 if(lines.length()==0){
 return "empty";
 }
 return lines[0];
-}
-Err(e){
+}else{
+e=io.error();
 match(e){
-IoError.NotFound{
+"not found"{
 return "missing";
 }
 _{
 return $"{e}";
-}
 }
 }
 }

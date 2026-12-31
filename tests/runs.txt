@@ -207,91 +207,6 @@ return 0;
 }
 --- ../expected
 7 7
-=== try-ends-shared-list
---- Enemy.fractal
-struct Enemy{int hp;string name;}
---- World.fractal
-struct World{Enemy[] enemies;}
---- add.fractal
-Enemy add(World w){
-e=Enemy(hp:7,name:"boss");
-w.enemies.push(e);
-return e;
-}
---- bad.fractal
-Result<Enemy,string> bad(){return Err("no");}
---- main.fractal
-int main(){
-world=World(enemies:[]);
-for(i in 0..3){
-match(make(world)){Ok(t){io.print("ok");}Err(e){}}
-}
-x=Enemy(hp:1,name:"new");y=Enemy(hp:2,name:"new2");
-io.print($"{world.enemies[0].hp}");
-return 0;
-}
---- make.fractal
-Result<Enemy[],string> make(World w){
-return Ok([add(w),try bad()]);
-}
---- ../expected
-7
-=== try-ends-shared
---- Enemy.fractal
-struct Enemy{int hp;string name;}
---- Team.fractal
-struct Team{Enemy boss;int other;}
---- World.fractal
-struct World{Enemy[] enemies;}
---- add.fractal
-Enemy add(World w){
-e=Enemy(hp:7,name:"boss");
-w.enemies.push(e);
-return e;
-}
---- bad.fractal
-Result<int,string> bad(){return Err("no");}
---- main.fractal
-int main(){
-world=World(enemies:[]);
-for(i in 0..3){
-match(make(world)){Ok(t){io.print("ok");}Err(e){}}
-}
-x=Enemy(hp:1,name:"new");y=Enemy(hp:2,name:"new2");
-io.print($"{world.enemies[0].hp}");
-return 0;
-}
---- make.fractal
-Result<Team,string> make(World w){
-return Ok(Team(boss:add(w),other:try bad()));
-}
---- ../expected
-7
-=== try-error-ends
---- Fault.fractal
-struct Fault{int code;string text;}
---- Setup.fractal
-struct Setup{string name;Size size;Size[] all;}
---- Size.fractal
-struct Size{int x;}
---- config.fractal
-Result<Setup,Fault> config(){
-return Ok(Setup(name:"x",size:Size(x:1),all:[Size(x:1),try size_of()]));
-}
---- main.fractal
-int main(){
-for(i in 0..3){
-match(config()){Ok(c){io.print("ok");}Err(e){x=Fault(code:1,text:"other");y=Fault(code:2,text:"other");if(i==2){io.print($"code {e.code} {e.text}");}}}
-}
-return 0;
-}
---- size_of.fractal
-Result<Size,Fault> size_of(){
-f=Fault(code:5,text:"bad thing");
-return Err(f);
-}
---- ../expected
-code 5 bad thing
 === callee-push-and-keep
 --- Bag.fractal
 struct Bag{Item[] items;Item best;void add(Item i){this.items.push(i);}}
@@ -789,73 +704,6 @@ void probe(Item i){w=Wrap(it:null);w.it=i;if(w.it.v!=5){io.print("wrong");}}
 void use(Item i){w=Wrap(it:i);l=[i];m=Bag(items:[]);m.add(i);if(w.it.v+l[0].v+m.items[0].v!=15){io.print("wrong");}}
 --- ../expected
 5
-=== an Err with a copy goes where the original is asked
---- main.fractal
-int main(){
-b=Box(r:Err(Boss(hp:1)),all:[Err(Boss(hp:2))]);
-b.r=Err(Boss(hp:1));
-b.all.push(Err(Boss(hp:3)));
-r=Err(Boss(hp:9));
-b.all.push(r);
-io.print($"{hp_of(Err(Boss(hp:1)))} {hp_of(b.all[0])} {hp_of(b.all[1])}");
-return 0;
-}
---- hp_of.fractal
-int hp_of(Result<int,Enemy> r){match(r){Err(e){return e.hp;}Ok(t){return 0;}}}
---- Enemy.fractal
-struct Enemy{int hp;}
---- Box.fractal
-struct Box{Result<int,Enemy> r;Result<int,Enemy>[] all;}
---- Boss.fractal
-struct Boss from Enemy{int rage;}
---- ../expected
-1 2 3
-=== try gives an error on that is a copy
---- main.fractal
-int main(){
-match(go()){Ok(n){}Err(e){io.print($"{e.hp}");}}
-return 0;
-}
---- go.fractal
-Result<int,Enemy> go(){x=try find();return Ok(x);}
---- find.fractal
-Result<int,Boss> find(){return Err(Boss(hp:4));}
---- Enemy.fractal
-struct Enemy{int hp;}
---- Boss.fractal
-struct Boss from Enemy{int rage;}
---- ../expected
-4
-=== a case takes an error that is a copy
---- main.fractal
-int main(){
-match(go()){Ok(n){}Err(k){match(k){Bad(e){io.print($"{e.hp}");}Keep.Two{}}}}
-return 0;
-}
---- go.fractal
-Result<int,Keep> go(){x=try find() as Bad;return Ok(x);}
---- find.fractal
-Result<int,Boss> find(){return Err(Boss(hp:4));}
---- Keep.fractal
-enum Keep{Bad(Enemy e),Two}
---- Enemy.fractal
-struct Enemy{int hp;}
---- Boss.fractal
-struct Boss from Enemy{int rage;}
---- ../expected
-4
-=== a struct named like a case of the library
---- main.fractal
-int main(){
-o=Other(z:3);
-e=IoError.Other("x");
-match(e){Other(t){io.print($"{o.z} {t}");}_{}}
-return 0;
-}
---- Other.fractal
-struct Other{int z;}
---- ../expected
-3 x
 === places
 --- Kind.fractal
 enum Kind{Fixed(int n),Free,Moving(Spot from_here,float speed)}
@@ -865,7 +713,7 @@ struct Spot{int x;int y;Spot moved(int by){return Spot(x:this.x+by,y:this.y);}}
 struct World{Spot[] all;Spot at;Kind kind;
 Spot find(int x){for(s in this.all){if(s.x==x){return s;}}return null;}
 Spot first(){for(s in this.all){return s;}return null;}
-Result<Spot,string> checked(int i){if(i>=this.all.length()){return Err("none");}return Ok(this.all[i]);}
+SpotOutcome checked(int i){if(i>=this.all.length()){return SpotOutcome(wrong:"none");}return SpotOutcome(value:this.all[i]);}
 }
 --- main.fractal
 int main(){
@@ -899,9 +747,27 @@ io.print($"{last} {w.all.length()}");
 e=w.first();
 io.print($"{e}");
 r=w.checked(1);
-match(r){Ok(s){io.print($"{s}");}Err(t){io.print(t);}}
-match(w.checked(8)){Ok(s){io.print($"{s}");}Err(t){io.print(t);}}
+if(r.wrong==null){
+s=r.value;
+io.print($"{s}");
+}else{
+t=r.wrong;
+io.print(t);
+}
+got=w.checked(8);
+if(got.wrong==null){
+s=got.value;
+io.print($"{s}");
+}else{
+t=got.wrong;
+io.print(t);
+}
 return 0;
+}
+--- SpotOutcome.fractal
+struct SpotOutcome{
+Spot value;
+string wrong;
 }
 --- ../expected
 Spot(x:1,y:2) Spot(x:9,y:9) [Spot(x:0,y:0),Spot(x:9,y:9),Spot(x:2,y:4)]
@@ -1093,8 +959,22 @@ seen.put(Edge(to:2,cost:2,kind:3),"c");
 io.print($"{seen} {seen.get(Edge(to:2,cost:2,kind:3))}");
 text=l.json();
 io.print(text);
-match(Line.from_json(text)){Ok(x){io.print($"{x==l}");}Err(p){io.print(p);}}
-match(Shape[].from_json([Shape.Box(1.0,2.0),Shape.Empty].json())){Ok(x){io.print($"{x}");}Err(p){io.print(p);}}
+got=Line.from_json(text);
+if(got!=null){
+x=got;
+io.print($"{x==l}");
+}else{
+p=io.error();
+io.print(p);
+}
+got2=Shape[].from_json([Shape.Box(1.0,2.0),Shape.Empty].json());
+if(got2!=null){
+x=got2;
+io.print($"{x}");
+}else{
+p=io.error();
+io.print(p);
+}
 c=v.clone(y:9.0);
 io.print($"{c} {v.y}");
 both=[v,null];
@@ -1148,7 +1028,7 @@ return 0;
 Node[] some(Node[] l){return [x for x in l if x!=null];}
 --- ../expected
 done
-=== received-result
+=== received-outcome
 --- Node.fractal
 struct Node{string name;Node a;Node b;Node[] kids;}
 --- main.fractal
@@ -1160,11 +1040,22 @@ for(i in 0..5){
 last=box.receive();
 junk=[Node(name:"junk",a:null,b:null,kids:[]) for k in 0..5];
 }
-match(last){Ok(n){io.print($"{n.name} {n.a.name} {n.b.a.name} {n.kids[1].name}");}Err(e){io.print(e);}}
+if(last.wrong==null){
+n=last.value;
+io.print($"{n.name} {n.a.name} {n.b.a.name} {n.kids[1].name}");
+}else{
+e=last.wrong;
+io.print(e);
+}
 return 0;
 }
 --- make.fractal
-Result<Node,string> make(int i){a=Node(name:$"a{i}",a:null,b:null,kids:[]);b=Node(name:"b",a:a,b:null,kids:[]);if(i==100){return Err("no");}return Ok(Node(name:"top",a:a,b:b,kids:[b,a]));}
+NodeOutcome make(int i){a=Node(name:$"a{i}",a:null,b:null,kids:[]);b=Node(name:"b",a:a,b:null,kids:[]);if(i==100){return NodeOutcome(wrong:"no");}return NodeOutcome(value:Node(name:"top",a:a,b:b,kids:[b,a]));}
+--- NodeOutcome.fractal
+struct NodeOutcome{
+Node value;
+string wrong;
+}
 --- ../expected
 top a4 a4 a4
 === cut-lists
@@ -1299,14 +1190,14 @@ struct Item{string name;int depth;}
 === a variable that every branch sets lives on
 --- main.fractal
 int main(){
-match(read(2)){
-Ok(text){
+got=read(2);
+if(got.wrong==null){
+text=got.value;
 lines=text.split(",");
-}
-Err(e){
+}else{
+e=got.wrong;
 io.print(e);
 return 1;
-}
 }
 io.print($"{lines}");
 for(i in 0..4){
@@ -1336,11 +1227,11 @@ io.print($"{pick(true)} {pick(false)} {both(0)} {both(5)}");
 return 0;
 }
 --- read.fractal
-Result<string,string> read(int n){
+TextOutcome read(int n){
 if(n==0){
-return Err("nothing");
+return TextOutcome(wrong:"nothing");
 }
-return Ok("a,b,c");
+return TextOutcome(value:"a,b,c");
 }
 --- Item.fractal
 struct Item{string name;}
@@ -1393,6 +1284,11 @@ a=2;
 }
 b=a+1;
 b==3;
+}
+--- TextOutcome.fractal
+struct TextOutcome{
+string value;
+string wrong;
 }
 --- ../expected
 ["a","b","c"]
@@ -1669,13 +1565,13 @@ int main(){
 say(twice("4"));
 say(twice(""));
 say(twice("a"));
-match(first("there/is/nothing")){
-Ok(t){
+got=first("there/is/nothing");
+if(got.wrong==null){
+t=got.value;
 io.print(t);
-}
-Err(e){
+}else{
+e=got.wrong;
 io.print(e);
-}
 }
 w=9;
 x=1.5;
@@ -1687,42 +1583,63 @@ enum Wrong{
 Empty,Bad(string text,int at)
 }
 --- first.fractal
-Result<string,string>first(string path){
-text=try file.read(path);
-return Ok(text);
+TextOutcome first(string path){
+text=file.read(path);
+if(text==null){
+return TextOutcome(wrong:io.error());
+}
+return TextOutcome(value:text);
 }
 --- number.fractal
-Result<int,Wrong>number(string s){
+IntOrWrong number(string s){
 if(s.length()==0){
-return Err(Wrong.Empty);
+return IntOrWrong(wrong:Wrong.Empty);
 }
 n=s.parse_int();
 if(n==null){
-return Err(Wrong.Bad(s,0));
+return IntOrWrong(wrong:Wrong.Bad(s,0));
 }
-return Ok(n);
+return IntOrWrong(value:n);
 }
 --- say.fractal
-void say(Result<int,string>r){
-match(r){
-Ok(v){
+void say(IntOutcome r){
+if(r.wrong==null){
+v=r.value;
 io.print($"{v}");
-}
-Err(e){
+}else{
+e=r.wrong;
 io.print($"no: {e}");
 }
 }
-}
 --- twice.fractal
-Result<int,string>twice(string s){
-n=try number(s);
-return Ok(n*2);
+IntOutcome twice(string s){
+got3=number(s);
+if(got3.wrong!=null){
+return IntOutcome(wrong:$"{got3.wrong}");
+}
+n=got3.value;
+return IntOutcome(value:n*2);
+}
+--- TextOutcome.fractal
+struct TextOutcome{
+string value;
+string wrong;
+}
+--- IntOrWrong.fractal
+struct IntOrWrong{
+int value;
+Wrong wrong;
+}
+--- IntOutcome.fractal
+struct IntOutcome{
+int value;
+string wrong;
 }
 --- ../expected
 8
 no: Empty
 no: Bad("a",0)
-NotFound
+not found
       1.5|1.5      |
 === an int out of a u64
 --- main.fractal
@@ -1751,7 +1668,7 @@ true
 18446744073709551615
 [-1,3]
 -2147483648
-=== find from a place on, Ok(null), and floats that are too large for an int
+=== find from a place on, a value that is null, and floats that are too large for an int
 --- main.fractal
 int main(){
 s="a,b,a,b";
@@ -1764,13 +1681,13 @@ io.print($"{file.current().length()>0} {file.current().contains("\\")}");
 x=1e30;
 io.print($"{math.round(x)==math.truncate(x)&&math.ceiling(x)==math.floor(x)&&math.round(-x)==math.floor(-x)&&math.round(x)==9223372036854775807}");
 for(b in[true,false]){
-match(some(b)){
-Ok(v){
+got=some(b);
+if(got.wrong==null){
+v=got.value;
 io.print($"{v}");
-}
-Err(e){
+}else{
+e=got.wrong;
 io.print(e);
-}
 }
 }
 return 0;
@@ -1781,11 +1698,16 @@ return s.length();
 }
 test hash("abc")==3;
 --- some.fractal
-Result<int[],string>some(bool b){
+IntListOutcome some(bool b){
 if(b){
-return Ok(null);
+return IntListOutcome(value:null);
 }
-return Ok([1]);
+return IntListOutcome(value:[1]);
+}
+--- IntListOutcome.fractal
+struct IntListOutcome{
+int[] value;
+string wrong;
 }
 --- ../expected
 0 4 true false
@@ -1939,13 +1861,19 @@ it's false false false false    true,'"
 === a value out of one match goes into the next, and what that gives is used further down
 --- main.fractal
 int main(){
-match(file.read("numbers.json")){
-Ok(all){text=all;}
-Err(error){text="[7,8]";}
+got=file.read("numbers.json");
+if(got!=null){
+all=got;
+text=all;
+}else{
+text="[7,8]";
 }
-match(Json.from_json(text)){
-Ok(root){data=root;}
-Err(message){return 1;}
+got2=Json.from_json(text);
+if(got2!=null){
+root=got2;
+data=root;
+}else{
+return 1;
 }
 for(o in data.items()){io.print(o.json());}
 return 0;
@@ -2781,21 +2709,20 @@ a.history.sort();
 io.print($"{a}");
 text=a.json();
 io.print(text);
-match(Account.from_json(text)){
-Ok(b){
+got=Account.from_json(text);
+if(got!=null){
+b=got;
 io.print($"{b==a} {b.balance-a.balance} {b.limit==null}");
-}
-Err(error){
+}else{
+error=io.error();
 io.print(error);
 }
-}
-match(Account.from_json("{\"name\":\"x\",\"balance\":170141183460469231731687303715884105728,\"limit\":1,\"history\":[]}")){
-Ok(b){
+got2=Account.from_json("{\"name\":\"x\",\"balance\":170141183460469231731687303715884105728,\"limit\":1,\"history\":[]}");
+if(got2!=null){
 io.print("wrong");
-}
-Err(error){
+}else{
+error=io.error();
 io.print(error);
-}
 }
 Map<i128,int>counts=Map();
 for(i in 0..40){
@@ -3014,27 +2941,32 @@ io.print($"{task.join()}");
 return 0;
 }
 --- half.fractal
-Result<int,string>half(int n){
+IntOutcome half(int n){
 if(n<0){
 process.exit(1);
 }
 if(n%2==1){
-return Err("odd");
+return IntOutcome(wrong:"odd");
 }
-return Ok(n/2);
+return IntOutcome(value:n/2);
 }
 --- work.fractal
 int work(int n){
 io.print("in a task");
-match(half(n)){
-Ok(h){
+got=half(n);
+if(got.wrong==null){
+h=got.value;
 return h;
-}
-Err(e){
+}else{
+e=got.wrong;
 io.print(e);
 process.exit(4);
 }
 }
+--- IntOutcome.fractal
+struct IntOutcome{
+int value;
+string wrong;
 }
 --- ../expected
 in a task
@@ -3295,7 +3227,7 @@ io.print($"{some}");
 [[3,4]]
 [[5]]
 [[[1,2],[3,4]]]
-=== a Result that a variable outside of the loop keeps, while the Map gets another value for it
+=== a value that a variable outside of the loop keeps, while the Map gets another value for it
 --- main.fractal
 int main(){
 m=Map();
@@ -3309,13 +3241,12 @@ kept=look(m,i);
 if(i%4==0){
 m.remove($"k{i%8}");
 }
-match(kept){
-Ok(v){
+if(kept.wrong==null){
+v=kept.value;
 sum=(sum*31+v.name.length()+v.marks.length())%1000003;
-}
-Err(e){
+}else{
+e=kept.wrong;
 sum=(sum*31+e.length())%1000003;
-}
 }
 }
 io.print($"{sum}");
@@ -3331,12 +3262,12 @@ enum V{
 Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
 }
 --- look.fractal
-Result<Thing,string>look(Map<string,Thing>m,int i){
+ThingOutcome look(Map<string,Thing>m,int i){
 found=m.get($"k{i%9}");
 if(found==null){
-return Err("nothing");
+return ThingOutcome(wrong:"nothing");
 }
-return Ok(found);
+return ThingOutcome(value:found);
 }
 --- make.fractal
 V make(int i){
@@ -3367,6 +3298,11 @@ Box(thing){
 return $"{thing.name}{thing.marks.length()}";
 }
 }
+}
+--- ThingOutcome.fractal
+struct ThingOutcome{
+Thing value;
+string wrong;
 }
 --- ../expected
 616039
@@ -3388,22 +3324,20 @@ if(i%4==0){
 m.remove($"k{i%8}");
 }
 if(i%6==1){
-match(look(m,list,i+1)){
-Ok(v){
+got=look(m,list,i+1);
+if(got.wrong==null){
+v=got.value;
 m.put($"k{(i+1)%9}",V.Int(i));
 list=[];
 best=v;
 }
-Err(e){}
 }
-}
-match(kept){
-Ok(v){
+if(kept.wrong==null){
+v=kept.value;
 sum=(sum*31+show(v).length())%1000003;
-}
-Err(e){
+}else{
+e=kept.wrong;
 sum=(sum*31+e.length())%1000003;
-}
 }
 sum=(sum*31+show(best).length())%1000003;
 }
@@ -3420,16 +3354,16 @@ enum V{
 Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
 }
 --- look.fractal
-Result<V,string>look(Map<string,V>m,V[]list,int i){
+VOutcome look(Map<string,V>m,V[]list,int i){
 found=m.get($"k{i%9}");
 if(found==null){
 last=list.pop();
 if(last==null){
-return Err("nothing");
+return VOutcome(wrong:"nothing");
 }
-return Ok(last);
+return VOutcome(value:last);
 }
-return Ok(found);
+return VOutcome(value:found);
 }
 --- make.fractal
 V make(int i){
@@ -3461,9 +3395,14 @@ return $"{thing.name}{thing.marks.length()}";
 }
 }
 }
+--- VOutcome.fractal
+struct VOutcome{
+V value;
+string wrong;
+}
 --- ../expected
 105077
-=== a list of Results keeps values that their Map loses
+=== a list keeps values that their Map loses
 --- main.fractal
 int main(){
 m=Map();
@@ -3479,13 +3418,12 @@ m.remove($"k{i%6}");
 }
 sum=0;
 for(r in kept){
-match(r){
-Ok(v){
+if(r.wrong==null){
+v=r.value;
 sum=(sum*31+show(v).length())%1000003;
-}
-Err(e){
+}else{
+e=r.wrong;
 sum=sum+e.length();
-}
 }
 }
 io.print($"{sum}");
@@ -3501,12 +3439,12 @@ enum V{
 Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
 }
 --- look.fractal
-Result<V,string>look(Map<string,V>m,string k){
+VOutcome look(Map<string,V>m,string k){
 found=m.get(k);
 if(found==null){
-return Err($"no {k}");
+return VOutcome(wrong:$"no {k}");
 }
-return Ok(found);
+return VOutcome(value:found);
 }
 --- make.fractal
 V make(int i){
@@ -3537,6 +3475,11 @@ Box(thing){
 return $"{thing.name}{thing.marks.length()}";
 }
 }
+}
+--- VOutcome.fractal
+struct VOutcome{
+V value;
+string wrong;
 }
 --- ../expected
 192646
@@ -3831,7 +3774,7 @@ Small(-3) -> Small(-6)
 List([Int(3),Int(-5),Int(9223372036854775807),Int(-9223372036854775808),Int(576460752303423487),Num(0),Num(-0),Num(1.5),Num(3.14159),Num(1E+300),Num(1E-300),Num(-2.25),Bool(true),Bool(false),Letter('가'),Nothing,Text("ab"),Pair(1,2),Big(5),Small(100),Small(-3)]) -> List([Int(6),Int(-10),Int(-2),Int(0),Int(1152921504606846974),Num(0),Num(-0),Num(3),Num(6.28318),Num(2E+300),Num(2E-300),Num(-4.5),Bool(false),Bool(true),Letter('각'),Nothing,Text("abab"),Pair(2,1),Big(10),Small(-56),Small(-6)])
 true false true true true false false true
 21 1 6 6 2 19
-=== Results of texts, objects, lists and enums, given on, kept, matched and joined
+=== outcomes with texts, objects, lists and enums, given on, kept, matched and joined
 --- main.fractal
 int main(){
 kept=[];
@@ -3840,75 +3783,73 @@ first=name_of(1);
 results=[];
 for(i in 0..15){
 io.print(line(i));
-match(numbers(i)){
-Ok(x){
+got=numbers(i);
+if(got.wrong==null){
+x=got.value;
 kept.push(x);
-}
-Err(e){
+}else{
+e=got.wrong;
 last=$"{last[0..math.minimum(last.length(),20)]}|{e}";
 }
-}
-match(table(i)){
-Ok(m){
+got2=table(i);
+if(got2.wrong==null){
+m=got2.value;
 for(k in m.keys()){
 io.print($"  {k} {m.get(k)}");
 }
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print($"  {e}");
 }
-}
-match(odd(i-3)){
-Ok(b){
+got3=odd(i-3);
+if(got3.wrong==null){
+b=got3.value;
 if(b){
 last=$"{last}!";
 }
-}
-Err(n){
+}else{
+n=got3.wrong;
 last=$"{last}{n}";
-}
 }
 r=numbers(i);
 if(i%9==4){
 results.push(r);
 }
-match(r){
-Ok(x){
+if(r.wrong==null){
+x=r.value;
 io.print($"  r {x}");
-}
-Err(e){
+}else{
+e=r.wrong;
 io.print($"  r {e}");
-}
 }
 }
 io.print(last);
 io.print($"{kept}");
 io.print($"{results}");
-match(first){
-Ok(s){
+if(first.wrong==null){
+s=first.value;
 io.print(s);
-}
-Err(e){
+}else{
+e=first.wrong;
 io.print(e);
-}
 }
 t=spawn name_of(7);
-match(t.join()){
-Ok(s){
+got4=t.join();
+if(got4.wrong==null){
+s=got4.value;
 io.print(s);
-}
-Err(e){
+}else{
+e=got4.wrong;
 io.print(e);
 }
-}
 u=spawn box_of(14);
-match(u.join()){
-Ok(b){
+got5=u.join();
+if(got5.wrong==null){
+b=got5.value;
 io.print(b.name);
-}
-Err(e){
+}else{
+e=got5.wrong;
 io.print($"{e}");
-}
 }
 fs=[name_of(i)for i in 3..7];
 io.print($"{fs}");
@@ -3924,34 +3865,39 @@ enum Trouble{
 Text(string why),Code(int code),Deep(string[]steps),Late
 }
 --- again.fractal
-Result<Box,Trouble>again(int i,int deep){
+BoxOrTrouble again(int i,int deep){
 if(deep==0){
 return box_of(i);
 }
 return again(i+deep,deep-1);
 }
 --- box_of.fractal
-Result<Box,Trouble>box_of(int i){
+BoxOrTrouble box_of(int i){
 if(i%7==0){
-return Err(Trouble.Code(i*1000000007));
+return BoxOrTrouble(wrong:Trouble.Code(i*1000000007));
 }
 if(i%11==0){
-return Err(Trouble.Late);
+return BoxOrTrouble(wrong:Trouble.Late);
 }
-n=try name_of(i) as Text;
+got6=name_of(i);
+if(got6.wrong!=null){
+return BoxOrTrouble(wrong:Trouble.Text(got6.wrong));
+}
+n=got6.value;
 if(i%13==0){
-return Err(Trouble.Deep([n,$"{i}"]));
+return BoxOrTrouble(wrong:Trouble.Deep([n,$"{i}"]));
 }
 marks=[k*i for k in 0..i%3+1];
-return Ok(Box(name:n,marks:marks));
+return BoxOrTrouble(value:Box(name:n,marks:marks));
 }
 --- line.fractal
 string line(int i){
-match(again(i,i%3)){
-Ok(b){
+got7=again(i,i%3);
+if(got7.wrong==null){
+b=got7.value;
 return $"{b.name} {b.marks}";
-}
-Err(e){
+}else{
+e=got7.wrong;
 match(e){
 Text(w){
 return $"text {w}";
@@ -3968,44 +3914,76 @@ return "late";
 }
 }
 }
-}
 --- name_of.fractal
-Result<string,string>name_of(int i){
+TextOutcome name_of(int i){
 if(i%5==0){
-return Err($"no name for {i}");
+return TextOutcome(wrong:$"no name for {i}");
 }
 s="";
 for(k in 0..i%4+1){
 s=$"{s}{k}-";
 }
-return Ok($"{s}n{i}");
+return TextOutcome(value:$"{s}n{i}");
 }
 --- numbers.fractal
-Result<int[],string>numbers(int i){
+IntListOutcome numbers(int i){
 out=[];
 for(k in 0..i%6){
-s=try name_of(k+1+i%3);
+got8=name_of(k+1+i%3);
+if(got8.wrong!=null){
+return IntListOutcome(wrong:got8.wrong);
+}
+s=got8.value;
 out.push(s.length());
 if(k==4&&i%2==0){
-return Err($"stop at {k} {s}");
+return IntListOutcome(wrong:$"stop at {k} {s}");
 }
 }
-return Ok(out);
+return IntListOutcome(value:out);
 }
 --- odd.fractal
-Result<bool,int>odd(int i){
+BoolOrInt odd(int i){
 if(i<0){
-return Err(i);
+return BoolOrInt(wrong:i);
 }
-return Ok(i%2==1);
+return BoolOrInt(value:i%2==1);
 }
 --- table.fractal
-Result<Map<string,int[]>,string>table(int i){
+MapTextIntListOutcome table(int i){
 m=Map();
 for(k in 0..i%4){
-m.put($"k{k}",try numbers(i+k));
+got=numbers(i+k);
+if(got.wrong!=null){
+return MapTextIntListOutcome(wrong:got.wrong);
 }
-return Ok(m);
+m.put($"k{k}",got.value);
+}
+return MapTextIntListOutcome(value:m);
+}
+--- BoxOrTrouble.fractal
+struct BoxOrTrouble{
+Box value;
+Trouble wrong;
+}
+--- TextOutcome.fractal
+struct TextOutcome{
+string value;
+string wrong;
+}
+--- IntListOutcome.fractal
+struct IntListOutcome{
+int[] value;
+string wrong;
+}
+--- BoolOrInt.fractal
+struct BoolOrInt{
+bool value;
+int wrong;
+}
+--- MapTextIntListOutcome.fractal
+struct MapTextIntListOutcome{
+Map<string,int[]> value;
+string wrong;
 }
 --- ../expected
 code 0
@@ -4056,11 +4034,11 @@ code 14000000098
   r [10,4]
 -3-2-1|no name for 5|no name for 5!!
 [[],[8],[10,4],[6,8,10],[],[8],[10,4],[6,8,10],[],[8],[10,4]]
-[Err("no name for 5"),Ok([8])]
+[IntListOutcome(value:null,wrong:"no name for 5"),IntListOutcome(value:[8],wrong:null)]
 0-1-n1
 0-1-2-3-n7
 Code(14000000098)
-[Ok("0-1-2-3-n3"),Ok("0-n4"),Err("no name for 5"),Ok("0-1-2-n6")]
+[TextOutcome(value:"0-1-2-3-n3",wrong:null),TextOutcome(value:"0-n4",wrong:null),TextOutcome(value:null,wrong:"no name for 5"),TextOutcome(value:"0-1-2-n6",wrong:null)]
 === texts that are put into lists and Maps, replaced, taken out and held
 --- main.fractal
 int main(){
@@ -4912,18 +4890,18 @@ out.push("B");
 }
 }
 }
-match(three()){
-Ok(v){
+got=three();
+if(got.wrong==null){
+v=got.value;
 v=null;
 chosen6=v;
 if(chosen6==null){
 chosen6=6;
 }
 out.push($"{chosen6}");
-}
-Err(e){
+}else{
+e=got.wrong;
 out.push(e);
-}
 }
 io.print(out.join(" "));
 return 0;
@@ -4933,8 +4911,13 @@ enum K{
 A(int v),C(bool b),B
 }
 --- three.fractal
-Result<int,string>three(){
-return Ok(3);
+IntOutcome three(){
+return IntOutcome(value:3);
+}
+--- IntOutcome.fractal
+struct IntOutcome{
+int value;
+string wrong;
 }
 --- ../expected
 0 n 1 n 1 0 0 8 - b 5 1 4 n B n 6
@@ -5375,22 +5358,21 @@ chosen=-1;
 }
 io.print($"{shown} {chosen} {file.read(path)} {file.list(path)}");
 }
-match(file.write("\0","a")){
-Ok(done){
+got=file.write("\0","a");
+if(got){
 io.print("written");
-}
-Err(e){
+}else{
+e=io.error();
 io.print($"{e}");
-}
 }
 return 0;
 }
 --- ../expected
-false -1 Err(NotFound) Err(NotFound)
-false -1 Err(NotFound) Err(NotFound)
-false -1 Err(NotFound) Err(NotFound)
-false -1 Err(NotFound) Err(NotFound)
-NotFound
+false -1 null null
+false -1 null null
+false -1 null null
+false -1 null null
+not found
 === what failed in a loop (1)
 --- main.fractal
 int main(){
@@ -5416,31 +5398,40 @@ int a;
 string c;
 }
 --- all.fractal
-Result<M,G>all(M[]l){
+MOrG all(M[]l){
 x=M(a:0,c:"E");
 for(each in l){
-x=try plus(x,each);
+got=plus(x,each);
+if(got.wrong!=null){
+return MOrG(wrong:got.wrong);
 }
-return Ok(x);
+x=got.value;
+}
+return MOrG(value:x);
 }
 --- plus.fractal
-Result<M,G>plus(M a,M b){
+MOrG plus(M a,M b){
 if(a.c!=b.c){
-return Err(G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
+return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
 }
-return Ok(M(a:a.a+b.a,c:a.c));
+return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
 void show(M[]l){
-match(all(l)){
-Ok(m){
+got2=all(l);
+if(got2.wrong==null){
+m=got2.value;
 io.print($"{m.a} {m.c}");
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print(e.inner.message);
 io.print(e.more);
 }
 }
+--- MOrG.fractal
+struct MOrG{
+M value;
+G wrong;
 }
 --- ../expected
 3 E
@@ -5473,37 +5464,47 @@ int a;
 string c;
 }
 --- all.fractal
-Result<M,F>all(M[]l){
+MOrF all(M[]l){
 x=M(a:0,c:"E");
 for(each in l){
-match(plus(x,each)){
-Ok(v){
+got=plus(x,each);
+if(got.wrong==null){
+v=got.value;
 x=v;
+}else{
+e=got.wrong;
+return MOrF(wrong:e.inner);
 }
-Err(e){
-return Err(e.inner);
 }
-}
-}
-return Ok(x);
+return MOrF(value:x);
 }
 --- plus.fractal
-Result<M,G>plus(M a,M b){
+MOrG plus(M a,M b){
 if(a.c!=b.c){
-return Err(G(inner:F(message:$"no {b.c}"),more:"m"));
+return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:"m"));
 }
-return Ok(M(a:a.a+b.a,c:a.c));
+return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
 void show(M[]l){
-match(all(l)){
-Ok(m){
+got2=all(l);
+if(got2.wrong==null){
+m=got2.value;
 io.print($"{m.a} {m.c}");
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print(e.message);
 }
 }
+--- MOrF.fractal
+struct MOrF{
+M value;
+F wrong;
+}
+--- MOrG.fractal
+struct MOrG{
+M value;
+G wrong;
 }
 --- ../expected
 3 E
@@ -5534,35 +5535,44 @@ int a;
 string c;
 }
 --- all.fractal
-Result<M,G>all(M[]l){
+MOrG all(M[]l){
 x=M(a:0,c:"E");
 for(each in l){
-x=try plus(x,each);
+got=plus(x,each);
+if(got.wrong!=null){
+return MOrG(wrong:got.wrong);
 }
-return Ok(x);
+x=got.value;
+}
+return MOrG(value:x);
 }
 --- plus.fractal
-Result<M,G>plus(M a,M b){
+MOrG plus(M a,M b){
 if(a.c!=b.c){
 f=F(message:$"no {b.c}");
 if(a.a>99){
 f=F(message:"big");
 }
-return Err(G(inner:f,more:"m"));
+return MOrG(wrong:G(inner:f,more:"m"));
 }
-return Ok(M(a:a.a+b.a,c:a.c));
+return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
 void show(M[]l){
-match(all(l)){
-Ok(m){
+got2=all(l);
+if(got2.wrong==null){
+m=got2.value;
 io.print($"{m.a} {m.c}");
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print(e.inner.message);
 io.print(e.more);
 }
 }
+--- MOrG.fractal
+struct MOrG{
+M value;
+G wrong;
 }
 --- ../expected
 3 E
@@ -5595,31 +5605,40 @@ int a;
 string c;
 }
 --- all.fractal
-Result<M,string[]>all(M[]l){
+MOrTextList all(M[]l){
 x=M(a:0,c:"E");
 for(each in l){
-x=try plus(x,each);
+got=plus(x,each);
+if(got.wrong!=null){
+return MOrTextList(wrong:got.wrong);
 }
-return Ok(x);
+x=got.value;
+}
+return MOrTextList(value:x);
 }
 --- plus.fractal
-Result<M,string[]>plus(M a,M b){
+MOrTextList plus(M a,M b){
 if(a.c!=b.c){
-return Err([$"no {b.c}",$"to {a.c}"]);
+return MOrTextList(wrong:[$"no {b.c}",$"to {a.c}"]);
 }
-return Ok(M(a:a.a+b.a,c:a.c));
+return MOrTextList(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
 void show(M[]l){
-match(all(l)){
-Ok(m){
+got2=all(l);
+if(got2.wrong==null){
+m=got2.value;
 io.print($"{m.a} {m.c}");
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print(e[0]);
 io.print(e[1]);
 }
 }
+--- MOrTextList.fractal
+struct MOrTextList{
+M value;
+string[] wrong;
 }
 --- ../expected
 3 E
@@ -5652,33 +5671,42 @@ int a;
 string c;
 }
 --- all.fractal
-Result<M,G>all(M[]l){
+MOrG all(M[]l){
 x=M(a:0,c:"E");
 for(each in l){
 for(k in 0..2){
-x=try plus(x,each);
+got=plus(x,each);
+if(got.wrong!=null){
+return MOrG(wrong:got.wrong);
+}
+x=got.value;
 }
 }
-return Ok(x);
+return MOrG(value:x);
 }
 --- plus.fractal
-Result<M,G>plus(M a,M b){
+MOrG plus(M a,M b){
 if(a.c!=b.c){
-return Err(G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
+return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
 }
-return Ok(M(a:a.a+b.a,c:a.c));
+return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
 void show(M[]l){
-match(all(l)){
-Ok(m){
+got2=all(l);
+if(got2.wrong==null){
+m=got2.value;
 io.print($"{m.a} {m.c}");
-}
-Err(e){
+}else{
+e=got2.wrong;
 io.print(e.inner.message);
 io.print(e.more);
 }
 }
+--- MOrG.fractal
+struct MOrG{
+M value;
+G wrong;
 }
 --- ../expected
 6 E
@@ -5691,13 +5719,13 @@ to E
 int main(){
 for(n in 0..6){
 io.print(look(n).message);
-match(seek(n)){
-Ok(f){
+got=seek(n);
+if(got.wrong==null){
+f=got.value;
 io.print(f.message);
-}
-Err(e){
+}else{
+e=got.wrong;
 io.print($"no {e.message}");
-}
 }
 }
 return 0;
@@ -5724,33 +5752,43 @@ x=g.inner;
 return x;
 }
 --- maybe.fractal
-Result<G,G>maybe(int n){
+GOrG maybe(int n){
 if(n>2){
-return Err(next(n));
+return GOrG(wrong:next(n));
 }
-return Ok(next(n));
+return GOrG(value:next(n));
 }
 --- next.fractal
 G next(int n){
 return G(inner:F(message:$"m{n}"),more:$"t{n}");
 }
 --- seek.fractal
-Result<F,F>seek(int n){
+FOrF seek(int n){
 x=G(inner:F(message:"none"),more:"");
 for(i in 0..n){
-match(maybe(i)){
-Ok(v){
+got2=maybe(i);
+if(got2.wrong==null){
+v=got2.value;
 if(v.more=="t1"&&n==2){
-return Ok(v.inner);
+return FOrF(value:v.inner);
 }
 x=v;
+}else{
+e=got2.wrong;
+return FOrF(wrong:e.inner);
 }
-Err(e){
-return Err(e.inner);
 }
+return FOrF(value:x.inner);
 }
+--- GOrG.fractal
+struct GOrG{
+G value;
+G wrong;
 }
-return Ok(x.inner);
+--- FOrF.fractal
+struct FOrF{
+F value;
+F wrong;
 }
 --- ../expected
 m0

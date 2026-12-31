@@ -22,8 +22,12 @@ inner.names_answer(hex($"{head} {alias} {first} {second}"),question,1)==["10.0.0
 &&inner.names_answer(hex(head.replace("81 80","81 82")),question,1)==null;}
 test{text="";
 from_curl="HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nlocation: /b\r\n\r\nHTTP/2 200 \r\nSet-Cookie: a=1\r\nset-cookie: b=2\r\nX-A: 1\r\nx-a: 2\r\ncontent-type: text/html\r\n\r\nHTTP/ is a name";
-match(inner.response_in(from_curl.bytes())){
-Ok(r){text=$"{r}";}
-Err(e){text=$"{e}";}
+got=inner.response_in(from_curl.bytes());
+if(got!=null){
+r=got;
+text=$"{r}";
+}else{
+e=io.error();
+text=$"{e}";
 }
 text=="Response(status:200,type:\"text/html\",headers:{\"set-cookie\":\"a=1\\nb=2\",\"x-a\":\"1, 2\",\"content-type\":\"text/html\"},body:\"HTTP/ is a name\",bytes:[72,84,84,80,47,32,105,115,32,97,32,110,97,109,101])";}

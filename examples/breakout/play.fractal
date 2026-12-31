@@ -1,5 +1,8 @@
-Result<bool,IoError>play(){
-screen=try Window(title:"Breakout",width:640,height:480,frames:60,fixed:true).open();
+bool play(){
+screen=Window(title:"Breakout",width:640,height:480,frames:60,fixed:true).open();
+if(screen==null){
+return false;
+}
 game=new_game();
 while(true){
 match(screen.next()){
@@ -9,7 +12,7 @@ game.draw(screen);
 }
 KeyDown(key){
 if(key==Key.Escape){
-return Ok(true);
+return true;
 }
 if(key==Key.Space&&(game.balls==0||game.bricks.length()==0)){
 game=new_game();
@@ -19,7 +22,7 @@ MouseMove(x,y){
 game.paddle=x;
 }
 Event.Close{
-return Ok(true);
+return true;
 }
 _{}
 }

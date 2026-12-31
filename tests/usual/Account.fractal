@@ -1,17 +1,17 @@
 struct Account{
 string owner;
 int cents;
-Result<int,string>withdraw(int amount){
+IntOutcome withdraw(int amount){
 if(amount>this.cents){
-return Err($"only {this.cents} left");
+return IntOutcome(wrong:$"only {this.cents} left");
 }
 this.cents=this.cents-amount;
-return Ok(this.cents);
+return IntOutcome(value:this.cents);
 }
 }
 test{
 a=Account(owner:"x",cents:50);
 r=a.withdraw(20);
 s=a.withdraw(40);
-r==Ok(30)&&s==Err("only 30 left");
+r.value==30&&s.wrong=="only 30 left";
 }

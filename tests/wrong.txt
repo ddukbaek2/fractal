@@ -281,11 +281,11 @@ int main(){
 m=Map(); m.put("a","x");
 x=[1]+[2];
 return 0; }
-=== this is a Result: match(r)
+=== used null
 int main(){
-m=Map(); m.put("a","x");
-x=io.read_line(); y=x.length();
-return 0; }
+x=file.read("no such file"); y=x.length();
+return 0;
+}
 === split takes 1 values but got 0
 int main(){
 m=Map(); m.put("a","x");
@@ -324,14 +324,6 @@ xs.length()==2&&xs.contains(5)&&xs[0]==9;
 ==? FAIL main.fractal:2: null == {"a":[1]} is false
 int main(){ return 0; }
 test{ m=Map(); m.put("a",[1]); x=m; x=null; x==m; }
-=== main.fractal:3:1: error: the Result of work would be ignored: match on it in a function that gives nothing, and spawn that
-int main(){
-c=Channel();
-spawn work(c);
-return 0;
-}
---- work.fractal
-Result<int,string> work(Channel<int> c){c.send(1);return Ok(1);}
 === Channel<int> has no function receive_timeout: send, receive, close
 int main(){
 c=Channel();
@@ -467,7 +459,7 @@ return 0;
 struct Enemy{int hp;int(int) think;}
 === in JSON a key is a string, int, char, bool or a case without values
 int main(){
-match(Map<Enemy,int>.from_json("{}")){Ok(x){}Err(e){}}
+Map<Enemy,int>.from_json("{}");
 return 0;
 }
 --- Enemy.fractal
@@ -488,7 +480,8 @@ return 0;
 struct Node{Node next;}
 === used null
 int main(){
-match(Enemy.from_json("{}")){Ok(enemy){return enemy.hp+1;}Err(e){}}
+enemy=Enemy.from_json("{}");
+io.print($"{enemy.hp+1}");
 return 0;
 }
 --- Enemy.fractal
@@ -513,17 +506,12 @@ int points(){return 1;}
 }
 === used null
 int main(){
-match(process.run("sh",["-c",null])){Ok(x){}Err(e){}}
+process.run("sh",["-c",null]);
 return 0;
 }
-=== main.fractal:2:26: error: arguments needs string[] but this is string
+=== main.fractal:2:20: error: arguments needs string[] but this is string
 int main(){
-match(process.run("git","status")){Ok(x){}Err(e){}}
-return 0;
-}
-=== this Result is ignored: match on it, or write try
-int main(){
-process.run("git",["status"]);
+process.run("git","status");
 return 0;
 }
 === x has no value on every way that leads here: set it in every branch
@@ -559,51 +547,52 @@ return 0;
 }
 === Server has no function accept: next
 int main(){
-match(http.listen(0)){Ok(server){server.accept();}Err(e){}}
+server=http.listen(0);
+server.accept();
 return 0;
 }
-=== Other("this port is in use")
+=== true this port is in use
 int main(){
-match(net.listen(0)){
-Ok(first){match(net.listen(first.port)){Ok(second){io.print("two");}Err(e){io.print($"{e}");}}}
-Err(e){io.print($"{e}");}
-}
+first=net.listen(0);
+second=net.listen(first.port);
+io.print($"{second==null} {io.error()}");
 return 0;
 }
-=== Other("connection refused")
+=== true connection refused
 int main(){
-match(net.connect("127.0.0.1",1)){Ok(c){}Err(e){io.print($"{e}");}}
+door=net.connect("127.0.0.1",1);
+io.print($"{door==null} {io.error()}");
 return 0;
 }
-=== Other("no address for no.such.name.invalid")
+=== true no address for no.such.name.invalid
 int main(){
-match(net.connect("no.such.name.invalid",80)){Ok(c){}Err(e){io.print($"{e}");}}
+door=net.connect("no.such.name.invalid",80);
+io.print($"{door==null} {io.error()}");
 return 0;
 }
-=== end:true
+=== true the end
 int main(){
-match(net.listen(0)){
-Ok(door){
-match(net.connect("localhost",door.port)){
-Ok(c){match(door.accept()){Ok(d){d.close();}Err(e){}}match(c.read_line()){Ok(l){}Err(e){io.print($"end:{e==IoError.End}");}}}
-Err(e){io.print($"{e}");}
-}
-}
-Err(e){io.print($"{e}");}
-}
+door=net.listen(0);
+here=net.connect("localhost",door.port);
+there=door.accept();
+there.close();
+line=here.read_line();
+io.print($"{line==null} {io.error()}");
 return 0;
 }
 === used null
 int main(){
 folder=io.environment("NO_SUCH_NAME");
-match(Command(program:"sh",arguments:["-c","echo here"],folder:folder).run()){Ok(x){io.print(x.output);}Err(e){}}
-match(file.read(folder)){Ok(x){}Err(e){}}
+ran=Command(program:"sh",arguments:["-c","echo here"],folder:folder).run();
+if(ran!=null){io.print(ran.output);}
+file.read(folder);
 return 0;
 }
 === here
 int main(){
 folder=io.environment("NO_SUCH_NAME");
-match(Command(program:"sh",arguments:["-c","echo here"],folder:folder).run()){Ok(x){io.print(x.output);}Err(e){}}
+ran=Command(program:"sh",arguments:["-c","echo here"],folder:folder).run();
+if(ran!=null){io.print(ran.output);}
 return 0;
 }
 === before
@@ -615,8 +604,6 @@ return deeper(1);
 int deeper(int n){
 return deeper(n+1)+1;
 }
-=== this Result is ignored: match on it, or write try
-int main(){ file.move("a","b"); return 0; }
 === file.join is not defined
 int main(){ x=file.join("a","b"); return 0; }
 === write Command(program:"git",arguments:["log"]).start()
@@ -635,14 +622,15 @@ struct A{int hit(){return 1;}}
 struct B from A{int hit(){base=1;return base.hit();}}
 === this can never run
 int main(){ return 0; io.print("x"); }
-=== Other("sh was stopped after 0.2 seconds")
+=== true sh was stopped after 0.2 seconds
 int main(){
-match(Command(program:"sh",arguments:["-c","sleep 9"],timeout:time.milliseconds(200)).run()){Ok(x){}Err(e){io.print($"{e}");}}
+ran=Command(program:"sh",arguments:["-c","sleep 9"],timeout:time.milliseconds(200)).run();
+io.print($"{ran==null} {io.error()}");
 return 0;
 }
-=== NotFound
+=== false not found
 int main(){
-match(file.move("no/such/file","to")){Ok(x){}Err(e){io.print($"{e}");}}
+io.print($"{file.move("no/such/file","to")} {io.error()}");
 return 0;
 }
 === DAYS is a constant and never changes: x=DAYS; is one of your own
@@ -666,7 +654,11 @@ int main(){ time.sleep(1); return 0; }
 === xs has no value on every way that leads here: set it in every branch
 int main(){ if(1==1){xs=[1];} n=xs.length(); return 0; }
 === command has no value on every way that leads here: set it in every branch
-int main(){ if(1==1){command=Command(program:"git");} match(command.run()){Ok(x){} Err(e){}} return 0; }
+int main(){
+if(1==1){command=Command(program:"git");}
+command.run();
+return 0;
+}
 === used an object that has ended
 --- Enemy.fractal
 struct Enemy{int hp;}
@@ -693,7 +685,7 @@ int main(){ return Pattern(text:"a(b").find("ab").start; }
 string AFTER_A="(?<=a)b";
 --- main.fractal
 int main(){ return Pattern(text:AFTER_A).find("ab").start; }
-=== Pattern(text:"...") takes a text that is written in the program. for any other: pattern.parse(text) gives a Result<Pattern,string>
+=== Pattern(text:"...") takes a text that is written in the program. for any other: pattern.parse(text) gives a Pattern, or null
 int main(){ x="a"; return Pattern(text:$"{x}b").find("ab").start; }
 === stopped: a where of named is false
 int main(){ m=Pattern(text:"(?<a>x)").find("x"); m.named("b"); return 0; }
@@ -748,14 +740,10 @@ io.print(last);
 io.print(last);
 return 0;
 }
-=== main.fractal:7:10: error: text has no value here
---- main.fractal
+=== main.fractal:4:10: error: text has no value on every way that leads here
 int main(){
-match(file.read("no such file")){
-Ok(text){}
-Err(e){text="";
-}
-}
+if(file.exists("no such file")){
+text="";}
 io.print(text);
 return 0;
 }
@@ -825,8 +813,6 @@ int main(){ a=[]; for(i in 0..3){ a=a.pop(); } return 0; }
 int main(){ a=Map(); for(i in 0..3){ a=a.get(1); } a.put(1,2); return 0; }
 === a is (? or null)[][] on one path
 int main(){ a=null; for(i in 0..3){ a=[a]; } return 0; }
-=== a is Result<Result<? or null,?>,?> on one path
-int main(){ a=null; for(i in 0..3){ a=Ok(a); } return 0; }
 === this Channel needs ? but this is Channel<?>
 int main(){ c=Channel(); c.send(c); return 0; }
 === this Channel needs ? but this is Channel<Channel<?>>
@@ -840,8 +826,6 @@ int main(){ fill(DAYS); return DAYS.length(); }
 int[] DAYS=[1,2];
 --- fill.fractal
 void fill(int[] xs){ xs.push(3); }
-=== a Result is never null
-int main(){ if(file.read("nofile")==null){ return 1; } return 0; }
 === build text with $"{a}{b}"
 int main(){ s="a"; s+="b"; return 0; }
 === DAYS

@@ -1,6 +1,3 @@
 void web_put(WebSocket socket,int kind,u8[] bytes){
-match(inner.web_send(socket,kind,bytes)){
-Ok(sent){}
-Err(e){}
-}
+inner.web_send(socket,kind,bytes);
 }

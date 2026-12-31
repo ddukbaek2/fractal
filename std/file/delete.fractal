@@ -1,6 +1,6 @@
-Result<bool,IoError> delete(string path){
+bool delete(string path){
 if(inner.file_delete(path)){
-return Ok(true);
+return true;
 }
-return Err(inner.io_error());
+return false;
 }

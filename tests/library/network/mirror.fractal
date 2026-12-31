@@ -1,6 +1,7 @@
 void mirror(Channel<int> ports){
-match(http.listen(0)){
-Ok(server){
+got74=http.listen(0);
+if(got74!=null){
+server=got74;
 ports.send(server.port);
 server.body_limit=1000;
 while(true){
@@ -23,7 +24,7 @@ going=request.start_answer(Response(status:204));
 request.answer(Response(body:$"{path} {request.bytes.length()}"));
 }
 }
-}
-Err(e){ports.send(0);}
+}else{
+ports.send(0);
 }
 }

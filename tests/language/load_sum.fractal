@@ -1,5 +1,12 @@
-Result<int,ParseError>load_sum(string path){
-text=try file.read(path)as File;
-return Ok(try sum_of(text));
+IntOrParseError load_sum(string path){
+text=file.read(path);
+if(text==null){
+return IntOrParseError(wrong:ParseError.File(io.error()));
 }
-test load_sum("build/nothing-here")==Err(File(IoError.NotFound));
+got3=sum_of(text);
+if(got3.wrong!=null){
+return IntOrParseError(wrong:got3.wrong);
+}
+return IntOrParseError(value:got3.value);
+}
+test load_sum("build/nothing-here")==IntOrParseError(wrong:File("not found"));

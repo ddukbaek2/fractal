@@ -1,8 +1,11 @@
-Result<bool,IoError> drip(Request request,int count){
+BoolOutcome drip(Request request,int count){
 going=request.start_answer(Response(type:"text/event-stream"));
 for(i in 0..count){
-try going.send($"data: {i}\n\n");
+got56=going.send($"data: {i}\n\n");
+if(!got56){
+return BoolOutcome(wrong:io.error());
+}
 time.sleep(time.milliseconds(1));
 }
-return Ok(true);
+return BoolOutcome(value:true);
 }

@@ -1,0 +1,4 @@
+struct NodeOutcome{
+Node value;
+string wrong;
+}

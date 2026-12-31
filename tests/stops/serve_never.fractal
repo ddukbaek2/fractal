@@ -1,10 +1,11 @@
 void serve_never(Channel<int> ports){
-match(http.listen(0)){
-Ok(server){
+got21=http.listen(0);
+if(got21!=null){
+server=got21;
 ports.send(server.port);
 kept=[];
 while(true){kept.push(server.next());}
-}
-Err(e){ports.send(0);}
+}else{
+ports.send(0);
 }
 }

@@ -43,7 +43,7 @@ static char *type_key(Type *t) {
   return b.p;
 }
 static void find_names(Program *p) {
-  int all = ndefs * 3 + ninsts * 5 + nmade * 2 + nresults + nmaps + nconstants * 2 + nthunks + nfamily + p->tests + p->ncases;
+  int all = ndefs * 3 + ninsts * 5 + nmade * 2 + nmaps + nconstants * 2 + nthunks + nfamily + p->tests + p->ncases;
   for (nnew_names = 64; nnew_names < (size_t)all * 2; nnew_names *= 2);
   new_names = need(sizeof *new_names * nnew_names);
   used_names = need(sizeof *used_names * nnew_names);
@@ -69,7 +69,6 @@ static void find_names(Program *p) {
     char *s = stable(fmt("helper %d %s", made[i].k, type_key(made[i].t)));
     renamed(fmt("%s_%d", helpers_are[made[i].k], i), fmt("%s_%s", helpers_are[made[i].k], s));
   }
-  for (int i = 0; i < nresults; i++) renamed(fmt("R%d", i), fmt("R_%s", stable(fmt("result %s", type_key(results[i])))));
   for (int i = 0; i < nmaps; i++) renamed(fmt("M%d", i), fmt("M_%s", stable(fmt("map %s", type_key(maps[i])))));
   for (int i = 0; i < nthunks; i++) renamed(fmt("fn%d", i), fmt("fn_%s", stable(fmt("pointer %d %s %s", thunks[i].c, type_key(thunks[i].from), type_key(thunks[i].to)))));
   for (int i = 0; i < nconstants; i++) {

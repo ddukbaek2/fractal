@@ -1,7 +1,10 @@
 string problem(string text){
-match(Hero[].from_json(text)){
-Ok(heroes){return "";}
-Err(message){return message;}
+got44=Hero[].from_json(text);
+if(got44!=null){
+return "";
+}else{
+message=io.error();
+return message;
 }
 }
 test problem("[]")==""&&problem(" [ {} , { \"level\" : 1 } ] ")=="";

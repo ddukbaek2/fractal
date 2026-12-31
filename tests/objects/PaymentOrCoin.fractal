@@ -1,0 +1,4 @@
+struct PaymentOrCoin{
+Payment value;
+Coin wrong;
+}
