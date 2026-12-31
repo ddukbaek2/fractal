@@ -140,6 +140,7 @@ K1 job=coroutine f(x);   f and what follows take turns, in the same thread, and 
 K2 f is a function of the project, x.f(y) too. a job that nothing refers to any more is waited for: where the variable, the list or the object that has it ends
    coroutine f(x);  thread f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
    job.within(2.0) waits at most 2 seconds: null when the time is over. job.stop(); ends it at its next wait, with all that it started: await gives null
+   a coroutine that never waits lets nobody else go on: time.sleep(time.milliseconds(0)); gives the others a turn
    between two waits nobody else changes anything. after a wait another coroutine may have: read the field again. the job of a coroutine cannot be given to a thread
 K3 channel[T] sends values between jobs, as copies:  names=channel();job=thread f(names);for(name in names){...}
    channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.receive(2.0) at most 2 seconds, then null. channel.close() ends it, for the receivers too

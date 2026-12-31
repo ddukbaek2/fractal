@@ -667,6 +667,12 @@ typedef struct {
   int step[2]; /* the size of the next piece */
 #ifdef SHARES
   u32 live; struct rt_task *unfinished; /* the coroutines that share it and have not ended */
+  struct rt_context *head; /* the one that they belong to */
+  /* what lost its place, see rt_way_shared */
+  u32 limbo, count; /* the first of two blocks for it, by number. how many objects came into the one that is filled now */
+  u32 counted, old, seen; /* what the others can have, as it was at this age */
+  u32 owed; /* so many have to end a round before the other block does */
+  unsigned char turn, waits, busy; /* the block that is filled. the other one waits. it ends just now */
 #endif
 #else
   char *rest, *rest_end; /* 0, or top and end of the elements that hp_more goes back to */
@@ -766,6 +772,8 @@ typedef struct rt_context {
 #ifdef SHARES
   struct rt_family *family; /* those that share its objects, or 0 */
   u32 seg; /* a coroutine: the number of its segment + 1 */
+  u32 last, began; /* while it waits: the age when it began to, and that of the loop around all others that it is in, or 0 */
+  int owes;
 #endif
   char *cell, *row, *row_end, *row_usable; /* its end is where the LOCAL variables stand. the row: its blocks */
 } __attribute__((aligned(64))) rt_context;
@@ -864,16 +872,17 @@ static int rt_row_new(rt_context *c) { /* under rt_memory */
    first free segment that has a higher number. */
 #define SEGMENT (256ull << 10)
 #define SEGMENTS 32768u
+#define LIMBOS 4096 /* the last segments are for what lost its place while others may still have it in a variable */
 static u64 rt_segments[SEGMENTS / 64];
 static u32 rt_segment_usable[SEGMENTS];
 #define SEGMENT_AT(seg) (rt_region[1] + HP_REGION - (u64)(SEGMENTS - ((seg) - 1)) * SEGMENT)
 static u32 rt_segment_take(u32 after) { /* after: a number + 1, or 0 */
   os_lock(&rt_memory);
   u32 i = after;
-  while (i < SEGMENTS && rt_segments[i / 64] >> i % 64 & 1) i = rt_segments[i / 64] >> i % 64 == ~0ull >> i % 64 ? (i / 64 + 1) * 64 : i + 1;
-  if (i < SEGMENTS) rt_segments[i / 64] |= 1ull << i % 64;
+  while (i < SEGMENTS - LIMBOS && rt_segments[i / 64] >> i % 64 & 1) i = rt_segments[i / 64] >> i % 64 == ~0ull >> i % 64 ? (i / 64 + 1) * 64 : i + 1;
+  if (i < SEGMENTS - LIMBOS) rt_segments[i / 64] |= 1ull << i % 64;
   os_unlock(&rt_memory);
-  if (i >= SEGMENTS) rt_stop("program", "too many coroutines at once");
+  if (i >= SEGMENTS - LIMBOS) rt_stop("program", "too many coroutines at once");
   if (!rt_segment_usable[i]) { if (!os_commit(SEGMENT_AT(i + 1), 4096)) rt_stop("program", "out of memory"); rt_segment_usable[i] = 4096; }
   return i + 1;
 }
@@ -1061,9 +1070,17 @@ static inline ref rt_ref(const void *v) { return v ? REF((rt_obj *)v) : 0; } /* 
 typedef void rt_lifter(void *); /* calls rt_rises for everything that an object refers to */
 static void rt_lift(rt_obj *to, void *v, rt_lifter *f);
 static inline rt_obj *rt_home(const void *h) { u32 d = ((const rt_obj *)h)->depth; return d ? AT(d) : rt_forever; } /* the block that it ends with */
+#ifdef SHARES
+#define LIMBO 0xFFFFFFFFu /* `loop` of such a block */
+#define IN_LIMBO(o) ((o)->depth >= (u32)((HP_REGION - (u64)LIMBOS * SEGMENT) / 8))
+__attribute__((noinline)) static void rt_from_limbo(rt_obj *h) { rt_put(rt_forever, h); h->depth = 0; } /* something is put into it: that has to last as long, so now it lasts like all else */
+#endif
 static inline ref rt_store(const void *h, void *v, rt_lifter *f) {
   rt_obj *o = v;
   if (NO_OBJECT(o)) return (ref)(u64)o;
+#ifdef SHARES
+  if (RARE(IN_LIMBO((const rt_obj *)h))) rt_from_limbo((rt_obj *)h);
+#endif
   if (RARE(o->depth > ((const rt_obj *)h)->depth)) rt_lift(rt_home(h), v, f);
   return REF((rt_obj *)o);
 }
@@ -1138,6 +1155,8 @@ __attribute__((noinline)) static void rt_count_again(void) {
         }
       }
     }
+    for (u32 i = 0; i < __atomic_load_n(&rt_ncontexts, __ATOMIC_ACQUIRE); i++) if (rt_contexts[i].family == rt_me->family) { rt_contexts[i].last = age; rt_contexts[i].began = 0; } /* that is too much, and it changes when they go on */
+    rt_h.counted = 0;
     rt_age = age;
     return;
   }
@@ -1165,7 +1184,13 @@ static inline rt_obj *rt_block(void) {
   rt_blocks++;
   return b;
 }
-static inline void rt_block_end(rt_obj *b) { if (b->child) rt_end_all(b); rt_blocks--; }
+#ifdef SHARES
+static void rt_passes(void);
+#define PASSES(b) if (RARE(rt_h.live | rt_h.owed | rt_h.count) && (b)->loop && !((b) - 1)->prev) rt_passes(); /* a round of the loop around all others is over */
+#else
+#define PASSES(b)
+#endif
+static inline void rt_block_end(rt_obj *b) { PASSES(b) if (b->child) rt_end_all(b); rt_blocks--; }
 #if defined(TASKS) || defined(DIRTY) /* a job ends with its owner, not later */
 #define rt_block_ends rt_block_end
 #else
@@ -1182,7 +1207,7 @@ static inline rt_obj *rt_loop(void) { /* the block of the rounds of a loop that 
   b->prev = NO(b);
   return b;
 }
-static inline void rt_next_round(rt_obj *b) { if (b->child) rt_end_all(b); }
+static inline void rt_next_round(rt_obj *b) { PASSES(b) if (b->child) rt_end_all(b); }
 
 /* state=step(state); in a loop: the compiler knows that nothing but the variable refers to its value. so an old one ends with the round that replaced it.
    what such a round makes stands in its second block, but counts as living as long as what keeps the variable: it may be the value that stays */
@@ -1270,11 +1295,14 @@ static str rt_store_text(void *to, str s) {
 /* the block where something ends that lost its place in an object, but that a variable may still hold: the one of the running round of a loop,
    if it was made after that loop began. then no variable outside of the loop can hold it, except those the loop itself gives a value, and they are
    looked after when the round ends. if it is older, an outer loop is tried. if there is none, it stays as long as its owner */
+#ifdef SHARES
+static rt_obj *rt_way_shared(rt_obj *o, u32 birth, u32 home);
+#endif
 static rt_obj *rt_way_out(rt_obj *o, u32 birth) {
   rt_obj *p = AT(o->parent);
   u32 home = p->kind == BLOCK ? NO(p) : p->depth ? p->depth : NO(rt_forever), round = AT(NTH(rt_blocks - 1))->prev;
 #ifdef SHARES
-  if (RARE(rt_h.live)) return AT(home); /* another coroutine may have it in a variable */
+  if (RARE(rt_h.live)) return rt_way_shared(o, birth, home);
 #endif
   if (AT(round)->loop > birth) { /* made before this loop began */
     u32 lo = home / NTH(1), hi = round / NTH(1); /* the round of lo is old enough or does not matter, that of hi is not */
@@ -1396,6 +1424,9 @@ static ref rt_take_over(char *left, void *h, void *v, rt_lifter *f) {
 static void rt_outlive(void *v, rt_obj *to) {
   rt_obj *o = v;
   if (NO_OBJECT(o) || AT(o->parent)->kind != BLOCK || AT(o->parent) <= to) return;
+#ifdef SHARES
+  if (IN_LIMBO(o)) to = rt_forever; /* another coroutine may have it too */
+#endif
   rt_counts_as(o, to->depth);
   rt_put(to, o);
 }
@@ -3957,7 +3988,7 @@ typedef struct rt_task {
 #ifdef SHARES
   struct rt_family *family; /* it is a coroutine */
   struct rt_handle *handle; /* its job. what it was given and its result stand in there, or live as long */
-  u32 after; /* the segment of the one that started it */
+  u32 after, age; /* the segment of the one that started it, and when that was */
   void (*rise)(struct rt_task *); /* the job lasts longer now */
   struct rt_task *newer, *older; /* in rt_h.unfinished */
 #endif
@@ -3991,6 +4022,87 @@ typedef struct rt_worker { /* a thread */
 } rt_worker;
 
 #ifdef SHARES
+/* world.enemy=other; the old enemy may still be in a variable of another coroutine. That one can only have it if it ran after the enemy was made. If it did,
+   and the loop around all its other loops began before that, then the variable is in there and is gone with the round: see rt_way_out. So the enemy goes to a
+   block for such things, and that ends when everybody who was in such a loop has ended a round. There are two blocks: one is filled while the other one waits.
+   What was made before that loop, or while there was none, stays until its owner ends. */
+static u32 rt_outer_loop(void) { /* the number that it got when it began, or 0 */
+  u32 b = AT(NTH(rt_blocks - 1))->prev;
+  if (!b) return 0;
+  for (u32 out; (out = (AT(b) - 1)->prev);) b = out;
+  return AT(b)->loop;
+}
+static void rt_older(void) { if (RARE(rt_age >= AGES)) rt_count_again(); rt_age++; }
+static void rt_limbo_ends(void) {
+  rt_h.busy = 1;
+  rt_obj *b = AT(NTH(rt_h.limbo + !rt_h.turn));
+  if (b->child) rt_end_all(b);
+  rt_h.waits = rt_h.busy = 0;
+}
+static void rt_limbo_turns(void) { /* what is in there now waits */
+  rt_h.owed = 0;
+  for (rt_task *t = rt_h.unfinished; t; t = t->older) if (t->c) { t->c->owes = t->c == rt_me ? rt_outer_loop() != 0 : t->c->began != 0; rt_h.owed += (u32)t->c->owes; }
+  rt_context *c = rt_h.head;
+  c->owes = c == rt_me ? rt_outer_loop() != 0 : c->began != 0;
+  rt_h.owed += (u32)c->owes;
+  rt_h.waits = 1;
+  rt_h.turn = !rt_h.turn;
+  rt_h.count = 0;
+}
+static void rt_paid(rt_context *c) {
+  if (!c->owes) return;
+  c->owes = 0;
+  if (!--rt_h.owed && rt_h.waits && !rt_h.busy) rt_limbo_ends();
+}
+__attribute__((noinline)) static void rt_passes(void) {
+  rt_context *c = rt_me;
+  if (!c->family) return;
+  rt_paid(c);
+  if (rt_h.live || rt_h.busy) return;
+  if (rt_h.count) { if (rt_h.waits) rt_limbo_ends(); rt_limbo_turns(); rt_paid(c); }
+}
+static rt_obj *rt_way_shared(rt_obj *o, u32 birth, u32 home) {
+  rt_context *c = rt_me;
+  if (AT(home)->loop == LIMBO) return AT(home);
+  if (rt_h.live > 256) return AT(home); /* it would take long to ask them all */
+#if defined(ENDS) || defined(BORN)
+  if (o->child && o->kind != TEXT && o->kind != IN_STRIP) EACH(x, o) { u32 b = x->kind == TEXT ? x->birth : x->born; if (b < birth) birth = b; }
+#endif
+  if (rt_h.counted != rt_age) { /* the others do not run now, so this is right until rt_age changes */
+    u32 old = 0, seen = 0;
+    for (rt_task *t = rt_h.unfinished; t; t = t->older) {
+      rt_context *x = t->c;
+      if (x == c) continue;
+      u32 last = x ? x->last : t->age, began = x ? x->began : 0;
+      if (last > seen) seen = last;
+      if ((began ? began : last) > old) old = began ? began : last;
+    }
+    if (rt_h.head != c) { rt_context *x = rt_h.head; if (x->last > seen) seen = x->last; if ((x->began ? x->began : x->last) > old) old = x->began ? x->began : x->last; }
+    rt_h.old = old;
+    rt_h.seen = seen;
+    rt_h.counted = rt_age;
+  }
+  u32 mine = rt_outer_loop();
+  if (birth <= rt_h.old || !mine || birth < mine) return AT(home);
+  if (birth > rt_h.seen) { /* nobody else ran since it was made */
+    u32 round = AT(NTH(rt_blocks - 1))->prev;
+    while (AT(round)->loop > birth) round = (AT(round) - 1)->prev;
+    return AT(round > home || home >= NTH(rt_blocks_end) ? round : home);
+  }
+  if (!rt_h.limbo) {
+    u32 seg = 0;
+    os_lock(&rt_memory);
+    for (u32 i = SEGMENTS - LIMBOS; i < SEGMENTS && !seg; i++) if (!(rt_segments[i / 64] >> i % 64 & 1)) { rt_segments[i / 64] |= 1ull << i % 64; seg = i + 1; }
+    os_unlock(&rt_memory);
+    if (!seg) return AT(home);
+    if (!rt_segment_usable[seg - 1]) { if (!os_commit(SEGMENT_AT(seg), 4096)) rt_stop("program", "out of memory"); rt_segment_usable[seg - 1] = 4096; }
+    rt_h.limbo = (u32)(((u64)(SEGMENT_AT(seg) - rt_region[1]) + sizeof(rt_obj) - 1) / sizeof(rt_obj));
+    for (u32 i = 0; i < 2; i++) *AT(NTH(rt_h.limbo + i)) = (rt_obj){.kind = BLOCK, .depth = NTH(rt_h.limbo + i), .loop = LIMBO};
+  }
+  if (rt_h.count >= 64 && !rt_h.waits && !rt_h.busy) rt_limbo_turns();
+  rt_h.count++;
+  return AT(NTH(rt_h.limbo + rt_h.turn));
+}
 /* A task and the coroutines that it and they started: they share its objects, and one of them runs at a time, always in the same thread. When it waits,
    the next one that is ready goes on. rt_h goes from hand to hand */
 typedef struct rt_family {
@@ -4420,10 +4532,13 @@ static int rt_rest(rt_task *first, i64 until) { /* after rt_will_wait: until it 
   if (c->family) {
     rt_family *f = c->family;
     if (first) { rt_queue_in(&w->queue, first, !first->c); rt_call(); }
+    c->last = rt_age;
+    c->began = rt_outer_loop();
     f->heap = rt_h;
     rt_task *next = rt_family_next(f);
     if (next != c->task) rt_turn_to(w, &c->sp, next);
     rt_h = f->heap;
+    rt_older();
   } else
 #endif
   if (c->bound) { if (first) { rt_queue_in(&w->queue, first, !first->c); rt_call(); } rt_turn_to(w, &c->sp, 0); }
@@ -4597,7 +4712,7 @@ static void rt_task_begins(rt_context *c, rt_task *t) { /* what is LOCAL */
   rt_forever = AT(NTH(rt_blocks_from));
   *rt_forever = (rt_obj){.kind = BLOCK};
 #ifdef SHARES
-  if (c->seg) { rt_forever->depth = NTH(rt_blocks_from); rt_forever = t->family->forever; }
+  if (c->seg) { rt_older(); c->owes = 0; rt_forever->depth = NTH(rt_blocks_from); rt_forever = t->family->forever; }
 #endif
   rt_to = 0;
   rt_abroad = 0;
@@ -4639,11 +4754,13 @@ static void rt_coroutine_ended(rt_context *c, rt_task *t) {
   rt_worker *w = c->on;
   rt_family *f = c->family;
   while (rt_blocks > rt_blocks_from) rt_block_end(AT(NTH(rt_blocks - 1))); /* more than the first one when stop() ended it */
+  rt_paid(c);
   rt_shorter(c);
   rt_tree_out(t);
   if (t->newer) t->newer->older = t->older; else rt_h.unfinished = t->older;
   if (t->older) t->older->newer = t->newer;
   rt_h.live--;
+  rt_h.counted = 0;
   rt_segment_end(c->seg);
   c->seg = 0;
   int alone = t->alone;
@@ -4665,7 +4782,12 @@ static void rt_ended(void) { /* its function returned, or stop() ended it. at th
 #endif
 #ifdef SHARES
   if (t->family) rt_coroutine_ended(c, t);
-  if (c->family) { rt_family_wait(); rt_shared_end(c->family); c->family = 0; }
+  if (c->family) {
+    rt_family_wait();
+    if (rt_h.limbo) rt_segment_end((u32)(((u64)rt_h.limbo * sizeof(rt_obj)) / SEGMENT) - (u32)(HP_REGION / SEGMENT - SEGMENTS) + 1);
+    rt_shared_end(c->family);
+    c->family = 0;
+  }
 #endif
   u32 had = rt_h.pieces;
   rt_let_all((rt_kept){had, rt_h.handles}); /* this waits for the tasks that it started */
@@ -4723,6 +4845,14 @@ static int rt_wait_for(rt_task *t, const char *where, const char *what, int how,
 static void rt_sleep(i64 ns) {
   rt_flush();
   rt_may_stop();
+#ifdef SHARES
+  if (ns <= 0 && rt_me->family) { /* the others that are ready go first */
+    rt_will_wait("program", "sleep()", 1);
+    if (rt_claim(rt_me, 0)) rt_family_in(rt_me->family, rt_me->task);
+    if (rt_rest(0, 0) == 2) rt_quit();
+    return;
+  }
+#endif
   if (ns <= 0) return;
   rt_will_wait("program", "sleep()", 1);
   if (rt_rest(0, os_clock() + ns) == 2) rt_quit();
@@ -4914,6 +5044,8 @@ static rt_handle *rt_coroutine_new(rt_obj *to, rt_task *t, int alone) { /* alone
     f->forever = rt_forever;
     f->on = c->on;
     c->family = f;
+    c->owes = 0;
+    rt_h.head = c;
   }
   t->family = c->family;
   t->after = c->seg;
@@ -4926,6 +5058,8 @@ static void rt_coroutine_go(rt_task *t) { /* it begins when the one that runs wa
   if (t->older) t->older->newer = t;
   rt_h.unfinished = t;
   rt_h.live++;
+  t->age = rt_age;
+  rt_older(); /* what is made from here on cannot be in what it got */
   rt_family_in(t->family, t);
 }
 static void rt_job_rises(void *v) { rt_shared *x = ((rt_handle *)v)->what; if (x->task == 1 && ((rt_task *)x)->rise) ((rt_task *)x)->rise((rt_task *)x); }

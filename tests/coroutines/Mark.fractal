@@ -1,0 +1,1 @@
+struct Mark{int n;list[int] all;bool right(){return this.all.length()==3&&this.all[0]==this.n&&this.all[2]==this.n;}}

@@ -1,0 +1,41 @@
+struct Spot{
+Mark mark;
+string text;
+bool over;
+int turns;
+void change(int times){
+for(i in 0..times){this.mark=Mark(n:i,all:[i,i,i]);this.text=$"text {i}";time.sleep(time.milliseconds(0));}
+this.over=true;
+}
+int before_a_loop(){
+while(this.mark==null||this.mark.n<3){time.sleep(time.milliseconds(0));}
+old=this.mark;
+told=this.text;
+for(i in 0..200){time.sleep(time.milliseconds(0));this.turns+=1;}
+if(!old.right()||told!=$"text {old.n}"){return -1;}
+return old.n;
+}
+int without_a_loop(){
+nap(1);
+old=this.mark;
+told=this.text;
+nap(20);
+if(!old.right()||told!=$"text {old.n}"){return -1;}
+return 1;
+}
+int in_a_round(int turns){
+wrong=0;
+while(this.over!=true){
+old=this.mark;
+told=this.text;
+for(i in 0..turns){time.sleep(time.milliseconds(0));}
+if(old!=null&&(!old.right()||told!=$"text {old.n}")){wrong+=1;}
+}
+return wrong;
+}
+}
+test{s=Spot(turns:0);jobs=[coroutine s.before_a_loop() for i in 0..3];s.change(600);[await job for job in jobs]==[3,3,3]&&s.turns==600;}
+test{s=Spot(turns:0);job=coroutine s.before_a_loop();await coroutine s.change(600);await job==3;}
+test{s=Spot(turns:0);job=coroutine s.without_a_loop();s.change(30000);await job==1;}
+test{s=Spot(turns:0);jobs=[coroutine s.in_a_round(i*40+1) for i in 0..5];s.change(3000);[await job for job in jobs]==[0,0,0,0,0];}
+test{s=Spot(turns:0);jobs=[coroutine s.in_a_round(i*40+1) for i in 0..5];await coroutine s.change(3000);[await job for job in jobs]==[0,0,0,0,0];}

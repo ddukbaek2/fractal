@@ -1,0 +1,54 @@
+struct Rounds{
+Box box;
+list[Box] line;
+map[string,Box] named;
+int frames;
+bool over;
+int errors;
+void check(Box one){
+if(one==null){return;}
+if(one.text!=$"box {one.value}"||one.inner.text!=$"in {one.value}"){this.errors+=1;}
+}
+void look(int wait){
+kept=null;
+while(!this.over){
+one=this.box;
+first=null;
+if(this.line.length()>0){first=this.line[0];}
+name=this.named["a"];
+text=one.text;
+number=one.value;
+if(wait>0){nap(wait);}else{time.sleep(time.milliseconds(0));}
+this.check(one);
+this.check(first);
+this.check(name);
+this.check(kept);
+if(text!=$"box {number}"){this.errors+=1;}
+if(number%7==0){kept=one;}
+for(i in 0..3){inner=this.box.inner;told=inner.text;time.sleep(time.milliseconds(0));if(told!=inner.text){this.errors+=1;}}
+}
+}
+void run(int frames){
+for(i in 0..frames){
+made=Box(value:i,text:$"box {i}",inner:Box(value:i,text:$"in {i}"));
+this.box=made;
+this.line.push(made);
+if(this.line.length()>5){old=this.line.remove(0);if(i%3==0){local=[old];this.check(local[0]);}}
+this.named["a"]=Box(value:i,text:$"box {i}",inner:Box(value:i,text:$"in {i}"));
+if(i%11==0){this.named.remove("a");}
+if(i%5==0){time.sleep(time.milliseconds(0));}
+this.frames+=1;
+}
+this.over=true;
+}
+}
+test{r=Rounds(box:Box(value:0,text:"box 0",inner:Box(value:0,text:"in 0")),line:[],named:map(),frames:0,over:false,errors:0);
+jobs=[coroutine r.look(i%3) for i in 0..6];
+r.run(20000);
+for(job in jobs){await job;}
+r.errors==0&&r.frames==20000;}
+test{r=Rounds(box:Box(value:0,text:"box 0",inner:Box(value:0,text:"in 0")),line:[],named:map(),frames:0,over:false,errors:0);
+jobs=[coroutine r.look(i%3) for i in 0..6];
+await coroutine r.run(5000);
+for(job in jobs){await job;}
+r.errors==0;}

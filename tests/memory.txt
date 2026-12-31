@@ -2049,3 +2049,25 @@ io.print("read");
 bad=bad+1;
 }
 }io.print($"{bad}");return 0;}
+=== what loses its place ends although other coroutines look at it in every round
+--- main.fractal
+int main(){
+game=Game(pos:Pos(x:0,y:0),label:"",frames:0,seen:0,over:false);
+jobs=[coroutine game.watch() for i in 0..3];
+await coroutine game.loop(1000000);
+for(job in jobs){await job;}
+io.print($"{game.frames} {game.label} {game.seen>0}");
+return 0;
+}
+--- Game.fractal
+struct Game{
+Pos pos;
+string label;
+int frames;
+int seen;
+bool over;
+void watch(){while(!this.over){where_=this.pos;told=this.label;time.sleep(time.milliseconds(0));this.seen+=where_.x+told.length();}}
+void loop(int frames){for(i in 0..frames){this.pos=Pos(x:i,y:i);this.label=$"frame {i}";this.frames+=1;time.sleep(time.milliseconds(0));}this.over=true;}
+}
+--- Pos.fractal
+struct Pos{int x;int y;}
