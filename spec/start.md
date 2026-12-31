@@ -145,6 +145,7 @@ Exactly:
 - `split` keeps empty parts: `"a,,b,"` has 4, `""` has 1. `lines` ends a line at `\n` or `\r\n`, behind the last one is no empty line.
 - `is_digit is_letter is_space` are for all of Unicode. A digit 0 to 9: `c>='0'&&c<='9'`, its number: `c.code()-48`.
 - A place outside of a text or list stops the program, also in `xs[a..b]`. `xs[n..]` is empty when n is the length. `xs[a..b]` is a list of its own. `for(i in a..b)` has no round when b<=a.
+- `file.read` leaves out a BOM at the start, and bytes that are not UTF-8 become `\u{FFFD}`. Where such a file has to be refused: `data=try file.read_bytes(path);text=data.text();`, text is null then, and a BOM stays in it.
 - Texts are ordered by the numbers of their characters: `"B"<"a"`. To sort by two things sort by the second one first: `xs.sort_by([x.name for x in xs]);xs.sort_by([-x.size for x in xs]);`.
 - A function that gets a list or an object gets the same one: what it changes, the caller sees.
 - `{x}` of a float is the shortest text for it, 2.0 is `2`. `{x:F1}` takes the even digit when it is exactly between two, `math.round` goes away from zero.
@@ -152,10 +153,11 @@ Exactly:
 
 ## Commands
 ```
-fractal write folder --release -- a.txt <<'END'
+fractal write shop --release -- a.txt <<'END'
 struct City{...}
 int main(){...}
 END
+shop/build/shop b.txt; shop/build/shop
 ```
-takes definitions, any number of them one after the other, puts each into its file, checks and tests everything, builds `folder/build/folder` and runs it with what stands behind `--`. The same command changes a program: a definition takes the place of the old one, `int City.days;` and `float City.average(){...}` add or replace what is in a struct, `-City.days;` takes it away, `main{x=1;}={x=2;}` replaces a piece of main. `shop/` in front of definitions says their folder.
-`fractal build folder --release` builds what is in the files. An error names the file, the line and what does not fit the grammar or the types.
+takes definitions, any number of them one after the other, puts each into its file, checks and tests everything, builds `shop/build/shop` and runs it with what stands behind `--`. More tries stand behind END in the same command. In the folder itself it is `fractal write .`, and `./build/shop`. The same command changes a program: a definition takes the place of the old one, `int City.days;` and `float City.average(){...}` add or replace what is in a struct, `-City.days;` takes it away, `main{x=1;}={x=2;}` replaces a piece of main, `City.average{x=1;}={x=2;}` a piece of a function in a struct. Every brace that opens in a piece closes in it. Change with this and not with sed: the files have one statement on each line, however you sent them. `orders/` in front of definitions says their folder.
+`fractal build shop --release` builds what is in the files. An error names the file, the line and what does not fit the grammar or the types.

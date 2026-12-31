@@ -25,7 +25,7 @@ for project in tests/*/; do
   unset FRACTAL_LIBRARY
   [ "$project" = tests/inside/ ] && export FRACTAL_LIBRARY=1
   "$fractal" test "$project" --keep-c > /dev/null 2>&1 || continue
-  c="${project}build/$(basename "$project")-test.c"
+  c="${project}build/.test/$(basename "$project").c"
   for system in x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-linux-gnu aarch64-linux-gnu "x86_64-linux-gnu -DFOREIGN" x86_64-apple-macos13 arm64-apple-macos13; do
     case "$project $system" in tests/windows/*windows*) ;; tests/windows/*) continue ;; esac
     "$clang" -std=gnu11 -w -ffreestanding -fsyntax-only --target=$system "$c" || { bad=1; echo "FAILED $project for $system"; }
@@ -50,6 +50,11 @@ for part in 1 5; do
   awk -v part=$part '/^```$/ { n++; next } n == part' spec/start.md > "$dir/page$part.txt"
   "$fractal" write "$dir/page$part" < "$dir/page$part.txt" > /dev/null 2>&1 || { bad=1; echo "FAILED guide: program $part"; "$fractal" write "$dir/page$part" < "$dir/page$part.txt"; }
 done
+# build/ has one program, the one of the tests stands apart
+mkdir "$dir/one" && printf 'int one(){return 1;}\ntest one()==1;\nint main(){return 0;}\n' | "$fractal" write "$dir/one" --release > /dev/null 2>&1
+set -- "$dir"/one/build/one*
+[ -d "$dir/one/build/.test" ] || { bad=1; echo "FAILED the tests have no folder of their own"; }
+for made in "$@"; do case "$made" in */one|*/one.exe|*/one.parts) ;; *) bad=1; echo "FAILED build/ has $made" ;; esac; done
 out=$(printf '// a note\nint main(){\nreturn 0;\n}\n' | "$fractal" write "$dir/comment" 2>&1)
 case $out in *"no comments in Fractal"*) ;; *) bad=1; echo "FAILED write takes a comment: $out" ;; esac
 echo "the guide is right"

@@ -1469,7 +1469,8 @@ int main(int argc, char **argv) {
   while (strlen(full) > 1 && full[strlen(full) - 1] == '/') full[strlen(full) - 1] = 0;
   base = strrchr(full, '/') ? strrchr(full, '/') + 1 : full;
   bool win = !strncmp(target, "windows", 7), mac = !strncmp(target, "mac", 3), arm = strstr(target, "arm64") != 0;
-  char *stem = fmt("%s/build/%s%s", full, base, test ? "-test" : ""), *c = fmt("%s.c", stem), *exe = fmt("%s%s", stem, win ? ".exe" : "");
+  if (test) make_folder(fmt("%s/build/.test", full)); /* the program of the tests stands apart: build/ has one program */
+  char *stem = fmt("%s/build/%s%s", full, test ? ".test/" : "", base), *c = fmt("%s.c", stem), *exe = fmt("%s%s", stem, win ? ".exe" : "");
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
   char *defines = fmt("%s%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "", program.words ? "#define WORDS\n" : "",
