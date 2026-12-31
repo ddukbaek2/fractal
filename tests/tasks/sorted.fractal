@@ -1,4 +1,4 @@
-int[] sorted(int[] numbers){
+list[int] sorted(list[int] numbers){
 if(numbers.length()<50){
 few=numbers.clone();
 few.sort();

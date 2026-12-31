@@ -1,4 +1,4 @@
-int[] distance_codes(){
+list[int] distance_codes(){
 all=[];
 code=0;
 for(i in 0..256){

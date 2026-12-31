@@ -1,4 +1,4 @@
-int feed(Channel<int> here){
+int feed(channel[int] here){
 got7=Command(program:"sh",arguments:["-c","sleep 100"]).start();
 if(got7!=null){
 running=got7;
@@ -10,7 +10,7 @@ return 0;
 }
 }
 test{start=time.now();
-here=Channel();
+here=channel();
 task=spawn feed(here);
 here.receive();
 early=task.join(0.3);

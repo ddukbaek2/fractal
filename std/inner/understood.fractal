@@ -75,7 +75,7 @@ return null;
 return Event.Wheel(lines);
 }
 if(kind==0x8002){
-stage.down=Set();
+stage.down=set();
 return null;
 }
 if(kind==0x8001){

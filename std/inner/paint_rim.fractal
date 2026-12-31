@@ -1,4 +1,4 @@
-void paint_rim(u32[]dots,int start,int from,int to,float x,float down,float outer,int color){
+void paint_rim(list[u32]dots,int start,int from,int to,float x,float down,float outer,int color){
 for(column in from..to){
 across=column+0.5-x;
 part=outer-math.square_root(across*across+down*down);

@@ -119,13 +119,13 @@ static char *tname(Type *t) {
   case T_TEXT: return "string";
   case T_NULL: return "null";
   case T_OPEN: return "?";
-  case T_PTR: return t->of ? fmt("Ptr<%s>", tname(t->of)) : "Ptr";
+  case T_PTR: return t->of ? fmt("Ptr[%s]", tname(t->of)) : "Ptr";
   case T_MAYBE: return fmt("%s or null", tname(t->of));
-  case T_LIST: return fmt(real(t->of)->k == T_MAYBE ? "(%s)[]" : "%s[]", tname(t->of));
-  case T_MAP: return fmt("Map<%s,%s>", tname(t->key), tname(t->of));
-  case T_SET: return fmt("Set<%s>", tname(t->of));
-  case T_TASK: return fmt("Task<%s>", t->of->k == T_NONE ? "void" : tname(t->of));
-  case T_CHANNEL: return fmt("Channel<%s>", tname(t->of));
+  case T_LIST: return fmt("list[%s]", tname(t->of));
+  case T_MAP: return fmt("map[%s,%s]", tname(t->key), tname(t->of));
+  case T_SET: return fmt("set[%s]", tname(t->of));
+  case T_TASK: return fmt("Task[%s]", t->of->k == T_NONE ? "void" : tname(t->of));
+  case T_CHANNEL: return fmt("channel[%s]", tname(t->of));
   case T_FN: {
     if (t->def) return fmt("the function %s", t->def->name);
     if (t->lib) return "a library function";
@@ -321,7 +321,7 @@ static Def *lookup(File *from, int at, const char *name, DKind k1, DKind k2) {
   if (!d) fail(from, at, "%s is not defined", name);
   return d;
 }
-static Def *own_type(File *f, int at, const char *name) { /* the project's own struct or enum of this name: it goes before Task<R> and the others that belong to the language */
+static Def *own_type(File *f, int at, const char *name) { /* the project's own struct or enum of this name: it goes before Task[R] and the others that belong to the language */
   Def *d = f->lib ? 0 : find_def(f, at, name, D_STRUCT, D_ENUM);
   return d && !d->f->lib ? d : 0;
 }
@@ -395,15 +395,15 @@ static Type *type_of(File *f, Node *n) {
   if (eq(n->s, "Ptr") && n->n < 2) {
     Type *t = new_type(T_PTR);
     if (n->n) t->of = type_of(f, n->kids[0]);
-    if (n->n && !c_type(t->of) && !c_struct(t->of) && t->of->k != T_OPEN) fail(f, n->at, real(t->of)->k == T_CHAR ? "C's char is u8, a wide one is u16: Ptr<u8>" : "C knows numbers, bool, Ptr and structs from foreign.CStruct, not %s", tname(t->of));
+    if (n->n && !c_type(t->of) && !c_struct(t->of) && t->of->k != T_OPEN) fail(f, n->at, real(t->of)->k == T_CHAR ? "C's char is u8, a wide one is u16: Ptr[u8]" : "C knows numbers, bool, Ptr and structs from foreign.CStruct, not %s", tname(t->of));
     if (n->n && eq(n->kids[0]->s ? n->kids[0]->s : "", "int")) fail(f, n->at, "C has an int of 32 bits: write i32, or i64");
     return t;
   }
-  int takes = eq(n->s, "Map") ? 2 : eq(n->s, "Set") || eq(n->s, "Task") || eq(n->s, "Channel") ? 1 : 0;
+  int takes = eq(n->s, "map") ? 2 : eq(n->s, "set") || eq(n->s, "Task") || eq(n->s, "channel") || eq(n->s, "list") ? 1 : 0;
   if (takes && !n->n) { Def *d = own_type(f, n->at, n->s); if (d) return &d->type; }
-  if (n->n != takes) fail(f, n->at, takes ? "write %s<%s>" : "%s takes no <%s>", n->s, takes == 2 ? "K,V" : takes ? "T" : "...");
+  if (n->n != takes) fail(f, n->at, takes ? "write %s[%s]" : "%s takes no [%s]", n->s, takes == 2 ? "string,int" : takes ? "int" : "...");
   if (takes) {
-    Type *t = new_type(eq(n->s, "Map") ? T_MAP : eq(n->s, "Set") ? T_SET : eq(n->s, "Task") ? T_TASK : T_CHANNEL), *a = type_of(f, n->kids[0]);
+    Type *t = new_type(eq(n->s, "map") ? T_MAP : eq(n->s, "set") ? T_SET : eq(n->s, "Task") ? T_TASK : T_CHANNEL), *a = type_of(f, n->kids[0]);
     if (t->k == T_MAP) { t->key = a; t->of = type_of(f, n->kids[1]); }
     else t->of = a;
     return t->k == T_SET || t->k == T_CHANNEL || a->k == T_NONE ? t : written_as(t, f, n);
@@ -629,7 +629,7 @@ static void filled_both(Filled f) { /* two ways lead here */
 }
 static Node *length_of(Node *n);
 static bool can_spill(Node *n);
-static void not_known(Type *t, int at) { if (real(t)->k == T_OPEN) fail(F, at, "nobody knows what this is: nothing is ever put into the [] or Map() that it comes from"); }
+static void not_known(Type *t, int at) { if (real(t)->k == T_OPEN) fail(F, at, "nobody knows what this is: nothing is ever put into the [] or map() that it comes from"); }
 static void known_length(Node *c, bool yes) { /* l.length()>0 */
   static const char *ops[] = {"<", "<=", ">", ">=", "==", "!="}, *others[] = {">=", ">", "<=", "<", "!=", "=="}, *turned[] = {">", ">=", "<", "<=", "==", "!="};
   Node *l = length_of(c->a), *k = c->b;
@@ -747,7 +747,7 @@ static Type *checked(Node **p) { check(*p); return real(null_or_flat((*p)->t) ? 
 static Type *value(Node **p) { check(*p); return used(p); }
 static void number(Node *n) {
   if (real(n->t)->k == T_CHAR) fail(F, n->at, "a char is not a number: c.code()");
-  if (real(n->t)->k == T_OPEN) fail(F, n->at, "nothing says yet what this is: up to here nothing was put into the list or Map it comes from");
+  if (real(n->t)->k == T_OPEN) fail(F, n->at, "nothing says yet what this is: up to here nothing was put into the list or map it comes from");
   if (!numeric(n->t)) fail(F, n->at, "expected a number but this is %s", tname(n->t));
 }
 static void only(Node *n, Type *t) {
@@ -1116,9 +1116,10 @@ static Type *check_build(Node *n) {
   Def *c_ = n->n ? 0 : c_function(n, n->s);
   if (c_) { n->k = N_CALL; return check_foreign(n, c_); } /* User32.GetMessagePos() */
   char *name = last_part(n->s);
-  if ((eq(name, "Map") || eq(name, "Set") || eq(name, "Channel")) && !own_type(F, n->at, name)) {
-    if (n->n) fail(F, n->at, eq(name, "Set") ? "a Set starts empty: s=Set(); s.add(v);" : eq(name, "Map") ? "a Map starts empty: m=Map(); m.put(key,value);" : "a Channel starts empty: c=Channel(); c.send(value);");
-    Type *t = new_type(eq(name, "Map") ? T_MAP : eq(name, "Set") ? T_SET : T_CHANNEL);
+  if (eq(name, "map") || eq(name, "set") || eq(name, "channel") || eq(name, "list")) {
+    if (eq(name, "list")) fail(F, n->at, "a new list is []");
+    if (n->n) fail(F, n->at, eq(name, "set") ? "a set starts empty: s=set(); s.add(v);" : eq(name, "map") ? "a map starts empty: m=map(); m[key]=value;" : "a channel starts empty: c=channel(); c.send(value);");
+    Type *t = new_type(eq(name, "map") ? T_MAP : eq(name, "set") ? T_SET : T_CHANNEL);
     if (t->k == T_MAP) t->key = open_type(0);
     t->of = open_type(n);
     if (t->k == T_MAP) made_by(t, n);
@@ -1247,7 +1248,7 @@ static Inst *date_json(Type *t, int at, bool reads) { /* a Date is a text in JSO
 }
 static void has_json(Type *t, Node *n, bool reads, Def ***seen, int *count, char *what) { /* can values of this type be written as JSON, or be read from it? */
   t = core(bare(core(t)));
-  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a Channel" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
+  char *no = t->k == T_FN ? "is a function" : t->k == T_PTR ? "is a Ptr" : t->k == T_TASK ? "is a Task" : t->k == T_CHANNEL ? "is a channel" : t->k == T_OPEN || t->k == T_NULL || t->k == T_NONE ? "is not known yet" : 0;
   if (no) fail(F, n->at, "%s %s: it has no JSON", what, no);
   if (is_json(t)) return;
   if (is_date(t)) { date_json(t, n->at, reads); return; }
@@ -1286,6 +1287,20 @@ static Type *check_from_json(Node *n) {
   return is_ref(t) ? t : maybe(t);
 }
 static Type *check_build(Node *n);
+static void by_key(Node *n, char *does, Node *map, Node *key, Node *v) { /* m[key] and m[key]=v; from here on they are calls */
+  n->k = N_CALL;
+  n->s = does;
+  n->keyed = true;
+  n->a = map;
+  n->b = n->c = 0;
+  n->n = 0;
+  int k = 0;
+  ADD(n->names, k, 0);
+  ADD(n->kids, n->n, key);
+  if (!v) return;
+  ADD(n->names, k, 0);
+  ADD(n->kids, n->n, v);
+}
 static Type *check_call(Node *n) {
   if (n->te) return check_from_json(n);
   char *out = 0, *from = n->a && !n->fmt ? path_text(n->a) : 0;
@@ -1367,6 +1382,9 @@ static Type *check_call(Node *n) {
       not_known(t, n->at);
       int b = built(F, name);
       if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
+      if (t->k == T_MAP && !n->keyed && (eq(n->s, "get") || eq(n->s, "put"))) { /* told at once, and then it counts: what goes into the Map is known from it */
+        complain(F, n->at, eq(n->s, "get") ? "write m[key]" : "write m[key]=value;");
+      }
       if (b >= 0) return check_built(n, b);
       Def *d = space ? find_def(&library_file, n->at, name, D_FUNCTION, D_FUNCTION) : 0;
       if (d && d->f->lib && !eq(space, "math")) return call_def(n, d);
@@ -1575,8 +1593,8 @@ static Type *check_(Node *n) {
   }
   case N_RANGE: value(&n->a); value(&n->b); only(n->a, &t_int); only(n->b, &t_int); return &t_int;
   case N_INDEX: case N_SLICE: {
+    if (n->k == N_INDEX && core(check(n->a))->k == T_MAP) { by_key(n, "get", n->a, n->b, 0); return check_(n); }
     Type *t = real(value(&n->a));
-    if (t->k == T_MAP) fail(F, n->at, "write m.get(key), or m.put(key,value);");
     if (n->k == N_INDEX && (t->k == T_LIST || t->k == T_TEXT) && n->b->k == N_INT && n->b->v < 0) fail(F, n->b->at, "elements are counted from the front: xs[xs.length()-%lld]", (long long)-n->b->v);
     value(&n->b);
     only(n->b, &t_int);
@@ -1896,13 +1914,22 @@ static void check_statement_(Node *n) {
     if (n->a->k != N_CALL) fail(F, n->a->at, "this value is not used");
     break;
   case N_SET:
+    if (n->a->k == N_INDEX && core(check(n->a->a))->k == T_MAP) { /* m[key]=v; */
+      Node *put = node(0, N_CALL, n->at);
+      by_key(put, "put", n->a->a, n->a->b, n->b);
+      n->k = N_EXPR;
+      n->a = put;
+      n->b = 0;
+      check(put);
+      break;
+    }
     check_set(n);
     break;
   case N_DESTROY:
     not_flat(check(n->a));
     spill();
     if (n->a->value || (n->a->k == N_FIELD && (!n->a->field || n->a->v))) fail(F, n->a->at, "cannot destroy this");
-    if (n->a->t && core(bare(n->a->t))->k == T_ENUM) fail(F, n->a->at, "a value of an enum ends by itself, like a number. destroy takes an object: a struct, a list, a Map");
+    if (n->a->t && core(bare(n->a->t))->k == T_ENUM) fail(F, n->a->at, "a value of an enum ends by itself, like a number. destroy takes an object: a struct, a list, a map");
     if (n->a->k == N_FIELD) { if (plain(n->a->field->t)) { n->a->field->t = maybe(n->a->field->t); dirty = true; } }
     else if (n->a->k == N_INDEX && !is_ref(n->a->t)) fail(F, n->a->at, "xs.remove(i) takes an element out");
     if (n->a->k == N_NAME) { Var *v = find_var(n->a->s); v->gone = v->mixed = true; }

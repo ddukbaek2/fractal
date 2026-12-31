@@ -1,7 +1,7 @@
 struct PatternReader{
 string text;
 int at;
-string[] names;
+list[string] names;
 bool fold;
 bool lines;
 bool dot_all;
@@ -29,7 +29,7 @@ return false;
 Node check(int number){
 return inner.Node(kind:6,number:number);
 }
-Node set(int[] ranges){
+Node set(list[int] ranges){
 if(this.fold){
 return inner.Node(kind:1,ranges:inner.ranges_folded(ranges));
 }
@@ -154,7 +154,7 @@ this.at=this.at+1;
 }
 return value;
 }
-int[] counts(){
+list[int] counts(){
 from=this.at;
 if(!this.take("{")){
 return [];
@@ -377,7 +377,7 @@ return null;
 }
 return code;
 }
-int[] kind(int from){
+list[int] kind(int from){
 ranges=[];
 other=false;
 if(this.take("d")||this.take("D")){
@@ -473,7 +473,7 @@ ranges=inner.ranges_other(ranges);
 }
 return inner.Node(kind:1,ranges:ranges);
 }
-int class_part(int[] all){
+int class_part(list[int] all){
 from=this.at;
 if(!this.take("\\")){
 code=this.next();

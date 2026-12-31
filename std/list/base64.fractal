@@ -1,4 +1,4 @@
-string base64(u8[] bytes){
+string base64(list[u8] bytes){
 letters=inner.BASE64.bytes();
 made=bytes[0..0];
 whole=bytes.length()/3*3;

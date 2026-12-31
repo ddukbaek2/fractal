@@ -1,4 +1,4 @@
-int[] ranges_folded(int[] ranges){
+list[int] ranges_folded(list[int] ranges){
 all=[x for x in ranges];
 for(i in 0..ranges.length()/2){
 for(code in ranges[i*2]..math.minimum(ranges[i*2+1],125251)+1){

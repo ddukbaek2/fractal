@@ -1,4 +1,4 @@
-Image png_image(u8[]bytes){
+Image png_image(list[u8]bytes){
 packed=[];
 palette=[];
 clear=[];

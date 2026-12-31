@@ -1,8 +1,8 @@
-Map<string,int>filled(string[]ks){
-m=Map();
+map[string,int]filled(list[string]ks){
+m=map();
 i=0;
 for(k in ks){
-m.put(k,i);
+m[k]=i;
 i=i+1;
 }
 return m;

@@ -1,4 +1,4 @@
-string[] ask_name(string[] servers,string name,int kind){
+list[string] ask_name(list[string] servers,string name,int kind){
 question=random.secret(2);
 for(byte in [1,0,0,1,0,0,0,0,0,0]){
 question.push(byte);

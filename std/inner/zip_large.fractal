@@ -1,4 +1,4 @@
-int zip_large(u8[] bytes,int from,int to,int nth){
+int zip_large(list[u8] bytes,int from,int to,int nth){
 at=from;
 while(at+4<=to){
 size=bytes.u16_le(at+2);

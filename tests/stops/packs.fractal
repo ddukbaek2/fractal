@@ -1,11 +1,11 @@
-void packs(Channel<int[]> out,Channel<int> go){
+void packs(channel[list[int]] out,channel[int] go){
 while(go.receive()!=null){
 for(i in 0..10){out.send([k for k in 0..100]);}
 }
 }
 test{good=true;
 for(i in 0..50){
-out=Channel();go=Channel();
+out=channel();go=channel();
 task=spawn packs(out,go);
 for(k in 0..i%5+1){go.send(k);}
 for(k in 0..i){out.receive(0.0001);}

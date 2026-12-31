@@ -1,4 +1,4 @@
-void paint_row(u32[]dots,int at,u32[]row,int from,int count){
+void paint_row(list[u32]dots,int at,list[u32]row,int from,int count){
 gone=0;
 for(i in 0..count){
 gone=bits.or(gone,row[from+i]);

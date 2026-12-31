@@ -1,4 +1,4 @@
-int[] code_table(int[] lengths,int[] meanings,int width){
+list[int] code_table(list[int] lengths,list[int] meanings,int width){
 counts=[0 for i in 0..16];
 for(length in lengths){
 counts[length]=counts[length]+1;

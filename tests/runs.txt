@@ -2,9 +2,9 @@
 --- Enemy.fractal
 struct Enemy{int hp;string name;}
 --- Team.fractal
-struct Team{Enemy[] all;}
+struct Team{list[Enemy] all;}
 --- World.fractal
-struct World{Enemy[] enemies;Team team;}
+struct World{list[Enemy] enemies;Team team;}
 --- add.fractal
 Enemy add(World w){
 e=Enemy(hp:7,name:"boss");
@@ -32,9 +32,9 @@ destroy(world.team);
 --- Enemy.fractal
 struct Enemy{int hp;string name;}
 --- Game.fractal
-struct Game{Enemy[] team;}
+struct Game{list[Enemy] team;}
 --- World.fractal
-struct World{Enemy[] enemies;}
+struct World{list[Enemy] enemies;}
 --- add.fractal
 Enemy add(World w){
 e=Enemy(hp:7,name:"boss");
@@ -63,7 +63,7 @@ struct Game{Team team;}
 --- Team.fractal
 struct Team{Enemy boss;}
 --- World.fractal
-struct World{Enemy[] enemies;}
+struct World{list[Enemy] enemies;}
 --- main.fractal
 int main(){
 world=World(enemies:[]);
@@ -91,7 +91,7 @@ struct Game{Team team;}
 --- Team.fractal
 struct Team{Enemy boss;}
 --- World.fractal
-struct World{Enemy[] enemies;}
+struct World{list[Enemy] enemies;}
 --- add.fractal
 Enemy add(World w){
 e=Enemy(hp:7,name:"boss");
@@ -116,7 +116,7 @@ return 0;
 --- Pos.fractal
 struct Pos{int x;}
 --- Unit.fractal
-struct Unit{Pos pos;Pos[] list;}
+struct Unit{Pos pos;list[Pos] list;}
 --- World.fractal
 struct World{int count;Unit unit;Unit next(){this.count=this.count+1;return this.unit;}}
 --- main.fractal
@@ -137,7 +137,7 @@ struct Pos{int x;}
 --- Unit.fractal
 struct Unit{Pos pos;}
 --- World.fractal
-struct World{Unit[] units;void go(){this.units.pop().pos=Pos(x:5);}}
+struct World{list[Unit] units;void go(){this.units.pop().pos=Pos(x:5);}}
 --- main.fractal
 int main(){
 w=World(units:[Unit(pos:Pos(x:0)),Unit(pos:Pos(x:1)),Unit(pos:Pos(x:2))]);
@@ -154,7 +154,7 @@ struct Enemy{int hp;string name;}
 --- Team.fractal
 struct Team{Enemy boss;int n;}
 --- World.fractal
-struct World{Enemy[] enemies;}
+struct World{list[Enemy] enemies;}
 --- add.fractal
 Enemy add(World w){
 e=Enemy(hp:7,name:"boss");
@@ -180,7 +180,7 @@ struct Enemy{int hp;string name;}
 --- Team.fractal
 struct Team{Enemy boss;int n;}
 --- World.fractal
-struct World{Enemy[] enemies;}
+struct World{list[Enemy] enemies;}
 --- add.fractal
 Enemy add(World w){
 e=Enemy(hp:7,name:"boss");
@@ -209,7 +209,7 @@ return 0;
 7 7
 === callee-push-and-keep
 --- Bag.fractal
-struct Bag{Item[] items;Item best;void add(Item i){this.items.push(i);}}
+struct Bag{list[Item] items;Item best;void add(Item i){this.items.push(i);}}
 --- Item.fractal
 struct Item{int v;}
 --- main.fractal
@@ -225,7 +225,7 @@ return 0;
 1 0
 === destroy-in-list
 --- Game.fractal
-struct Game{Shot[] shots;Shot target;}
+struct Game{list[Shot] shots;Shot target;}
 --- Pos.fractal
 struct Pos{int x;}
 --- Shot.fractal
@@ -246,7 +246,7 @@ return 0;
 === filter-loop-twice
 --- Game.fractal
 struct Game{
-Shot[] shots;
+list[Shot] shots;
 void tick(){next=[];for(s in this.shots){next.push(s);next.push(s);}this.shots=next;}
 }
 --- Shot.fractal
@@ -270,7 +270,7 @@ return 0;
 === filter-loop
 --- Game.fractal
 struct Game{
-Shot[] shots;
+list[Shot] shots;
 void tick(int k){next=[];for(s in this.shots){if(s.hp>k*2){next.push(s);}}next.push(Shot(hp:20+k));this.shots=next;}
 }
 --- Shot.fractal
@@ -293,7 +293,7 @@ return 0;
 3 7 5 22
 === filter-old-list
 --- Game.fractal
-struct Game{Shot[] shots;}
+struct Game{list[Shot] shots;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- main.fractal
@@ -316,7 +316,7 @@ return 0;
 === filter-other-field
 --- Game.fractal
 struct Game{
-Shot[] on;Shot[] off;
+list[Shot] on;list[Shot] off;
 void split(){a=[];b=[];for(s in this.on){if(s.hp>1){a.push(s);}else{b.push(s);}}this.on=a;this.off=b;}
 }
 --- Shot.fractal
@@ -334,7 +334,7 @@ return 0;
 2 2 0 1 2
 === filter-target
 --- Game.fractal
-struct Game{Shot[] shots;Shot target;}
+struct Game{list[Shot] shots;Shot target;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- main.fractal
@@ -351,7 +351,7 @@ return 0;
 1 8 4
 === function-value
 --- Game.fractal
-struct Game{Shot[] shots;}
+struct Game{list[Shot] shots;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- apply.fractal
@@ -372,7 +372,7 @@ Shot pick(Game g){return g.shots[0];}
 0
 === getter-of-getter
 --- Bag.fractal
-struct Bag{Item[] items;Item at(int i){return this.items[i];}Item second(){return this.at(1);}}
+struct Bag{list[Item] items;Item at(int i){return this.items[i];}Item second(){return this.at(1);}}
 --- Item.fractal
 struct Item{int v;}
 --- main.fractal
@@ -390,7 +390,7 @@ return 0;
 1
 === getter-then-store
 --- Bag.fractal
-struct Bag{Item[] items;Item find(int v){for(i in this.items){if(i.v==v){return i;}}return null;}}
+struct Bag{list[Item] items;Item find(int v){for(i in this.items){if(i.v==v){return i;}}return null;}}
 --- Item.fractal
 struct Item{int v;}
 --- Keep.fractal
@@ -410,11 +410,11 @@ return 0;
 2
 === list-parameter
 --- Game.fractal
-struct Game{Shot[] shots;}
+struct Game{list[Shot] shots;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- first.fractal
-void first(Shot[] all,Shot[] to){to.push(all[0]);}
+void first(list[Shot] all,list[Shot] to){to.push(all[0]);}
 --- main.fractal
 int main(){
 g=Game(shots:[]);k=[];
@@ -429,16 +429,16 @@ return 0;
 0
 === map-put-over
 --- Game.fractal
-struct Game{Map<int,Shot> best;Shot[] keep;}
+struct Game{map[int,Shot] best;list[Shot] keep;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- main.fractal
 int main(){
-g=Game(best:Map(),keep:[]);
-for(i in 0..4){g.best.put(1,Shot(hp:i));old=g.best.get(1);g.best.put(1,Shot(hp:50+i));for(k in 0..3){a=Shot(hp:9);}io.print($"{old.hp} {g.best.get(1).hp}");}
-g.best.put(2,Shot(hp:7));
-g.keep.push(g.best.get(2));
-g.best.put(2,Shot(hp:8));
+g=Game(best:map(),keep:[]);
+for(i in 0..4){g.best[1]=Shot(hp:i);old=g.best[1];g.best[1]=Shot(hp:50+i);for(k in 0..3){a=Shot(hp:9);}io.print($"{old.hp} {g.best[1].hp}");}
+g.best[2]=Shot(hp:7);
+g.keep.push(g.best[2]);
+g.best[2]=Shot(hp:8);
 g.best.remove(1);
 for(k in 0..3){a=Shot(hp:9);}
 io.print($"{g.keep[0].hp} {g.best.length()}");
@@ -458,7 +458,7 @@ struct Order{Pay pay;}
 --- Pay.fractal
 enum Pay{Card(CardData card),Cash}
 --- Shop.fractal
-struct Shop{Order[] orders;CardData[] cards;}
+struct Shop{list[Order] orders;list[CardData] cards;}
 --- main.fractal
 int main(){
 s=Shop(orders:[],cards:[]);
@@ -473,7 +473,7 @@ return 0;
 0 3
 === part-kept
 --- Game.fractal
-struct Game{Shot[] shots;Pos[] seen;}
+struct Game{list[Shot] shots;list[Pos] seen;}
 --- Pos.fractal
 struct Pos{int x;}
 --- Shot.fractal
@@ -497,7 +497,7 @@ struct Job{int n;Pos p;}
 struct Pos{int x;}
 --- Queue.fractal
 struct Queue{
-Job[] jobs;
+list[Job] jobs;
 Pos last(){for(k in 0..1){j=this.jobs.pop();p=j.p;for(m in 0..2){a=Job(n:77,p:Pos(x:99));}return p;}return null;}
 }
 --- main.fractal
@@ -523,7 +523,7 @@ return 0;
 struct Job{int n;string name;}
 --- Queue.fractal
 struct Queue{
-Job[] jobs;
+list[Job] jobs;
 void fill(int i){this.jobs.push(Job(n:i,name:$"j{i}"));}
 Job next(){while(true){this.jobs.push(Job(n:5,name:"j5"));j=this.jobs.pop();for(k in 0..2){z=Job(n:9,name:"zz");}if(j.n==5){return j;}}}
 }
@@ -540,7 +540,7 @@ return 0;
 === removed-while-walking
 --- Game.fractal
 struct Game{
-Shot[] shots;
+list[Shot] shots;
 void kill(Shot s){for(i in 0..this.shots.length()){if(this.shots[i].hp==s.hp){this.shots.remove(i);return;}}}
 void noise(){for(i in 0..3){a=Shot(hp:99,name:$"noise{i}");b=[a];}}
 }
@@ -562,7 +562,7 @@ return 0;
 1234 0
 === same-twice
 --- Bag.fractal
-struct Bag{Item[] items;}
+struct Bag{list[Item] items;}
 --- Item.fractal
 struct Item{int v;}
 --- both.fractal
@@ -580,7 +580,7 @@ return 0;
 0 2
 === swap
 --- Game.fractal
-struct Game{Shot[] shots;}
+struct Game{list[Shot] shots;}
 --- Shot.fractal
 struct Shot{int hp;}
 --- main.fractal
@@ -605,7 +605,7 @@ return 0;
 0
 === tree-parent-before
 --- Node.fractal
-struct Node{string name;Node[] kids;Node up;}
+struct Node{string name;list[Node] kids;Node up;}
 --- main.fractal
 int main(){
 sum=0;
@@ -624,7 +624,7 @@ d3 c3 root1 1
 d3 c3 root2 1
 === tree-parent
 --- Node.fractal
-struct Node{string name;Node[] kids;Node up;void add(Node c){c.up=this;this.kids.push(c);}}
+struct Node{string name;list[Node] kids;Node up;void add(Node c){c.up=this;this.kids.push(c);}}
 --- main.fractal
 int main(){
 root=Node(name:"root",kids:[],up:null);
@@ -638,7 +638,7 @@ return 0;
 d3 c3 root 1
 === two-lists
 --- Bag.fractal
-struct Bag{Item[] items;}
+struct Bag{list[Item] items;}
 --- Item.fractal
 struct Item{int v;Pos p;}
 --- Pos.fractal
@@ -656,7 +656,7 @@ return 0;
 0 1 2
 === wrapped-and-returned
 --- Bag.fractal
-struct Bag{Item[] items;}
+struct Bag{list[Item] items;}
 --- Item.fractal
 struct Item{int v;}
 --- Wrap.fractal
@@ -684,7 +684,7 @@ Wrap make_wrap(Item i){return Wrap(it:i);}
 2 7 2
 === wrapped-in-callee
 --- Bag.fractal
-struct Bag{Item[] items;void add(Item i){this.items.push(i);}}
+struct Bag{list[Item] items;void add(Item i){this.items.push(i);}}
 --- Item.fractal
 struct Item{int v;}
 --- Wrap.fractal
@@ -710,7 +710,7 @@ enum Kind{Fixed(int n),Free,Moving(Spot from_here,float speed)}
 --- Spot.fractal
 struct Spot{int x;int y;Spot moved(int by){return Spot(x:this.x+by,y:this.y);}}
 --- World.fractal
-struct World{Spot[] all;Spot at;Kind kind;
+struct World{list[Spot] all;Spot at;Kind kind;
 Spot find(int x){for(s in this.all){if(s.x==x){return s;}}return null;}
 Spot first(){for(s in this.all){return s;}return null;}
 SpotOutcome checked(int i){if(i>=this.all.length()){return SpotOutcome(wrong:"none");}return SpotOutcome(value:this.all[i]);}
@@ -738,10 +738,10 @@ io.print($"{far} {far.contains(Spot(x:2,y:4))} {far.find(Spot(x:9,y:9))}");
 u=w.clone();
 u.all[0]=Spot(x:50,y:50);
 io.print($"{w.all[0]} {u.all[0]}");
-m=Map();
-m.put("a",Spot(x:1,y:1));
-m.put("a",Spot(x:2,y:1));
-io.print($"{m.get("a")} {m.get("b")} {m.remove("a")} {m}");
+m=map();
+m["a"]=Spot(x:1,y:1);
+m["a"]=Spot(x:2,y:1);
+io.print($"{m["a"]} {m["b"]} {m.remove("a")} {m}");
 last=w.all.pop();
 io.print($"{last} {w.all.length()}");
 e=w.first();
@@ -786,7 +786,7 @@ Spot(x:9,y:9)
 none
 === pops
 --- Bag.fractal
-struct Bag{int[] items;int last(){if(this.items.length()==0){return -1;}return this.items.pop();}}
+struct Bag{list[int] items;int last(){if(this.items.length()==0){return -1;}return this.items.pop();}}
 --- main.fractal
 int main(){
 l=[1,2,3];
@@ -952,11 +952,11 @@ io.print($"{e.shape} {area(e.shape)} {area(Shape.Box(2.0,3.0))} {e.shape==Shape.
 near=nearest([v,w],Vec(x:0.0,y:0.0));
 none=nearest([],v);
 io.print($"{near} {none} {none==null}");
-seen=Map();
-seen.put(Edge(to:1,cost:2,kind:3),"a");
-seen.put(Edge(to:1,cost:2,kind:3),"b");
-seen.put(Edge(to:2,cost:2,kind:3),"c");
-io.print($"{seen} {seen.get(Edge(to:2,cost:2,kind:3))}");
+seen=map();
+seen[Edge(to:1,cost:2,kind:3)]="a";
+seen[Edge(to:1,cost:2,kind:3)]="b";
+seen[Edge(to:2,cost:2,kind:3)]="c";
+io.print($"{seen} {seen[Edge(to:2,cost:2,kind:3)]}");
 text=l.json();
 io.print(text);
 got=Line.from_json(text);
@@ -967,7 +967,7 @@ io.print($"{x==l}");
 p=io.error();
 io.print(p);
 }
-got2=Shape[].from_json([Shape.Box(1.0,2.0),Shape.Empty].json());
+got2=list[Shape].from_json([Shape.Box(1.0,2.0),Shape.Empty].json());
 if(got2!=null){
 x=got2;
 io.print($"{x}");
@@ -984,7 +984,7 @@ io.print($"{t.join()}");
 return 0;
 }
 --- nearest.fractal
-Vec nearest(Vec[] all,Vec p){
+Vec nearest(list[Vec] all,Vec p){
 best=null;
 for(v in all){if(best==null||v.x-p.x<best.x-p.x){best=v;}}
 return best;
@@ -1007,12 +1007,12 @@ Vec(x:3,y:9) 4
 Vec(x:6,y:8)
 === received-parts
 --- Node.fractal
-struct Node{string name;Node a;Node b;Node[] kids;}
+struct Node{string name;Node a;Node b;list[Node] kids;}
 --- copied.fractal
 Node copied(Node n){if(n==null){return null;}return Node(name:n.name,a:n.b,b:n.a,kids:[k for k in n.kids]);}
 --- main.fractal
 int main(){
-box=Channel();
+box=channel();
 w=Node(name:"w",a:null,b:null,kids:[]);
 for(round in 0..28){
 box.send(w);
@@ -1025,15 +1025,15 @@ io.print("done");
 return 0;
 }
 --- some.fractal
-Node[] some(Node[] l){return [x for x in l if x!=null];}
+list[Node] some(list[Node] l){return [x for x in l if x!=null];}
 --- ../expected
 done
 === received-outcome
 --- Node.fractal
-struct Node{string name;Node a;Node b;Node[] kids;}
+struct Node{string name;Node a;Node b;list[Node] kids;}
 --- main.fractal
 int main(){
-box=Channel();
+box=channel();
 for(i in 0..5){box.send(make(i));}
 last=make(9);
 for(i in 0..5){
@@ -1061,11 +1061,11 @@ top a4 a4 a4
 === cut-lists
 --- Game.fractal
 struct Game{
-Shot[] shots;
+list[Shot] shots;
 void tick(int k){this.shots.push(Shot(hp:k,marks:[k]));if(this.shots.length()>3){this.shots=this.shots[1..];}}
 }
 --- Shot.fractal
-struct Shot{int hp;int[] marks;}
+struct Shot{int hp;list[int] marks;}
 --- main.fractal
 int main(){
 g=Game(shots:[]);
@@ -1106,10 +1106,10 @@ return 0;
 }
 --- Board.fractal
 struct Board{
-Task[] tasks;
+list[Task] tasks;
 Set colors;
 Task first(){return this.tasks[0];}
-Task[] done(){return [t for t in this.tasks if t.state==Task.State.Done];}
+list[Task] done(){return [t for t in this.tasks if t.state==Task.State.Done];}
 }
 --- Task.fractal
 struct Task{
@@ -1120,11 +1120,11 @@ State state;
 --- Channel.fractal
 struct Channel{string name;}
 --- Set.fractal
-struct Set{string[] all;}
+struct Set{list[string] all;}
 --- length_of.fractal
 int length_of(string s){return s.length();}
 --- wait_all.fractal
-int[] wait_all(Task<int>[] all){return [t.join() for t in all];}
+list[int] wait_all(list[Task[int]] all){return [t.join() for t in all];}
 test wait_all([spawn length_of("ab")])==[2];
 --- ../expected
 Task(name:"pen",state:Idle) Channel(name:"news") ["red"] 1
@@ -1138,11 +1138,11 @@ for(i in 0..3){
 for(p in all){p.x=p.x+1;}
 all.push(Point(x:i));
 }
-seen=Map();
+seen=map();
 for(word in ["ab","b","ab"]){
-for(k in seen){io.print($"{k.length()} {seen.get(k)+1}");}
-n=seen.get(word);
-if(n==null){seen.put(word,1);}else{seen.put(word,n+1);}
+for(k in seen){io.print($"{k.length()} {seen[k]+1}");}
+n=seen[word];
+if(n==null){seen[word]=1;}else{seen[word]=n+1;}
 }
 io.print($"{all} {seen} {lines(3)}");
 return 0;
@@ -1164,7 +1164,7 @@ return stack.pop();
 --- Point.fractal
 struct Point{int x;}
 --- lines.fractal
-string[] lines(int n){
+list[string] lines(int n){
 open=[];
 done=[];
 i=0;
@@ -1236,7 +1236,7 @@ return TextOutcome(value:"a,b,c");
 --- Item.fractal
 struct Item{string name;}
 --- pick.fractal
-int[] pick(bool empty){
+list[int] pick(bool empty){
 if(empty){
 found=[];
 }else{
@@ -1246,22 +1246,22 @@ found.push(found.length());
 return found;
 }
 --- both.fractal
-Map<string,int> both(int n){
+map[string,int] both(int n){
 if(n>0){
-seen=Map();
+seen=map();
 }else{
-seen=Map();
+seen=map();
 }
 while(seen.length()<2){
 for(k in seen){
 n=n+k.length();
 }
-seen.put($"k{seen.length()}",n);
+seen[$"k{seen.length()}"]=n;
 }
 return seen;
 }
 --- first.fractal
-string first(string[] words){
+string first(list[string] words){
 while(true){
 if(words.length()==0){
 word=null;
@@ -1297,7 +1297,7 @@ one 1?
 even2 2!
 odd3 odd3odd3
 [0] [1,2,2] {"k0":0,"k1":2} {"k0":5,"k1":7}
-=== counting and grouping in a Map
+=== counting and grouping in a map
 --- main.fractal
 int main(){
 words=["aa","b","ab","aa"];
@@ -1306,59 +1306,59 @@ io.print($"{lists(words)} {found(words)} {waiting(4)} {parsed(["4","x","50"])}")
 return 0;
 }
 --- count.fractal
-Map<string,int> count(string[] words){
-counts=Map();
+map[string,int] count(list[string] words){
+counts=map();
 for(w in words){
-n=counts.get(w);
+n=counts[w];
 if(n==null){n=0;}
-counts.put(w,n+1);
+counts[w]=n+1;
 }
 return counts;
 }
 --- group.fractal
-Map<string,string[]> group(string[] words){
-groups=Map();
+map[string,list[string]] group(list[string] words){
+groups=map();
 for(w in words){
-g=groups.get(w[0..1]);
+g=groups[w[0..1]];
 if(g==null){
 g=[];
-groups.put(w[0..1],g);
+groups[w[0..1]]=g;
 }
 g.push(w);
 }
 return groups;
 }
 --- least.fractal
-Map<int,string> least(string[] words){
-best=Map();
+map[int,string] least(list[string] words){
+best=map();
 for(w in words){
-old=best.get(w.length());
+old=best[w.length()];
 if(old==null){
 old=w;
 }else if(w.compare(old)==Comparison.Less){
 old=w;
 }
-best.put(w.length(),old);
+best[w.length()]=old;
 }
 return best;
 }
 --- Person.fractal
 struct Person{string name;int seen;}
 --- people.fractal
-Person[] people(string[] words){
-all=Map();
+list[Person] people(list[string] words){
+all=map();
 for(w in words){
-p=all.get(w);
+p=all[w];
 if(p==null){
 p=Person(name:w,seen:0);
-all.put(w,p);
+all[w]=p;
 }
 p.seen=p.seen+1;
 }
 return all.values();
 }
 --- found.fractal
-Person[] found(string[] words){
+list[Person] found(list[string] words){
 all=[];
 for(w in words){
 p=null;
@@ -1374,14 +1374,14 @@ p.seen=p.seen+1;
 return all;
 }
 --- lists.fractal
-Map<string,int[]> lists(string[] words){
-places=Map();
+map[string,list[int]] lists(list[string] words){
+places=map();
 i=0;
 for(w in words){
-l=places.get(w);
+l=places[w];
 if(l==null){l=[];}
 l.push(i);
-places.put(w,l);
+places[w]=l;
 i=i+1;
 }
 return places;
@@ -1400,7 +1400,7 @@ todo.push(i);
 return sum;
 }
 --- parsed.fractal
-string[] parsed(string[] texts){
+list[string] parsed(list[string] texts){
 out=[];
 for(t in texts){
 if(t.length()>1){
@@ -1479,7 +1479,7 @@ int main(){
 u32 h=2166136261;
 h=h*16777619;
 io.print($"{h}");
-u8[]d=[];
+list[u8]d=[];
 d.push(200);
 d.push(300);
 d[0]=d[0]+100;
@@ -1496,9 +1496,9 @@ for(i in 0..40000){
 a=a+1;
 }
 io.print($"{a}");
-Map<string,u8>m=Map();
-m.put("a",257);
-io.print($"{m.get("a")}");
+map[string,u8]m=map();
+m["a"]=257;
+io.print($"{m["a"]}");
 if(a<0){
 u8 h2=255;
 h2=h2+1;
@@ -1518,7 +1518,7 @@ n=511;
 if(n!=null){
 io.print($"{n}");
 }
-u8[]z=[0 for i in 0..3];
+list[u8]z=[0 for i in 0..3];
 z[1]=256+7;
 io.print($"{z}");
 for(y in[70000]){
@@ -1529,7 +1529,7 @@ io.print($"{fnv("hello")} {wraps(10)}");
 return 0;
 }
 --- fill.fractal
-void fill(u8[]d){
+void fill(list[u8]d){
 d.push(300);
 d[0]=d[0]+100;
 }
@@ -1706,7 +1706,7 @@ return IntListOutcome(value:[1]);
 }
 --- IntListOutcome.fractal
 struct IntListOutcome{
-int[] value;
+list[int] value;
 string wrong;
 }
 --- ../expected
@@ -1758,12 +1758,12 @@ return 0;
 --- Cmd.fractal
 struct Cmd{
 int v;
-int[]all;
+list[int]all;
 }
 --- World.fractal
 struct World{
-Cmd[]undo;
-Cmd[]redo;
+list[Cmd]undo;
+list[Cmd]redo;
 Cmd last;
 }
 --- next.fractal
@@ -1812,10 +1812,10 @@ return 0;
 --- Holder.fractal
 struct Holder{
 string text;
-string[]names;
+list[string]names;
 }
 --- words.fractal
-string[]words(){
+list[string]words(){
 return["one","two"];
 }
 --- ../expected
@@ -1986,7 +1986,7 @@ main.fractal:47: stopped: this place is behind the end of the text: 12 in a text
 int main(){
 io.print("a");
 io.write_bytes([72,105,10]);
-u8[]some="한\n".bytes();
+list[u8]some="한\n".bytes();
 some.push(66);
 io.write_bytes(some);
 io.write_bytes([]);
@@ -2007,7 +2007,7 @@ struct Column{
 string name;
 }
 --- none.fractal
-Column[]none(){
+list[Column]none(){
 return[];
 }
 --- ../expected
@@ -2032,14 +2032,14 @@ while(numbers.length()>0){
 numbers.pop();
 }
 same.push(3);
-map=Map();
-map.put("a",1);
-map.put("b",2);
+map=map();
+map["a"]=1;
+map["b"]=2;
 other=map;
 for(it in map.keys()){
 map.remove(it);
 }
-set=Set();
+set=set();
 set.add(4);
 for(it2 in set.clone()){
 set.remove(it2);
@@ -2050,7 +2050,7 @@ return 0;
 --- Card.fractal
 struct Card{
 string name;
-string[]tags;
+list[string]tags;
 int first;
 string text(){
 return this.name;
@@ -2118,8 +2118,8 @@ a: {Card}, {}
 === a variable with the name of a field that holds something of another kind
 --- main.fractal
 int main(){
-m=Map();
-m.put("x",1);
+m=map();
+m["x"]=1;
 r=Report(renamed:0,seen:4,lines:[],index:m);
 r.run(["a","b","a"]);
 r.count();
@@ -2133,18 +2133,18 @@ return 0;
 struct Report{
 int renamed;
 int seen;
-string[]lines;
-Map<string,int>index;
-void run(string[]a){
-own_renamed=Map();
+list[string]lines;
+map[string,int]index;
+void run(list[string]a){
+own_renamed=map();
 own_seen=[];
 for(x in a){
-own_renamed.put(x,1);
+own_renamed[x]=1;
 if(!own_seen.contains(x)){
 own_seen.push(x);
 }
 }
-if(own_renamed.get("a")!=null){
+if(own_renamed["a"]!=null){
 this.renamed=this.renamed+1;
 }
 this.lines.push($"{this.renamed} {own_renamed.length()} {own_seen.join("+")}");
@@ -2216,12 +2216,12 @@ x=a/b2;
 return x*e+b;
 }
 --- words.fractal
-string[]words(string line){
+list[string]words(string line){
 chars=line.bytes();
 i=0;
 all=[];
 while(i<chars.length()){
-u8[]word=[];
+list[u8]word=[];
 while(i<chars.length()&&chars[i]!=32){
 word.push(chars[i]);
 i=i+1;
@@ -2278,12 +2278,12 @@ return 0;
 --- Keep.fractal
 struct Keep{
 Row last;
-Row[]all;
+list[Row]all;
 }
 --- Row.fractal
 struct Row{
 int id;
-string[][]parts;
+list[list[string]]parts;
 }
 --- best.fractal
 Row best(int n){
@@ -2298,7 +2298,7 @@ b=r;
 return b;
 }
 --- both.fractal
-Row[]both(int i){
+list[Row]both(int i){
 p=cut(i);
 a=make(i,[p]);
 b=make(i+1,[p]);
@@ -2322,7 +2322,7 @@ t=t+(x.length());
 return t;
 }
 --- cut.fractal
-string[]cut(int i){
+list[string]cut(int i){
 return[$"part {i} that is long","b"];
 }
 --- filled.fractal
@@ -2335,7 +2335,7 @@ p.push("more");
 return r;
 }
 --- given_back.fractal
-string[]given_back(Keep k,int i){
+list[string]given_back(Keep k,int i){
 p=cut(i);
 r=make(i,[p]);
 k.last=r;
@@ -2351,7 +2351,7 @@ p.push("in");
 return r;
 }
 --- kept.fractal
-Row kept(Row[]all,int i){
+Row kept(list[Row]all,int i){
 p=cut(i);
 r=make(i,[p]);
 all.push(r);
@@ -2360,18 +2360,18 @@ p.push("kept");
 return r;
 }
 --- make.fractal
-Row make(int id,string[][]parts){
+Row make(int id,list[list[string]]parts){
 return Row(id:id,parts:parts);
 }
 --- maybe.fractal
-Row maybe(int i,string[][]parts){
+Row maybe(int i,list[list[string]]parts){
 if(i%2==0){
 return Row(id:i,parts:[]);
 }
 return Row(id:i,parts:parts);
 }
 --- part.fractal
-string[]part(int i){
+list[string]part(int i){
 p=cut(i);
 r=make(i,[p]);
 return r.parts[0];
@@ -2431,7 +2431,7 @@ return 0;
 --- Node.fractal
 struct Node{
 int kind;
-Node[]kids;
+list[Node]kids;
 }
 --- Parser.fractal
 struct Parser{
@@ -2485,7 +2485,7 @@ return 0;
 return 1+depth(n.kids[0]);
 }
 --- make.fractal
-Node make(int kind,Node[]kids){
+Node make(int kind,list[Node]kids){
 return Node(kind:kind,kids:kids);
 }
 --- ../expected
@@ -2494,16 +2494,16 @@ return Node(kind:kind,kids:kids);
 --- main.fractal
 int main(){
 names=["a","b","c"];
-m=Map();
-m.put("a",1);
-m.put("c",3);
+m=map();
+m["a"]=1;
+m["c"]=3;
 list=[];
 for(x in names){
-chosen5=m.get(x);
+chosen5=m[x];
 if(chosen5==null){
 chosen5=0;
 }
-chosen6=m.get(x);
+chosen6=m[x];
 if(chosen6==null){
 chosen6=-1;
 }
@@ -2532,7 +2532,7 @@ list2.push(chosen3);
 io.print(list2.join(" "));
 list3=[];
 for(x in names){
-chosen8=m.get(x);
+chosen8=m[x];
 if(chosen8==null){
 chosen8=9;
 }
@@ -2591,11 +2591,11 @@ return 0;
 }
 --- Box.fractal
 struct Box{
-int[]xs;
+list[int]xs;
 int n;
 }
 --- half.fractal
-int half(int[]all,int n){
+int half(list[int]all,int n){
 all.push(n);
 if(n%2!=0){
 return null;
@@ -2682,7 +2682,7 @@ return 0;
 --- Call.fractal
 struct Call{
 string function;
-int[]arguments;
+list[int]arguments;
 }
 --- apply.fractal
 int apply(string function,int x){
@@ -2724,18 +2724,18 @@ io.print("wrong");
 error=io.error();
 io.print(error);
 }
-Map<i128,int>counts=Map();
+map[i128,int]counts=map();
 for(i in 0..40){
 key=factorial(20)*(i%7);
-chosen=counts.get(key);
+chosen=counts[key];
 if(chosen==null){
 chosen=0;
 }
-counts.put(key,(chosen)+1);
+counts[key]=(chosen)+1;
 }
-io.print($"{counts.length()} {counts.get(factorial(20)*3)} {counts.get(0)} {counts.contains(5)}");
+io.print($"{counts.length()} {counts[factorial(20)*3]} {counts[0]} {counts.contains(5)}");
 io.print(counts.json());
-i128[]many=[factorial(20)*((i*7919)%100-50)for i in 0..100];
+list[i128]many=[factorial(20)*((i*7919)%100-50)for i in 0..100];
 many.sort();
 io.print($"{many[0]} {many[99]} {many.sum()}");
 for(i in 1..100){
@@ -2762,7 +2762,7 @@ io.print($"{task.join()}");
 task=spawn perhaps(2);
 x=task.join();
 io.print($"{x} {(spawn perhaps(5)).join()}");
-Channel<i128>channel=Channel();
+channel[i128]channel=channel();
 channel.send(factorial(28));
 io.print($"{channel.receive()}");
 u64 h=14695981039346656037;
@@ -2786,7 +2786,7 @@ struct Account{
 string name;
 i128 balance;
 i128 limit;
-i128[]history;
+list[i128]history;
 }
 --- MOST.fractal
 i128 MOST=170141183460469231731687303715884105727;
@@ -2807,7 +2807,7 @@ return 1;
 return n*factorial(n-1);
 }
 --- find.fractal
-i128 find(i128[]xs,int n){
+i128 find(list[i128]xs,int n){
 for(x in xs){
 if(x%n==0){
 return x;
@@ -2992,7 +2992,7 @@ io.print($"{last}");
 return 0;
 }
 --- step.fractal
-int[][] step(int[][] a){
+list[list[int]] step(list[list[int]] a){
 return [[x+1 for x in r] for r in a];
 }
 --- ../expected
@@ -3007,7 +3007,7 @@ io.print($"{all}");
 return 0;
 }
 --- put.fractal
-void put(int[][][] all){
+void put(list[list[list[int]]] all){
 a=[[1,2],[3,4]];
 b=a;
 b=[q for q in b if q[0]>1];
@@ -3024,7 +3024,7 @@ io.print($"{last([[8],[7,6]])}");
 return 0;
 }
 --- last.fractal
-int[] last(int[][] a){
+list[int] last(list[list[int]] a){
 r=first(a);
 for(i in 0..2){
 r=[x+1 for x in a[0]];
@@ -3034,7 +3034,7 @@ if(pair.length()>2){return pair[1];}
 return r;
 }
 --- first.fractal
-int[] first(int[][] a){
+list[int] first(list[list[int]] a){
 b=[[x*2 for x in r] for r in a];
 return b[0];
 }
@@ -3097,8 +3097,8 @@ return 0;
 }
 --- Box.fractal
 struct Box{
-int[] fixed;
-int[] other;
+list[int] fixed;
+list[int] other;
 int count(){
 sum=0;
 for(i in 0..this.fixed.length()){
@@ -3157,13 +3157,13 @@ return 0;
 }
 --- ../expected
 7 3 5
-=== many keys in a Map and a Set, some removed again
+=== many keys in a map and a set, some removed again
 --- main.fractal
 int main(){
-counts=Map();
-seen=Set();
+counts=map();
+seen=set();
 for(i in 0..5000){
-counts.put(i*4294967296+i%7,i);
+counts[i*4294967296+i%7]=i;
 seen.add($"k{i%1000}");
 if(i%3==0){
 counts.remove(i*4294967296+i%7);
@@ -3171,7 +3171,7 @@ counts.remove(i*4294967296+i%7);
 }
 sum=0;
 for(i in 0..5000){
-found=counts.get(i*4294967296+i%7);
+found=counts[i*4294967296+i%7];
 if(found!=null){
 sum=sum+found;
 }
@@ -3179,12 +3179,12 @@ if(counts.contains(i)){
 sum=sum+1000000000;
 }
 }
-flags=Map();
-flags.put("a",true);
-flags.put("b",false);
-flags.put("a",false);
-small=Map();
-small.put('x',"y");
+flags=map();
+flags["a"]=true;
+flags["b"]=false;
+flags["a"]=false;
+small=map();
+small['x']="y";
 io.print($"{counts.length()} {sum} {seen.length()} {flags} {small}");
 return 0;
 }
@@ -3214,7 +3214,7 @@ io.print($"{all}");
 return 0;
 }
 --- put.fractal
-void put(int[][][] all){
+void put(list[list[list[int]]] all){
 a=[[1,2],[3,4]];
 all.push(a);
 some=[q for q in a];
@@ -3227,14 +3227,14 @@ io.print($"{some}");
 [[3,4]]
 [[5]]
 [[[1,2],[3,4]]]
-=== a value that a variable outside of the loop keeps, while the Map gets another value for it
+=== a value that a variable outside of the loop keeps, while the map gets another value for it
 --- main.fractal
 int main(){
-m=Map();
+m=map();
 kept=look(m,0);
 sum=0;
 for(i in 0..4000){
-m.put($"k{i%7}",Thing(name:$"n{i}",marks:[i]));
+m[$"k{i%7}"]=Thing(name:$"n{i}",marks:[i]);
 if(i%5==0){
 kept=look(m,i);
 }
@@ -3255,15 +3255,15 @@ return 0;
 --- Thing.fractal
 struct Thing{
 string name;
-int[]marks;
+list[int]marks;
 }
 --- V.fractal
 enum V{
-Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+Int(int n),Txt(string t),Many(list[V]items),Box(Thing thing)
 }
 --- look.fractal
-ThingOutcome look(Map<string,Thing>m,int i){
-found=m.get($"k{i%9}");
+ThingOutcome look(map[string,Thing]m,int i){
+found=m[$"k{i%9}"];
 if(found==null){
 return ThingOutcome(wrong:"nothing");
 }
@@ -3309,13 +3309,13 @@ string wrong;
 === the same with values of an enum, and from a list
 --- main.fractal
 int main(){
-m=Map();
+m=map();
 list=[];
 kept=look(m,list,0);
 best=V.Int(0);
 sum=0;
 for(i in 0..4000){
-m.put($"k{i%7}",make(i));
+m[$"k{i%7}"]=make(i);
 list.push(make(i+3));
 if(i%5==0){
 kept=look(m,list,i);
@@ -3327,7 +3327,7 @@ if(i%6==1){
 got=look(m,list,i+1);
 if(got.wrong==null){
 v=got.value;
-m.put($"k{(i+1)%9}",V.Int(i));
+m[$"k{(i+1)%9}"]=V.Int(i);
 list=[];
 best=v;
 }
@@ -3347,15 +3347,15 @@ return 0;
 --- Thing.fractal
 struct Thing{
 string name;
-int[]marks;
+list[int]marks;
 }
 --- V.fractal
 enum V{
-Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+Int(int n),Txt(string t),Many(list[V]items),Box(Thing thing)
 }
 --- look.fractal
-VOutcome look(Map<string,V>m,V[]list,int i){
-found=m.get($"k{i%9}");
+VOutcome look(map[string,V]m,list[V]list,int i){
+found=m[$"k{i%9}"];
 if(found==null){
 last=list.pop();
 if(last==null){
@@ -3402,13 +3402,13 @@ string wrong;
 }
 --- ../expected
 105077
-=== a list keeps values that their Map loses
+=== a list keeps values that their map loses
 --- main.fractal
 int main(){
-m=Map();
+m=map();
 kept=[];
 for(i in 0..3000){
-m.put($"k{i%7}",make(i));
+m[$"k{i%7}"]=make(i);
 if(i%5==0){
 kept.push(look(m,$"k{i%9}"));
 }
@@ -3432,15 +3432,15 @@ return 0;
 --- Thing.fractal
 struct Thing{
 string name;
-int[]marks;
+list[int]marks;
 }
 --- V.fractal
 enum V{
-Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+Int(int n),Txt(string t),Many(list[V]items),Box(Thing thing)
 }
 --- look.fractal
-VOutcome look(Map<string,V>m,string k){
-found=m.get(k);
+VOutcome look(map[string,V]m,string k){
+found=m[k];
 if(found==null){
 return VOutcome(wrong:$"no {k}");
 }
@@ -3487,15 +3487,15 @@ string wrong;
 --- main.fractal
 int main(){
 b=[V.Int(1)];
-rows=Map();
+rows=map();
 s=0;
 for(i in 0..90){
 b.push(V.Many([V.Int(i),V.Int(i+3)]));
-rows.put(i%7,V.Many([y for y in b]));
+rows[i%7]=V.Many([y for y in b]);
 b=[y for y in b if weigh(y,2)%2==0];
 }
 for(k in rows.keys()){
-x=rows.get(k);
+x=rows[k];
 if(x!=null){
 s=(s*31+weigh(x,4))%1000003;
 }
@@ -3505,7 +3505,7 @@ return 0;
 }
 --- V.fractal
 enum V{
-Int(int n),Many(V[]items)
+Int(int n),Many(list[V]items)
 }
 --- weigh.fractal
 int weigh(V v,int d){
@@ -3530,7 +3530,7 @@ return s;
 === lists that are known twice, and values that leave them
 --- main.fractal
 int main(){
-t=Table(rows:Map(),cells:[[V.Int(1)],[]]);
+t=Table(rows:map(),cells:[[V.Int(1)],[]]);
 sum=0;
 old=V.Int(0);
 for(i in 0..300){
@@ -3566,13 +3566,13 @@ return 0;
 }
 --- Table.fractal
 struct Table{
-Map<string,V[]>rows;
-V[][]cells;
+map[string,list[V]]rows;
+list[list[V]]cells;
 void put(string key,int at,V v){
-row=this.rows.get(key);
+row=this.rows[key];
 if(row==null){
 row=[];
-this.rows.put(key,row);
+this.rows[key]=row;
 }
 while(row.length()<=at){
 row.push(V.Int(0));
@@ -3580,7 +3580,7 @@ row.push(V.Int(0));
 row[at]=v;
 }
 V take(string key){
-row=this.rows.get(key);
+row=this.rows[key];
 if(row==null){
 return V.Txt("none");
 }
@@ -3595,11 +3595,11 @@ return v;
 --- Thing.fractal
 struct Thing{
 string name;
-int[]marks;
+list[int]marks;
 }
 --- V.fractal
 enum V{
-Int(int n),Txt(string t),Many(V[]items),Box(Thing thing)
+Int(int n),Txt(string t),Many(list[V]items),Box(Thing thing)
 }
 --- make.fractal
 V make(int i){
@@ -3703,16 +3703,16 @@ for(x in xs){
 io.print($"{x} -> {twice(x)}");
 }
 io.print($"{Value.Int(3)==Value.Int(3)} {Value.Int(3)==Value.Int(4)} {Value.Num(0.0)==Value.Num(-0.0)} {Value.Num(2.0)==Value.Num(2.0)} {Value.Nothing==Value.Nothing} {Value.Int(1)==Value.Bool(true)} {xs[21]==twice(xs[21])} {Value.List([Value.Int(1),Value.Num(-0.0)])==Value.List([Value.Int(1),Value.Num(0.0)])}");
-m=Map();
+m=map();
 for(x in xs){
-m.put(x,m.length());
+m[x]=m.length();
 }
-io.print($"{m.length()} {m.get(Value.Int(-5))} {m.get(Value.Num(0.0))} {m.get(Value.Num(-0.0))} {m.get(Value.Int(9223372036854775807))} {m.get(Value.Small(-3))}");
+io.print($"{m.length()} {m[Value.Int(-5)]} {m[Value.Num(0.0)]} {m[Value.Num(-0.0)]} {m[Value.Int(9223372036854775807)]} {m[Value.Small(-3)]}");
 return 0;
 }
 --- Value.fractal
 enum Value{
-Int(int n),Num(float x),Bool(bool b),Letter(char c),Nothing,Text(string s),List(Value[]all),Pair(int a,int b),Big(u64 u),Small(i8 k)
+Int(int n),Num(float x),Bool(bool b),Letter(char c),Nothing,Text(string s),List(list[Value]all),Pair(int a,int b),Big(u64 u),Small(i8 k)
 }
 --- twice.fractal
 Value twice(Value v){
@@ -3795,7 +3795,7 @@ got2=table(i);
 if(got2.wrong==null){
 m=got2.value;
 for(k in m.keys()){
-io.print($"  {k} {m.get(k)}");
+io.print($"  {k} {m[k]}");
 }
 }else{
 e=got2.wrong;
@@ -3858,11 +3858,11 @@ return 0;
 --- Box.fractal
 struct Box{
 string name;
-int[]marks;
+list[int]marks;
 }
 --- Trouble.fractal
 enum Trouble{
-Text(string why),Code(int code),Deep(string[]steps),Late
+Text(string why),Code(int code),Deep(list[string]steps),Late
 }
 --- again.fractal
 BoxOrTrouble again(int i,int deep){
@@ -3950,13 +3950,13 @@ return BoolOrInt(value:i%2==1);
 }
 --- table.fractal
 MapTextIntListOutcome table(int i){
-m=Map();
+m=map();
 for(k in 0..i%4){
 got=numbers(i+k);
 if(got.wrong!=null){
 return MapTextIntListOutcome(wrong:got.wrong);
 }
-m.put($"k{k}",got.value);
+m[$"k{k}"]=got.value;
 }
 return MapTextIntListOutcome(value:m);
 }
@@ -3972,7 +3972,7 @@ string wrong;
 }
 --- IntListOutcome.fractal
 struct IntListOutcome{
-int[] value;
+list[int] value;
 string wrong;
 }
 --- BoolOrInt.fractal
@@ -3982,7 +3982,7 @@ int wrong;
 }
 --- MapTextIntListOutcome.fractal
 struct MapTextIntListOutcome{
-Map<string,int[]> value;
+map[string,list[int]] value;
 string wrong;
 }
 --- ../expected
@@ -4044,7 +4044,7 @@ Code(14000000098)
 int main(){
 r=Rand(x:7);
 l=[];
-m=Map();
+m=map();
 held="";
 old=["a"];
 total=0;
@@ -4064,11 +4064,11 @@ l.insert(r.next(l.length()+1),word(r));
 }else if(k==8&&l.length()>0){
 held=l.pop();
 }else if(k==9){
-m.put($"k{r.next(40)}",word(r));
+m[$"k{r.next(40)}"]=word(r);
 }else if(k==10){
 m.remove($"k{r.next(40)}");
 }else if(k==11){
-v=m.get($"k{r.next(40)}");
+v=m[$"k{r.next(40)}"];
 if(v!=null){
 held=v;
 l.push(v);
@@ -4081,7 +4081,7 @@ l[a]=l[b];
 old=l;
 l=[x for x in old if x.length()%3!=0];
 }else if(k==14){
-m.put($"n{r.next(5)}",held);
+m[$"n{r.next(5)}"]=held;
 }else if(k==15&&r.next(200)==0){
 all.push(l.clone());
 l=[];
@@ -4094,7 +4094,7 @@ io.print($"{i} {l.length()} {m.length()} {total} {held}");
 }
 }
 for(k in m.keys()){
-io.print($"{k}={m.get(k)}");
+io.print($"{k}={m[k]}");
 }
 for(x in all){
 io.print($"{x.length()} {sum(x)}");
@@ -4111,7 +4111,7 @@ return this.x/65536%n;
 }
 }
 --- sum.fractal
-int sum(string[]l){
+int sum(list[string]l){
 s=7;
 for(x in l){
 s=(s*31+x.length())%1000003;
@@ -4247,7 +4247,7 @@ x///x
 3 3 104 305 606 1007 1508 2109 2810 3611 4512 5513 6614 7815 9116 10517 12018 13619 15320 17121 19022 21023 23124 25325 27626 30027 32528 35129 37830 40631 43532 46533 49634 52835 56136 59537 63038 66639 70340 74141 78042 82043 86144 90345 94646 99047 103548 108149 112850 117651 122552 127553 132654 137855 143156 148557 154058 159659 165360 171161 177062 183063 189164 195365 201666 208067 214568 221169 227870 234671
 === short lists of numbers that nothing changes, and others that look like them
 --- changed.fractal
-int changed(int[] list){
+int changed(list[int] list){
 mine=[1,2,3];
 add(mine);
 n=0;
@@ -4260,7 +4260,7 @@ n=n+x;
 return n;
 }
 --- add.fractal
-void add(int[] list){
+void add(list[int] list){
 list.push(100);
 }
 --- filled.fractal
@@ -4401,10 +4401,10 @@ io.print([c for c in "héllo wörld" if c!='l'].text());
 io.print(["héllo"[1..].chars()[k]for k in 0..3].text());
 io.print([w for w in "a b  c d".split(" ")if w!=""].join("+"));
 io.print([l.trim()for l in " x \n y\r\nz".lines()].join("|"));
-m=Map();
-m.put("k","v");
-m.put("long key that is more than sixteen","long value that is more than thirty two bytes, surely");
-io.print([$"{k}={m.get(k)}" for k in m.keys()].join("&"));
+m=map();
+m["k"]="v";
+m["long key that is more than sixteen"]="long value that is more than thirty two bytes, surely";
+io.print([$"{k}={m[k]}" for k in m.keys()].join("&"));
 long="";
 for(i in 0..200){
 long=[$"{i}",long].join(" ");
@@ -4590,7 +4590,7 @@ io.print($"{x} {walked}");
 return 0;
 }
 --- neighbours.fractal
-int[] neighbours(int n){
+list[int] neighbours(int n){
 result=[];
 if(n>0){
 result.push(n-1);
@@ -4599,14 +4599,14 @@ result.push(n+1);
 return result;
 }
 --- doubled.fractal
-int[] doubled(int[] all){
+list[int] doubled(list[int] all){
 if(all.length()==0){
 return [];
 }
 return [x*2 for x in all];
 }
 --- last.fractal
-int[] last(int n){
+list[int] last(int n){
 found=[];
 for(i in 0..n){
 found=[i];
@@ -4630,7 +4630,7 @@ return 0;
 }
 --- Box.fractal
 struct Box{
-string[][] all;
+list[list[string]] all;
 string name;
 }
 --- choose.fractal
@@ -4694,8 +4694,8 @@ other 5 3! [["a","b","c","0"],["x","y","z"],["4","16"]]
 === a task that a branch starts is waited for where the function ends
 --- main.fractal
 int main(){
-here=Channel();
-go=Channel();
+here=channel();
+go=channel();
 work(1,go,here);
 here.send("the function is over");
 here.close();
@@ -4705,7 +4705,7 @@ io.print(line);
 return 0;
 }
 --- work.fractal
-void work(int n,Channel<int> go,Channel<string> here){
+void work(int n,channel[int] go,channel[string] here){
 if(n==1){
 task=spawn wait_for(go,here);
 here.send("started");
@@ -4714,7 +4714,7 @@ here.send("behind the branch");
 go.send(1);
 }
 --- wait_for.fractal
-void wait_for(Channel<int> go,Channel<string> here){
+void wait_for(channel[int] go,channel[string] here){
 go.receive();
 here.send("the task is over");
 }
@@ -4726,10 +4726,10 @@ the function is over
 === values-of-a-map-that-gets-none
 --- main.fractal
 int main(){
-never=Map();
+never=map();
 for(v in never.values()){io.print("not here");}
-m=Map();
-n=Map();
+m=map();
+n=map();
 x=m.values();
 y=n.values();
 x.push(3);
@@ -4773,7 +4773,7 @@ io.print(chosen);
 return 0;
 }
 --- field_of.fractal
-string field_of(string[]all,int i){
+string field_of(list[string]all,int i){
 return all[i];
 }
 --- ../expected
@@ -4786,26 +4786,26 @@ int main(){
 b=[];
 for(i in 0..3){b.push(i);}
 i=b.length();
-m0=Map();
-m0.put("a",i);
-m1=Map();
-m1.put("a",i*0.5);
-m2=Map();
-m2.put("a",i>1);
-m3=Map();
-m3.put("a",$"{i}");
-m4=Map();
-m4.put("a",'a');
-m5=Map();
-m5.put("a",[i]);
-m6=Map();
-m6.put("a",[i*0.5]);
-m7=Map();
-m7.put("a",[i>1]);
-m8=Map();
-m8.put("a",[$"{i}"]);
-m9=Map();
-m9.put("a",['a']);
+m0=map();
+m0["a"]=i;
+m1=map();
+m1["a"]=i*0.5;
+m2=map();
+m2["a"]=i>1;
+m3=map();
+m3["a"]=$"{i}";
+m4=map();
+m4["a"]='a';
+m5=map();
+m5["a"]=[i];
+m6=map();
+m6["a"]=[i*0.5];
+m7=map();
+m7["a"]=[i>1];
+m8=map();
+m8["a"]=[$"{i}"];
+m9=map();
+m9["a"]=['a'];
 io.print($"{m0.length()+m9.length()} {b[2]}");
 return 0;
 }
@@ -4936,7 +4936,7 @@ return 0;
 --- Node.fractal
 struct Node{
 string key;
-Node[]children;
+list[Node]children;
 }
 --- count.fractal
 int count(Node n){
@@ -4962,10 +4962,10 @@ io.print("many");
 }
 --- ../expected
 7 k3 x
-=== what a variable took out of a list is still there in the Map that got it
+=== what a variable took out of a list is still there in the map that got it
 --- main.fractal
 int main(){
-s=Shop(open:[],done:[],late:Map());
+s=Shop(open:[],done:[],late:map());
 sum=0;
 j=s.open.pop();
 for(i in 0..5000){
@@ -4980,14 +4980,14 @@ sum=(sum+j.id)%10003;
 }
 if(i%5==0){
 j=s.open.pop();
-s.late.put(i%7,j);
+s.late[i%7]=j;
 }
 if(s.done.length()>10){
 s.done=[];
 }
 }
 for(k in s.late){
-j=s.late.get(k);
+j=s.late[k];
 sum=(sum+j.id)%10003;
 }
 io.print($"{sum} {s.open.length()} {s.done.length()}");
@@ -5000,9 +5000,9 @@ string text;
 }
 --- Shop.fractal
 struct Shop{
-Job[]open;
-Job[]done;
-Map<int,Job>late;
+list[Job]open;
+list[Job]done;
+map[int,Job]late;
 }
 --- ../expected
 1221 8 0
@@ -5028,12 +5028,12 @@ s.a.push(j);
 s.a.remove(0);
 }
 out.push(j.id+j.parts[0]);
-m=Map();
+m=map();
 q=make(97);
 for(t in 0..60){
 s.a.push(make(t));
 q=s.a.pop();
-m.put(1,q);
+m[1]=q;
 m.remove(1);
 }
 out.push(q.id);
@@ -5043,11 +5043,11 @@ return 0;
 --- Job.fractal
 struct Job{
 int id;
-int[]parts;
+list[int]parts;
 }
 --- Shop.fractal
 struct Shop{
-Job[]a;
+list[Job]a;
 Job two;
 }
 --- make.fractal
@@ -5059,7 +5059,7 @@ return Job(id:i,parts:[i]);
 === the variable of a loop gets a new object in a loop inside of it, and the one it had stays in its list
 --- main.fractal
 int main(){
-s=Shop(m:Map());
+s=Shop(m:map());
 xs=[];
 xs.push(new_job(7));
 xs.push(new_job(8));
@@ -5068,7 +5068,7 @@ for(e in[w for w in xs]){
 for(u in 0..1){
 e=new_job(t);
 }
-s.m.put(t%3,e);
+s.m[t%3]=e;
 }
 }
 io.print([show(x)for x in xs].join(" "));
@@ -5080,11 +5080,11 @@ struct Job{
 int id;
 int n;
 Job next;
-Job[]parts;
+list[Job]parts;
 }
 --- Shop.fractal
 struct Shop{
-Map<int,Job>m;
+map[int,Job]m;
 }
 --- new_job.fractal
 Job new_job(int id){
@@ -5116,10 +5116,10 @@ second=shop.waiting.remove(0);
 }
 destroy(shop.waiting);
 shop.waiting=[];
-by_id=Map();
-by_id.put(1,new_job(t+300));
+by_id=map();
+by_id[1]=new_job(t+300);
 if(t%7==5){
-third=by_id.get(1);
+third=by_id[1];
 }
 destroy(by_id);
 }
@@ -5133,14 +5133,14 @@ string name;
 }
 --- Shop.fractal
 struct Shop{
-Job[]waiting;
+list[Job]waiting;
 }
 --- new_job.fractal
 Job new_job(int id){
 return Job(id:id,name:$"job number {id} of many");
 }
 --- same.fractal
-Job[]same(Job[]jobs){
+list[Job]same(list[Job]jobs){
 return jobs;
 }
 --- ../expected
@@ -5266,13 +5266,13 @@ b.push(1.0*(n+2));
 c=[1.0*n,1];
 d=[1.0*(x*2)for x in 0..3];
 e=[[1.0,2],[3]];
-m=Map();
-m.put("a",1.0);
-chosen=m.get("a");
+m=map();
+m["a"]=1.0;
+chosen=m["a"];
 if(chosen==null){
 chosen=0.0;
 }
-chosen2=m.get("z");
+chosen2=m["z"];
 if(chosen2==null){
 chosen2=5.0;
 }
@@ -5328,19 +5328,19 @@ null
 null
 null
 null
-=== i64[] and Map<string,i64> cut an i128 that goes into them
+=== list[i64] and map[string,i64] cut an i128 that goes into them
 --- main.fractal
 int main(){
 i128 w=5000000000;
 w=w*w;
-i64[]a=[w,2];
-i64[]b=[];
+list[i64]a=[w,2];
+list[i64]b=[];
 b.push(w);
-i32[]c=[x*w for x in[1,2]];
-Map<string,i64>m=Map();
-m.put("k",w);
-i64[]d=[math.wide(x)*3%7 for x in[1,2]];
-i128[]e=[1];
+list[i32]c=[x*w for x in[1,2]];
+map[string,i64]m=map();
+m["k"]=w;
+list[i64]d=[math.wide(x)*3%7 for x in[1,2]];
+list[i128]e=[1];
 e.push(w);
 io.print($"{a} {b} {c} {m} {d} {e}");
 return 0;
@@ -5398,7 +5398,7 @@ int a;
 string c;
 }
 --- all.fractal
-MOrG all(M[]l){
+MOrG all(list[M]l){
 x=M(a:0,c:"E");
 for(each in l){
 got=plus(x,each);
@@ -5417,7 +5417,7 @@ return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
 return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
-void show(M[]l){
+void show(list[M]l){
 got2=all(l);
 if(got2.wrong==null){
 m=got2.value;
@@ -5464,7 +5464,7 @@ int a;
 string c;
 }
 --- all.fractal
-MOrF all(M[]l){
+MOrF all(list[M]l){
 x=M(a:0,c:"E");
 for(each in l){
 got=plus(x,each);
@@ -5486,7 +5486,7 @@ return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:"m"));
 return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
-void show(M[]l){
+void show(list[M]l){
 got2=all(l);
 if(got2.wrong==null){
 m=got2.value;
@@ -5535,7 +5535,7 @@ int a;
 string c;
 }
 --- all.fractal
-MOrG all(M[]l){
+MOrG all(list[M]l){
 x=M(a:0,c:"E");
 for(each in l){
 got=plus(x,each);
@@ -5558,7 +5558,7 @@ return MOrG(wrong:G(inner:f,more:"m"));
 return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
-void show(M[]l){
+void show(list[M]l){
 got2=all(l);
 if(got2.wrong==null){
 m=got2.value;
@@ -5605,7 +5605,7 @@ int a;
 string c;
 }
 --- all.fractal
-MOrTextList all(M[]l){
+MOrTextList all(list[M]l){
 x=M(a:0,c:"E");
 for(each in l){
 got=plus(x,each);
@@ -5624,7 +5624,7 @@ return MOrTextList(wrong:[$"no {b.c}",$"to {a.c}"]);
 return MOrTextList(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
-void show(M[]l){
+void show(list[M]l){
 got2=all(l);
 if(got2.wrong==null){
 m=got2.value;
@@ -5638,7 +5638,7 @@ io.print(e[1]);
 --- MOrTextList.fractal
 struct MOrTextList{
 M value;
-string[] wrong;
+list[string] wrong;
 }
 --- ../expected
 3 E
@@ -5671,7 +5671,7 @@ int a;
 string c;
 }
 --- all.fractal
-MOrG all(M[]l){
+MOrG all(list[M]l){
 x=M(a:0,c:"E");
 for(each in l){
 for(k in 0..2){
@@ -5692,7 +5692,7 @@ return MOrG(wrong:G(inner:F(message:$"no {b.c}"),more:$"to {a.c}"));
 return MOrG(value:M(a:a.a+b.a,c:a.c));
 }
 --- show.fractal
-void show(M[]l){
+void show(list[M]l){
 got2=all(l);
 if(got2.wrong==null){
 m=got2.value;
@@ -5821,7 +5821,7 @@ io.print($"{NS.length()} {NS}");
 return 0;
 }
 --- NS.fractal
-int[] NS=[n for n in 0..5 if n>1];
+list[int] NS=[n for n in 0..5 if n>1];
 --- ../expected
 3
 3 [2,3,4]
@@ -5841,9 +5841,9 @@ io.print($"{grown(DAYS)} {DAYS.length()}");
 return 0;
 }
 --- DAYS.fractal
-int[] DAYS=[1,2];
+list[int] DAYS=[1,2];
 --- grown.fractal
-int grown(int[] xs){
+int grown(list[int] xs){
 xs=xs.clone();
 xs.push(3);
 return xs.length();
@@ -5855,13 +5855,13 @@ return xs.length();
 int main(){
 xs=[1,2,3];
 io.print($"{xs} {xs.pop()} {xs} {emptied(xs)} {xs}");
-m=Map();
-m.put("a",[1]);
-io.print($"{m} {m.remove("a")} {m} {m.get("a")}");
+m=map();
+m["a"]=[1];
+io.print($"{m} {m.remove("a")} {m} {m["a"]}");
 return 0;
 }
 --- emptied.fractal
-int emptied(int[] xs){
+int emptied(list[int] xs){
 while(xs.length()>0){xs.pop();}
 return 7;
 }
@@ -5881,7 +5881,7 @@ f=1.5;
 f*=2;
 u8 small=250;
 small+=10;
-u8[] bytes=[250];
+list[u8] bytes=[250];
 bytes[0]+=10;
 c=Counter(n:0,xs:[1,2,3],rows:[[1,2],[3,4]]);
 c.n+=2-1;
@@ -5895,13 +5895,13 @@ return 0;
 --- Counter.fractal
 struct Counter{
 int n;
-int[] xs;
-int[][] rows;
+list[int] xs;
+list[list[int]] rows;
 int next(){
 this.n+=1;
 return this.n;
 }
-int[] row(int i){
+list[int] row(int i){
 io.write("row ");
 return this.rows[i];
 }
@@ -5921,7 +5921,7 @@ xs=[];
 xs.push(c.ink);
 ys="ab".chars();
 ys.push(c.ink);
-u8[] b=[];
+list[u8] b=[];
 b.push(c.n);
 zs="ab".bytes();
 zs.push(c.n);
@@ -5973,7 +5973,7 @@ io.print($"{piece}");
 return 0;
 }
 --- marks.fractal
-char[] marks(){
+list[char] marks(){
 return "yz".chars();
 }
 --- Cell.fractal

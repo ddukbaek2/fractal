@@ -1,10 +1,10 @@
 struct Shop{
-Item[]items;
-Map<string,Item>by_name;
+list[Item]items;
+map[string,Item]by_name;
 void add(string name,int price){
 item=Item(name:name,price:price);
 this.items.push(item);
-this.by_name.put(name,item);
+this.by_name[name]=item;
 }
 bool drop(string name){
 item=this.by_name.remove(name);
@@ -26,7 +26,7 @@ return[i.price for i in this.items].sum();
 }
 }
 test{
-s=Shop(items:[],by_name:Map());
+s=Shop(items:[],by_name:map());
 s.add("a",3);
 s.add("b",4);
 s.add("c",5);

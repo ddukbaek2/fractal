@@ -1,4 +1,4 @@
-int binary_search(int[]xs,int x){
+int binary_search(list[int]xs,int x){
 low=0;
 high=xs.length();
 while(low<high){

@@ -1,7 +1,7 @@
 struct WebSocket{
-Channel<u8> socket;
-Channel<u8> stream;
-Channel<bool> turn;
+channel[u8] socket;
+channel[u8] stream;
+channel[bool] turn;
 inner.Frames frames;
 bool masks;
 bool quiet;
@@ -9,7 +9,7 @@ string over;
 bool send(string text){
 return inner.web_send(this,1,text.bytes());
 }
-bool send_bytes(u8[] bytes){
+bool send_bytes(list[u8] bytes){
 return inner.web_send(this,2,bytes);
 }
 Message receive(){

@@ -1,4 +1,4 @@
-u8[]png_bytes(u32[]dots,int columns,int rows){
+list[u8]png_bytes(list[u32]dots,int columns,int rows){
 gone=0;
 for(i in 0..dots.length()){
 gone=bits.or(gone,dots[i]);

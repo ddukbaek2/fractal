@@ -1,4 +1,4 @@
-i64 window_message(i64 window,u32 kind,i64 first,Ptr<i32>second){
+i64 window_message(i64 window,u32 kind,i64 first,Ptr[i32]second){
 raw{
 match(kind){
 0x10{

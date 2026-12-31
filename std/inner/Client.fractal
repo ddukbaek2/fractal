@@ -1,8 +1,8 @@
 struct Client{
-Channel<u8> socket;
-u8[] waiting;
+channel[u8] socket;
+list[u8] waiting;
 int looked;
-u8[] head;
+list[u8] head;
 int size;
 bool expects;
 inner.Chunks chunks;
@@ -196,7 +196,7 @@ top=inner.request_head(this.head);
 destroy(this.head);
 return this.request(top,content,limit);
 }
-Request request(inner.RequestHead head,u8[] content,int limit){
-return Request(method:head.method,url:head.url,type:inner.or_empty(head.fields.get("content-type")),headers:head.fields,body:inner.or_empty(content.text()),bytes:content,socket:this.socket.clone(),last:head.last,old:head.old,web:head.web,limit:limit);
+Request request(inner.RequestHead head,list[u8] content,int limit){
+return Request(method:head.method,url:head.url,type:inner.or_empty(head.fields["content-type"]),headers:head.fields,body:inner.or_empty(content.text()),bytes:content,socket:this.socket.clone(),last:head.last,old:head.old,web:head.web,limit:limit);
 }
 }

@@ -1,4 +1,4 @@
-bool copied(Card[] cards){
+bool copied(list[Card] cards){
 other=cards.clone();
 other[0].price=99;
 other.push(Card(name:"new"));

@@ -1,4 +1,4 @@
-void paint_circle(u32[]dots,int columns,int rows,float x,float y,float radius,int color){
+void paint_circle(list[u32]dots,int columns,int rows,float x,float y,float radius,int color){
 outer=radius+0.5;
 for(row in math.maximum(math.floor(y-outer),0)..math.minimum(math.ceiling(y+outer),rows)){
 down=row+0.5-y;

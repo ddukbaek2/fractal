@@ -1,4 +1,4 @@
-int chunk_size(u8[] line){
+int chunk_size(list[u8] line){
 size=0;
 digits=0;
 for(byte in line){

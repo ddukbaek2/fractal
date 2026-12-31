@@ -1,4 +1,4 @@
-int i8(u8[] bytes,int at){
+int i8(list[u8] bytes,int at){
 value=bytes[at];
 if(value>=128){
 return value-256;

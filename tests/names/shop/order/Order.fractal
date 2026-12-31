@@ -11,7 +11,7 @@ return this.count*this.price;
 }
 }
 int LIMIT=3;
-Line[]lines;
+list[Line]lines;
 State state;
 int total(){
 sum=0;

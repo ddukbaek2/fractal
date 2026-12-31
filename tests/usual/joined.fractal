@@ -1,4 +1,4 @@
-Interval[]joined(Interval[]all){
+list[Interval]joined(list[Interval]all){
 sorted=[x for x in all];
 sorted.sort_by([it.first()for it in sorted]);
 out=[];

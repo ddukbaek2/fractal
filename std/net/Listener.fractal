@@ -1,5 +1,5 @@
 struct Listener{
-Channel<u8> socket;
+channel[u8] socket;
 int port;
 Connection accept(){
 came=inner.accept(this.socket,true);

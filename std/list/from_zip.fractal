@@ -1,4 +1,4 @@
-Map<string,u8[]> from_zip(u8[] bytes){
+map[string,list[u8]] from_zip(list[u8] bytes){
 end=inner.zip_end(bytes);
 if(end==null){
 inner.fail("this is not zip");
@@ -15,7 +15,7 @@ return null;
 count=bytes.i64_le(place+32);
 at=bytes.i64_le(place+48);
 }
-files=Map();
+files=map();
 left=2147483647;
 for(i in 0..count){
 if(at<0||at>end-46||bytes.u32_le(at)!=0x02014b50){
@@ -62,7 +62,7 @@ if(made==null){
 inner.fail($"{name} in the zip {io.error()}");
 return null;
 }
-files.put(name,made);
+files[name]=made;
 left=left-made.length();
 }
 at=last+bytes.u16_le(at+32);

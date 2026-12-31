@@ -1,4 +1,4 @@
-int drips(Channel<int> ports,int count){
+int drips(channel[int] ports,int count){
 stopped=0;
 got57=http.listen(0);
 if(got57!=null){
@@ -12,8 +12,8 @@ tasks.push(spawn drip(request,300));
 }else if(request.path()=="/endless"){
 tasks.push(spawn drip(request,1000000));
 }else if(request.path()=="/moved"){
-moved=Response(status:302,headers:Map());
-moved.headers.put("location","/bytes");
+moved=Response(status:302,headers:map());
+moved.headers["location"]="/bytes";
 request.answer(moved);
 }else if(request.path()=="/bytes"){
 going=request.start_answer(Response(status:201,type:"image/png"));
@@ -35,7 +35,7 @@ ports.send(0);
 }
 return stopped;
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn drips(ports,7);
 port=ports.receive();
 home=$"http://127.0.0.1:{port}";

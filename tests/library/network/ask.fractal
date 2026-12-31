@@ -10,14 +10,14 @@ e=io.error();
 return $"{e}";
 }
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn serve(ports,8);
 home=$"http://127.0.0.1:{ports.receive()}";
 said=[ask(Request(url:$"{home}/hello?name=a%20b+c&x"))];
 said.push(ask(Request(url:$"{home}/bytes")));
 said.push(ask(Request(url:$"{home}/moved")));
-headers=Map();
-headers.put("X-Token","a \"b\" \\ é");
+headers=map();
+headers["X-Token"]="a \"b\" \\ é";
 said.push(ask(Request(method:"POST",url:$"{home}/",type:"application/json",headers:headers,body:"@{\"a\":\"\\n\"}\n\t한")));
 said.push(ask(Request(method:"POST",url:$"{home}/",bytes:[0,255,10])));
 said.push(ask(Request(method:"DELETE",url:$"{home}/x")));

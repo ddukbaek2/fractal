@@ -1,7 +1,7 @@
 struct Machine{
-int[]memory;
+list[int]memory;
 int at;
-int[]output;
+list[int]output;
 bool step(){
 op=this.memory[this.at];
 match(op){

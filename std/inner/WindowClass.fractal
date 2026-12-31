@@ -9,6 +9,6 @@ i64 icon;
 i64 pointer;
 i64 brush;
 i64 menu;
-Ptr<u16>name;
+Ptr[u16]name;
 i64 small_icon;
 }

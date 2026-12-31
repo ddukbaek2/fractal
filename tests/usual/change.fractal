@@ -1,4 +1,4 @@
-int change(int[]coins,int amount){
+int change(list[int]coins,int amount){
 best=[0];
 for(a in 1..amount+1){
 least=null;

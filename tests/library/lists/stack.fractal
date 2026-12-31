@@ -1,4 +1,4 @@
-int[] stack(){
+list[int] stack(){
 numbers=[1,2,3];
 numbers.push(4);
 numbers.insert(0,9);

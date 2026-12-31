@@ -2,7 +2,7 @@ struct Person{
 string name;
 int age;
 Person friend;
-string[] notes;
+list[string] notes;
 void grow(int years){
 this.age=this.age+years;
 this.notes.push($"grew by {years}");

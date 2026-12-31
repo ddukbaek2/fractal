@@ -1,7 +1,7 @@
 struct Image{
 int width;
 int height;
-u32[]pixels;
+list[u32]pixels;
 inner.Letters letters;
 float factor(){
 return 1.0;
@@ -59,7 +59,7 @@ return math.ceiling(this.face(font).height/this.factor());
 }
 inner.Face face(Font font){
 if(this.letters==null){
-this.letters=inner.Letters(faces:Map());
+this.letters=inner.Letters(faces:map());
 }
 return this.letters.face(font,this.factor());
 }

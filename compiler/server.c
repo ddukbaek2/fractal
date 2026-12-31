@@ -1069,7 +1069,7 @@ static int put_lines(Buf *b, const char *table, const char *name, int most) { /*
   return found;
 }
 static bool put_language(Buf *b, const char *name) { /* all about one thing */
-  static const char *also[][2] = {{"task", "Concurrency"}, {"channel", "Concurrency"}, {"spawn", "Concurrency"}, {"foreign", "System code"}, {"raw", "System code"}, {"destroy", "Lifetime"}, {"list", "T[]"}, {"array", "T[]"}, {"args", "io"}, {"stdout", "io"}, {"stderr", "io"}, {"stdin", "io"}, {"dict", "Map"}, {"dictionary", "Map"}, {"strings", "string"}, {0}};
+  static const char *also[][2] = {{"task", "Concurrency"}, {"channel", "Concurrency"}, {"spawn", "Concurrency"}, {"foreign", "System code"}, {"raw", "System code"}, {"destroy", "Lifetime"}, {"array", "list"}, {"args", "io"}, {"stdout", "io"}, {"stderr", "io"}, {"stdin", "io"}, {"dict", "map"}, {"dictionary", "map"}, {"strings", "string"}, {0}};
   bool any = false;
   if (eq(name, "all")) { put(b, keyword_table); put(b, "\n"); put(b, library_table); return true; }
   for (int j = 0; also[j][0]; j++) if (strlen(name) == strlen(also[j][0]) && as_word(name, also[j][0], (int)strlen(name))) {
@@ -1085,7 +1085,7 @@ static bool put_language(Buf *b, const char *name) { /* all about one thing */
   put_lines(&lines, library_table, name, most);
   if (lines.n) { put(b, fmt("## where %s stands\n", name)); put_n(b, lines.p, lines.n); put(b, "\n"); return true; }
   put(b, fmt("there is nothing about %s. there is: all", name));
-  for (const char *p = library_table; (p = strstr(p, "\n## ")); p += 4) if (strncmp(p + 4, "every", 5)) { put(b, " "); put_n(b, p + 4, strcspn(p + 4, " <,\n")); }
+  for (const char *p = library_table; (p = strstr(p, "\n## ")); p += 4) if (strncmp(p + 4, "every", 5)) { put(b, " "); put_n(b, p + 4, strcspn(p + 4, " [,\n")); }
   put(b, "\n");
   return false;
 }

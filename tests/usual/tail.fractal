@@ -1,4 +1,4 @@
-int[]tail(int[]xs){
+list[int]tail(list[int]xs){
 if(xs.length()==0){
 rest=[];
 }else{

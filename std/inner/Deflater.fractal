@@ -1,10 +1,10 @@
 struct Deflater{
-u8[] source;
-u8[] made;
+list[u8] source;
+list[u8] made;
 int waiting;
 int count;
-int[] near;
-int[] sizes;
+list[int] near;
+list[int] sizes;
 void put(int value,int size){
 this.waiting=bits.or(this.waiting,bits.shift_left(value,this.count));
 this.count=this.count+size;
@@ -90,7 +90,7 @@ symbols.push(input[at-1]);
 this.block(symbols,begun,size,true);
 this.align();
 }
-void block(u32[] symbols,int from,int to,bool is_last){
+void block(list[u32] symbols,int from,int to,bool is_last){
 last=0;
 if(is_last){
 last=1;
@@ -204,7 +204,7 @@ return;
 }
 }
 }
-void codes(u32[] symbols,int[] letters,int[] distances){
+void codes(list[u32] symbols,list[int] letters,list[int] distances){
 output=this.made;
 buffer=this.waiting;
 ready=this.count;

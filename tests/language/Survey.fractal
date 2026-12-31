@@ -1,6 +1,6 @@
 struct Survey{
-int[] answers;
-Map<string,int> counted;
+list[int] answers;
+map[string,int] counted;
 IntOutcome last;
 int answered(){
 count=0;
@@ -22,10 +22,10 @@ return false;
 }
 }
 test{
-survey=Survey(answers:[1,null,3],counted:Map(),last:IntOutcome(value:null));
+survey=Survey(answers:[1,null,3],counted:map(),last:IntOutcome(value:null));
 survey.answers.push(null);
-survey.counted.put("a",null);
-survey.counted.put("b",2);
-survey.answered()==2&&survey.answers[3]==null&&survey.counted.contains("a")&&survey.counted.get("a")==null&&survey.counted.get("b")==2&&survey.nothing_last();
+survey.counted["a"]=null;
+survey.counted["b"]=2;
+survey.answered()==2&&survey.answers[3]==null&&survey.counted.contains("a")&&survey.counted["a"]==null&&survey.counted["b"]==2&&survey.nothing_last();
 }
 test Survey(last:IntOutcome(value:3)).nothing_last()==false&&Survey(last:IntOutcome(wrong:"x")).nothing_last()==false;

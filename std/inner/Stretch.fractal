@@ -1,15 +1,15 @@
 struct Stretch{
-u32[]dots;
+list[u32]dots;
 int width;
 inner.Shares across;
 inner.Shares down;
-int[][]lines;
-int[]have;
-int[]source;
-int[]sums;
-u32[]row;
+list[list[int]]lines;
+list[int]have;
+list[int]source;
+list[int]sums;
+list[u32]row;
 int alone;
-int[]line(int place){
+list[int]line(int place){
 for(i in 0..2){
 if(this.have[i]==place){
 return this.lines[i];

@@ -1,25 +1,25 @@
 struct Program{
 string text;
-string[] names;
-int[] what;
-int[] one;
-int[] two;
-int[][] sets;
+list[string] names;
+list[int] what;
+list[int] one;
+list[int] two;
+list[list[int]] sets;
 int start;
 int begin;
 int last;
 bool looks;
 string prefix;
 int width;
-u16[] kinds;
-int[] cuts;
-int[] kind_at;
-int[] codes;
-int[] sides;
-u16[] pages;
-u16[] page_kinds;
-int[] before_at;
-int[] before;
+list[u16] kinds;
+list[int] cuts;
+list[int] kind_at;
+list[int] codes;
+list[int] sides;
+list[u16] pages;
+list[u16] page_kinds;
+list[int] before_at;
+list[int] before;
 int kind_of(int code){
 page=bits.shift_right(code,8);
 if(this.pages[page]==0){
@@ -158,7 +158,7 @@ earlier[counts[next]]=i;
 this.before_at=counts;
 this.before=earlier;
 }
-int[] after(int step){
+list[int] after(int step){
 if(step>this.last){
 return [];
 }

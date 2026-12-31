@@ -1,4 +1,4 @@
-int hurt(u8[] bytes){
+int hurt(list[u8] bytes){
 wrong=0;
 packed=bytes.gzip();
 for(i in 0..packed.length()){

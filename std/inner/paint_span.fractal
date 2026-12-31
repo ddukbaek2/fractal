@@ -1,4 +1,4 @@
-void paint_span(u32[]dots,int from,int to,int color){
+void paint_span(list[u32]dots,int from,int to,int color){
 solid=255-bits.and(bits.shift_right(color,24),255);
 if(solid==255){
 for(i in from..to){

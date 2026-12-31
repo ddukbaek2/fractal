@@ -2,7 +2,7 @@ struct Settings{
 int width;
 string title;
 bool wide;
-string[]tags;
+list[string]tags;
 }
 test{
 s=Settings(width:3,title:"t",wide:true,tags:["a"]);

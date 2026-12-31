@@ -1,5 +1,5 @@
 struct World{
-Enemy[]enemies;
+list[Enemy]enemies;
 Enemy boss;
-Map<string,Enemy>names;
+map[string,Enemy]names;
 }

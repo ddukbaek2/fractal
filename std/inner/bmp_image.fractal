@@ -1,4 +1,4 @@
-Image bmp_image(u8[]bytes){
+Image bmp_image(list[u8]bytes){
 if(bytes.length()<54){
 return null;
 }

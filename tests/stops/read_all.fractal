@@ -1,4 +1,4 @@
-int read_all(string line,Channel<string> out){
+int read_all(string line,channel[string] out){
 count=0;
 got9=Command(program:"sh",arguments:["-c",line]).start();
 if(got9!=null){
@@ -18,7 +18,7 @@ return -1;
 }
 }
 test{start=time.now();
-out=Channel();
+out=channel();
 task=spawn read_all("echo a;sleep 100",out);
 first=out.receive();
 task.stop();

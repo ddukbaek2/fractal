@@ -1,4 +1,4 @@
-int[]place_in(int width,int height,int wide,int high){
+list[int]place_in(int width,int height,int wide,int high){
 across=wide;
 down=high;
 if(width*high>height*wide){

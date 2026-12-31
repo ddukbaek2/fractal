@@ -1,7 +1,7 @@
 string texts(){
-numbers=Map();
-numbers.put("a",[1,2]);
-marks=Set();
+numbers=map();
+numbers["a"]=[1,2];
+marks=set();
 marks.add('\'');
 return $"{[1.5,2]} {numbers} {marks} {["a\n",null]} {Shape.Circle(2)} {Shape.Empty} {[true]}";
 }

@@ -1,11 +1,11 @@
-string head(Request request,int status,Response response,string[] length,bool full){
+string head(Request request,int status,Response response,list[string] length,bool full){
 lines=[$"HTTP/1.1 {status} {inner.reason(status)}",$"date: {inner.http_date(date.now().utc())}"].concatenate(length);
 if(full||response.type!=null&&response.type!=""){
 lines.push($"content-type: {inner.full_type(response.type,response.bytes==null||inner.is_text(response.body,response.bytes))}");
 }
 if(response.headers!=null){
 for(name in response.headers){
-value=response.headers.get(name);
+value=response.headers[name];
 if(name.lower()=="set-cookie"){
 for(cookie in value.lines()){
 lines.push(inner.one_line($"{name}: {cookie}"));

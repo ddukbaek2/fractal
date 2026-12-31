@@ -14,13 +14,13 @@ same&&a!=b&&a.kids[1].v==1&&b.kids[2].next.kids[1].v==9;
 }
 test{
 rings=[around("a",i%7) for i in 0..70];
-seen=Map();
+seen=map();
 for(ring in rings){
 if(!seen.contains(ring)){
-seen.put(ring,ring.v);
+seen[ring]=ring.v;
 }
 }
-seen.length()==7&&seen.get(around("a",5))==5&&!seen.contains(around("b",5));
+seen.length()==7&&seen[around("a",5)]==5&&!seen.contains(around("b",5));
 }
 test{
 a=Node(v:1);

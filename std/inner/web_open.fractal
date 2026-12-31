@@ -9,7 +9,7 @@ lines=[$"GET {address.path} HTTP/1.1",$"Host: {address.name}","Upgrade: websocke
 if(request.headers!=null){
 for(name in request.headers){
 if(!["host","upgrade","connection","sec-websocket-key","sec-websocket-version","sec-websocket-extensions","content-length","transfer-encoding"].contains(name.lower())){
-lines.push(inner.one_line($"{name}: {request.headers.get(name)}"));
+lines.push(inner.one_line($"{name}: {request.headers[name]}"));
 }
 }
 }
@@ -49,7 +49,7 @@ if(words[1]!="101"){
 inner.fail($"this address answered {words[1]} and opened no WebSocket");
 return null;
 }
-if(!inner.has_word(fields.get("upgrade"),"websocket")||!inner.has_word(fields.get("connection"),"upgrade")||fields.get("sec-websocket-accept")!=inner.web_key(key)||fields.contains("sec-websocket-extensions")){
+if(!inner.has_word(fields["upgrade"],"websocket")||!inner.has_word(fields["connection"],"upgrade")||fields["sec-websocket-accept"]!=inner.web_key(key)||fields.contains("sec-websocket-extensions")){
 inner.fail("this answer does not open a WebSocket as it must");
 return null;
 }

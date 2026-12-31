@@ -1,4 +1,4 @@
-void web_end(WebSocket socket,u8[] bytes){
+void web_end(WebSocket socket,list[u8] bytes){
 code=null;
 reason="";
 if(bytes.length()==1){

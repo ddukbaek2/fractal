@@ -1,4 +1,4 @@
-u8[] web_frame(int kind,u8[] bytes,bool masks){
+list[u8] web_frame(int kind,list[u8] bytes,bool masks){
 size=bytes.length();
 made="".bytes();
 made.push(128+kind);

@@ -1,4 +1,4 @@
-int[]flattened(int[][]xs){
+list[int]flattened(list[list[int]]xs){
 out=[];
 for(x in xs){
 for(y in x){

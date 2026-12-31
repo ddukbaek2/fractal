@@ -1,5 +1,5 @@
 struct Heap{
-int[]items;
+list[int]items;
 void push(int x){
 this.items.push(x);
 i=this.items.length()-1;

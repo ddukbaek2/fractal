@@ -1,6 +1,6 @@
 struct Watcher{
 string name;
-string[]heard;
+list[string]heard;
 void hear(string what){
 this.heard.push($"{this.name}:{what}");
 }

@@ -1,4 +1,4 @@
-void paint_line(u32[]dots,int columns,int rows,float x,float y,float to_x,float to_y,float width,int color){
+void paint_line(list[u32]dots,int columns,int rows,float x,float y,float to_x,float to_y,float width,int color){
 across=to_x-x;
 down=to_y-y;
 if(across==0||down==0){

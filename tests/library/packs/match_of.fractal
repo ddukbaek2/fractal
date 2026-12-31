@@ -1,4 +1,4 @@
-string match_of(u8[] bytes){
+string match_of(list[u8] bytes){
 if(bytes==null){
 return $"error: {io.error()}";
 }

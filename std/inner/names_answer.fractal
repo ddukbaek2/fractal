@@ -1,4 +1,4 @@
-string[] names_answer(u8[] answer,u8[] question,int kind){
+list[string] names_answer(list[u8] answer,list[u8] question,int kind){
 if(answer.length()<question.length()||answer[0]!=question[0]||answer[1]!=question[1]){
 return null;
 }

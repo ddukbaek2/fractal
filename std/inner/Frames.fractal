@@ -1,11 +1,11 @@
 struct Frames{
-u8[] waiting;
+list[u8] waiting;
 int used;
-u8[] content;
+list[u8] content;
 int kind;
 bool masked;
 int limit;
-void add(u8[] more){
+void add(list[u8] more){
 if(this.used>0){
 rest=this.waiting[this.used..];
 destroy(this.waiting);

@@ -8,7 +8,7 @@ return 0;
 }
 }
 test{start=time.now();
-ports=Channel();
+ports=channel();
 server=spawn serve_never(ports);
 task=spawn ask_long(ports.receive());
 early=task.join(0.5);

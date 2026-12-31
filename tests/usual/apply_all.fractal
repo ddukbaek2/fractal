@@ -1,4 +1,4 @@
-int apply_all(int(int)[]fs,int x){
+int apply_all(list[int(int)]fs,int x){
 for(f in fs){
 x=f(x);
 }

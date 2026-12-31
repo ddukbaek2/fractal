@@ -1,4 +1,4 @@
-bool contains(T[] list,T value){
+bool contains(list[T] list,T value){
 for(item in list){
 if(item==value){
 return true;

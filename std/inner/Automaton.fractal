@@ -1,18 +1,18 @@
 struct Automaton{
 Program program;
 bool back;
-i32[] table;
-int[] items;
-int[] item_at;
-int[] row_sides;
-int[] slots;
-int[] starts;
+list[i32] table;
+list[int] items;
+list[int] item_at;
+list[int] row_sides;
+list[int] slots;
+list[int] starts;
 int age;
-int[] seen;
+list[int] seen;
 int stamp;
-int[] stack;
-int[] work;
-int[] ready;
+list[int] stack;
+list[int] work;
+list[int] ready;
 bool closed;
 void finish(){
 for(list in [this.items,this.item_at,this.row_sides,this.slots,this.starts,this.seen,this.stack,this.work,this.ready]){
@@ -46,7 +46,7 @@ this.age=this.age+1;
 int slot_of(int side){
 return this.slot(this.work,0,this.work.length(),side);
 }
-int slot(int[] steps,int low,int high,int side){
+int slot(list[int] steps,int low,int high,int side){
 sum=side+1;
 for(i in low..high){
 sum=bits.and(sum*1000003+steps[i],1099511627775);
@@ -128,7 +128,7 @@ this.slots[slot]=number;
 }
 }
 }
-void empty(int[] list){
+void empty(list[int] list){
 while(list.length()>0){
 list.pop();
 }

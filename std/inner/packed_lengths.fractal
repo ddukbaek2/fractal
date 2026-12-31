@@ -1,4 +1,4 @@
-int[] packed_lengths(int[] lengths){
+list[int] packed_lengths(list[int] lengths){
 packed=[];
 i=0;
 while(i<lengths.length()){

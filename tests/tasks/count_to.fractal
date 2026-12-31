@@ -1,4 +1,4 @@
-void count_to(int last,Channel<int> out){
+void count_to(int last,channel[int] out){
 for(i in 2..last+1){out.send(i);}
 out.close();
 }

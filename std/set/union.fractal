@@ -1,4 +1,4 @@
-Set<T> union(Set<T> set,Set<T> other){
+set[T] union(set[T] set,set[T] other){
 made=set.clone();
 for(x in other){
 made.add(x);

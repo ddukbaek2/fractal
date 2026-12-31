@@ -1,4 +1,4 @@
-string[]sorted_keys(Map<string,int>m){
+list[string]sorted_keys(map[string,int]m){
 keys=m.keys();
 keys.sort_by([it.length()for it in keys]);
 return keys;

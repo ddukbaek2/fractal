@@ -1,4 +1,4 @@
-int[][]triangle(int n){
+list[list[int]]triangle(int n){
 rows=[];
 for(i in 0..n){
 row=[1];

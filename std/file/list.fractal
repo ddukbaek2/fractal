@@ -1,4 +1,4 @@
-string[] list(string folder){
+list[string] list(string folder){
 names=inner.file_list(folder);
 if(names==null){
 return null;

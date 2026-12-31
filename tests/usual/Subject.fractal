@@ -1,5 +1,5 @@
 struct Subject{
-Watcher[]watchers;
+list[Watcher]watchers;
 void tell(string what){
 for(w in this.watchers){
 w.hear(what);

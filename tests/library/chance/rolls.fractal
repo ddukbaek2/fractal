@@ -1,4 +1,4 @@
-int[] rolls(Random dice,int sides,int count){
+list[int] rolls(Random dice,int sides,int count){
 counts=[0 for i in 0..sides];
 for(i in 0..count){
 side=dice.below(sides);
@@ -28,7 +28,7 @@ cards.sort();
 mixed&&cards==[i for i in 0..52];}
 test{dice=random.from_seed(5);
 names=["a","b","c"];
-picked=Set();
+picked=set();
 for(i in 0..100){picked.add(dice.pick(names));}
 picked.length()==3;}
 test{a=random.secret(32);

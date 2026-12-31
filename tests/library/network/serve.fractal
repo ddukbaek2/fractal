@@ -1,4 +1,4 @@
-void serve(Channel<int> ports,int count){
+void serve(channel[int] ports,int count){
 got76=http.listen(0);
 if(got76!=null){
 server=got76;

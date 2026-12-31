@@ -1,4 +1,4 @@
-u8[] hex(string text){
+list[u8] hex(string text){
 bytes="".bytes();
 for(word in text.split(" ")){
 bytes.push(inner.hex_value(word.bytes()[0])*16+inner.hex_value(word.bytes()[1]));

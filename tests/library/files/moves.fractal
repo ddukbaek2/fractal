@@ -1,4 +1,4 @@
-string[] moves(){
+list[string] moves(){
 said=[];
 home=file.temporary();
 note=$"{home}/a/note.txt";

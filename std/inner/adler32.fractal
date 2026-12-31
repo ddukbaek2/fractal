@@ -1,4 +1,4 @@
-int adler32(u8[] bytes){
+int adler32(list[u8] bytes){
 a=1;
 b=0;
 at=0;

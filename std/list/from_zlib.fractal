@@ -1,4 +1,4 @@
-u8[] from_zlib(u8[] bytes){
+list[u8] from_zlib(list[u8] bytes){
 if(bytes.length()<2||bits.and(bytes[0],15)!=8||bytes[0]>=128||bytes.u16_be(0)%31!=0||bits.and(bytes[1],32)!=0){
 inner.fail("this is not zlib");
 return null;

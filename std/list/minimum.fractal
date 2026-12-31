@@ -1,4 +1,4 @@
-T minimum(T[] list){
+T minimum(list[T] list){
 best=null;
 for(item in list){
 if(best==null||item.compare(best)==Comparison.Less){

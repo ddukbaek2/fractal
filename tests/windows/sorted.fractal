@@ -1,4 +1,4 @@
-int[]sorted(int[]numbers){
+list[int]sorted(list[int]numbers){
 raw{
 Msvcrt.qsort(foreign.pointer(numbers),numbers.length(),8,foreign.pointer(by_size));
 }

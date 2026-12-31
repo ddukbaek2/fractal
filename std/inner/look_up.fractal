@@ -1,4 +1,4 @@
-string[] look_up(string host){
+list[string] look_up(string host){
 text=file.read("/etc/hosts");
 if(text!=null){
 for(line in text.lines()){

@@ -26,8 +26,8 @@ Point{return 0.0;}
 }
 }
 int LIMIT=80;
-string[] DAYS=["mon","tue"];
-int total(int[] prices){
+list[string] DAYS=["mon","tue"];
+int total(list[int] prices){
 sum=0;
 for(price in prices){sum+=price;}
 return sum;
@@ -42,17 +42,17 @@ io.print($"{names.join(",")} {boss.hp} {Shape.Square(2.0).area():F1} {total([LIM
 return 0;
 }
 ```
-- The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `string[] names`, `Map<string,int> counts`. A function without a result is `void`. All others always give a value: null when they reach their end or say `return;`. A value that nobody takes is dropped. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
-- Types: `int` (64 bits) `float` `bool` `string` `char` `T[]` `Map<K,V>` `Set<T>`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
+- The type stands first in fields, parameters, results and constants: `int hp`, `Enemy boss`, `list[string] names`, `map[string,int] counts`. A function without a result is `void`. All others always give a value: null when they reach their end or say `return;`. A value that nobody takes is dropped. Every field, constant and statement ends with `;`, every block has `{ }`. There are no comments.
+- Types: `int` (64 bits) `float` `bool` `string` `char` `list[T]` `map[K,V]` `set[T]`, and your structs and enums. Types are written `Enemy`, functions and variables `read_cities`, constants `LIMIT`.
 - `struct Boss from Enemy{...}` is a copy of all that Enemy has: a new name adds, a known name replaces, `-name;` removes. `base.hit(x)` is the function as Enemy has it. A Boss goes wherever an Enemy is asked for. A function without a body, `int power();`, has to be written by every copy.
 - What an object does is a function in its struct, and says `this.` in front of every field and function of its own. What makes an object from something else is a function in a file of its own: `Maze parse_maze(string text)`.
-- A function can be given to a function by its name: `int most(Enemy[] enemies,int(Enemy) key)`, called `most(enemies,Enemy.power)`. There are no functions inside functions, no lambdas, no default arguments.
+- A function can be given to a function by its name: `int most(list[Enemy] enemies,int(Enemy) key)`, called `most(enemies,Enemy.power)`. There are no functions inside functions, no lambdas, no default arguments.
 - `test f(x)==y;` stands behind the last `}` of a definition, in the same file.
 
 ## Variables and values
-- `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types. An empty `[]` needs nothing more, also inside of a list: `this.rows.push([]);`.
-- Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut. Back to an int: `n=0;n=big/1000;`.
-- `x+=1;` counts, and so do `-= *= /= %=`, also in a field or an element: `this.counts[i]+=1;`. There is no `++`. A text gets longer with `s=$"{s}{word}";`. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
+- `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=map(); seen=set();` what goes in says the types. An empty `[]` needs nothing more, also inside of a list: `this.rows.push([]);`.
+- Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `list[u8] data=[];`. What does not fit is cut. Back to an int: `n=0;n=big/1000;`.
+- `x+=1;` counts, and so do `-= *= /= %=`, also in a field or an element: `this.counts[i]+=1;`. There is no `++`. A text gets longer with `s=$"{s}{word}";`. `xs[i]=v;` and `boss.hp=5;` change in place. A map changes with `counts[key]=v;` and `counts[key]+=1;`, and `counts[key]` is null when the key is not there, for `+=` too.
 - An object is made with the names of its fields: `Enemy(name:"Bat",hp:9)`. A field that is left out is null. `boss.clone()` and `boss.clone(hp:50)` give a separate one, `b=a;` names the same one.
 - A case with values is made without names: `Shape.Circle(2.0)`. Cases are written with their enum, except in the patterns of a match.
 - Anything can be null: `if(x==null){...}`. Then x is used like any other value. No type says so: `int number(string s)` can `return null;`.
@@ -67,7 +67,7 @@ return 0;
 if(c){...}else if(d){...}else{...}
 match(shape){Circle(r){...}Square(a){...}Point{...}}
 match(word){"add"|"put"{...}null{...}_{...}}
-for(x in xs){...}   for(i in 0..n){...}   for(key in map){value=map.get(key);...}   for(c in text){...}
+for(x in xs){...}   for(i in 0..n){...}   for(key in map){value=map[key];...}   for(c in text){...}
 while(c){...}   break;   continue;   return x;
 ```
 These are statements and give no value: `if(c){x=a;}else{x=b;}`. Backwards: `for(i in 0..n){j=n-1-i;...}`. A match covers every case, `_` is everything else, `Idle|Run{...}` are two cases. A pattern goes one level deep: `Named(kind){match(kind){...}}`. The variable of a for or a pattern has a name that no variable has there. A variable that every branch gives a value lives on behind it, otherwise it ends with its block: give it a value before.
@@ -81,10 +81,10 @@ int days;
 float rain;
 float average(){return this.rain/this.days;}
 }
-City[] read_cities(string path){
+list[City] read_cities(string path){
 text=file.read(path);
 if(text==null){io.print_error($"{path}: {io.error()}");return null;}
-cities=Map();
+cities=map();
 number=0;
 for(line in text.lines()){
 number+=1;
@@ -93,10 +93,10 @@ parts=line.split(",");
 amount=null;
 if(parts.length()==2){amount=parts[1].trim().parse_float();}
 if(amount==null){io.print_error($"line {number}: bad line {line}");return null;}
-city=cities.get(parts[0]);
+city=cities[parts[0]];
 if(city==null){
 city=City(name:parts[0],days:0,rain:0.0);
-cities.put(parts[0],city);
+cities[parts[0]]=city;
 }
 city.days+=1;
 city.rain+=amount;
@@ -123,18 +123,18 @@ A function of a value is called on it: `xs.push(v)`. All others stand behind the
 ```
 every type  T clone()  string json()
 numbers string char bool  Comparison compare(other)     enum Comparison{Less,Equal,Greater}. a struct that is sorted has its own: Comparison compare(Card other){return this.price.compare(other.price);}
-T[]         int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  T[] concatenate(b)  bool contains(v)  int find(v) or null
-            reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  string[]: string join(between)  char[]: string text()
+list[T]     int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  list[T] concatenate(b)  bool contains(v)  int find(v) or null
+            reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  list[string]: string join(between)  list[char]: string text()
 int         7/2 is 3, -7/2 is -3, -7%2 is -1. more than 64 bits go around at the end.  bits.and(a,b) or xor not(a) shift_left(a,n) shift_right(a,n)
-string      int length() (bytes. characters: s.chars().length())  char s[i]  s[a..b]  string[] split(between)  string[] lines()  char[] chars()  u8[] bytes()  trim() trim_start() trim_end()  upper() lower()
+string      int length() (bytes. characters: s.chars().length())  char s[i]  s[a..b]  list[string] split(between)  list[string] lines()  list[char] chars()  list[u8] bytes()  trim() trim_start() trim_end()  upper() lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
-u8[]        string text() or null (it is not UTF-8)
+list[u8]    string text() or null (it is not UTF-8)
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()
-Map<K,V>    int length()  V get(k) or null  put(k,v)  V remove(k) or null  bool contains(k)  K[] keys()  V[] values()   in the order in which keys came in
-Set<T>      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)
-io          print(s) (a line)  write(s) (without \n)  print_error(s)  string read_line() or null (the end) read_all()  string error() (why it failed)  string[] arguments()
-file        string read(path) or null  u8[] read_bytes(path) or null  bool write(path,s) append(path,s) delete(path)
-            string[] list(folder) or null (full paths, sorted)  bool exists(path) is_file(path)
+map[K,V]    int length()  m[k] or null  m[k]=v;  V remove(k) or null  bool contains(k)  list[K] keys()  list[V] values()   in the order in which keys came in
+set[T]      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)
+io          print(s) (a line)  write(s) (without \n)  print_error(s)  string read_line() or null (the end) read_all()  string error() (why it failed)  list[string] arguments()
+file        string read(path) or null  list[u8] read_bytes(path) or null  bool write(path,s) append(path,s) delete(path)
+            list[string] list(folder) or null (full paths, sorted)  bool exists(path) is_file(path)
 math        absolute(x)  power(x,n)  square_root(x)  int floor(x) ceiling(x) round(x) truncate(x)  minimum(a,b) maximum(a,b)  PI
 process     exit(code)
 ```

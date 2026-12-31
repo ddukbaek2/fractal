@@ -5,19 +5,19 @@ Automaton back;
 int from;
 int start;
 int end;
-int[] trace;
-int[] marks;
-int[][] mark_steps;
-int[] seen;
+list[int] trace;
+list[int] marks;
+list[list[int]] mark_steps;
+list[int] seen;
 int stamp;
-int[] came;
-int[] trace_stack;
-int[] quick_row;
-int[] quick_step;
+list[int] came;
+list[int] trace_stack;
+list[int] quick_row;
+list[int] quick_step;
 int quick_age;
 int single;
-int[] only;
-int[][] only_marks;
+list[int] only;
+list[list[int]] only_marks;
 bool next(string text){
 if(this.from>text.length()){
 return false;
@@ -44,7 +44,7 @@ return true;
 Match found(string text){
 return Match(start:this.start,end:this.end,groups:this.groups(text),pattern:this.program.text);
 }
-string[] groups(string text){
+list[string] groups(string text){
 all=[text[this.start..this.end]];
 count=this.program.names.length();
 if(count>1){
@@ -59,7 +59,7 @@ all.push(text[places[i*2]..places[i*2+1]]);
 }
 return all;
 }
-void mark(int at,int[] steps,int side){
+void mark(int at,list[int] steps,int side){
 this.marks.push(at);
 this.marks.push(side);
 this.mark_steps.push(steps);
@@ -153,7 +153,7 @@ stack.push(plan.one[step]);
 }
 return true;
 }
-void follow(string text,int[] slots){
+void follow(string text,list[int] slots){
 plan=this.program;
 width=plan.width;
 at=this.start;
@@ -186,7 +186,7 @@ step=plan.two[next];
 at=at+size;
 }
 }
-int pass(int origin,int kind,int at,string text,int[] slots){
+int pass(int origin,int kind,int at,string text,list[int] slots){
 plan=this.program;
 before=this.came;
 stack=this.trace_stack;
@@ -243,7 +243,7 @@ stack.push(step);
 }
 }
 }
-int[] places(string text){
+list[int] places(string text){
 plan=this.program;
 slots=[-1 for i in 0..plan.names.length()*2];
 if(this.single==0){
@@ -318,7 +318,7 @@ this.quick_row[i]=-1;
 }
 }
 }
-int choice(int from,int row,int at,string text,int[] slots){
+int choice(int from,int row,int at,string text,list[int] slots){
 plan=this.program;
 before=this.came;
 stack=this.trace_stack;

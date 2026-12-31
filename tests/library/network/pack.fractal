@@ -1,4 +1,4 @@
-void pack(Channel<int> ports,int count){
+void pack(channel[int] ports,int count){
 got75=http.listen(0);
 if(got75!=null){
 server=got75;
@@ -7,11 +7,11 @@ for(i in 0..count){
 request=server.next();
 response=Response(type:"application/json",body:$"[{["12345" for j in 0..1000].join(",")}]");
 if(request.path()=="/own"){
-response.headers=Map();
-response.headers.put("Content-Encoding","none");
+response.headers=map();
+response.headers["Content-Encoding"]="none";
 }else if(request.path()=="/damaged"){
-response.headers=Map();
-response.headers.put("content-encoding","gzip");
+response.headers=map();
+response.headers["content-encoding"]="gzip";
 }else if(request.path()=="/noise"){
 response=Response(type:"text/x",bytes:noise(3000,256,1));
 }else if(request.path()=="/image"){

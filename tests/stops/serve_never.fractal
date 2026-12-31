@@ -1,4 +1,4 @@
-void serve_never(Channel<int> ports){
+void serve_never(channel[int] ports){
 got21=http.listen(0);
 if(got21!=null){
 server=got21;

@@ -1,4 +1,4 @@
-inner.Glyph cut_glyph(u32[]dots,int width,int height,int beside,int advance){
+inner.Glyph cut_glyph(list[u32]dots,int width,int height,int beside,int advance){
 left=width;
 right=0;
 top=height;

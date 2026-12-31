@@ -17,7 +17,7 @@ this.right.insert(v);
 }
 }
 }
-int[]walk(){
+list[int]walk(){
 out=[];
 if(this.left!=null){
 out=this.left.walk();

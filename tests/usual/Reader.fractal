@@ -1,5 +1,5 @@
 struct Reader{
-char[]text;
+list[char]text;
 int at;
 char next(){
 if(this.at<this.text.length()){

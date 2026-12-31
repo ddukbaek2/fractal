@@ -1,4 +1,4 @@
-int[][]subsets(int[]xs){
+list[list[int]]subsets(list[int]xs){
 out=[[]];
 for(x in xs){
 for(s in out[0..]){

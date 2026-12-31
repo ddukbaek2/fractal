@@ -1,4 +1,4 @@
-int[]running(int[]xs){
+list[int]running(list[int]xs){
 sum=0;
 out=[];
 for(x in xs){

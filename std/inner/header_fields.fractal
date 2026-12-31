@@ -1,5 +1,5 @@
-Map<string,string> header_fields(string[] lines){
-fields=Map();
+map[string,string] header_fields(list[string] lines){
+fields=map();
 for(line in lines){
 middle=line.find(":");
 if(middle==null||middle==0){
@@ -10,7 +10,7 @@ if(name.contains(" ")||name.contains("\t")){
 return null;
 }
 value=line[middle+1..].trim();
-before=fields.get(name);
+before=fields[name];
 if(before!=null){
 between=", ";
 if(name=="set-cookie"){
@@ -20,7 +20,7 @@ between="; ";
 }
 value=$"{before}{between}{value}";
 }
-fields.put(name,value);
+fields[name]=value;
 }
 return fields;
 }

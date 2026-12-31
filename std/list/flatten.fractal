@@ -1,4 +1,4 @@
-T[] flatten(T[][] lists){
+list[T] flatten(list[list[T]] lists){
 all=[];
 for(list in lists){
 for(item in list){

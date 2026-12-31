@@ -1,8 +1,8 @@
-string[] answer_after(Channel<int> go,string word){
+list[string] answer_after(channel[int] go,string word){
 go.receive();
 return [word,word];
 }
-test{go=Channel();
+test{go=channel();
 task=spawn answer_after(go,"a");
 early=task.join(0.01);
 now=task.join(0);

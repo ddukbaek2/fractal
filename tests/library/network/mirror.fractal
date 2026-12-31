@@ -1,4 +1,4 @@
-void mirror(Channel<int> ports){
+void mirror(channel[int] ports){
 got74=http.listen(0);
 if(got74!=null){
 server=got74;
@@ -14,9 +14,9 @@ return;
 if(path=="/digits"){
 request.answer(Response(body:"0123456789"));
 }else if(path=="/cookies"){
-answer=Response(headers:Map());
-answer.headers.put("set-cookie","a=1\nb=2");
-answer.headers.put("x-a","1\r\nx-b: 2");
+answer=Response(headers:map());
+answer.headers["set-cookie"]="a=1\nb=2";
+answer.headers["x-a"]="1\r\nx-b: 2";
 request.answer(answer);
 }else if(path=="/none"){
 going=request.start_answer(Response(status:204));

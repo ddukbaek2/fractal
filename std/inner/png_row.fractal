@@ -1,4 +1,4 @@
-bool png_row(u8[]bytes,int start,int count,int kind,int depth,int[]palette,u8[]clear,u32[]dots,int to,int step){
+bool png_row(list[u8]bytes,int start,int count,int kind,int depth,list[int]palette,list[u8]clear,list[u32]dots,int to,int step){
 if(depth==8&&kind==6){
 for(i in 0..count){
 at=start+i*4;

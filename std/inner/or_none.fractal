@@ -1,4 +1,4 @@
-string[] or_none(string[] texts){
+list[string] or_none(list[string] texts){
 if(texts==null){
 return [];
 }

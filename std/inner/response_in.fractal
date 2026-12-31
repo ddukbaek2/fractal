@@ -1,4 +1,4 @@
-Response response_in(u8[] all){
+Response response_in(list[u8] all){
 start=0;
 while(true){
 end=inner.head_end(all,start+3);
@@ -29,9 +29,9 @@ response=Response(status:status,bytes:all[end..]);
 response.body=inner.or_empty(response.bytes.text());
 response.headers=inner.header_fields(lines[1..]);
 if(response.headers==null){
-response.headers=Map();
+response.headers=map();
 }
-response.type=inner.or_empty(response.headers.get("content-type"));
+response.type=inner.or_empty(response.headers["content-type"]);
 return response;
 }
 }

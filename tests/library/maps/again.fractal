@@ -1,16 +1,16 @@
-Map<string,int> again(int count){
-counts=Map();
+map[string,int] again(int count){
+counts=map();
 for(i in 0..count){
 word=$"w{i*7919%1000}";
-old=counts.get(word);
-if(old==null){counts.put(word,1);}else{counts.put(word,old+1);}
-if(i%3==0){counts.remove(word);counts.put(word,5);}
+old=counts[word];
+if(old==null){counts[word]=1;}else{counts[word]=old+1;}
+if(i%3==0){counts.remove(word);counts[word]=5;}
 }
 return counts;
 }
 test{counts=again(20000);
 total=0;
-for(word in counts){total=total+counts.get(word);}
+for(word in counts){total=total+counts[word];}
 plain=[0 for i in 0..1000];
 for(i in 0..20000){
 at=i*7919%1000;
@@ -18,12 +18,12 @@ plain[at]=plain[at]+1;
 if(i%3==0){plain[at]=5;}
 }
 counts.length()==1000&&total==plain.sum();}
-test{one=Map();
-one.put("a",1);
-found=one.get("a");
+test{one=map();
+one["a"]=1;
+found=one["a"];
 other=one.clone();
 one.remove("a");
-one.put("b",2);
-one.put("a",3);
-other.put("a",9);
-found==1&&one.get("a")==3&&one.keys()==["b","a"]&&other.get("a")==9&&other.length()==1;}
+one["b"]=2;
+one["a"]=3;
+other["a"]=9;
+found==1&&one["a"]==3&&one.keys()==["b","a"]&&other["a"]==9&&other.length()==1;}

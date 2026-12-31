@@ -1,4 +1,4 @@
-bool in_order(Pair[]all,Comparison(Pair,Pair)compare){
+bool in_order(list[Pair]all,Comparison(Pair,Pair)compare){
 for(i in 1..all.length()){
 order=compare(all[i-1],all[i]);
 if(order==Comparison.Greater||order==Comparison.Equal&&all[i-1].place>all[i].place){

@@ -1,4 +1,4 @@
-int second_largest(int[]xs){
+int second_largest(list[int]xs){
 first=null;
 second=null;
 for(x in xs){

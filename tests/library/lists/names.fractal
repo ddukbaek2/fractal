@@ -1,4 +1,4 @@
-string names(Card[]cards){
+string names(list[Card]cards){
 return[card.name for card in cards].join(" ");
 }
 test{

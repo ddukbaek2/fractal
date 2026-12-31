@@ -1,4 +1,4 @@
-string[] split(string text,string between where it.length()>0){
+list[string] split(string text,string between where it.length()>0){
 parts=[];
 start=0;
 while(true){

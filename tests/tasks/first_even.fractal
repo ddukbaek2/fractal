@@ -1,4 +1,4 @@
-int first_even(int[] numbers){
+int first_even(list[int] numbers){
 for(x in numbers){if(x%2==0){return x;}}
 return null;
 }

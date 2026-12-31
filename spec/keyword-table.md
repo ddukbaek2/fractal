@@ -18,8 +18,8 @@ F2 write it packed: no indentation, a space only between two words, a new line a
    boss.hit(10);
    }
    fractal show prints it indented for people. fractal pack turns any layout into this one
-F3 the type comes first: int hp  Enemy boss  string[] names. only for fields, parameters, results and constants
-   a variable NEVER has a type: x=5; names=[]; counts=Map();   int x=5; is a build error
+F3 the type comes first: int hp  Enemy boss  list[string] names. only for fields, parameters, results and constants
+   a variable NEVER has a type: x=5; names=[]; counts=map();   int x=5; is a build error
 F4 name:value  gives a value when building or cloning
 F5 types start with a capital letter, functions and variables are snake_case, constants are UPPER_CASE. never abbreviate
 
@@ -49,13 +49,13 @@ D4 struct Boss from Enemy{...}    a copy: fields, functions, inner types, everyt
    the functions that came along work on Boss and call Boss's own ones
    base.hit(10)  the function as the original has it.  base.Enemy.hit(10)  when two originals have it
    a place for an Enemy (variable, field, element, parameter, result) holds a Boss too: x.hit(10) runs the hit of what is really there
-   [boss,slime] is a list of what both are copies of: Enemy[]. a function takes a Boss[] as Enemy[], a field does not: give it [x for x in bosses]
+   [boss,slime] is a list of what both are copies of: list[Enemy]. a function takes a list[Boss] as list[Enemy], a field does not: give it [x for x in bosses]
 D5 R name(T p);                   without a body in a struct: every copy has to write it. the struct itself cannot be built then
 D6 enum Name{Idle,Run=2,Circle(float radius)}   with functions: enum Name{Idle,Run;string label(){...}}
    Name.values()   all its cases in order, where none holds a value.  x.code()   the number of a case: 2
    enum Name from A{New,-Old}   enum Name:u32{...}  fixed number type, for foreign code
 D7 from outside, inner names start with their type: Enemy.State.Idle  Order.LIMIT
-D8 T NAME=value;                  constant, a list too: string[] DAYS=["mon","tue"];  it never changes: x=DAYS; is one of your own. fields have no value here
+D8 T NAME=value;                  constant, a list too: list[string] DAYS=["mon","tue"];  it never changes: x=DAYS; is one of your own. fields have no value here
 D9 struct Health from int where it>=0{}   an int, string, char... with a condition. `it` = the value. every int that goes to a Health hp is checked there
    there is nothing to build: Enemy(hp:50). read into a variable it is an int again
 D10 R(A,B)                        the type of a function in a field or parameter: int(Enemy) key. value = name of a function: Enemy.power
@@ -66,14 +66,14 @@ D11 public                        before a definition: exported to other project
 A1 x=value;  new variable, or gives x a new value. it may have another structure (5, then "a")
    if branches leave x with different structures, x cannot be used until assigned again. a Boss and a Slime meet as Enemy
    a variable that every branch of an if or match gives a value lives on behind it. otherwise it ends with the block it was first assigned in
-   only where the numbers shall be small it begins with its type: u32 h=2166136261;  u8[] data=[];  Map<string,u8> levels=Map();  every value it gets later is cut to that too
+   only where the numbers shall be small it begins with its type: u32 h=2166136261;  list[u8] data=[];  map[string,u8] levels=map();  every value it gets later is cut to that too
    and where they need more than 64 bits: i128 all=1;  a sum or product with an i128 in it is one: math.wide(a)*b%m
    the variable of a for, a pattern or a [..for..] needs a name that no variable has there
 A2 b=a;  both name the same thing: b.f=1; is seen through a. b=5; changes only b
 A3 b=a.clone();  a separate one, with copies of everything in it.  b=a.clone(hp:50,target:a.target);  with these values instead
 A4 x=null;  no value, type stays. any variable, field, element or result can be null. a field left out when building is null
    what may be null is used like everything else: x.hp. compare x==null where null is an answer
-A5 destroy(x);  ends the object now (M2): a struct, a list, a Map, a Set. the value of an enum is a value like a number: it ends with what it is in
+A5 destroy(x);  ends the object now (M2): a struct, a list, a map, a set. the value of an enum is a value like a number: it ends with what it is in
 A6 x.f=v; xs[i]=v;  change in place, v is worked out before i. fields and parameters keep their declared type
    x+=1; xs[i]-=2; boss.hp*=d; /= %=  the one form to change a number by itself: x+=1; is x=x+1; and the place is worked out once. a statement, it gives no value. no ++. texts: s=$"{s}...";
 A7 no casts. mixed numbers compute in the wider type. storing into a smaller type cuts what does not fit
@@ -82,7 +82,7 @@ A7 no casts. mixed numbers compute in the wider type. storing into a smaller typ
 M1 you never write how long an object lives: the compiler puts the code that ends it into the program. it never ends while something can still refer to it
    so make it, put it in, take it out and return it in any order:  items=[];items.push(Item(name:"pen"));return Shop(items:items);
    what nothing refers to any more ends by itself, mostly at the end of the round of a loop or of the function
-   what a list, Map or field lets go of ends by itself too, unless other objects were given it as well: then it stays as long as they do
+   what a list, map or field lets go of ends by itself too, unless other objects were given it as well: then it stays as long as they do
 M2 destroy(x) ends x now. every variable, field and element that refers to it is null then. what is in x does not end with it
    needed only for what other objects refer to, in a program that runs for long:  enemy=this.enemies.remove(i);destroy(enemy);
    objects may refer to each other in circles
@@ -93,7 +93,7 @@ S2 match(x){PATTERN{...}PATTERN{...}}   must cover all cases. a pattern is
      Circle(radius)          names the values
      Idle|Run                cases without values, numbers, strings, null, joined by |
      _                       everything else. required when the value came from outside
-S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a Channel until it is closed and empty
+S3 for(x in xs){...}   list, set, map keys (insertion order), characters of a string, range a..b (b excluded), a channel until it is closed and empty
 S4 while(c){...}       repeat. while(true){...}: until break or return
 S5 break;  continue;   for the loop around it, also from inside a match.  return value;  return;
 S6 test f(args)==value;   or   test{x=f(1); x==2;}  whose last statement is a bool. at the end of the file, behind the last } of the function, struct or enum
@@ -109,18 +109,19 @@ E3 what fails gives null, what only does something gives false: files, network, 
 
 ## Text
 T1 "s"  plain.  $"{name}: {count+1}"  the only way to build text from values, no + for text. {{ }} are literal braces
-   every value but a Task or Channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
+   every value but a Task or channel has a text, packed as in a program: [1,2] {"a":1} Enemy(hp:5,name:"a") Circle(2) Idle null
 T2 {x:F2} {x:N0} {x:X8} {x:D3} {x:E3}  2 digits behind the point, thousands apart, hex, filled up with zeros, exponent. same on every machine. {s,-10} {n,6} {s,-width} pad
 T3 escapes: \" \' \\ \n \t \r \0 \u{1F600}, also in $"". string is UTF-8 and never changes in place. char is a Unicode scalar
 
 ## Values
 V1 Name(f:v,g:w)  builds a struct, with the names of its fields.  Circle(2.0)  a case: its values in order, without names.
    Name(..x,f:v)  takes the fields with the same name from an x of another struct
-V2 [a,b] []  list. Map(), Set() empty. element type from first use
+V2 [a,b] []  list. map(), set() empty. element type from first use
+   xs[i]  m[key]  the value there. a map gives null when it does not have the key.  xs[i]=v;  m[key]=v;  put one there
    [f(x) for x in xs if c]  the only way to make a list from a loop
 V3 xs[i], xs[a..b], xs[a..]  element, slice. s[i] of a string: the char at byte i. inside of a longer character: its rest, which writes nothing and is equal to no other
 V4 1, 1_000, 0xFF, 0b1010, -x, 1.0, 1e-9, 'c', true, false, null
-V5 == !=  compare contents, for every type, circles too. every type can be a Map key, null cannot. floats: IEEE
+V5 == !=  compare contents, for every type, circles too. every type can be a map key, null cannot. floats: IEEE
 
 ## Calls
 L1 x.f(y)  a function of x.   f(y)  a function of its own.   no default arguments
@@ -131,34 +132,34 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
    these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
-K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task<R>, Task<void>
+K1 task=spawn f(x);   f runs at the same time as what follows.  task.join() waits for it and gives what it returned. type Task[R], Task[void]
    tasks=[spawn f(x) for x in xs];results=[task.join() for task in tasks];
    f is a function of the project, x.f(y) too. a Task that nothing refers to any more is waited for
    spawn f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
    task.join(2.0) waits at most 2 seconds: null when the time is over. task.stop(); ends it at its next wait, with all that it started: join() gives null
    tasks are cheap: start one for every connection
 K2 tasks share nothing, so there are no locks: f gets copies of what it is given, join() gives a copy of the result
-K3 Channel<T> sends values between tasks, as copies:  channel=Channel();task=spawn f(channel);for(x in channel){...}
+K3 channel[T] sends values between tasks, as copies:  channel=channel();task=spawn f(channel);for(x in channel){...}
    channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.receive(2.0) at most 2 seconds, then null. channel.close() ends it, for the receivers too
-   several tasks may send and receive: to wait for several things let them all send into one Channel. Tasks and Channels are not copied: every copy means the same one
+   several tasks may send and receive: to wait for several things let them all send into one channel. Tasks and channels are not copied: every copy means the same one
    when every task waits, the program stops and says where
 
 ## System code
 X1 raw{...}   the only place for C functions and pointers. a block like any other: hand results out with return
 X2 struct User32 from foreign.Library{   the C functions of a dll, so or dylib, with their C names
    string FILE="user32";
-   i32 MessageBoxW(Ptr window,Ptr<u16> text,Ptr<u16> title,u32 type);
+   i32 MessageBoxW(Ptr window,Ptr[u16] text,Ptr[u16] title,u32 type);
    }
    raw{User32.MessageBoxW(null,foreign.pointer(foreign.wide_string("hi")),null,0);}
 X3 struct Point from foreign.CStruct{i32 x;i32 y;}   C layout. numbers, bool and Ptr. left out = 0, never null
-   a struct inside: write its fields one by one. an array inside: take a u8[] for the whole struct
-X4 types of C: i32 for int, never int. f32 for float, float for double, Ptr<u8> for char*, Ptr<u16> for wchar_t* on Windows, Ptr for void*
+   a struct inside: write its fields one by one. an array inside: take a list[u8] for the whole struct
+X4 types of C: i32 for int, never int. f32 for float, float for double, Ptr[u8] for char*, Ptr[u16] for wchar_t* on Windows, Ptr for void*
 X5 foreign.pointer(x)   x: a list of numbers, a CStruct, or a function that C calls back. good while x exists and the list does not grow
-   Ptr<T> can be null. a Ptr goes where any Ptr<T> is asked, and the other way round
+   Ptr[T] can be null. a Ptr goes where any Ptr[T] is asked, and the other way round
 
 ## Types
-int float (64-bit; use these) i128 (whole numbers up to 38 digits) bool char string  T[] Map<K,V> Set<T> R(A)
-i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists. Ptr<T> Ptr  only for foreign code
+int float (64-bit; use these) i128 (whole numbers up to 38 digits) bool char string  list[T] map[K,V] set[T] R(A)
+i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and large lists. Ptr[T] Ptr  only for foreign code
 
 ## Operators
 + - * / %  == != < <= > >=  && || !  .. = | _   ( ) groups. integer / truncates toward zero. && and || look at the right side only when it is needed

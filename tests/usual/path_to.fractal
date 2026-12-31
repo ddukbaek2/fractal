@@ -1,4 +1,4 @@
-Point[]path_to(Point[]steps){
+list[Point]path_to(list[Point]steps){
 at=Point(x:0,y:0);
 out=[at];
 for(s in steps){

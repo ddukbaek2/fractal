@@ -1,4 +1,4 @@
-int[] sorted(int count){
+list[int] sorted(int count){
 numbers=[(i*7919+13)%1009 for i in 0..count];
 numbers.sort();
 return numbers;

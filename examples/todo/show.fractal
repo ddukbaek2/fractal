@@ -5,7 +5,7 @@ kept=file.read(path);
 if(kept==null){
 return false;
 }
-todo.entries=Entry[].from_json(kept);
+todo.entries=list[Entry].from_json(kept);
 if(todo.entries==null){
 return false;
 }

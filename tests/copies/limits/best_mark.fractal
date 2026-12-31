@@ -1,4 +1,4 @@
-Health best_mark(Health[]marks){
+Health best_mark(list[Health]marks){
 return marks.maximum();
 }
 test best_mark([1,7,3])==7;
@@ -10,12 +10,12 @@ hp=hp-5;
 hp==-5&&fighter.hp==0&&fighter.half()==0&&fighter.speed==1.0&&fighter.title.upper()=="A";
 }
 test{
-fighter=Fighter(marks:[3,1,2],scores:Map());
+fighter=Fighter(marks:[3,1,2],scores:map());
 fighter.marks.sort();
 fighter.marks.push(9);
-fighter.scores.put("a",4);
-fighter.scores.put("b",fighter.marks[3]);
+fighter.scores["a"]=4;
+fighter.scores["b"]=fighter.marks[3];
 copy=fighter.clone(hp:8);
 copy.marks[0]=70;
-fighter.marks==[1,2,3,9]&&best_mark(copy.marks)==70&&copy.scores.get("b")==9&&copy.hp==8&&fighter.hp==null;
+fighter.marks==[1,2,3,9]&&best_mark(copy.marks)==70&&copy.scores["b"]==9&&copy.hp==8&&fighter.hp==null;
 }

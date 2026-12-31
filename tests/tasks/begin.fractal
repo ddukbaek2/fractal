@@ -1,4 +1,4 @@
-Task<string> begin(string text){
+Task[string] begin(string text){
 return spawn shout(text,2);
 }
 test{task=begin("a");task.join()=="A!A!";}

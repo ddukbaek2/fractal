@@ -1,5 +1,5 @@
-string[]results(string[]urls){
-done=Channel();
+list[string]results(list[string]urls){
+done=channel();
 for(u in urls){
 spawn fetch(u,done);
 }

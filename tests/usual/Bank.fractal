@@ -1,8 +1,8 @@
 struct Bank{
-Map<string,int>cents;
-string[]journal;
+map[string,int]cents;
+list[string]journal;
 IntOutcome move(string a,string b,int amount){
-have=this.cents.get(a);
+have=this.cents[a];
 if(have==null){
 return IntOutcome(wrong:$"no account {a}");
 }
@@ -12,16 +12,16 @@ return IntOutcome(wrong:$"no account {b}");
 if(have<amount){
 return IntOutcome(wrong:"not enough");
 }
-this.cents.put(a,have-amount);
-this.cents.put(b,this.cents.get(b)+amount);
+this.cents[a]=have-amount;
+this.cents[b]=this.cents[b]+amount;
 this.journal.push($"{a}->{b} {amount}");
 return IntOutcome(value:have-amount);
 }
 }
 test{
-b=Bank(cents:Map(),journal:[]);
-b.cents.put("x",10);
-b.cents.put("y",0);
+b=Bank(cents:map(),journal:[]);
+b.cents["x"]=10;
+b.cents["y"]=0;
 r=b.move("x","y",4);
 s=b.move("x","z",1);
 t=b.move("x","y",7);

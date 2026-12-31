@@ -1,4 +1,4 @@
-bool first_letters(Node node,char[] letters){
+bool first_letters(Node node,list[char] letters){
 match(node.kind){
 1{
 if(node.ranges.length()!=2||node.ranges[0]!=node.ranges[1]||node.ranges[0]>=55296&&node.ranges[0]<57344){

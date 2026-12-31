@@ -1,5 +1,5 @@
-int[]unique(int[]xs){
-seen=Set();
+list[int]unique(list[int]xs){
+seen=set();
 out=[];
 for(x in xs){
 if(!seen.contains(x)){

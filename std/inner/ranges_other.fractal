@@ -1,4 +1,4 @@
-int[] ranges_other(int[] ranges){
+list[int] ranges_other(list[int] ranges){
 all=[];
 from=0;
 for(i in 0..ranges.length()/2){

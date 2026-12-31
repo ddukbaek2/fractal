@@ -1,4 +1,4 @@
-string[] list_all(string folder){
+list[string] list_all(string folder){
 found=[];
 names=file.list(folder);
 if(names==null){

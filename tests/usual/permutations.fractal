@@ -1,4 +1,4 @@
-int[][]permutations(int[]xs){
+list[list[int]]permutations(list[int]xs){
 if(xs.length()==0){
 return[[]];
 }

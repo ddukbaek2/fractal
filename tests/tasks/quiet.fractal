@@ -1,7 +1,7 @@
-void quiet(Channel<int> go){
+void quiet(channel[int] go){
 go.receive();
 }
-test{go=Channel();
+test{go=channel();
 task=spawn quiet(go);
 early=task.join(0.01);
 go.send(1);

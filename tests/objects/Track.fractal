@@ -4,7 +4,7 @@ int x;
 Place before;
 }
 Place place;
-Place[] old;
+list[Place] old;
 Place start;
 void go(int x){
 this.old.push(this.place);

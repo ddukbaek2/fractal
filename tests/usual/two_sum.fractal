@@ -1,11 +1,11 @@
-int[]two_sum(int[]xs,int target){
-places=Map();
+list[int]two_sum(list[int]xs,int target){
+places=map();
 for(i in 0..xs.length()){
-j=places.get(target-xs[i]);
+j=places[target-xs[i]];
 if(j!=null){
 return[j,i];
 }
-places.put(xs[i],i);
+places[xs[i]]=i;
 }
 return[];
 }

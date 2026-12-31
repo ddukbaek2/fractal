@@ -4,5 +4,5 @@ int left;
 int top;
 int width;
 int height;
-u8[]cover;
+list[u8]cover;
 }

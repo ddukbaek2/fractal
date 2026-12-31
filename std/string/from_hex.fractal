@@ -1,4 +1,4 @@
-u8[] from_hex(string text){
+list[u8] from_hex(string text){
 source=text.bytes();
 if(source.length()%2==1){
 return null;

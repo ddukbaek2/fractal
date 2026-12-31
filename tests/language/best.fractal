@@ -1,4 +1,4 @@
-Player best(Player[]players){
+Player best(list[Player]players){
 found=null;
 for(player in players){
 if(found==null||player.score>found.score){

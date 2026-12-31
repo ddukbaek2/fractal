@@ -1,4 +1,4 @@
-string[]words_of(string text){
+list[string]words_of(string text){
 word=[];
 out=[];
 for(c in text.chars()){

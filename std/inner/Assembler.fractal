@@ -1,9 +1,9 @@
 struct Assembler{
-int[] what;
-int[] one;
-int[] two;
-int[][] sets;
-Map<int[],int> known;
+list[int] what;
+list[int] one;
+list[int] two;
+list[list[int]] sets;
+map[list[int],int] known;
 int work;
 int add(int what,int one,int two){
 this.what.push(what);
@@ -14,12 +14,12 @@ return this.what.length()-1;
 bool is_full(){
 return this.work>100000||this.what.length()>10000;
 }
-int set(int[] ranges){
-place=this.known.get(ranges);
+int set(list[int] ranges){
+place=this.known[ranges];
 if(place==null){
 place=this.sets.length();
 this.sets.push(ranges);
-this.known.put(ranges,place);
+this.known[ranges]=place;
 }
 return place;
 }

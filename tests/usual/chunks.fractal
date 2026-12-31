@@ -1,4 +1,4 @@
-int[][]chunks(int[]xs,int n){
+list[list[int]]chunks(list[int]xs,int n){
 out=[];
 i=0;
 while(i<xs.length()){

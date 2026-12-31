@@ -1,4 +1,4 @@
-string hex(u8[] bytes){
+string hex(list[u8] bytes){
 digits="0123456789abcdef".bytes();
 made=bytes[0..0];
 for(byte in bytes){

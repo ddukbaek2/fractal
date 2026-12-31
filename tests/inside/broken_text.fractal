@@ -1,4 +1,4 @@
-string broken_text(u8[] bytes){
+string broken_text(list[u8] bytes){
 return inner.repaired(bytes);
 }
 test broken_text([0x61,0xFF,0xFE,0x62])=="a\u{FFFD}\u{FFFD}b";

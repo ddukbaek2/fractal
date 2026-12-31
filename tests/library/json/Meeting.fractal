@@ -1,4 +1,4 @@
-struct Meeting{string title;Date start;Date[] others;}
+struct Meeting{string title;Date start;list[Date] others;}
 test{meeting=Meeting(title:"a",start:date.at(2026,2,3).add(time.seconds(90)),others:[date.parse("2020-01-01T10:00:00.5+09:00"),null]);
 text=meeting.json();
 same=false;

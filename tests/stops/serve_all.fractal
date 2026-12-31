@@ -1,4 +1,4 @@
-void serve_all(Channel<int> ports){
+void serve_all(channel[int] ports){
 got12=net.listen(0);
 if(got12!=null){
 door=got12;
@@ -16,7 +16,7 @@ break;
 ports.send(0);
 }
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn serve_all(ports);
 port=ports.receive();
 said="";
@@ -48,7 +48,7 @@ late="open";
 late="closed";
 }
 said=="HI"&&rest=="closed"&&late=="closed";}
-test{ports=Channel();
+test{ports=channel();
 for(i in 0..30){
 task=spawn serve_all(ports);
 if(i%3>0){

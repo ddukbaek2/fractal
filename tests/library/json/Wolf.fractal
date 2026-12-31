@@ -2,7 +2,7 @@ struct Wolf from Beast{string pack;}
 test{beasts=[Beast(hp:1),Wolf(hp:2,pack:"p")];
 beasts.json()=="[{\"hp\":1},{\"hp\":2,\"pack\":\"p\"}]";}
 test{found=false;
-got30=Beast[].from_json("[{\"hp\":1},{\"hp\":null,\"pack\":\"p\"}]");
+got30=list[Beast].from_json("[{\"hp\":1},{\"hp\":null,\"pack\":\"p\"}]");
 if(got30!=null){
 beasts=got30;
 beasts.push(Wolf(hp:3,pack:"q"));

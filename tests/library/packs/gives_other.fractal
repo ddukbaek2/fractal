@@ -1,4 +1,4 @@
-bool gives_other(u8[] packed,u8[] bytes){
+bool gives_other(list[u8] packed,list[u8] bytes){
 got83=packed.from_gzip();
 if(got83!=null){
 made=got83;

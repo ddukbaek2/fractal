@@ -1,7 +1,7 @@
 struct Incoming{
 int status;
 string type;
-Map<string,string> headers;
+map[string,string] headers;
 Running handle;
 string read_line(){
 line=this.handle.read_line();
@@ -16,7 +16,7 @@ return line[0..line.length()-1];
 }
 return line;
 }
-u8[] receive(){
+list[u8] receive(){
 taken=this.handle.rest.rest();
 if(taken.length()>0){
 this.handle.rest.clear();

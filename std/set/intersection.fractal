@@ -1,5 +1,5 @@
-Set<T> intersection(Set<T> set,Set<T> other){
-made=Set();
+set[T] intersection(set[T] set,set[T] other){
+made=set();
 for(x in set){
 if(other.contains(x)){
 made.add(x);

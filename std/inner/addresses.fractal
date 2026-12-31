@@ -1,4 +1,4 @@
-string[] addresses(string host){
+list[string] addresses(string host){
 if(host=="localhost"){
 return ["127.0.0.1","::1"];
 }

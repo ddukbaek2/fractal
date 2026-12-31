@@ -1,11 +1,11 @@
-u8[] zip(Map<string,u8[]> files){
+list[u8] zip(map[string,list[u8]] files){
 now=date.now();
 day=(math.clamp(now.year,1980,2107)-1980)*512+now.month*32+now.day;
 moment=now.hour*2048+now.minute*32+now.second/2;
 made=[];
 listed=[];
 for(name in files){
-bytes=files.get(name);
+bytes=files[name];
 packed=inner.deflated(bytes,[]);
 method=8;
 if(packed.length()>=bytes.length()){

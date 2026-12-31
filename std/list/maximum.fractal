@@ -1,4 +1,4 @@
-T maximum(T[] list){
+T maximum(list[T] list){
 best=null;
 for(item in list){
 if(best==null||item.compare(best)==Comparison.Greater){

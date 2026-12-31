@@ -1,4 +1,4 @@
-string[] lines_of(Request request,int most){
+list[string] lines_of(Request request,int most){
 lines=[];
 got72=request.start();
 if(got72!=null){

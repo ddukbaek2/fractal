@@ -1,4 +1,4 @@
-u8[] from_base64(string text){
+list[u8] from_base64(string text){
 made=[];
 all=0;
 count=0;

@@ -10,7 +10,7 @@ List(items){
 return[shown(x)for x in items].join(",");
 }
 Object(fields){
-return[$"{k}={shown(fields.get(k))}" for k in fields].join(";");
+return[$"{k}={shown(fields[k])}" for k in fields].join(";");
 }
 Bool(b){
 return $"{b}";

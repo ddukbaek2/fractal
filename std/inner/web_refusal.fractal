@@ -1,14 +1,14 @@
 Response web_refusal(Request request){
-answer=Response(status:426,headers:Map(),body:"this address speaks WebSocket\n");
-if(request.method!="GET"||request.old||!inner.has_word(request.headers.get("upgrade"),"websocket")||!inner.has_word(request.headers.get("connection"),"upgrade")){
-answer.headers.put("upgrade","websocket");
+answer=Response(status:426,headers:map(),body:"this address speaks WebSocket\n");
+if(request.method!="GET"||request.old||!inner.has_word(request.headers["upgrade"],"websocket")||!inner.has_word(request.headers["connection"],"upgrade")){
+answer.headers["upgrade"]="websocket";
 return answer;
 }
-if(request.headers.get("sec-websocket-version")!="13"){
-answer.headers.put("sec-websocket-version","13");
+if(request.headers["sec-websocket-version"]!="13"){
+answer.headers["sec-websocket-version"]="13";
 return answer;
 }
-key=request.headers.get("sec-websocket-key");
+key=request.headers["sec-websocket-key"];
 if(key!=null&&key.length()==24){
 bytes=key.from_base64();
 if(bytes!=null&&bytes.length()==16){

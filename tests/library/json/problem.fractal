@@ -1,5 +1,5 @@
 string problem(string text){
-got44=Hero[].from_json(text);
+got44=list[Hero].from_json(text);
 if(got44!=null){
 return "";
 }else{

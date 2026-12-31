@@ -1,4 +1,4 @@
-Node grown(int[]xs){
+Node grown(list[int]xs){
 root=null;
 for(x in xs){
 if(root==null){

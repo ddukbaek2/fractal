@@ -1,4 +1,4 @@
-string line_of(u8[] bytes){
+string line_of(list[u8] bytes){
 text=bytes.text();
 if(text==null){
 inner.fail("this line is not UTF-8 text");

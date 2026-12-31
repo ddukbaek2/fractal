@@ -1,4 +1,4 @@
-int[]evens(int n){
+list[int]evens(int n){
 out=null;
 for(i in 0..n){
 if(i%2==0){

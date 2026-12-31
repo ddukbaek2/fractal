@@ -1,4 +1,4 @@
-float average(int[]xs){
+float average(list[int]xs){
 if(xs.length()==0){
 return 0.0;
 }

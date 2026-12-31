@@ -1,4 +1,4 @@
-void fetch(string u,Channel<string>done){
+void fetch(string u,channel[string]done){
 time.sleep(time.milliseconds(1));
 done.send($"{u} ok");
 }

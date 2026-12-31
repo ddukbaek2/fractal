@@ -1,4 +1,4 @@
-u8[] gunzip(u8[] bytes,int limit){
+list[u8] gunzip(list[u8] bytes,int limit){
 from=inner.gzip_start(bytes,0);
 if(from==null){
 inner.fail("this is not gzip");

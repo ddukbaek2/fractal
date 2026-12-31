@@ -1,4 +1,4 @@
-Piece[] template(string new,string[] names){
+list[Piece] template(string new,list[string] names){
 pieces=[];
 last=0;
 while(true){

@@ -1,4 +1,4 @@
-Event2 next_event(Event2[]all,int today){
+Event2 next_event(list[Event2]all,int today){
 best=null;
 for(e in all){
 if(e.day>=today&&(best==null||e.day<best.day)){

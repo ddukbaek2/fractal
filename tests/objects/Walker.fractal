@@ -1,10 +1,10 @@
 struct Walker{
 struct Step{
 int x;
-int[] marks;
+list[int] marks;
 }
 Step step;
-int[] seen;
+list[int] seen;
 void go(int x){
 this.step=Step(x:x,marks:[x]);
 }

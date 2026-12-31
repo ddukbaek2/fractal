@@ -1,4 +1,4 @@
-int[][]life(int[][]g){
+list[list[int]]life(list[list[int]]g){
 out=[];
 for(y in 0..g.length()){
 row=[];

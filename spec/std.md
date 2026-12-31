@@ -8,34 +8,34 @@ T clone()   clone(field:value)   u64 hash()   Comparison compare(other)   destro
 enum Comparison{Less,Equal,Greater}. numbers, char, string and bool have an order. for your own type write compare in it, then it can be sorted:
 Comparison compare(Card other){return this.price.compare(other.price);}
 
-## T[]
-int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   T[] concatenate(b)   T flatten() (of T[][])
-bool contains(v)   int find(v) find_last(v) or null   reverse()   sum()   minimum() maximum() or null   T[][] chunks(n)   T[] distinct() (each value once)
-sort() (in place, stable)   sort_by(K[] keys): cards.sort_by([card.price for card in cards])     string[]: string join(between)
-char[]: string text()   u8[]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
-   string hex() base64()   u8[] sha256() hmac_sha256(u8[] key)     text.bytes().sha256().hex()
-   u8[] gzip() zlib()   u8[] from_gzip() from_zlib()   int crc32()
-   zip archives are a Map of path and content: u8[] files.zip()   Map<string,u8[]> from_zip()
+## list[T]
+int length()   push(v)   insert(i,v)   pop() or null   T remove(i)   list[T] concatenate(b)   T flatten() (of list[list[T]])
+bool contains(v)   int find(v) find_last(v) or null   reverse()   sum()   minimum() maximum() or null   list[list[T]] chunks(n)   list[T] distinct() (each value once)
+sort() (in place, stable)   sort_by(list[K] keys): cards.sort_by([card.price for card in cards])     list[string]: string join(between)
+list[char]: string text()   list[u8]: string text() or null, i8 u16_le u16_be i16_ u32_ i32_ u64_ i64_ f32_ f64_ (at)
+   string hex() base64()   list[u8] sha256() hmac_sha256(list[u8] key)     text.bytes().sha256().hex()
+   list[u8] gzip() zlib()   list[u8] from_gzip() from_zlib()   int crc32()
+   zip archives are a map of path and content: list[u8] files.zip()   map[string,list[u8]] from_zip()
 
 ## string
-int length() (bytes)   char s[i] the one at byte i   s[a..b] the part from byte a to before b (places as find gives them)   string[] split(between) (not empty)   string[] lines()   char[] chars()   u8[] bytes()   u16[] utf16()
+int length() (bytes)   char s[i] the one at byte i   s[a..b] the part from byte a to before b (places as find gives them)   list[string] split(between) (not empty)   list[string] lines()   list[char] chars()   list[u8] bytes()   list[u16] utf16()
 trim() trim_start() trim_end()   trim(" \t") trim_start("0") trim_end("0") these characters only   upper()   lower()   replace(old,new)   int find(part) find(part,start) find_last(part) or null   bool contains(part) starts(part) ends(part)
-int parse_int() or null   i128 parse_i128() or null   float parse_float() or null   u8[] from_hex() or null   from_base64() or null (- and _ too)
+int parse_int() or null   i128 parse_i128() or null   float parse_float() or null   list[u8] from_hex() or null   from_base64() or null (- and _ too)
 
 ## pattern   (regular expressions as in RE2: Unicode, linear time, no lookaround, no backreferences)
 date=Pattern(text:"(?<year>\\d{4})-(\\d\\d)");   wrong ones are build errors. any other text: Pattern pattern.parse(text)
-Pattern: bool is_in(text)   Match find(text) or null   Match[] find_all(text)   string[] split(text)   string replace(text,"$2 ${year} $$")
-Match: int start end (bytes)   string[] groups (0: all of it. "": also what took no part)   string named("year")
+Pattern: bool is_in(text)   Match find(text) or null   list[Match] find_all(text)   list[string] split(text)   string replace(text,"$2 ${year} $$")
+Match: int start end (bytes)   list[string] groups (0: all of it. "": also what took no part)   string named("year")
 
 ## char
 bool is_letter() is_digit() is_space() (Unicode) is_ascii()   upper() lower()   int code()   char char.from_code(n)
 
-## Map<K,V>, Set<T>  (keep insertion order)
-Map: int length()   V get(k) or null   put(k,v)   V remove(k) or null   bool contains(k)   K[] keys()   V[] values()
-Set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool contains(v)   a new one: a.union(b) a.intersection(b) a.difference(b)
+## map[K,V], set[T]  (keep insertion order)
+map: int length()   m[k] or null   m[k]=v;   V remove(k) or null   bool contains(k)   list[K] keys()   list[V] values()
+set: int length()   bool add(v) (false: it was there)   bool remove(v)   bool contains(v)   a new one: a.union(b) a.intersection(b) a.difference(b)
 
-## Task<R>, Channel<T>  (see K1-K3)
-Task: R join()   R join(seconds) or null   stop()     Channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
+## Task[R], channel[T]  (see K1-K3)
+Task: R join()   R join(seconds) or null   stop()     channel: send(v)   T receive() or null (closed and empty)   receive(seconds) or null   close()
 
 ## math
 absolute(x)   power(x,n)   square_root(x)   int floor(x) ceiling(x) round(x) (2.5 becomes 3) round_even(x) (2.5 becomes 2) truncate(x)   bool is_nan(x) is_finite(x)   PI E   i128 wide(x) (the same number: math.wide(a)*b%m)
@@ -47,12 +47,12 @@ and(a,b) or(a,b) xor(a,b) not(a) shift_left(a,n) shift_right_signed(a,n) (the si
 
 ## io
 what fails gives null, or false where it only does something. string error(): why the last call to files, programs, network, pictures, JSON, zip or a pattern failed. "not found" "not allowed" "the end" or a sentence
-print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n) write_bytes(u8[])   string read_line() (null at the end) read_all()   string error()   string[] arguments()   string environment(name) or null
+print(s) print_error(s) (add \n; print_error: stderr)   write(s) (no \n) write_bytes(list[u8])   string read_line() (null at the end) read_all()   string error()   list[string] arguments()   string environment(name) or null
 
 ## file   paths use / on every OS
-string read(path) (UTF-8. bytes that are no text become \u{FFFD})   u8[] read_bytes(path)
+string read(path) (UTF-8. bytes that are no text become \u{FFFD})   list[u8] read_bytes(path)
 bool write(path,s) write_bytes(path,b) append(path,s) (they make the folders they need)
-string[] list(folder) (full paths, sorted)   the same type: list_all(folder) (every file in it and in the folders below)
+list[string] list(folder) (full paths, sorted)   the same type: list_all(folder) (every file in it and in the folders below)
 string current() (the folder that the program was started in)   bool exists(path) is_file(path)   int size(path) or null (bytes)   Date changed(path) or null
 bool copy(path,to) move(path,to) (a file. move also takes a folder) delete(path) (a file or an empty folder) delete_all(folder) (with everything in it)
 string temporary()   a path that is free, for a file or folder of your own. delete it at the end
@@ -60,7 +60,7 @@ string temporary()   a path that is free, for a file or folder of your own. dele
 ## process
 Finished run(program,arguments)   process.run("git",["status","--short"]) waits for it. a program that ends with an error gives a Finished too: see code
 Command(program:"git",arguments:["log"],folder:"../x",timeout:time.seconds(60)).run()   the same with more to say:
-Command: string program   string[] arguments   string folder (where it runs)   string input (what it reads)   Map<string,string> environment (more variables)   Duration timeout (then it is stopped: null)
+Command: string program   list[string] arguments   string folder (where it runs)   string input (what it reads)   map[string,string] environment (more variables)   Duration timeout (then it is stopped: null)
 Finished: int code   string output   string errors
 every argument arrives as it is: never quote. there is no shell: for pipes and * write process.run("sh",["-c",line])
 Running start()   of a Command, instead of run(): goes on at once
@@ -70,14 +70,14 @@ Platform platform()   enum Platform{Windows,Linux,Mac}   exit(code)   ends the p
 
 ## http   (https too: it uses the program curl of the system)
 Response get(url)   for the rest build a Request: Request(method:"POST",url:url,type:"application/json",body:order.json()).send()
-Request: string method url type body   u8[] bytes (instead of body)   Map<string,string> headers   Duration timeout (5 minutes when left out)
-Response: int status   string type   Map<string,string> headers (names in lower case. several set-cookie: one per line)   string body ("" when it is not text)   u8[] bytes (always there)
+Request: string method url type body   list[u8] bytes (instead of body)   map[string,string] headers   Duration timeout (5 minutes when left out)
+Response: int status   string type   map[string,string] headers (names in lower case. several set-cookie: one per line)   string body ("" when it is not text)   list[u8] bytes (always there)
 a status like 404 is an answer too: look at status. redirects are followed. gzip is done for you, in answer too
 Incoming start()   of a Request, instead of send(): the answer is read while it comes
-Incoming: int status   string type   headers as above   string read_line() (null at the end)   u8[] receive() waits for some bytes, [] at the end
+Incoming: int status   string type   headers as above   string read_line() (null at the end)   list[u8] receive() waits for some bytes, [] at the end
 Server listen(port) (for this computer) listen_public(port) (for others too)
 Server: Request next() waits for one   int port (after listen(0): the free one it took)   int body_limit (64 MB)   it runs as long as something refers to it
-a Request that came has its method, url, headers, body and bytes, and: string path() (decoded, without ?...)   Map<string,string> query()   answer(response) once
+a Request that came has its method, url, headers, body and bytes, and: string path() (decoded, without ?...)   map[string,string] query()   answer(response) once
 server=http.listen(8080);
 while(true){request=server.next();
 if(request.path()=="/orders"){request.answer(Response(type:"application/json",body:orders.json()));}else{request.answer(Response(status:404));}}
@@ -87,12 +87,12 @@ going=request.start_answer(Response(type:"text/event-stream"));going.send($"data
 string encode(text) decode(text): %20 in a url
 WebSocket: in the server WebSocket request.accept()   from here to a server: WebSocket Request(url:"ws://localhost:8080/live").connect() (no wss)
 WebSocket: bool send(text) send_bytes(bytes)   Message receive() waits for one, null when the other side closed   close()   one task can receive while another one sends
-Message: string body ("" when it came as bytes) u8[] bytes (always there)
+Message: string body ("" when it came as bytes) list[u8] bytes (always there)
 
 ## net   (TCP)
 Connection connect(host,port)   Listener listen(port) listen_public(port), as in http. port 0: any free one
 Listener: int port   Connection accept() waits for one   close()
-Connection: bool send(text) send_bytes(bytes)   string read_line() (without \n, null at the end)   u8[] receive() waits for some bytes, [] at the end   string address()   close(), also done when it ends
+Connection: bool send(text) send_bytes(bytes)   string read_line() (without \n, null at the end)   list[u8] receive() waits for some bytes, [] at the end   string address()   close(), also done when it ends
 
 ## window   (Windows only so far: elsewhere open() gives null)
 screen=Window(title:"Game",width:640,height:480,frames:60).open();
@@ -105,7 +105,7 @@ enum Key{A..Z,Digit0..Digit9,F1..F12,Left,Right,Up,Down,Enter,Escape,Space,Tab,B
 bool copy(text)   string paste() (clipboard)   caret(x,y,font,color): where text is typed   close()
 
 ## image
-Image: int width height   u32[] pixels (row after row)   a color is 0xRRGGBB. a byte in front makes it see-through: 0x80FF0000 is half red, 0xFF000000 nothing
+Image: int width height   list[u32] pixels (row after row)   a color is 0xRRGGBB. a byte in front makes it see-through: 0x80FF0000 is half red, 0xFF000000 nothing
 fill(color)   rectangle(x,y,width,height,color)   circle(x,y,radius,color)   line(x,y,to_x,to_y,width,color)   image(other,x,y,width,height)
 text(text,x,y,font,color)   int text_width(text,font) text_height(font)   Font(name:"Segoe UI",size:16,bold:true): only size must be there. text needs Windows so far
 Image image.read(path) (PNG, BMP)   Image image.empty(width,height) (see-through)   Image part(x,y,width,height)   bool write(path) (PNG)
@@ -124,21 +124,21 @@ string text() (2026-12-31T23:59:59+09:00, also $"{date}". 23:59:59.25 when there
 Date add(duration) add_days(n) add_months(n) (31 January + 1 month = 28 February)   Duration since(other)
 
 ## random
-dice=random.from_system();   random.from_seed(5): always the same numbers   u8[] random.secret(count): for keys and passwords
+dice=random.from_system();   random.from_seed(5): always the same numbers   list[u8] random.secret(count): for keys and passwords
 Random: int below(n) (0..n-1)   float fraction() (0.0 to below 1.0)   T pick(xs)   shuffle(xs) (in place)   int next() (any int)
 a task gets a copy: it draws the same numbers. give it random.from_seed(dice.next())
 
 ## json
 string json()   of every type: enemy.json() enemies.json()     pretty_json(): on many lines, for people
-Enemy Enemy.from_json(text)   Enemy[].from_json(text)   Map<string,int>.from_json(text)
+Enemy Enemy.from_json(text)   list[Enemy].from_json(text)   map[string,int].from_json(text)
    the names are the names of the fields. what is missing or null in the text is null in the object, what no field has is left out
    everything else that does not fit gives null, and io.error() says where: line 12: enemies[3].hp: expected a whole number but found "abc"
-   {"name":"x"} a struct or Map   [1,2] a list or Set   "Idle" and {"Circle":{"radius":5}} cases   "2026-12-31T23:59:59Z" a Date
+   {"name":"x"} a struct or map   [1,2] a list or set   "Idle" and {"Circle":{"radius":5}} cases   "2026-12-31T23:59:59Z" a Date
 Json.from_json(text)   when the fields are not known. null in the text is null
-enum Json{Bool(bool value),Number(float value),Text(string value),List(Json[] items),Object(Map<string,Json> fields)}
-Json: Json get(name) or null   Json[] items()   string text()   float number()   (null when it is something else)   bool is_true()
+enum Json{Bool(bool value),Number(float value),Text(string value),List(list[Json] items),Object(map[string,Json] fields)}
+Json: Json get(name) or null   list[Json] items()   string text()   float number()   (null when it is something else)   bool is_true()
 
 ## foreign  (in raw{...}, see X1)
 foreign.Library   foreign.CStruct   Ptr foreign.pointer(x)   int foreign.size(x) (of a CStruct)
-u8[] foreign.c_string(s)   u16[] foreign.wide_string(s)   (with the 0 at the end)
-Ptr<T>: T load() (of a CStruct: a copy)   store(v)   Ptr<T> offset(n) (n elements on)   T[] list(n) (a copy)   string text() or null (up to the 0)
+list[u8] foreign.c_string(s)   list[u16] foreign.wide_string(s)   (with the 0 at the end)
+Ptr[T]: T load() (of a CStruct: a copy)   store(v)   Ptr[T] offset(n) (n elements on)   list[T] list(n) (a copy)   string text() or null (up to the 0)

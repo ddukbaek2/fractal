@@ -4,16 +4,16 @@ int level;
 float speed;
 bool alive;
 char mark;
-Weapon[] weapons;
-Map<string,int> counts;
-Set<string> titles;
+list[Weapon] weapons;
+map[string,int] counts;
+set[string] titles;
 Figure figure;
 Hero friend;
 u8 color;
-int[][] grid;
+list[list[int]] grid;
 }
-test{hero=Hero(name:"Ann \"A\"",level:3,speed:1.5,alive:true,mark:'é',weapons:[Weapon(name:"x",kind:Weapon.Kind.Bow,power:7)],counts:Map(),titles:Set(),figure:Circle(2.0),friend:null,color:200,grid:[[1,2],[]]);
-hero.counts.put("a b",1);
+test{hero=Hero(name:"Ann \"A\"",level:3,speed:1.5,alive:true,mark:'é',weapons:[Weapon(name:"x",kind:Weapon.Kind.Bow,power:7)],counts:map(),titles:set(),figure:Circle(2.0),friend:null,color:200,grid:[[1,2],[]]);
+hero.counts["a b"]=1;
 hero.titles.add("t");
 text=hero.json();
 again="";
@@ -26,7 +26,7 @@ e=io.error();
 again=e;
 }
 again==text&&text=="{\"name\":\"Ann \\\"A\\\"\",\"level\":3,\"speed\":1.5,\"alive\":true,\"mark\":\"é\",\"weapons\":[{\"name\":\"x\",\"kind\":\"Bow\",\"power\":7}],\"counts\":{\"a b\":1},\"titles\":[\"t\"],\"figure\":{\"Circle\":{\"radius\":2}},\"friend\":null,\"color\":200,\"grid\":[[1,2],[]]}";}
-test{a=Hero(name:"a",level:1,speed:1.0,alive:true,mark:'a',weapons:[],counts:Map(),titles:Set(),figure:Figure.Point,friend:null,color:0,grid:[]);
+test{a=Hero(name:"a",level:1,speed:1.0,alive:true,mark:'a',weapons:[],counts:map(),titles:set(),figure:Figure.Point,friend:null,color:0,grid:[]);
 text="";
 got26=Hero.from_json("{\"friend\":{\"friend\":{\"name\":\"c\"}},\"unknown\":[1,{\"x\":null}]}");
 if(got26!=null){

@@ -61,9 +61,9 @@ said=$"{e}";
 }
 said.contains("was stopped after 0.3 seconds")&&start.elapsed().seconds()<10;}
 test{fine=false;
-more=Map();
-more.put("FRUIT","사과 = apple");
-more.put("EMPTY","");
+more=map();
+more["FRUIT"]="사과 = apple";
+more["EMPTY"]="";
 got102=Command(program:"sh",arguments:["-c","echo $FRUIT-$EMPTY-;test -n \"$PATH\"&&echo path"],environment:more,timeout:time.seconds(20)).run();
 if(got102!=null){
 ran=got102;

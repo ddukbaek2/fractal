@@ -1,5 +1,5 @@
 struct Connection{
-Channel<u8> socket;
+channel[u8] socket;
 inner.Lines rest;
 bool send(string text){
 if(inner.send(this.socket,text)){
@@ -7,13 +7,13 @@ return true;
 }
 return false;
 }
-bool send_bytes(u8[] bytes){
+bool send_bytes(list[u8] bytes){
 if(inner.send_bytes(this.socket,bytes)){
 return true;
 }
 return false;
 }
-u8[] receive(){
+list[u8] receive(){
 taken=this.rest.rest();
 if(taken.length()>0){
 this.rest.clear();

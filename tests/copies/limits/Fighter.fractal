@@ -3,8 +3,8 @@ Title title;
 Health hp;
 Percent luck;
 Ratio speed;
-Health[]marks;
-Map<Title,Health>scores;
+list[Health]marks;
+map[Title,Health]scores;
 void hit(Health damage){
 this.hp=math.maximum(this.hp-damage,0);
 }

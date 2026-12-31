@@ -1,5 +1,5 @@
 struct Queue{
-int[]items;
+list[int]items;
 int head;
 void push(int x){
 this.items.push(x);

@@ -1,6 +1,6 @@
 struct Job{
 int id;
 string text;
-Job[] parts;
-Channel<string> answer;
+list[Job] parts;
+channel[string] answer;
 }

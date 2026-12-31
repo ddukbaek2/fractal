@@ -1,4 +1,4 @@
-int[]reversed_values(int[]xs){
+list[int]reversed_values(list[int]xs){
 head=null;
 for(x in xs){
 head=Link(value:x,next:head);

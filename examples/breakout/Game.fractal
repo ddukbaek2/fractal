@@ -6,7 +6,7 @@ float speed_x;
 float speed_y;
 int balls;
 int score;
-Brick[]bricks;
+list[Brick]bricks;
 void step(bool left,bool right){
 if(this.balls==0||this.bricks.length()==0){
 return;

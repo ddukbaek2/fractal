@@ -1,4 +1,4 @@
-string[]fields(string line){
+list[string]fields(string line){
 out=[];
 part="";
 quoted=false;

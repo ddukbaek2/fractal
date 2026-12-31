@@ -1,4 +1,4 @@
-int[] code_lengths(int[] counts,int limit){
+list[int] code_lengths(list[int] counts,int limit){
 lengths=[0 for i in 0..counts.length()];
 order=[counts[i]*512+i for i in 0..counts.length() if counts[i]>0];
 for(i in 0..2){

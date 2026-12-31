@@ -1,8 +1,8 @@
 struct Server{
-Channel<u8> socket;
+channel[u8] socket;
 int port;
 int body_limit;
-inner.Client[] clients;
+list[inner.Client] clients;
 int turn;
 Request next(){
 while(true){

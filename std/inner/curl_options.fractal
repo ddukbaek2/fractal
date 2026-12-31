@@ -1,4 +1,4 @@
-string[] curl_options(Request request,string place){
+list[string] curl_options(Request request,string place){
 options=["silent","include","location","globoff","suppress-connect-headers","connect-timeout = 30","proto = \"=http,https\"",$"url = {inner.quoted(request.url)}"];
 is_text=inner.is_text(request.body,request.bytes);
 sends=is_text||request.bytes!=null&&(request.bytes.length()>0||!["GET","HEAD"].contains(request.method));
@@ -13,7 +13,7 @@ options.push($"header = {inner.quoted($"content-type: {inner.full_type(request.t
 if(request.headers!=null){
 for(name in request.headers){
 if(name.lower()!="content-type"||request.type==null){
-options.push($"header = {inner.quoted(inner.one_line($"{name}: {request.headers.get(name)}"))}");
+options.push($"header = {inner.quoted(inner.one_line($"{name}: {request.headers[name]}"))}");
 }
 }
 }

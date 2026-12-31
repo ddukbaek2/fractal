@@ -1,3 +1,3 @@
-void sort_by(T[] list,K[] keys){
+void sort_by(list[T] list,list[K] keys){
 inner.arrange(list,inner.order(keys));
 }

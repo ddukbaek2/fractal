@@ -1,14 +1,14 @@
 int longest(string s){
-last=Map();
+last=map();
 start=0;
 best=0;
 i=0;
 for(c in s.chars()){
-p=last.get(c);
+p=last[c];
 if(p!=null&&p>=start){
 start=p+1;
 }
-last.put(c,i);
+last[c]=i;
 if(i-start+1>best){
 best=i-start+1;
 }

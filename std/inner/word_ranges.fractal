@@ -1,4 +1,4 @@
-int[] word_ranges(){
+list[int] word_ranges(){
 all=inner.ranges(true).concatenate(inner.ranges(false));
 all.push(95);
 all.push(95);

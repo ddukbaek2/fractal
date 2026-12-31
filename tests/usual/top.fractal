@@ -1,18 +1,18 @@
-char[]top(string text){
-counts=Map();
+list[char]top(string text){
+counts=map();
 for(c in text.chars()){
 if(counts.contains(c)){
-counts.put(c,counts.get(c)+1);
+counts[c]=counts[c]+1;
 }else{
-counts.put(c,1);
+counts[c]=1;
 }
 }
 best=0;
 for(c in counts){
-if(counts.get(c)>best){
-best=counts.get(c);
+if(counts[c]>best){
+best=counts[c];
 }
 }
-return[c for c in counts if counts.get(c)==best];
+return[c for c in counts if counts[c]==best];
 }
 test top("abcab")==['a','b'];

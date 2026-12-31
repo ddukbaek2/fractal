@@ -1,4 +1,4 @@
-void put_chunk(u8[]bytes,string name,u8[]content){
+void put_chunk(list[u8]bytes,string name,list[u8]content){
 inner.put_u32(bytes,content.length());
 start=bytes.length();
 for(byte in name.bytes()){

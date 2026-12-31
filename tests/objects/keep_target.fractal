@@ -8,7 +8,7 @@ for(i in 0..10){
 one=Enemy(name:$"one {i}",hp:i);
 list=[Enemy(name:"first",hp:1,target:one),keep_target(world,one)];
 one=Enemy(name:$"two {i}",hp:i);
-both=World(enemies:list,boss:Enemy(name:"nested",hp:2,target:one),names:Map());
+both=World(enemies:list,boss:Enemy(name:"nested",hp:2,target:one),names:map());
 if(i==5){
 both.enemies.push(keep_target(world,both.boss.target));
 }
@@ -23,7 +23,7 @@ world=new_world(0);
 for(i in 0..10){
 one=Enemy(name:$"one {i}",hp:i);
 two=Enemy(name:"two",hp:Enemy(name:"holder",hp:i,target:one).hp+keep_target(world,one).hp,target:one);
-three=World(boss:Enemy(name:"x",hp:1,target:Enemy(name:$"deep {i}",hp:i)),enemies:[keep_target(world,two)],names:Map());
+three=World(boss:Enemy(name:"x",hp:1,target:Enemy(name:$"deep {i}",hp:i)),enemies:[keep_target(world,two)],names:map());
 }
 for(i in 0..10){
 other=Enemy(name:"other",hp:i,target:Enemy(name:"new",hp:i));

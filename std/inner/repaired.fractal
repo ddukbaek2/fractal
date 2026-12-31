@@ -1,5 +1,5 @@
-string repaired(u8[] bytes){
-u8[] good=[];
+string repaired(list[u8] bytes){
+list[u8] good=[];
 i=0;
 while(i<bytes.length()){
 first=bytes[i];

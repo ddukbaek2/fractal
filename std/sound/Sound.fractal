@@ -1,7 +1,7 @@
 struct Sound{
-u8[]kind;
-u8[]samples;
-inner.Voice[]voices;
+list[u8]kind;
+list[u8]samples;
+list[inner.Voice]voices;
 void play(){
 this.start(2,0);
 }

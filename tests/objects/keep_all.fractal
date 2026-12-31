@@ -1,4 +1,4 @@
-Node keep_all(Node[] seen,int v){
+Node keep_all(list[Node] seen,int v){
 n=Node(name:$"n{v}",v:v);
 seen.push(n);
 return n;

@@ -1,4 +1,4 @@
-Node pick(Node[]nodes,int v){
+Node pick(list[Node]nodes,int v){
 for(n in nodes){
 if(n.v==v){
 return n;

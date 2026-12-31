@@ -1,9 +1,9 @@
 struct Inflater{
-u8[] source;
+list[u8] source;
 int at;
 int waiting;
 int count;
-u8[] made;
+list[u8] made;
 int start;
 int length;
 int limit;
@@ -151,7 +151,7 @@ return "is damaged";
 }
 return this.codes(first,second);
 }
-string codes(int[] letters,int[] distances){
+string codes(list[int] letters,list[int] distances){
 input=this.source;
 output=this.made;
 place=this.at;
@@ -233,7 +233,7 @@ filled=filled+size;
 }
 }
 }
-u8[] result(){
+list[u8] result(){
 if(this.made.length()-this.length>4000){
 return this.made[0..this.length];
 }

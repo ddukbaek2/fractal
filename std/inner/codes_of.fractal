@@ -1,4 +1,4 @@
-int[] codes_of(int[] lengths){
+list[int] codes_of(list[int] lengths){
 counts=[0 for i in 0..17];
 for(length in lengths){
 counts[length+1]=counts[length+1]+1;

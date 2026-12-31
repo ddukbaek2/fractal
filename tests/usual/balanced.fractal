@@ -1,13 +1,13 @@
 bool balanced(string s){
 stack=[];
-pairs=Map();
-pairs.put(')','(');
-pairs.put(']','[');
+pairs=map();
+pairs[')']='(';
+pairs[']']='[';
 for(c in s.chars()){
 if(c=='('||c=='['){
 stack.push(c);
 }else if(pairs.contains(c)){
-if(stack.length()==0||stack.pop()!=pairs.get(c)){
+if(stack.length()==0||stack.pop()!=pairs[c]){
 return false;
 }
 }

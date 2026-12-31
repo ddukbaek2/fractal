@@ -1,4 +1,4 @@
-void push_all(u8[] bytes,u8[] more){
+void push_all(list[u8] bytes,list[u8] more){
 for(byte in more){
 bytes.push(byte);
 }

@@ -1,4 +1,4 @@
-int[]apply(int[]numbers,int(int)change){
+list[int]apply(list[int]numbers,int(int)change){
 return[change(number)for number in numbers];
 }
 test apply([1,2],twice)==[2,4]&&apply([1,2],plus_one)==[2,3];
@@ -11,9 +11,9 @@ x=change(x);
 x==11;
 }
 test{
-names=Map();
-names.put("twice",twice);
-names.put("plus",plus_one);
-change=names.get("twice");
+names=map();
+names["twice"]=twice;
+names["plus"]=plus_one;
+change=names["twice"];
 change(4)==8;
 }

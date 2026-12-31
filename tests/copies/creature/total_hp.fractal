@@ -1,4 +1,4 @@
-int total_hp(Enemy[]enemies){
+int total_hp(list[Enemy]enemies){
 sum=0;
 for(enemy in enemies){
 enemy.hit(10);

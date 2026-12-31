@@ -87,6 +87,7 @@ static char *as_written(Node *n) { /* n as it is written, "" when it is long */
   if (n->k == N_FIELD && n->a) return *as_written(n->a) ? fmt("%s.%s", as_written(n->a), n->s) : "";
   if (n->k == N_INDEX) return *as_written(n->a) ? fmt("%s[%s]", as_written(n->a), *as_written(n->b) ? as_written(n->b) : "...") : "";
   if (n->k != N_CALL || !n->s) return "";
+  if (n->keyed && n->n > 1) return *as_written(n->kids[0]) ? fmt("%s[%s]", as_written(n->kids[0]), *as_written(n->kids[1]) ? as_written(n->kids[1]) : "...") : "";
   const char *name = strrchr(n->s, '.') ? strrchr(n->s, '.') + 1 : n->s;
   if (!n->v || !n->n) return fmt("%s(%s)", name, n->n ? "..." : "");
   return *as_written(n->kids[0]) ? fmt("%s.%s(%s)", as_written(n->kids[0]), name, n->n == 1 ? "" : n->n == 2 && *as_written(n->kids[1]) ? as_written(n->kids[1]) : "...") : "";

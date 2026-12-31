@@ -1,4 +1,4 @@
-bool has_header(Map<string,string> headers,string[] names){
+bool has_header(map[string,string] headers,list[string] names){
 if(headers!=null){
 for(name in headers){
 if(names.contains(name.lower())){

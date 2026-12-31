@@ -1,4 +1,4 @@
-int[] ranges_joined(int[] ranges){
+list[int] ranges_joined(list[int] ranges){
 order=[ranges[i*2]*2097152+ranges[i*2+1] for i in 0..ranges.length()/2];
 order.sort();
 all=[];

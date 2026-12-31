@@ -1,4 +1,4 @@
-u8[] zip_member(u8[] bytes,int at,int packed,int size,int method,int crc,int limit){
+list[u8] zip_member(list[u8] bytes,int at,int packed,int size,int method,int crc,int limit){
 if(at<0||packed<0||at>bytes.length()-30||bytes.u32_le(at)!=0x04034b50){
 inner.fail("is damaged");
 return null;

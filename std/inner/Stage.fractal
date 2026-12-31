@@ -9,7 +9,7 @@ int top;
 int wide;
 int high;
 string title;
-Set<Key>down;
+set[Key]down;
 bool seen;
 bool drawn;
 bool asked;
@@ -18,6 +18,6 @@ int due;
 int half;
 int turned;
 int mouse;
-i32[]input;
+list[i32]input;
 inner.Notice message;
 }

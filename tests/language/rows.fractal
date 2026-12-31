@@ -1,6 +1,6 @@
 string rows(string text){
 last="";
-best=Map();
+best=map();
 out=[];
 for(line in text.lines()){
 text="gone";
@@ -11,7 +11,7 @@ if(at==null){
 out.push(part);
 continue;
 }
-best.put(part[0..at],part[at+1..]);
+best[part[0..at]]=part[at+1..];
 }
 }
 signs=0;

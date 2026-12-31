@@ -1,4 +1,4 @@
-int zone_offset(u8[] zone,int second){
+int zone_offset(list[u8] zone,int second){
 if(zone.length()<44||zone.i32_be(0)!=0x545A6966){
 return 0;
 }

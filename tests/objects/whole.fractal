@@ -1,11 +1,11 @@
 World whole(int count){
 enemies=[];
-names=Map();
+names=map();
 last=null;
 for(i in 0..count){
 enemy=Enemy(name:$"w{i}",hp:i,target:last);
 enemies.push(enemy);
-names.put(enemy.name,enemy);
+names[enemy.name]=enemy;
 last=enemy;
 }
 world=World(enemies:enemies,boss:last);
@@ -15,7 +15,7 @@ return world;
 test{
 world=whole(30);
 other=whole(3);
-world.boss==world.enemies[29]&&world.names.get("w7")==world.enemies[7]&&world.enemies[7].target==world.enemies[6]&&other.boss.hp==2;
+world.boss==world.enemies[29]&&world.names["w7"]==world.enemies[7]&&world.enemies[7].target==world.enemies[6]&&other.boss.hp==2;
 }
 test{
 kept=null;
@@ -32,7 +32,7 @@ world=whole(5);
 copy=world.clone();
 copy.enemies[2].hp=100;
 copy.boss.name="new";
-world.enemies[2].hp==2&&world.boss.name=="w4"&&copy.names.get("w2").hp==100&&copy.enemies[4].name=="new"&&copy.enemies[3].target.hp==100;
+world.enemies[2].hp==2&&world.boss.name=="w4"&&copy.names["w2"].hp==100&&copy.enemies[4].name=="new"&&copy.enemies[3].target.hp==100;
 }
 test{
 world=whole(5);

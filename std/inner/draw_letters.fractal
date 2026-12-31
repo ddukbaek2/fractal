@@ -1,4 +1,4 @@
-void draw_letters(inner.Face face,char[]letters){
+void draw_letters(inner.Face face,list[char]letters){
 size=face.font.size;
 name="Segoe UI";
 if(face.font.name=="monospace"){
@@ -35,7 +35,7 @@ inner.Gdi32.PatBlt(device,0,0,width,height,0x42);
 inner.Gdi32.TextOutW(device,beside,beside,foreign.pointer(units),units.length());
 inner.Gdi32.GdiFlush();
 inner.Kernel32.RtlMoveMemory(foreign.pointer(dots),place[0],width*height*4);
-face.glyphs.put(letter,inner.cut_glyph(dots,width,height,beside,extent[0]));
+face.glyphs[letter]=inner.cut_glyph(dots,width,height,beside,extent[0]);
 }
 inner.Gdi32.SelectObject(device,old_section);
 inner.Gdi32.DeleteObject(section);

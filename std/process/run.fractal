@@ -1,3 +1,3 @@
-Finished run(string program,string[] arguments){
+Finished run(string program,list[string] arguments){
 return Command(program:program,arguments:arguments).run();
 }

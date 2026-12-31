@@ -2,5 +2,5 @@ struct Node{
 Node next;
 string name;
 int v;
-Node[]kids;
+list[Node]kids;
 }

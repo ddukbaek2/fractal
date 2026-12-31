@@ -1,7 +1,7 @@
 struct Response{
 int status;
 string type;
-Map<string,string> headers;
+map[string,string] headers;
 string body;
-u8[] bytes;
+list[u8] bytes;
 }

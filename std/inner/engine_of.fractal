@@ -1,5 +1,5 @@
 Engine engine_of(string text){
-engine=inner.engines().get(text);
+engine=inner.engines()[text];
 if(engine==null){
 engine=inner.read_engine(text);
 if(engine==null){

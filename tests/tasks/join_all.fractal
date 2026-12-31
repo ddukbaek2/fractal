@@ -1,4 +1,4 @@
-int join_all(Task<int>[] tasks){
+int join_all(list[Task[int]] tasks){
 total=0;
 for(task in tasks){total=total+task.join();}
 return total;

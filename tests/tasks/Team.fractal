@@ -1,11 +1,11 @@
 struct Team{
-Channel<string> messages;
-Task<void>[] members;
+channel[string] messages;
+list[Task[void]] members;
 void start(int count){
-this.messages=Channel();
+this.messages=channel();
 this.members=[spawn say(this.messages,i) for i in 0..count];
 }
-string[] finish(){
+list[string] finish(){
 for(member in this.members){member.join();}
 this.messages.close();
 all=[message for message in this.messages];

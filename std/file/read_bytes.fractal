@@ -1,4 +1,4 @@
-u8[] read_bytes(string path){
+list[u8] read_bytes(string path){
 bytes=inner.file_read(path);
 if(bytes==null){
 return null;

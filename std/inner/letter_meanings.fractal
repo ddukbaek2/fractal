@@ -1,4 +1,4 @@
-int[] letter_meanings(){
+list[int] letter_meanings(){
 all=[i*256 for i in 0..256];
 all.push(131072);
 for(i in 0..29){

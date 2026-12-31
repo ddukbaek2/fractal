@@ -8,9 +8,9 @@ return -1.0;
 }
 }
 test price_in("{\"items\":[null,{\"price\":2.5}]}")==2.5&&price_in("{")==-1.0;
-test{object=Map();
-object.put("name",Json.Text("a"));
-object.put("list",Json.List([Json.Number(1.0),null,Json.Bool(true)]));
+test{object=map();
+object["name"]=Json.Text("a");
+object["list"]=Json.List([Json.Number(1.0),null,Json.Bool(true)]);
 Json.Object(object).json()=="{\"name\":\"a\",\"list\":[1,null,true]}";}
 test{same=false;
 got41=Json.from_json("{\"b\":[1,2.5,\"x\",{}],\"a\":null}");

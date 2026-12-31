@@ -1,4 +1,4 @@
 struct Message{
 string body;
-u8[] bytes;
+list[u8] bytes;
 }

@@ -1,4 +1,4 @@
-u8[] sha1(u8[] bytes){
+list[u8] sha1(list[u8] bytes){
 all=bytes[0..];
 all.push(128);
 while(all.length()%64!=56){

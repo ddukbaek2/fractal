@@ -1,4 +1,4 @@
 struct TokenListOutcome{
-Token[] value;
+list[Token] value;
 string wrong;
 }

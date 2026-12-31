@@ -1,8 +1,8 @@
 struct Lines{
-u8[] bytes;
+list[u8] bytes;
 int used;
 int looked;
-u8[] next(){
+list[u8] next(){
 for(i in this.looked..this.bytes.length()){
 if(this.bytes[i]==10){
 line=this.bytes[this.used..i];
@@ -14,14 +14,14 @@ return line;
 this.looked=this.bytes.length();
 return null;
 }
-void add(u8[] more){
+void add(list[u8] more){
 all=this.rest().concatenate(more);
 destroy(this.bytes);
 this.bytes=all;
 this.looked=this.looked-this.used;
 this.used=0;
 }
-u8[] rest(){
+list[u8] rest(){
 return this.bytes[this.used..];
 }
 void clear(){

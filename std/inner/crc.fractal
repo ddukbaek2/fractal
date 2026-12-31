@@ -1,4 +1,4 @@
-int crc(u8[] bytes,int from,int to){
+int crc(list[u8] bytes,int from,int to){
 crc=0xffffffff;
 at=from;
 if(to-from>4000){

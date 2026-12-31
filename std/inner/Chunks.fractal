@@ -1,10 +1,10 @@
 struct Chunks{
-u8[] content;
+list[u8] content;
 int left;
 bool ending;
 int extra;
 int place;
-int read(u8[] source,int limit){
+int read(list[u8] source,int limit){
 while(true){
 if(this.left==null){
 end=this.line_end(source);
@@ -60,7 +60,7 @@ this.left=null;
 }
 }
 }
-int line_end(u8[] source){
+int line_end(list[u8] source){
 for(i in this.place+1..source.length()){
 if(source[i]==10&&source[i-1]==13){
 return i-1;

@@ -1,4 +1,4 @@
-void swap(Enemy[]enemies,int i,int j){
+void swap(list[Enemy]enemies,int i,int j){
 keep=enemies[i];
 enemies[i]=enemies[j];
 enemies[j]=keep;

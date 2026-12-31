@@ -4,7 +4,7 @@ node=reader.read();
 if(node==null){
 return null;
 }
-made=inner.Assembler(what:[],one:[],two:[],sets:[],known:Map(),work:0);
+made=inner.Assembler(what:[],one:[],two:[],sets:[],known:map(),work:0);
 end=made.add(5,0,0);
 start=made.place(node,end);
 if(made.is_full()){

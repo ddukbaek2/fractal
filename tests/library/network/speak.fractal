@@ -1,4 +1,4 @@
-string speak(int port,string[] parts){
+string speak(int port,list[string] parts){
 said=[];
 got77=net.connect("127.0.0.1",port);
 if(got77!=null){
@@ -23,7 +23,7 @@ return $"{e}";
 }
 return said.join("|");
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn serve(ports,7);
 port=ports.receive();
 said=[speak(port,["GET /hello?name=1 HTTP/1.1\r\nhost: x\r\n\r\nGET /hello?name=2 HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n"])];

@@ -1,4 +1,4 @@
-int longest(u8[] source,u32[] chains,int at,int from,int best,int tries){
+int longest(list[u8] source,list[u32] chains,int at,int from,int best,int tries){
 size=source.length()-at;
 if(best>=size){
 return 0;

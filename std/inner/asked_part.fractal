@@ -1,5 +1,5 @@
-int[] asked_part(Request request,int size){
-range=request.headers.get("range");
+list[int] asked_part(Request request,int size){
+range=request.headers["range"];
 if(range==null||request.headers.contains("if-range")||!range.starts("bytes=")){
 return null;
 }

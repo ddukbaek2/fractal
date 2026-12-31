@@ -1,7 +1,7 @@
 string most_common(string text){
-counts=Map();
+counts=map();
 for(c in text.chars()){
-counts.put(c,(counts.get(c)==null)==true);
+counts[c]=(counts[c]==null)==true;
 }
 return $"{counts.length()}";
 }

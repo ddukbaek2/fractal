@@ -1,4 +1,4 @@
-string board(string[] cells){
+string board(list[string] cells){
 text="";
 for(cell in cells){
 if(cell==null){

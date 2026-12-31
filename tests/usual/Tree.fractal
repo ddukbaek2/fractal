@@ -1,6 +1,6 @@
 struct Tree{
 string name;
-Tree[]parts;
+list[Tree]parts;
 int count(){
 n=1;
 for(p in this.parts){

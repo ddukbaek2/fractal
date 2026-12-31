@@ -1,4 +1,4 @@
-int[]primes(int n){
+list[int]primes(int n){
 sieve=[true for i in 0..n+1];
 out=[];
 for(i in 2..n+1){

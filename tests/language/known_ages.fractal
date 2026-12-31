@@ -1,4 +1,4 @@
-int[] known_ages(int[] ages){
+list[int] known_ages(list[int] ages){
 return [age for age in ages if age!=null];
 }
 test{

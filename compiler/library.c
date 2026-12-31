@@ -190,7 +190,7 @@ static char *library_name(File *from, const char *s) { /* where the library has 
 static char *names_in(const char *space) { /* the functions of a codespace of the library: ": a, b, c" */
   Buf all = {0}, *b = &all;
   size_t k = strlen(space);
-  for (int i = 0; i < LIBRARY; i++) if (!strncmp(library[i].name, space, k) && library[i].name[k] == '.' && !eq(space, "inner")) NAME(library[i].name + k + 1);
+  for (int i = 0; i < LIBRARY; i++) if (!strncmp(library[i].name, space, k) && library[i].name[k] == '.' && !eq(space, "inner") && library[i].b != B_GET && library[i].b != B_PUT) NAME(library[i].name + k + 1);
   for (int i = 0; i < ndefs; i++) if (defs[i]->f->lib && !defs[i]->outer && !is_type(defs[i]) && !strncmp(full_name(defs[i]), space, k) && full_name(defs[i])[k] == '.' && !(eq(space, "list") && strpbrk(defs[i]->name, "123468"))) NAME(defs[i]->name); /* not u16_le and the like */
   return b->n ? b->p : "";
 }
@@ -275,11 +275,11 @@ static Type *check_built(Node *n, int at) {
   Type *t = core(n->kids[0]->t);
   if (!strncmp(name, "list.", 5) && t->k != T_LIST) fail(F, n->kids[0]->at, "%s needs a list but this is %s", name, tname(t));
   if (!strncmp(name, "string.", 7) && t->k != T_TEXT) fail(F, n->kids[0]->at, "%s needs a string but this is %s", name, tname(t));
-  if (!strncmp(name, "map.", 4) && t->k != T_MAP) fail(F, n->kids[0]->at, "%s needs a Map but this is %s", name, tname(t));
-  if (!strncmp(name, "set.", 4) && t->k != T_SET) fail(F, n->kids[0]->at, "%s needs a Set but this is %s", name, tname(t));
+  if (!strncmp(name, "map.", 4) && t->k != T_MAP) fail(F, n->kids[0]->at, "%s needs a map but this is %s", name, tname(t));
+  if (!strncmp(name, "set.", 4) && t->k != T_SET) fail(F, n->kids[0]->at, "%s needs a set but this is %s", name, tname(t));
   Node *k1 = n->n > 1 ? n->kids[1] : 0, *k2 = n->n > 2 ? n->kids[2] : 0;
   if (b >= B_POINTER && b != B_SIZE && !in_raw) fail(F, n->at, "%s belongs in raw{...}", b == B_POINTER ? name : fmt("x.%s", n->s));
-  if (b > B_LOAD && b != B_OFFSET && b != B_STRING && !t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr<...> where it is declared");
+  if (b > B_LOAD && b != B_OFFSET && b != B_STRING && !t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr[...] where it is declared");
   switch (b) {
   case B_POINTER: {
     Type *p = new_type(T_PTR);
@@ -297,19 +297,19 @@ static Type *check_built(Node *n, int at) {
     return p;
   }
   case B_SIZE: if (!c_struct(t)) fail(F, n->at, "foreign.size takes a struct from foreign.CStruct, not %s", tname(t)); return &t_int;
-  case B_LOAD: if (!t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr<...> where it is declared"); return wide(t->of);
+  case B_LOAD: if (!t->of) fail(F, n->at, "this Ptr does not say what it points to: write Ptr[...] where it is declared"); return wide(t->of);
   case B_STORE: if (real(k1->t)->k == T_NULL && real(t->of)->k != T_PTR) fail(F, k1->at, "null cannot stand there"); fits(k1, t->of, "what this points to"); return &t_none;
   case B_OFFSET: only(k1, &t_int); return n->kids[0]->t;
   case B_COPY: only(k1, &t_int); if (!c_type(t->of)) fail(F, n->at, "list(n) is for numbers: use p.offset(i).load()"); return list_of(t->of);
   case B_STRING:
-    if (!t->of || real(t->of)->k != T_INT || (real(t->of)->w != -8 && real(t->of)->w != -16)) fail(F, n->at, "text() is for Ptr<u8> and Ptr<u16> but this is %s", tname(t));
+    if (!t->of || real(t->of)->k != T_INT || (real(t->of)->w != -8 && real(t->of)->w != -16)) fail(F, n->at, "text() is for Ptr[u8] and Ptr[u16] but this is %s", tname(t));
     return maybe(&t_text);
   case B_LENGTH: return &t_int;
   case B_TEXT:
     if (real(t->of)->k == T_MAYBE && (core(t->of)->k == T_CHAR || core(t->of)->k == T_INT)) { n->kids[0] = each_of(n->kids[0], true); t = core(check(n->kids[0])); }
     if (real(t->of)->k == T_CHAR) return &t_text;
     if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
-    fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));
+    fail(F, n->at, "text() is for list[char] and list[u8] but this is %s", tname(t));
   case B_PUSH: case B_INSERT: {
     Node *v = b == B_PUSH ? k1 : k2;
     if (b == B_INSERT) only(k1, &t_int);
@@ -325,9 +325,9 @@ static Type *check_built(Node *n, int at) {
   case B_GET: case B_TAKE: case B_HAS: case B_ADD: case B_PUT: {
     Type *key = t->k == T_MAP ? t->key : t->of;
     if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be a key");
-    fits(k1, key, t->k == T_MAP ? "the key" : "this Set");
+    fits(k1, key, t->k == T_MAP ? "the key" : "this set");
     if (b == B_PUT) {
-      keep_in(k2, t, "this Map");
+      keep_in(k2, t, "this map");
     }
     return b == B_HAS || t->k == T_SET ? &t_bool : b == B_PUT ? &t_none : maybe(wide(t->of));
   }
@@ -340,8 +340,8 @@ static Type *check_built(Node *n, int at) {
     if (real(t->of)->k != T_NONE && !is_ref(t->of) && !can_be_stopped(t->of)) { Type *of = core(t->of); ADD(stopped, nstopped, of); dirty = true; }
     return &t_none;
   case B_SEND:
-    if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be sent: receive() gives null when the Channel is closed and empty");
-    fits(k1, t->of, "this Channel");
+    if (real(k1->t)->k == T_NULL) fail(F, k1->at, "null cannot be sent: receive() gives null when the channel is closed and empty");
+    fits(k1, t->of, "this channel");
     return &t_none;
   case B_RECEIVE: if (k1) number(k1); return maybe(wide(t->of));
   case B_CLOSE: return &t_none;
@@ -614,7 +614,7 @@ static char *show(Type *t, char *v) { /* C: writes a value as it would stand in 
   case T_FN: return put_word("a function");
   case T_PTR: return put_word("a Ptr");
   case T_TASK: return put_word("a Task");
-  case T_CHANNEL: return put_word("a Channel");
+  case T_CHANNEL: return put_word("a channel");
   case T_OPEN: case T_NONE: return put_word("");
   default: return is_ref(t) || in_place(t) ? fmt("%s(%s)", helper(H_SHOW, t, 0), v) : fmt("%s(%s)", helper(H_NAME, t, 0), v);
   }

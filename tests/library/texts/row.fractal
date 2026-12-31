@@ -1,4 +1,4 @@
-string row(int[]numbers,string between){
+string row(list[int]numbers,string between){
 return [$"{n}" for n in numbers].join(between);
 }
 test row([1,2,3],", ")=="1, 2, 3"&&row([7],"-")=="7"&&row([],"-")=="";

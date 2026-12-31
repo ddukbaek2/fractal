@@ -1,4 +1,4 @@
-string table_of(string[][]rows){
+string table_of(list[list[string]]rows){
 widths=[0 for c in rows[0]];
 for(r in rows){
 for(i in 0..r.length()){

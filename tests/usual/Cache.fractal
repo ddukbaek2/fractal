@@ -1,10 +1,10 @@
 struct Cache{
 int capacity;
-Map<string,int>values;
+map[string,int]values;
 int get(string key){
 v=this.values.remove(key);
 if(v!=null){
-this.values.put(key,v);
+this.values[key]=v;
 }
 return v;
 }
@@ -14,11 +14,11 @@ if(this.values.length()>=this.capacity){
 oldest=this.values.keys()[0];
 this.values.remove(oldest);
 }
-this.values.put(key,value);
+this.values[key]=value;
 }
 }
 test{
-c=Cache(capacity:2,values:Map());
+c=Cache(capacity:2,values:map());
 c.put("a",1);
 c.put("b",2);
 c.get("a");

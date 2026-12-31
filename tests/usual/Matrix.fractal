@@ -1,7 +1,7 @@
 struct Matrix{
 int rows;
 int columns;
-float[]cells;
+list[float]cells;
 float at(int r,int c){
 return this.cells[r*this.columns+c];
 }

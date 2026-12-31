@@ -588,7 +588,7 @@ __attribute__((noreturn, cold, noinline)) static void rt_stop_at(const char *whe
 }
 #if defined(WATCHED) || defined(TAKEN)
 static int os_more(char *p, u64 n) { /* a debug build: a loop that keeps everything shall not take the memory of the whole computer */
-  if (__atomic_add_fetch(&rt_taken, n, 0) > 4ull << 30) rt_stop("program", "more than 4 GB of memory: something keeps what it does not need any more. take it out of its list or Map, or destroy(x); it. (a --release build has no such limit)");
+  if (__atomic_add_fetch(&rt_taken, n, 0) > 4ull << 30) rt_stop("program", "more than 4 GB of memory: something keeps what it does not need any more. take it out of its list or map, or destroy(x); it. (a --release build has no such limit)");
   return os_commit(p, n);
 }
 #else
@@ -4803,7 +4803,7 @@ static void rt_send(rt_handle *h, rt_message *m, const char *at) {
   rt_channel *c = (rt_channel *)h->what;
   if (rt_quits()) { rt_message_end(m); rt_quit(); }
   rt_hold_on(&c->lock);
-  if (c->closed) rt_stop(at, "send() to a Channel that is closed");
+  if (c->closed) rt_stop(at, "send() to a channel that is closed");
   for (rt_wait *w; (w = c->waiting.first);) {
     rt_context *who = w->who;
     rt_line_out(&c->waiting, w);

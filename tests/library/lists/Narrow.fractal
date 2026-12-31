@@ -1,8 +1,8 @@
 struct Narrow{
-i32[] whole;
-u64[] large;
-f32[] parts;
-i8[] small;
+list[i32] whole;
+list[u64] large;
+list[f32] parts;
+list[i8] small;
 }
 test{dice=random.from_seed(3);
 one=Narrow(whole:[],large:[],parts:[],small:[]);

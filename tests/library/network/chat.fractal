@@ -1,4 +1,4 @@
-int chat(Channel<int> ports){
+int chat(channel[int] ports){
 heard=0;
 got46=http.listen(0);
 if(got46!=null){
@@ -33,7 +33,7 @@ ports.send(0);
 }
 return heard;
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn chat(ports);
 said=[];
 got51=Request(url:$"ws://localhost:{ports.receive()}/live").connect();

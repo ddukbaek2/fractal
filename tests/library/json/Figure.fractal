@@ -1,1 +1,1 @@
-enum Figure{Point,Circle(float radius),Box(int width,int height),Many(Figure[] figures)}
+enum Figure{Point,Circle(float radius),Box(int width,int height),Many(list[Figure] figures)}

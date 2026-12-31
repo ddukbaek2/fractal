@@ -1,4 +1,4 @@
-void mask(u8[] bytes,int from,u8[] key,int at){
+void mask(list[u8] bytes,int from,list[u8] key,int at){
 one=key[at];
 two=key[at+1];
 three=key[at+2];

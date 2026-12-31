@@ -1,4 +1,4 @@
-int[] fixed_lengths(){
+list[int] fixed_lengths(){
 all=[8 for i in 0..144];
 for(i in 144..288){
 if(i<256){

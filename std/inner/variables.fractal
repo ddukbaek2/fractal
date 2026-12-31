@@ -1,6 +1,6 @@
-string[] variables(Map<string,string> all){
+list[string] variables(map[string,string] all){
 if(all==null){
 return [];
 }
-return [$"{name}={all.get(name)}" for name in all];
+return [$"{name}={all[name]}" for name in all];
 }

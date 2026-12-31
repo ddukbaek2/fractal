@@ -1,8 +1,8 @@
-Map<string,u8[]> archive(){
-files=Map();
-files.put("readme.txt",sample().bytes());
-files.put("folder/가.txt",noise(1000,256,1));
-files.put("nothing",[]);
+map[string,list[u8]] archive(){
+files=map();
+files["readme.txt"]=sample().bytes();
+files["folder/가.txt"]=noise(1000,256,1);
+files["nothing"]=[];
 return files;
 }
 test archive().zip().from_zip()==archive()&&files_in(archive().zip())=="[\"readme.txt: 335\",\"folder/가.txt: 1000\",\"nothing: 0\"]";
@@ -21,9 +21,9 @@ files_in(other);
 fine==0;
 }
 test{
-many=Map();
+many=map();
 for(i in 0..66000){
-many.put($"{i}",[]);
+many[$"{i}"]=[];
 }
 many.zip().from_zip()==many;
 }

@@ -1,4 +1,4 @@
-string[] words(string text){return [word.trim() for word in text.split(",") if word.trim()!=""];}
+list[string] words(string text){return [word.trim() for word in text.split(",") if word.trim()!=""];}
 test words("a, b ,,c")==["a","b","c"];
 test "a,b,".split(",")==["a","b",""]&&"abc".split(",")==["abc"]&&"".split(",")==[""];
 test "a\r\nb\n\nc".lines()==["a","b","","c"]&&"a\n".lines()==["a"]&&"".lines().length()==0&&"a\r\nb\r".lines()==["a","b\r"];

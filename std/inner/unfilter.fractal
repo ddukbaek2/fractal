@@ -1,4 +1,4 @@
-bool unfilter(u8[]bytes,int start,int long,int rows,int step){
+bool unfilter(list[u8]bytes,int start,int long,int rows,int step){
 for(row in 0..rows){
 first=start+row*(long+1)+1;
 how=bytes[first-1];

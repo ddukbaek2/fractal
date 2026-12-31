@@ -1,4 +1,4 @@
-int echo(Channel<int> ports){
+int echo(channel[int] ports){
 served=0;
 got64=net.listen(0);
 if(got64!=null){
@@ -26,7 +26,7 @@ ports.send(0);
 }
 return served;
 }
-test{ports=Channel();
+test{ports=channel();
 task=spawn echo(ports);
 said=[];
 got68=net.connect("localhost",ports.receive());

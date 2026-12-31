@@ -1,4 +1,4 @@
-void sha256_block(int[] state,int[] words,u8[] bytes,int at){
+void sha256_block(list[int] state,list[int] words,list[u8] bytes,int at){
 for(i in 0..16){
 words[i]=bytes.u32_be(at+i*4);
 }

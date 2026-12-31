@@ -1,4 +1,4 @@
-int count_full(Order[]orders){
+int count_full(list[Order]orders){
 count=0;
 for(order in orders){
 if(order.full()){

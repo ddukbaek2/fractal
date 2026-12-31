@@ -1,4 +1,4 @@
-u8[] noise(int count,int kinds,int seed){
+list[u8] noise(int count,int kinds,int seed){
 dice=random.from_seed(seed);
 return [dice.below(kinds) for i in 0..count];
 }

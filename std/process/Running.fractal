@@ -1,5 +1,5 @@
 struct Running{
-Channel<u8> handle;
+channel[u8] handle;
 inner.Lines rest;
 string read_line(){
 while(true){

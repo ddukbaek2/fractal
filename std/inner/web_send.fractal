@@ -1,4 +1,4 @@
-bool web_send(WebSocket socket,int kind,u8[] bytes){
+bool web_send(WebSocket socket,int kind,list[u8] bytes){
 frame=inner.web_frame(kind,bytes,socket.masks);
 socket.turn.receive();
 sent=inner.stream_send_bytes(socket.stream,frame);

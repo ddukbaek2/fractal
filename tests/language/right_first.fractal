@@ -1,4 +1,4 @@
-int right_first(int[] xs){
+int right_first(list[int] xs){
 xs.push(9);
 return 0;
 }

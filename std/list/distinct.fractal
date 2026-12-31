@@ -1,5 +1,5 @@
-T[] distinct(T[] list){
-seen=Set();
+list[T] distinct(list[T] list){
+seen=set();
 made=[];
 for(x in list){
 if(!seen.contains(x)){

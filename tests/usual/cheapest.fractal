@@ -1,4 +1,4 @@
-Item cheapest(Item[]items){
+Item cheapest(list[Item]items){
 best=items[0];
 for(i in items[1..]){
 if(i.price<best.price){

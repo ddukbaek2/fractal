@@ -1,4 +1,4 @@
-T[] concatenate(T[] list,T[] other){
+list[T] concatenate(list[T] list,list[T] other){
 all=[];
 for(item in list){
 all.push(item);

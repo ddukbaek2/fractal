@@ -1,4 +1,4 @@
-int[][]spiral(int n){
+list[list[int]]spiral(int n){
 grid=[[-1 for x in 0..n]for y in 0..n];
 x=0;
 y=0;

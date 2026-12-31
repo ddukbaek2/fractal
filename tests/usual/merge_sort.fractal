@@ -1,4 +1,4 @@
-int[]merge_sort(int[]xs){
+list[int]merge_sort(list[int]xs){
 if(xs.length()<2){
 return xs;
 }

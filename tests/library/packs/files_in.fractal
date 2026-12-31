@@ -1,8 +1,8 @@
-string files_in(u8[] zip){
+string files_in(list[u8] zip){
 got82=zip.from_zip();
 if(got82!=null){
 files=got82;
-return $"{[$"{name}: {files.get(name).length()}" for name in files]}";
+return $"{[$"{name}: {files[name].length()}" for name in files]}";
 }else{
 wrong=io.error();
 return wrong;

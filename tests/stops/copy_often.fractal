@@ -1,4 +1,4 @@
-int copy_often(string folder,Channel<int> here){
+int copy_often(string folder,channel[int] here){
 for(i in 0..1000000){
 file.write($"{folder}/a.txt",$"{i}");
 file.copy($"{folder}/a.txt",$"{folder}/b.txt");
@@ -6,7 +6,7 @@ here.send(i);
 }
 return 1;
 }
-test{here=Channel();
+test{here=channel();
 folder=file.temporary();
 task=spawn copy_often(folder,here);
 here.receive();

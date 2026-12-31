@@ -1,4 +1,4 @@
-int gzip_start(u8[] bytes,int from){
+int gzip_start(list[u8] bytes,int from){
 if(from+18>bytes.length()||bytes[from]!=31||bytes[from+1]!=139||bytes[from+2]!=8||bytes[from+3]>31){
 return null;
 }

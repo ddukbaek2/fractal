@@ -1,4 +1,4 @@
-int place_of(int[] places,int value,int from){
+int place_of(list[int] places,int value,int from){
 low=from;
 high=places.length();
 while(low<high){

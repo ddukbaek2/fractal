@@ -77,7 +77,7 @@ static void put(Buf *b, const char *s) {
   if (b->n + k + 1 > b->cap) {
     b->cap = (b->n + k + 1) * 2;
     b->p = realloc(b->p, b->cap);
-    if (!b->p) exit(2);
+    if (!b->p) { fputs("fractal: out of memory\n", stderr); exit(2); }
   }
   memcpy(b->p + b->n, s, k + 1);
   b->n += k;
@@ -334,16 +334,11 @@ static void look_text(Buf *b, File *f, Tok *t, bool open) { /* code inside $"...
   }
   put(b, slice(s, done, t->end));
 }
-static bool takes_types(Tok *t) { /* Map<K,V> */
-  static const char *w[] = {"Map", "Set", "Task", "Channel", "Ptr", 0};
-  if (t && t->k == K_ID) for (int i = 0; w[i]; i++) if (eq(t->s, w[i])) return true;
-  return false;
-}
 static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
   Lex L;
   lex(&L, f, from, to);
   enum { CODE, TYPE, CASES } in[256] = {CODE}; /* what each open { holds */
-  int level = 0, round = 0, tests = 0, item = 0, generic = 0;
+  int level = 0, round = 0, tests = 0, item = 0;
   bool line = true, was_function = false;
   for (int i = 0; L.t[i].k != K_END; i++) {
     Tok *t = &L.t[i], *p = i ? t - 1 : 0, *n = t + 1;
@@ -364,12 +359,10 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
     }
     if (line && open && !part) for (int k = 0; k < level; k++) put(b, "  ");
     bool space = wordy && before;
-    bool opens = S(t, "<") && takes_types(p), closes = generic && S(t, ">");
-    if (open && p && !line && !opens && !closes) {
+    if (open && p && !line) {
       static const char *both[] = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "=", "|", "+=", "-=", "*=", "/=", "%=", 0};
       bool sign = S(p, "-") && (i < 2 || (L.t[i - 2].k == K_SYM && !S(&L.t[i - 2], ")") && !S(&L.t[i - 2], "]")) || W(&L.t[i - 2], "return"));
-      bool typed = S(p, "<") && i > 1 && takes_types(&L.t[i - 2]);
-      for (int k = 0; both[k] && !(typed || (S(p, ">") && !wordy)); k++) space |= S(t, both[k]) || (S(p, both[k]) && !sign);
+      for (int k = 0; both[k]; k++) space |= S(t, both[k]) || (S(p, both[k]) && !sign);
       if (S(t, "-") && after && (S(p, "(") || S(p, "["))) space = false;
       space |= S(p, ",") || S(p, ":") || S(t, "{");
       if (p->k == K_ID && (S(t, "(") || S(t, "!") || S(t, "["))) {
@@ -384,8 +377,6 @@ static void look(Buf *b, File *f, int from, int to, bool open, bool part) {
     if (t->k == K_INTERP) { put(b, "$\""); look_text(b, f, t, open); put(b, "\""); }
     else if (t->k == K_STR) { put(b, "\""); put(b, slice(f->text, t->at, t->end)); put(b, "\""); }
     else put(b, slice(f->text, t->at, t->end));
-    if (opens) generic++;
-    if (closes) generic--;
     if (S(t, "(") || S(t, "[")) round++;
     if (S(t, ")") || S(t, "]")) round--;
     if (S(t, "{") && level < 255) { Tok *k = &L.t[item]; if (W(k, "public")) k++; in[++level] = W(k, "struct") ? TYPE : W(k, "enum") ? CASES : CODE; }
@@ -454,6 +445,7 @@ struct Node {
   char *s, *fmt, **names;
   int64_t v;
   double f;
+  bool keyed;   /* m[key] */
   bool safe;    /* an index already proven to be in range */
   bool some;    /* a variable that could hold null, but does not here */
   int outside;  /* a loop: how many variables there are outside of it. a variable that is set: its place among all */
@@ -588,35 +580,32 @@ static char *path_name(Lex *L, const char *what) { /* Name, or codespace.Name */
   while (got(L, ".")) s = fmt("%s.%s", s, ident(L, what));
   return s;
 }
-/* a type: N_NAME with kids for Map<K,V>, N_LIST of a, or N_FN: a function that gives a and takes kids */
+static bool container(char *s) { return eq(s, "list") || eq(s, "map") || eq(s, "set") || eq(s, "channel"); }
+/* a type: N_NAME with kids for map[K,V], N_LIST of a, or N_FN: a function that gives a and takes kids */
 static Node *type_expr(Lex *L) {
   int at = cur(L)->at;
   Node *n = node(L, N_NAME, at);
   if (got(L, "void")) { n->s = "void"; if (!is(L, "(")) fail(L->f, at, "void is not a type of a value"); }
   else n->s = path_name(L, "a type");
-  if (got(L, "<")) {
+  if (is(L, "[") && !container(n->s) && !eq(n->s, "Task") && !eq(n->s, "Ptr")) fail(L->f, at, "a list is written list[int], a map map[string,int], a set set[int]");
+  if (got(L, "[")) {
     do {
       Node *k;
       if (eq(n->s, "Task") && is(L, "void")) { k = node(L, N_NAME, cur(L)->at); k->s = "void"; L->p++; }
       else k = type_expr(L);
       ADD(n->kids, n->n, k);
     } while (got(L, ","));
-    want(L, ">");
+    want(L, "]");
   }
-  for (;;) {
-    if (got(L, "[")) {
-      want(L, "]");
-      Node *l = node(L, N_LIST, at);
-      l->a = n;
-      n = l;
-    } else if (got(L, "(")) {
-      Node *f = node(L, N_FN, at);
-      f->a = n;
-      while (!is(L, ")")) { Node *k = type_expr(L); ADD(f->kids, f->n, k); if (!got(L, ",")) break; }
-      want(L, ")");
-      n = f;
-    } else return n;
+  if (eq(n->s, "list") && n->n == 1) { n->k = N_LIST; n->a = n->kids[0]; n->n = 0; }
+  while (got(L, "(")) {
+    Node *f = node(L, N_FN, at);
+    f->a = n;
+    while (!is(L, ")")) { Node *k = type_expr(L); ADD(f->kids, f->n, k); if (!got(L, ",")) break; }
+    want(L, ")");
+    n = f;
   }
+  return n;
 }
 static Node *interp(Lex *L, Tok *t) {
   File *f = L->f;
@@ -671,6 +660,17 @@ static Node *interp(Lex *L, Tok *t) {
   }
   return n;
 }
+static Tok *behind_type(Tok *t) { /* t is the [ of list[Enemy].from_json(text): the token behind the ], or 0 */
+  int in = 0;
+  if (!symbol(t, "[")) return 0;
+  do {
+    if (symbol(t, "[")) in++;
+    else if (symbol(t, "]")) in--;
+    else if (t->k != K_ID && !symbol(t, ".") && !symbol(t, ",")) return 0;
+    t++;
+  } while (in);
+  return t;
+}
 static Node *primary(Lex *L) {
   Tok *t = cur(L);
   Node *n;
@@ -702,11 +702,12 @@ static Node *primary(Lex *L) {
   if (t->k == K_ID) {
     Tok *e = t + 1;
     while (symbol(e, ".") && e[1].k == K_ID) e += 2;
-    if ((symbol(e, "[") && symbol(e + 1, "]")) || (symbol(e, "<") && e == t + 1 && (eq(t->s, "Map") || eq(t->s, "Set")))) { /* Enemy[].from_json(text) */
+    Tok *then = behind_type(e);
+    if (then && symbol(then, "(") && container(t->s)) fail(L->f, t->at, eq(t->s, "list") ? "a new list is []: what goes in says the type" : "write %s(): what goes in says the type", t->s);
+    if (then && !symbol(then, ".") && container(t->s) && ((container(e[1].s) && symbol(e + 2, "[")) || eq(e[1].s, "int") || eq(e[1].s, "float") || eq(e[1].s, "string") || eq(e[1].s, "bool") || eq(e[1].s, "char"))) fail(L->f, t->at, "a type stands here only in list[Enemy].from_json(text). a new list is [], a new map is map()");
+    if (then && symbol(then, ".") && then[1].k == K_ID && eq(then[1].s, "from_json")) { /* Enemy.from_json(text) is a call like others. list[Enemy].from_json(text), map[string,int].from_json(text) */
       n = node(L, N_CALL, t->at);
       n->te = type_expr(L);
-      if (symbol(e, "<") && symbol(&L->t[L->p - 1], ")")) fail(L->f, t->at, eq(t->s, "Map") ? "write m=Map(); what goes in says the types" : "write s=Set(); what goes in says the type");
-      if (!is(L, ".") || !L->t[L->p + 1].s || !eq(L->t[L->p + 1].s, "from_json")) fail(L->f, t->at, "a type stands here only in Enemy[].from_json(text). a new list is [], a new Map is Map()");
       L->p += 2;
       n->s = "from_json";
       want(L, "(");
@@ -739,7 +740,7 @@ static Node *postfix(Lex *L) {
       Node *n = node(L, N_CALL, e->at);
       if (e->k != N_NAME && e->k != N_FIELD) fail(L->f, at, "only a named function can be called");
       n->s = e->s;
-      if (isupper((unsigned char)e->s[0])) { n->k = N_BUILD; n->s = path_text(e); if (!n->s) fail(L->f, e->at, "a type is written by its name"); }
+      if (isupper((unsigned char)e->s[0]) || (e->k == N_NAME && container(e->s))) { n->k = N_BUILD; n->s = path_text(e); if (!n->s) fail(L->f, e->at, "a type is written by its name"); }
       else if (e->k == N_FIELD) { n->a = e->a; n->at = e->at; } /* object.f(...) or codespace.f(...) */
       bool copies = n->k == N_CALL && eq(e->s, "clone");
       while (!is(L, ")")) {
@@ -770,7 +771,7 @@ static Node *postfix(Lex *L) {
       e = n;
       if (n->k == N_CALL && eq(n->s, "from_json") && n->a) { /* Enemy.from_json(text) */
         char *path = path_text(n->a), *last = path ? strrchr(path, '.') ? strrchr(path, '.') + 1 : path : "";
-        if (!isupper((unsigned char)*last) && !eq(last, "int") && !eq(last, "float") && !eq(last, "bool") && !eq(last, "string")) fail(L->f, n->at, "write the type in front: Enemy.from_json(text) or Enemy[].from_json(text), or Json.from_json(text) when it is not known");
+        if (!isupper((unsigned char)*last) && !eq(last, "int") && !eq(last, "float") && !eq(last, "bool") && !eq(last, "string")) fail(L->f, n->at, "write the type in front: Enemy.from_json(text) or list[Enemy].from_json(text), or Json.from_json(text) when it is not known");
         if (n->n != 1) fail(L->f, n->at, "from_json takes the text");
         n->te = node(L, N_NAME, n->a->at);
         n->te->s = path;
@@ -844,7 +845,7 @@ static Node *range_or_expr(Lex *L) {
   n->b = expr(L);
   return n;
 }
-/* u32 h=5;  u8[] d=[];  i128 x=5;  the only variables that are written with a type: their numbers have that size, whatever they get later */
+/* u32 h=5;  list[u8] d=[];  i128 x=5;  the only variables that are written with a type: their numbers have that size, whatever they get later */
 typedef struct { char *name; Node *te; } Small;
 static Small *smalls;
 static int nsmalls;
@@ -857,17 +858,17 @@ static bool has_small(Node *te) { Tok t = {.k = K_ID, .s = te->s}; if (te->k == 
 static bool is_number(Node *te) { return te->k == N_NAME && te->s && !te->n && (eq(te->s, "int") || eq(te->s, "float")); }
 static bool declares_small(Tok *t) { /* a type with such a number in it, a name and = */
   bool found = false;
-  for (int i = 0; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
+  for (int i = 0; t[i].k == K_ID || (t[i].k == K_SYM && strchr(",.[]", *t[i].s) && !t[i].s[1]); i++) {
     found |= small_type(t + i);
-    if (i && t[i].k == K_ID && symbol(t + i + 1, "=")) return found && (t[i - 1].k == K_ID || symbol(t + i - 1, "]") || symbol(t + i - 1, ">"));
+    if (i && t[i].k == K_ID && symbol(t + i + 1, "=")) return found && (t[i - 1].k == K_ID || symbol(t + i - 1, "]"));
     if (t[i].k == K_ID && t[i + 1].k == K_ID && !symbol(t + i + 2, "=")) return false;
   }
   return false;
 }
-static bool has_type(Tok *t) { /* float[] xs=  Map<string,float> m= */
+static bool has_type(Tok *t) { /* list[float] xs=  map[string,float] m= */
   int i = 0;
-  for (; t[i].k == K_ID || (t[i].k == K_SYM && strchr("<>,.[]", *t[i].s) && !t[i].s[1]); i++) {
-    if (i > 1 && t[i].k == K_ID && symbol(t + i + 1, "=")) return symbol(t + i - 1, "]") || symbol(t + i - 1, ">");
+  for (; t[i].k == K_ID || (t[i].k == K_SYM && strchr(",.[]", *t[i].s) && !t[i].s[1]); i++) {
+    if (i > 1 && t[i].k == K_ID && symbol(t + i + 1, "=")) return symbol(t + i - 1, "]");
     if (t[i].k == K_ID && t[i + 1].k == K_ID && !symbol(t + i + 2, "=")) return false;
   }
   return false;
@@ -1006,7 +1007,11 @@ static Node *statement(Lex *L) {
   }
   else {
     bool list = L->t[L->p + 1].k == K_SYM && eq(L->t[L->p + 1].s, "[") && L->t[L->p + 2].k == K_SYM && eq(L->t[L->p + 2].s, "]");
-    if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list || has_type(t))) fail(L->f, t->at, "a variable is written without a type: %s=...;", L->t[L->p + 1].k == K_ID ? L->t[L->p + 1].s : "x");
+    if (t->k == K_ID && !word(t->s) && (L->t[L->p + 1].k == K_ID || list || has_type(t))) {
+      Tok *name = t + 1;
+      while (name[1].k != K_END && !symbol(name + 1, "=") && !symbol(name + 1, ";")) name++;
+      fail(L->f, t->at, "a variable is written without a type: %s=...;", name->k == K_ID ? name->s : "x");
+    }
     int from = L->p;
     Node *e = expr(L);
     if (cur(L)->k == K_SYM && strlen(cur(L)->s) == 2 && cur(L)->s[1] == '=' && strchr("+-*/%", cur(L)->s[0])) n = changed_by(L, from, e);
@@ -1044,7 +1049,8 @@ static void parse_function(Lex *L, Def *d) { /* after the name: (parameters) whe
   File *f = L->f;
   d->k = D_FUNCTION;
   if (d->outer) { Field me = {.name = "this", .at = d->at}; ADD(d->fields, d->nfields, me); }
-  if (is(L, "<")) fail(f, cur(L)->at, "there are no type parameters: write the function for the type that it is for, int largest(int[] items). what every type can do is in the library");
+  if (d->k == D_FUNCTION && !d->outer && container(d->name) && !f->lib) fail(f, d->at, "%s is a word of the language: give the function another name", d->name);
+  if (is(L, "<")) fail(f, cur(L)->at, "there are no type parameters: write the function for the type that it is for, int largest(list[int] items). what every type can do is in the library");
   want(L, "(");
   while (!is(L, ")")) {
     Field p = {0};
@@ -1098,7 +1104,7 @@ static Def *parse_type(Lex *L, Def *outer) {
   ADD(defs, ndefs, d);
   if (d->k == D_ENUM && got(L, ":")) d->ret = type_expr(L);
   if (got(L, "from")) do { char *s = path_name(L, d->k == D_ENUM ? "an enum" : "a struct"); ADD(d->from, d->nfrom, s); } while (got(L, ","));
-  if (is(L, "[") || is(L, "<")) fail(f, cur(L)->at, "a condition is for numbers, string, char and bool");
+  if (is(L, "[")) fail(f, cur(L)->at, "a condition is for numbers, string, char and bool");
   if (is(L, "where")) {
     int at = cur(L)->at;
     if (d->k == D_ENUM || d->nfrom != 1) fail(f, at, "a condition is for a struct from one number type, string, char or bool: struct Health from int where it>=0{}");

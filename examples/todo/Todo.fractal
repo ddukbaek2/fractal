@@ -2,7 +2,7 @@ struct Todo{
 int ROW=32;
 int START=60;
 string typed;
-Entry[]entries;
+list[Entry]entries;
 int top;
 void press(Key key){
 if(key==Key.Enter&&this.typed.trim()!=""){

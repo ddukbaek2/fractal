@@ -1,4 +1,4 @@
-int popped(int[] list){
+int popped(list[int] list){
 last=list[list.length()-1];
 list.pop();
 return last;
