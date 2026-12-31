@@ -50,7 +50,7 @@ return 0;
 - `test f(x)==y;` stands behind the last `}` of a definition, in the same file.
 
 ## Variables and values
-- `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types.
+- `x=5;` makes a variable or gives it a new value. A variable is written without a type: `names=[]; counts=Map(); seen=Set();` what goes in says the types. An empty `[]` needs nothing more, also inside of a list: `this.rows.push([]);`.
 - Only a variable for small or very large numbers begins with its type: `u8 u16 u32 u64 i8 i16 i32 i128`: `u32 h=2166136261;` `u8[] data=[];`. What does not fit is cut.
 - `x+=1;` counts, and so do `-= *= /= %=`, also in a field or an element: `this.counts[i]+=1;`. There is no `++`. A text gets longer with `s=$"{s}{word}";`. `xs[i]=v;` and `boss.hp=5;` change in place. A Map changes with `counts.put(key,v);`.
 - An object is made with the names of its fields: `Enemy(name:"Bat",hp:9)`. A field that is left out is null. `boss.clone()` and `boss.clone(hp:50)` give a separate one, `b=a;` names the same one.
