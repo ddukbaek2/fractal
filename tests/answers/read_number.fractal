@@ -1,0 +1,9 @@
+Number read_number(string s){
+if(s==""){return Number(wrong:"nothing is there");}
+for(c in s){if(c<'0'||c>'9'){return Number(wrong:$"{s} is no number");}}
+return Number(value:s.parse_int());
+}
+test{n=read_number("12");n.value==12&&n.wrong==null;}
+test{n=read_number("1x");n.value==null&&n.wrong=="1x is no number";}
+test read_number("").wrong=="nothing is there"
+;

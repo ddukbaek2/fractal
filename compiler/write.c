@@ -351,6 +351,7 @@ static bool only_looks(Node *n, int i) { /* a call: when it is over, nothing ref
   return !d->keeps || !(d->keeps[PLACE(i)] | d->keeps[IT + PLACE(i)]);
 }
 static bool speaks(Node *n, Slot *s);
+static bool holding_later(Slot *s) { return s && s->again; }
 static bool alone_there(Node *n) { return n && n->k == N_NAME && n->slot && !n->value; }
 static void find_unlone(Node *n) {
   if (!n) return;
@@ -419,6 +420,78 @@ static void find_lists(Node *code) {
     if (s->lone) s->asks = false;
   }
 }
+/* got=parse(s);if(got.wrong!=null){...}: when each return of a function makes the struct that it gives, and every caller has a variable for it of which it only reads fields,
+   there is no object. the caller has a place for one, and the function writes the fields there: rv. what they refer to is made where the object would be, and texts stand on the stack of texts.
+   the first passes only find out which functions can do that */
+static Def *answer_of(Inst *in) { /* the struct that it could give in this way */
+  Type *t = real(in->rt);
+  Def *d = in->d, *s = t->k == T_STRUCT ? t->def : 0;
+  return !s || late || in->chooses || !d->body || d->f->lib || d->valued || d->boxed || s->flat || s->nkept || s->family || s->limit || s->f->lib || mortal(t) ? 0 : s;
+}
+static void goes_with(Def *d, Def *other) { for (int i = 0; i < d->nwith; i++) if (d->with[i] == other) return; ADD(d->with, d->nwith, other); }
+static bool direct(Inst *in) { return in->d->direct && answer_of(in); }
+static int nplaces; /* C: spot0, spot1, ...: for what no variable gets */
+static char **places;
+static char *spot_for(Node *call) {
+  char *v = fmt("spot%d", nplaces);
+  ADD(places, nplaces, fmt("%s %s", struct_name(answer_of(registered(call->inst))), v));
+  return fmt("(&%s)", v);
+}
+static Node *call_of(Node *n) { n = without_some(n); return n->k == N_CALL && !n->value && !n->te && !n->foreign && n->inst && answer_of(registered(n->inst)) ? n : 0; }
+static void needs_object(Def *d) { if (!d->boxed) { if (getenv("FRACTAL_WHY2") && !d->f->lib) fprintf(stderr, "  object %s in %s\n", d->name, I ? I->d->name : ""); d->boxed = true; if (d->direct) d->direct = false, dirty = true; } }
+static void part_goes_on(Node *n) { /* v=got.items; and v keeps that when got ends with its round. that nothing else has it is seen by the object that it is in */
+  n = without_some(n);
+  while ((n->k == N_FIELD || n->k == N_INDEX) && !n->value) n = without_some(n->a);
+  if (alone_there(n)) n->slot->not_beside = true;
+  n->whole_one = true;
+}
+static void find_beside(Node *n) {
+  if (!n) return;
+  if (n->k == N_SET && n->parts) part_goes_on(n->b);
+  if (n->k == N_FN || n->k == N_SPAWN) { for (int i = 0; i < nslots; i++) if (speaks(n, slots[i])) slots[i]->not_beside = true; return; }
+  if (n->k == N_BLOCK) {
+    Slot **mine = 0;
+    int nmine = 0;
+    for (int i = 0; i < n->n; i++) {
+      Node *s = n->kids[i];
+      Slot *v = s->k == N_SET && alone_there(s->a) ? s->a->slot : 0;
+      if (v && s->parts) part_goes_on(s->b);
+      if (!v) { find_beside(s); continue; }
+      find_beside(s->b);
+      Node *c = is_ref(v->type) ? call_of(s->b) : 0;
+      if (!c || c->goes || c->into || holding_later(c->carried) || real(v->type)->def != answer_of(registered(c->inst)) || v->param || v->again || s->parts || s->copies || s->filters || (v->open && v->block != n)) { v->not_beside = true; continue; }
+      v->beside = true;
+      v->block = n;
+      if (!v->open) { v->open = true; ADD(mine, nmine, v); }
+    }
+    for (int i = 0; i < nmine; i++) mine[i]->open = false;
+    return;
+  }
+  Node *o = n->k == N_FIELD && !n->value ? without_some(n->a) : n->k == N_RETURN && n->a && answer_of(I) ? without_some(n->a) : 0;
+  if (n->k == N_BIN && (n->a->k == N_NULL || n->b->k == N_NULL)) o = without_some(n->a->k == N_NULL ? n->b : n->a);
+  if (o && alone_there(o) && o->slot->open) { if (n->k == N_RETURN) o->slot->onward = true; return; }
+  if ((n->k == N_SET || n->k == N_DESTROY) && n->a->k == N_FIELD && alone_there(without_some(n->a->a))) without_some(n->a->a)->slot->not_beside = true;
+  if (n->slot) n->slot->not_beside = true;
+  find_beside(n->a);
+  find_beside(n->b);
+  find_beside(n->c);
+  find_beside(n->d);
+  for (int i = 0; i < n->n; i++) find_beside(n->kids[i]);
+}
+static void find_direct(void) { /* a pass changed nothing: which functions are known to do it? */
+  bool *can = need((size_t)ndefs + 1);
+  for (int i = 0; i < ndefs; i++) { defs[i]->nth = i; can[i] = defs[i]->wanted && !defs[i]->boxed && !defs[i]->valued; }
+  for (bool more = true; more; ) {
+    more = false;
+    for (int i = 0; i < ndefs; i++) for (int j = 0; can[i] && j < defs[i]->nwith; j++) if (!can[defs[i]->with[j]->nth]) { can[i] = false; more = true; }
+  }
+  for (bool more = true; more; ) {
+    more = false;
+    for (int i = 0; i < ndefs; i++) for (int j = 0; defs[i]->nulls && j < defs[i]->nwith; j++) if (!defs[i]->with[j]->nulls) defs[i]->with[j]->nulls = more = true;
+  }
+  for (int i = 0; i < ndefs; i++) if (defs[i]->direct != can[i]) { defs[i]->direct = can[i]; dirty = true; }
+}
+static bool stands_beside(Slot *s) { return s->beside && !s->not_beside; }
 static char *kept_list(char *v) { line("if (!%s) %s = rt_list_new(%s);", v, v, block_at(0)); return v; }
 static char *lone_of(Slot *s) { return fmt("lone%s", var(s)); }
 static void borrows(Node *n) { /* what n gives is only looked at, here and now: in a loop there is one list for it */
@@ -693,7 +766,7 @@ typedef struct { Inst *from, *to; } Edge;
 static int in_comp;
 static Edge *edges; /* calls outside of loops, for `once` */
 static int nedges;
-static Inst *by_itself(Inst *in) { in = registered(in); in->often = true; if (~in->d->shared) { in->d->shared = ~0ull; dirty = true; } return in; } /* called, but not by a line of the program */
+static Inst *by_itself(Inst *in) { in = registered(in); in->often = true; needs_object(in->d); if (~in->d->shared) { in->d->shared = ~0ull; dirty = true; } return in; } /* called, but not by a line of the program */
 static Inst *registered(Inst *in) { /* the one copy of a function for these types */
   for (int i = 0; i < ninsts; i++) {
     bool ok = insts[i]->d == in->d && insts[i]->chooses == in->chooses && null_inside(insts[i]->rt) == null_inside(in->rt);
@@ -710,7 +783,9 @@ static char *finish_call(Node *n, char *call, Type *gives) {
   if (n->lets) { n->left = fmt("left%d", temps++); ADD(lefts, nlefts, n->left); line("%s = %s;", n->left, n->inst && n->inst->d->hands ? "rt_left" : "0"); }
   return v;
 }
-static char *gen_inst(Node *n) {
+static char *gen_inst_(Node *n, char *rv);
+static char *gen_inst(Node *n) { return gen_inst_(n, n->spot); }
+static char *gen_inst_(Node *n, char *rv) { /* rv: a place for the struct that it gives */
   Inst *in = n->inst = registered(n->inst);
   if (depth_now || in_comp) in->often = true;
   else { Edge call = {I, in}; ADD(edges, nedges, call); }
@@ -732,12 +807,15 @@ static char *gen_inst(Node *n) {
   }
   for (int i = 0; i < n->n; i++) held(v[i], in->pt[i], more[i]);
   put(&b, fmt("f%d_%s(", in->id, in->d->name));
-  bool fill = fills(in);
-  if (is_ref(in->rt)) put(&b, fmt("%s%s", made_in(n), n->n || told(in) || fill ? ", " : ""));
+  bool fill = fills(in), here = direct(in);
+  if (rv || n->onward) in->d->wanted = true; else if (is_ref(in->rt)) { needs_object(in->d); rv = "0"; }
+  if (is_ref(in->rt)) put(&b, fmt("%s%s", made_in(n), n->n || told(in) || fill || here ? ", " : ""));
+  if (here) put(&b, fmt("%s%s", rv, n->n || told(in) ? ", " : ""));
   if (fill) put(&b, fmt("%s%s", n->lone ? n->lone : fmt("rt_list_new(%s)", made_in(n)), n->n || told(in) ? ", " : ""));
   if (told(in)) put(&b, fmt("%s%s", where(n), n->n ? ", " : ""));
   for (int i = 0; i < n->n; i++) { put(&b, i ? ", " : ""); put(&b, v[i]); }
   put(&b, ")");
+  if (here && !in->d->nulls) { line("%s;", b.p); return rv; }
   return finish_call(n, b.p, in->rt);
 }
 static bool foreign_code; /* the program calls C */
@@ -1124,6 +1202,7 @@ static char *gen(Node *n) {
       if (i == nempty) { int m = nempty; ADD(empty_of, nempty, d); ADD(empty_tags, m, tag); }
       return fmt("((%s *)CASE(C%d))", struct_name(d), i);
     }
+    if (call_of(n->a) && !call_of(n->a)->whole_one) call_of(n->a)->spot = spot_for(call_of(n->a));
     return temp(n->t, load_in(place(n), n->t));
   case N_INDEX:
     if (core(n->a->t)->k == T_TEXT) { char *s = temp(core(n->a->t), gen(n->a)); return temp(n->t, fmt("rt_char_at(%s, %s, %s)", s, gen(n->b), where(n))); }
@@ -1429,6 +1508,77 @@ static void gen_return(char *v, Type *t, bool fits, Node *at) { /* v leaves the 
   }
   line("return %s;", v);
 }
+static char *held_ref(const char *v) { char *n = next_temp(); line("ref %s = %s;", n, v); return n; }
+static void leave_beside(char **texts, int n) { /* the fields are in rv, but the texts: they stand together, where the stack of texts was when this function began */
+  Buf t = {0}, g = {0};
+  for (int i = 0; i < n; i++) { put(&t, fmt("%s&%s", i ? ", " : "", texts[i])); put(&g, i ? ", 0" : "0"); }
+  if (n) line("rt_keep_texts(mark0, (str *[]){%s}, (rt_growing **[]){%s}, %d);", t.p, g.p, n);
+  if (!n) close_scopes(0);
+  else { for (int i = nscopes - 1; i > 0; i--) end_block(scopes[i].objects, true); end_function(); }
+  line(I->d->nulls ? "return rv;" : "return;");
+}
+static bool gives_null(Def *d) { if (!d->nulls) { d->nulls = true; if (d->direct) dirty = true; } return true; }
+static bool passes(Node *n) { /* return n; can the struct go to the place of the caller? */
+  Def *s = answer_of(I);
+  Node *v = without_some(n), *c = call_of(n);
+  if (!s) return false;
+  if (v->k == N_NULL) return gives_null(I->d);
+  if (v->value || core(v->t)->k != T_STRUCT || core(v->t)->def != s) return false;
+  if (c) { if (c->goes || (c->carried != &giving && holding_later(c->carried))) return false; goes_with(c->inst->d, I->d); goes_with(I->d, c->inst->d); return true; }
+  if (v->k == N_BUILD && !v->a && !v->field) return true;
+  if (!alone_there(v) || !stands_beside(v->slot) || holding(&giving)) return false;
+  return gives_null(I->d);
+}
+static bool gen_beside(Node *n) { /* return n; false: this function gives an object */
+  if (!is_ref(I->rt) || !I->pt) return false;
+  if (!passes(n)) { needs_object(I->d); return false; }
+  if (!direct(I)) { if (call_of(n)) call_of(n)->onward = true; return false; }
+  Def *s = answer_of(I);
+  Node *v = without_some(n);
+  char **texts = 0;
+  int ntexts = 0;
+  if (v->k == N_NULL) { close_scopes(0); line("return 0;"); return true; }
+  if (call_of(v)) {
+    if (holding(&giving)) v->into = "to"; /* the loop keeps nothing of it */
+    char *got = gen_inst_(v, "rv");
+    if (call_of(v)->inst->d->nulls) {
+      line("if (!%s) {", got);
+      level++;
+      close_scopes(0);
+      line("return 0;");
+      level--;
+      line("}");
+    }
+    for (int i = 0; i < s->nfields; i++) if (core(s->fields[i].t)->k == T_TEXT) ADD(texts, ntexts, fmt("rv->f_%s", s->fields[i].name));
+    leave_beside(texts, ntexts);
+    return true;
+  }
+  bool build = v->k == N_BUILD;
+  char **held_ = need(sizeof *held_ * (size_t)(s->nfields + 1)), *from = build ? 0 : var(v->slot);
+  if (!build) {
+    line("if (!%s) {", from);
+    level++;
+    close_scopes(0);
+    line("return 0;");
+    level--;
+    line("}");
+  }
+  for (int k = 0; k < (build ? v->n : s->nfields); k++) {
+    int j = k;
+    if (build) for (j = 0; !eq(s->fields[j].name, v->names[k]); ) j++;
+    Type *t = s->fields[j].t;
+    if (core(t)->k == T_TEXT) { held_[j] = temp(t, build ? as(v->kids[k], t) : fmt("%s->f_%s", from, s->fields[j].name)); continue; }
+    if (!build && is_ref(t)) { held_[j] = held_ref(fmt("rt_store(to, rt_load(%s->f_%s), %s)", from, s->fields[j].name, lifter(t))); continue; }
+    char *x = temp(t, build ? gen_into(v->kids[k], t, "to") : fmt("%s->f_%s", from, s->fields[j].name));
+    held_[j] = is_ref(t) ? held_ref(stored(x, t, "to", v->kids[k]->fits, v->kids[k])) : x;
+  }
+  for (int j = 0; j < s->nfields; j++) {
+    line(held_[j] ? "rv->f_%s = %s;" : "rv->f_%s = (__typeof__(rv->f_%s)){0};", s->fields[j].name, held_[j] ? held_[j] : s->fields[j].name);
+    if (held_[j] && core(s->fields[j].t)->k == T_TEXT) ADD(texts, ntexts, fmt("rv->f_%s", s->fields[j].name));
+  }
+  leave_beside(texts, ntexts);
+  return true;
+}
 static void gen_match(Node *n) {
   Type *t = real(n->a->t), *c = core(t);
   char *v = temp(t, gen(n->a)), *in = boxed(t) ? fmt("%s.v", v) : v;
@@ -1483,6 +1633,13 @@ static void gen_set(Node *n) {
   Node *o = n->a;
   if (o->k == N_NAME) {
     Slot *s = o->slot;
+    if (stands_beside(s) && call_of(n->b)) { /* what a function turned out to be may have changed in this pass */
+      if (s->onward) goes_with(call_of(n->b)->inst->d, I->d);
+      char *v = gen_inst_(call_of(n->b), fmt("&at%s", var(s)));
+      bool here = direct(call_of(n->b)->inst), nulls = call_of(n->b)->inst->d->nulls;
+      line(here && nulls ? "%s = %s ? &at%s : 0;" : "%s = %s;", var(s), v, var(s));
+      return;
+    }
     if (s->lone) {
       n->b->lone = s == giver ? lone_of(s) : kept_list(lone_of(s));
       line("%s = %s;", var(s), gen(n->b));
@@ -1590,7 +1747,11 @@ static bool picks(Node *n) { /* it only gives one or two variables another numbe
 static void gen_statement(Node *n) {
   switch (n->k) {
   case N_BLOCK: gen_block(n); break;
-  case N_EXPR: if (n->a->k == N_SPAWN) gen_spawn(n->a, true); else gen(n->a); break;
+  case N_EXPR:
+    if (n->a->k == N_SPAWN) gen_spawn(n->a, true);
+    else if (call_of(n->a)) gen_inst_(call_of(n->a), spot_for(call_of(n->a)));
+    else gen(n->a);
+    break;
   case N_SET: gen_set(n); break;
   case N_DESTROY: gen_destroy(n); break;
   case N_IF: {
@@ -1640,6 +1801,7 @@ static void gen_statement(Node *n) {
       line("return rv;");
       break;
     }
+    if (gen_beside(n->a)) break;
     char *v = temp(t, as(n->a, t));
     if (is_ref(t)) hand_over(v, t, n->level);
     if (I->d->hands && !I->d->others) line("rt_left = %s;", n->over ? n->over->left : n->asks ? left_of(n->asks) : "1");
@@ -1738,6 +1900,8 @@ static void begin_code(Buf *body, Node *code) {
   keeps_text = makes(code);
   find_fixed(code);
   find_lists(code);
+  for (int i = 0; i < nslots; i++) slots[i]->beside = slots[i]->not_beside = slots[i]->open = slots[i]->onward = false;
+  find_beside(code);
 }
 static void finish(const char *head, Buf *body) {
   put(&bodies, head);
@@ -1745,11 +1909,14 @@ static void finish(const char *head, Buf *body) {
   for (int i = 0; i < nslots; i++) {
     if (!slots[i]->param) put(&bodies, fmt("  %s %s = {0};\n", ctype(slots[i]->type), var(slots[i])));
     if (slots[i]->lone) put(&bodies, fmt("  rt_list *%s = %s;\n", lone_of(slots[i]), slots[i] == giver ? "rv" : "0"));
+    if (stands_beside(slots[i])) put(&bodies, fmt("  %s at%s;\n", struct_name(real(slots[i]->type)->def), var(slots[i])));
     if (slots[i]->grows) put(&bodies, fmt("  rt_growing *grow%s = 0;\n", var(slots[i])));
     if (slots[i]->mine) put(&bodies, fmt("  _Bool mine%d = 0;\n", slots[i]->id));
     if (slots[i]->fixed && !slots[i]->not_fixed) put(&bodies, fmt("  %s few%s[%d];\n", stype(real(slots[i]->type)->of), var(slots[i]), slots[i]->fixed->b->n));
   }
   for (int i = 0; i < nkept; i++) put(&bodies, fmt("  rt_list *kept%d = 0;\n", i));
+  for (int i = 0; i < nplaces; i++) put(&bodies, fmt("  %s;\n", places[i]));
+  nplaces = 0;
   for (int i = 0; i < nslots; i++) if (slots[i]->asks) put(&bodies, fmt("  char %s = 0;\n", left_of(slots[i])));
   for (int i = 0; i < nlefts; i++) put(&bodies, fmt("  char %s = 0;\n", lefts[i]));
   nlefts = 0;
@@ -1822,8 +1989,8 @@ static void compile_function(Inst *in) {
   find_lifetimes(all, count);
   begin_code(&body, d->body);
   bool gives = is_ref(in->rt), says = told(in);
-  char *rv = fills(in) ? ", rt_list *rv" : "";
-  put(&head, fmt("static %s f%d_%s(%s%s", ctype(in->rt), in->id, d->name, gives ? fmt(says || d->nfields ? "rt_obj *to%s, " : "rt_obj *to%s", rv) : "", says ? d->nfields ? "const char *at, " : "const char *at" : d->nfields || gives ? "" : "void"));
+  char *rv = fills(in) ? ", rt_list *rv" : direct(in) ? fmt(", %s *restrict rv", struct_name(answer_of(in))) : "";
+  put(&head, fmt("static %s f%d_%s(%s%s", direct(in) && !d->nulls ? "void" : ctype(in->rt), in->id, d->name, gives ? fmt(says || d->nfields ? "rt_obj *to%s, " : "rt_obj *to%s", rv) : "", says ? d->nfields ? "const char *at, " : "const char *at" : d->nfields || gives ? "" : "void"));
   for (int i = 0; i < d->nfields; i++) {
     Slot *s = 0;
     for (int j = 0; j < nslots && !s; j++) if (eq(slots[j]->name, d->fields[i].name)) s = slots[j];
@@ -2168,6 +2335,7 @@ static Program write_program(bool test) {
     if (test) put(&start, "  return bad ? 1 : 0;\n}\n");
     else if (entry) put(&start, fmt("static i64 fractal_main(void) { return f%d_main(); }\n", entry->id));
     if (has_tasks && !knows_tasks) knows_tasks = dirty = true;
+    if (!dirty) find_direct();
   } while (dirty && ++passes < 200);
   if (nerrors || (!dirty && constants_stay())) return p;
   if (dirty) { fputs("fractal: the types of this program never settle (this is a bug in fractal)\n", stderr); exit(2); }

@@ -1,0 +1,2 @@
+Number stored_too(int i){if(i<0){return null;}return Number(value:i);}
+test{all=[];for(i in 0..3){all.push(stored_too(i));}one=stored_too(5);all[2].value==2&&one.value==5&&stored_too(-1)==null;}

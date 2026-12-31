@@ -429,6 +429,7 @@ typedef struct Slot {
   Node *turns; bool turns_more; /* the loop, in the block that it begins in, that gives it new values. more: there are several */
   Node *stands; bool within, made; /* row=rows[i]; what it is, or what it is something of. made: it can be a new one too */
   Node *fixed; bool not_fixed; /* steps=[-1,1,-w,w]; and nothing changes it or gets hold of it */
+  bool beside, not_beside, open, onward; Node *block; /* got=parse(s); only its fields are read: see find_beside() */
   bool lone, not_lone, renewed; /* word=[]; nothing but this variable ever refers to its list: there is one, and it becomes empty. renewed: in a loop */
   Node *goal, *filled; /* this.shots=next; the one such line, and the one that puts what was in this.shots before into next */
 } Slot;
@@ -449,6 +450,9 @@ struct Node {
   double f;
   bool keyed;   /* m[key] */
   bool shares;  /* coroutine f(x) */
+  bool whole_one; /* f(x).items; the object is needed: see part_goes_on() */
+  char *spot;   /* C: f(x).wrong; where the struct that f gives stands */
+  bool onward;  /* return f(x); into the place that the caller of this function has */
   bool safe;    /* an index already proven to be in range */
   bool some;    /* a variable that could hold null, but does not here */
   int outside;  /* a loop: how many variables there are outside of it. a variable that is set: its place among all */
@@ -532,6 +536,7 @@ struct Def {
   uint64_t lost[4]; /* a bit for each type of which something can lose its place while it runs */
   uint64_t asked, common; int deep[16]; /* a bit for each parameter: is it the only list or Map that refers to what is in it? common: not in every call. deep: how many lists that one is in, see alone() */
   bool no_fill; /* it gives a list of numbers, but not one that its caller could have made for it: see fills() */
+  bool direct, wanted, boxed, nulls; Def **with; int nwith, nth; /* it writes the struct that it gives where its caller has a place for it: see find_beside(). wanted: a caller would have one. nulls: it can give null too. boxed: some caller needs an object, or it does not always give a new one. with: these give what they give as it is, so they have to be the same */
   bool known; /* something else can refer to what it gives */
   bool others, hands; /* Job next(){return this.jobs.remove(0);} hands: it gives what it took out of a list. others: not in every return, something else may refer to that */
   Def **kept; int nkept; /* the copies of this struct that are kept in places declared as this one */

@@ -1,0 +1,10 @@
+string twice(string s){
+a=read_number(s);
+first=a.wrong;
+a=read_number($"{s}!");
+b=read_number("");
+return $"{first} {a.wrong} {b.wrong}";
+}
+test twice("4")=="null 4! is no number nothing is there";
+test twice("c")=="c is no number c! is no number nothing is there"
+;

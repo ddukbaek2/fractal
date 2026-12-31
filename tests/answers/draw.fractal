@@ -1,0 +1,7 @@
+Drawn draw(int i,list[int] all){
+if(i%5==0){return Drawn(shape:Shape.Points(all));}
+if(i%5==1){return Drawn(shape:Shape.Size(i*4611686018427387904));}
+if(i%5==2){return Drawn(shape:Shape.Points([i,i]));}
+if(i%5==3){return Drawn(shape:Shape.Named($"n{i}"));}
+return Drawn(wrong:$"none for {i}");
+}

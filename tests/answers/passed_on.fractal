@@ -1,0 +1,11 @@
+Answer passed_on(string s,int i){
+if(i==0){return null;}
+if(i==1){return numbers_of(s);}
+a=numbers_of($"{i} {s}");
+if(a.wrong!=null){return a;}
+return Answer(value:a.value,note:$"{i}{a.value.length()}");
+}
+test{a=passed_on("1 2",0);a==null;}
+test{a=passed_on("1 2",1);a.value==[1,2]&&a.note==null;}
+test{a=passed_on("1 2",5);a.value==[5,1,2]&&a.note=="53";}
+test{a=passed_on("1 q",5);a.value==null&&a.wrong=="q is no number"&&a.note=="after 2";}

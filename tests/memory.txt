@@ -2096,3 +2096,26 @@ struct Item{int n;string name;}
 Got one(list[int] v,int i){
 return Got(value:[v[0]+1,i],name:$"n{i}",rest:[i,i,i,i],items:[Item(n:i,name:"a"),Item(n:i+1,name:$"b{i}")]);
 }
+=== a function gives a value or the reason, and the caller keeps the value
+--- main.fractal
+int main(){
+stack=[Shape.Empty,Shape.Empty];
+stack[0]=Shape.Size(0);
+wrong="";
+for(i in 0..3000000){
+stack[1]=Shape.Size(i);
+got=add(stack[0],stack[1]);
+if(got.wrong==null){sum=got.shape;stack[0]=sum;}else{wrong=got.wrong;}
+}
+io.print($"{stack} {wrong}");
+return 0;
+}
+--- Shape.fractal
+enum Shape{Empty,Size(int n),Named(string name)}
+--- Drawn.fractal
+struct Drawn{Shape shape;string wrong;}
+--- add.fractal
+Drawn add(Shape a,Shape b){
+match(a){Size(x){match(b){Size(y){if(y%1000==999){return Drawn(wrong:$"no {y}");}return Drawn(shape:Shape.Size(x+y));}_{}}}_{}}
+return Drawn(wrong:"two sizes are needed");
+}

@@ -1,0 +1,1 @@
+string if_odd(int i){if(i%2==0){return $"{i}";}return $"x{i-i%4+1}";}

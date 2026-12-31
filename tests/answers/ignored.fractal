@@ -1,0 +1,3 @@
+int ignored(int n){sum=0;for(i in 0..n){numbers_of($"{i}");a=read_number($"{i}");sum+=a.value;read_number("");}return sum;}
+test ignored(5)==10
+;

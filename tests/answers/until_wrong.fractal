@@ -1,0 +1,15 @@
+int until_wrong(list[string] words){
+i=0;
+sum=0;
+while(true){
+if(i==words.length()){return sum;}
+a=read_number(words[i]);
+if(a.wrong!=null){break;}
+sum+=a.value;
+i+=1;
+}
+return 0-sum;
+}
+test until_wrong(["1","2","3"])==6;
+test until_wrong(["1","2","x","3"])==-3
+;

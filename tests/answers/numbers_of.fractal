@@ -1,0 +1,11 @@
+Answer numbers_of(string s){
+all=[];
+for(word in s.split(" ")){
+n=read_number(word);
+if(n.wrong!=null){return Answer(wrong:n.wrong,note:$"after {all.length()}");}
+all.push(n.value);
+}
+return Answer(value:all);
+}
+test{a=numbers_of("1 2 30");a.value==[1,2,30]&&a.wrong==null&&a.note==null;}
+test{a=numbers_of("1 2 z 4");a.value==null&&a.wrong=="z is no number"&&a.note=="after 2";}

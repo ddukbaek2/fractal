@@ -1,0 +1,14 @@
+string all_drawn(int n){
+shapes=[Shape.Empty,Shape.Empty,Shape.Empty];
+best=Shape.Empty;
+own=[7];
+out="";
+for(i in 0..n){
+d=draw(i,own);
+if(d.wrong==null){s=d.shape;shapes[i%3]=s;if(i%7==2){best=d.shape;}}else{out=$"{out}{d.wrong};";}
+own=[i];
+}
+return $"{shapes} {best} {out}";
+}
+test all_drawn(10)=="[Size(-9223372036854775808),Points([7,7]),Named(\"n8\")] Points([2,2]) none for 4;none for 9;"
+;

@@ -1,0 +1,17 @@
+string kept(int n){
+texts=[];
+lists=[];
+last="";
+wrong="";
+for(i in 0..n){
+a=passed_on(if_odd(i),i%4);
+if(a==null){last=$"{last}-";continue;}
+if(a.wrong!=null){wrong=a.wrong;texts.push(a.note);continue;}
+last=$"{last}{a.note}";
+lists.push(a.value);
+a.value.push(i);
+}
+return $"{texts} {lists} {last} {wrong}";
+}
+test kept(8)=="[\"after 0\",\"after 1\",\"after 0\",\"after 1\"] [[2,2,2],[2,6,6]] -22-22 x5 is no number"
+;
