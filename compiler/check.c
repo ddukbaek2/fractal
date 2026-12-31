@@ -1735,6 +1735,8 @@ static void merge(Var *a, int na, Var *b) { /* into vars: a and b are two ways t
     vars[i] = r;
   }
 }
+/* a function always gives a value, and null when it takes none along. main tells the system 0 then */
+static Node *null_along(Def *d, int at) { return node(0, eq(d->name, "main") && !*d->f->dir && !d->outer ? N_INT : N_NULL, at); }
 static bool ends(Node *n) { /* does control never pass the end of n? */
   switch (n->k) {
   case N_RETURN: case N_BREAK: case N_CONTINUE: return true;
@@ -2001,8 +2003,8 @@ static void check_statement_(Node *n) {
     else continued = snap();
     break;
   case N_RETURN:
+    if (!n->a && real(I->rt)->k != T_NONE) n->a = null_along(I->d, n->at);
     if (n->a) check(n->a);
-    if (!n->a && real(I->rt)->k != T_NONE) fail(F, n->at, "return needs %s", tname(I->rt));
     if (n->a && real(I->rt)->k == T_NONE) fail(F, n->at, "%s is void: leave out the value, or write the type of the result in front of the name", I->d->name);
     if (n->a && !equal_type(n->a->t, I->rt) && adapts(core(n->a->t), core(I->rt)) && core(I->rt)->k != T_ENUM) { /* always a copy of what is promised: say so to the callers */
       bool known = false;

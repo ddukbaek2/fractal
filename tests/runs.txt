@@ -5947,3 +5947,41 @@ int n;
 [97,98,null] [null,61] [1,2,3,null] [null,1,2] ['y','z',null] ['y','z']
 ['a','b',null]
 ['c',null]
+=== a function that takes no value along gives null
+--- main.fractal
+int main(){
+io.print($"{first(1)} {first(0)==null} {second(1)} {second(0)==null} {third(9)} {third(1)==null} {fourth(Side.Left)} {fourth(Side.Right)==null}");
+first(5);
+if(io.arguments().length()==0){return;}
+return 3;
+}
+--- first.fractal
+int first(int x){
+if(x>0){return x;}
+}
+--- second.fractal
+string second(int x){
+if(x>0){return "a";}
+return;
+}
+--- Point.fractal
+struct Point{
+int n;
+}
+--- third.fractal
+Point third(int x){
+for(i in 0..x){
+if(i==3){return Point(n:i);}
+}
+}
+--- Side.fractal
+enum Side{Left,Right;}
+--- fourth.fractal
+int fourth(Side side){
+match(side){
+Left{return 1;}
+Right{}
+}
+}
+--- ../expected
+1 true a true Point(n:3) true 1 true

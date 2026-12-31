@@ -1903,7 +1903,12 @@ static void compile_function(Inst *in) {
     if (again) continue;
     nopens = 0;
     no_doubt();
-    if (!done && real(in->rt)->k != T_NONE) fail(F, d->at, "%s must return %s on every path", d->name, tname(in->rt));
+    if (!done && real(in->rt)->k != T_NONE) { /* its end can be reached: null goes along */
+      Node *back = node(0, N_RETURN, d->at);
+      back->a = null_along(d, d->at);
+      ADD(d->body->kids, d->body->n, back);
+      continue;
+    }
     break;
   }
   Node **all = 0;
