@@ -1,0 +1,5 @@
+int count_primes(int to){
+count=0;
+for(n in 2..to){prime=true;for(k in 2..n){if(k*k>n){break;}if(n%k==0){prime=false;break;}}if(prime){count+=1;}}
+return count;
+}

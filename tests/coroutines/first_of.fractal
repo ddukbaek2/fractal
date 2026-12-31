@@ -1,0 +1,6 @@
+Box first_of(int n){box=Box(value:0);job=coroutine box.make(n);return await job;}
+test{got=first_of(8);more=[Box(value:i,text:$"{i}") for i in 0..50];got.text=="box 8"&&got.inner.text=="in 8"&&more.length()==50;}
+test{boxes=[];
+for(i in 0..20){box=Box(value:i);job=coroutine box.make(i);made=await job;boxes.push(made);}
+[box.inner.value for box in boxes].sum()==210&&boxes[19].text=="box 19";}
+test{box=Box(value:0);a=coroutine box.make(1);x=await a;y=await a;x.value=50;y.value==50;}

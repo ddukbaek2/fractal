@@ -55,7 +55,7 @@ static bool only_joins(Node *n) { /* [f(x) for x in xs if ...].join(", ") and [c
   Node *between = n->n == 2 ? n->kids[1] : 0;
   return between && of == T_TEXT && eq(library[n->v - 1].name, "list.join") && (between->k == N_TEXT || between->k == N_NAME);
 }
-static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE; }
+static bool gives_part(Node *n) { if (!of_library(n)) return false; Built b = which(n); return b == B_GET || b == B_POP || b == B_REMOVE || b == B_TAKE || (b == B_JOIN && coroutines); }
 static Node *maker(Node *n) { /* what makes the object that n gives, or 0: it existed before */
   while (n->k == N_SOME) n = n->a;
   if (!is_ref(n->t)) return 0;
@@ -614,7 +614,7 @@ static bool belongs(Node *v, Life vl, Slot *s) { /* all that is in s belongs to 
 }
 static bool disturbs(Node *n) { /* could it give a field another value? */
   if (!n) return false;
-  if (n->k == N_SPAWN || (n->k == N_CALL && (!of_library(n) || library[n->v - 1].changes || n->b))) return true;
+  if (n->k == N_SPAWN || waits(n) || (n->k == N_CALL && (!of_library(n) || library[n->v - 1].changes || n->b))) return true;
   for (int i = 0; i < n->n; i++) if (disturbs(n->kids[i])) return true;
   return disturbs(n->a) || (n->k != N_CALL && (disturbs(n->b) || disturbs(n->c)));
 }
@@ -762,7 +762,9 @@ static Life visit_clone(Node *n) { /* everything in it is new too */
   return r;
 }
 static Life left_at(Node *n, Life l) { if (l.lo != NEVER && let_out(n)) l.hi = most(l.hi, n->level); return l; } /* it left its list here, and may end with this round */
+static void may_wait(Node *n) { if (waits(n)) loses_one(n, 0); } /* what the coroutines do meanwhile */
 static Life visit_call(Node *n) {
+  may_wait(n);
   Life a[64], r = lives(n);
   uint64_t along = 0; /* a bit for each value that belongs to what the function gives, as if it was made in it */
   int count = n->n < 64 ? n->n : 64;
@@ -789,7 +791,7 @@ static Life visit_call(Node *n) {
     if (b == B_PUSH || b == B_INSERT || b == B_PUT) store(n->kids[0], a[0], n->kids[last], a[last], n);
     if (b == B_PUT || b == B_ADD) store(n->kids[0], a[0], n->kids[1], a[1], n->kids[1]);
     if (kept_map(n)) return (Life){OUTER, OUTER, OUTER, NEVER, 0, ANYTHING, ANYTHING};
-    return !gives ? nothing : clones ? visit_clone(n) : gives_part(n) ? left_at(n, part_of(a[0])) : r;
+    return !gives ? nothing : clones ? visit_clone(n) : b == B_JOIN && gives_part(n) ? (Life){OUTER, a[0].hi, OUTER, NEVER, 0, every(a[0]) | ANYTHING, ANYTHING} : gives_part(n) ? left_at(n, part_of(a[0])) : r;
   }
   Life *g = n->inst ? &n->inst->d->gives : 0;
   uint64_t *k = n->inst ? n->inst->d->keeps : 0;
@@ -890,6 +892,7 @@ static Life visit(Node *n) {
   case N_COMP:
     l = visit(n->b);
     if (n->slot && is_ref(n->slot->type)) {
+      may_wait(n);
       if (real(n->b->t)->k == T_CHANNEL) l = made_at(least(n->level, n->slot->need), n->slot->up);
       else { demand_as(n->b, n->slot, true); l = part_of(l); }
       takes(n->slot, l, n->b, true);
@@ -897,7 +900,25 @@ static Life visit(Node *n) {
     visit(n->c);
     put_in(n, &r, n->a, 0);
     return r;
-  case N_SPAWN: for (int i = 0; i < n->a->n; i++) visit(n->a->kids[i]); return r;
+  case N_SPAWN: {
+    Node *c = n->a;
+    if (!n->shares) { for (int i = 0; i < c->n; i++) visit(c->kids[i]); return r; }
+    Inst *in = c->inst; /* it gets the objects themselves, and what it does with them happens later: nobody knows what */
+    Type *t = c->t;
+    for (int i = 0; i < c->n; i++) if (is_ref(c->kids[i]->t) && ~(in->d->shared & in->d->common) & bit_of(i)) { in->d->shared |= bit_of(i); in->d->common |= bit_of(i); dirty = true; }
+    for (int i = 0; i < c->n; i++) if (is_ref(c->kids[i]->t)) { demand(c->kids[i], NEVER, NEVER, ANYTHING); leaks(c->kids[i], 3); }
+    c->inst = 0;
+    c->t = &t_none;
+    visit_call(c);
+    c->inst = in;
+    c->t = t;
+    loses_one(n, 0);
+    r.lo = OUTER;
+    r.in = OUTER;
+    r.part |= ANYTHING;
+    r.holds |= ANYTHING;
+    return r;
+  }
   case N_CALL: return visit_call(n);
   case N_INTERP: for (int i = 0; i < n->n; i++) if (n->kids[i]->k == N_EXPR) { visit(n->kids[i]->a); if (n->kids[i]->b) visit(n->kids[i]->b); } return nothing;
   case N_RANGE: case N_BIN: visit(n->a); visit(n->b); return nothing;
@@ -1010,6 +1031,7 @@ static void follow(Node *n) {
     l = visit(n->a);
     if (pulling) demand(n->a, n->level, NEVER, 0); /* it is looked at in every round */
     if (n->slot && is_ref(n->slot->type)) {
+      may_wait(n);
       if (real(n->a->t)->k == T_CHANNEL) { join(&n->slot->life, made_at(least(n->level + 1, n->slot->need), n->slot->up)); n->slot->made = true; } /* a new one in each round */
       else { demand_as(n->a, n->slot, true); takes(n->slot, part_of(l), n->a, true); }
     }

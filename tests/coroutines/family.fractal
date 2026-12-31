@@ -1,0 +1,7 @@
+int family(int n){
+all=[0];
+jobs=[coroutine in_turn_numbers(all,i,5) for i in 0..n];
+for(job in jobs){await job;}
+return all.sum();
+}
+test{jobs=[thread family(10) for i in 0..20];[await job for job in jobs]==[225 for i in 0..20];}

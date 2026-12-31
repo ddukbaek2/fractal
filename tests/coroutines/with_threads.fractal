@@ -1,0 +1,10 @@
+int with_threads(list[int] all,int to){
+job=thread count_primes(to);
+count=await job;
+all.push(count);
+return count;
+}
+test{all=[0];jobs=[coroutine with_threads(all,1000*(i+1)) for i in 0..4];
+for(job in jobs){await job;}
+all.sort();
+all==[0,168,303,430,550];}

@@ -947,9 +947,19 @@ static Type *call_def(Node *n, Def *d) { /* x.f(...) is the function that x has 
   return call_this(n, d, !is_this(n->kids[0]) && (copy->nkept || !d->body));
 }
 #include "library.c"
+static bool waits(Node *n) { /* other coroutines go on here, and may change what they share with this function */
+  static const char *names[] = {"job.await", "job.within", "channel.receive", "inner.sleep", "inner.read_line", "inner.read_all", "inner.run", "inner.run_bytes", "inner.child_", "inner.find_address", "inner.connect",
+                                "inner.accept", "inner.receive", "inner.send", "inner.reply", "inner.finish", "inner.stream", "inner.shut", "inner.ready", "inner.answer", "inner.ask", 0};
+  if (!coroutines || !n) return false;
+  if (n->k == N_SPAWN) return n->shares;
+  if (n->k == N_FOR || n->k == N_COMP) { Node *l = n->k == N_FOR ? n->a : n->b; return l && l->k != N_RANGE && (!l->t || real(l->t)->k == T_CHANNEL); }
+  if (n->k != N_CALL || !n->v || n->inst || n->foreign) return false;
+  for (int i = 0; names[i]; i++) if (!strncmp(library[n->v - 1].name, names[i], strlen(names[i]))) return true;
+  return false;
+}
 static bool can_spill(Node *n) {
   if (!n) return false;
-  if (n->k == N_CALL && (n->inst || n->foreign || !n->v || library[n->v - 1].changes)) return true;
+  if ((n->k == N_CALL && (n->inst || n->foreign || !n->v || library[n->v - 1].changes)) || waits(n)) return true;
   for (int i = 0; i < n->n; i++) if (can_spill(n->kids[i])) return true;
   return can_spill(n->a) || can_spill(n->b) || can_spill(n->c);
 }
@@ -1382,7 +1392,7 @@ static Type *check_call(Node *n) {
       not_known(t, n->at);
       int b = built(F, name);
       if (b >= 0 && space && eq(space, "math") && strchr(name, '.')) fail(F, n->at, "write %s(x%s)", name, n->n > 1 ? ",..." : "");
-      if (eq(n->s, "await") && t->k != T_TASK) fail(F, n->at, "await takes a job, and this is %s: job=thread f(x); and later await job", tname(n->kids[0]->t));
+      if (eq(n->s, "await") && t->k != T_TASK) fail(F, n->at, "await takes a job, and this is %s: job=coroutine f(x); and later await job", tname(n->kids[0]->t));
       if (t->k == T_MAP && !n->keyed && (eq(n->s, "get") || eq(n->s, "put"))) { /* told at once, and then it counts: what goes into the Map is known from it */
         complain(F, n->at, eq(n->s, "get") ? "write m[key]" : "write m[key]=value;");
       }
@@ -1657,14 +1667,15 @@ static Type *check_(Node *n) {
       own->maker = n;
       t = own;
     }
-    if (n->inst || n->foreign || !n->v || (library[n->v - 1].changes && library[n->v - 1].b != B_PUSH && library[n->v - 1].b != B_INSERT)) spill();
+    if (n->inst || n->foreign || !n->v || (library[n->v - 1].changes && library[n->v - 1].b != B_PUSH && library[n->v - 1].b != B_INSERT) || waits(n)) spill();
     else if (library[n->v - 1].changes) fill(n->kids[0]);
     return t;
   }
   case N_SPAWN: {
     Type *t = new_type(T_TASK), *r = check(n->a);
-    if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and start that" : n->a->v ? "%s belongs to the library: write a function that calls it, and start that" : "%s is a variable: thread needs the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
+    if (!n->a->inst || n->a->k != N_CALL) fail(F, n->at, n->a->foreign ? "%s is a C function: write a function that calls it, and start that" : n->a->v ? "%s belongs to the library: write a function that calls it, and start that" : "%s is a variable: write the name of a function", !n->a->foreign && n->a->v ? library[n->a->v - 1].name : n->a->s);
     t->of = real(r)->k == T_NONE ? &t_none : r;
+    if (n->shares) spill();
     return t;
   }
   default: fail(F, n->at, "not a value");

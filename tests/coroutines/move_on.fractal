@@ -1,0 +1,17 @@
+int move_on(Box box){
+old=box.inner;
+nap(5);
+return old.value+old.text.length();
+}
+test{box=Box(inner:Box(value:7,text:"first"),boxes:[Box(value:1,text:"one"),Box(value:2,text:"two")]);
+job=coroutine move_on(box);
+other=coroutine sum_of(box.boxes);
+nap(1);
+for(i in 0..3){local=Box(boxes:[]);
+taken=box.inner;box.inner=null;
+if(taken!=null){local.boxes.push(taken);}
+last=box.boxes.pop();
+if(last!=null){local.boxes.push(last);}
+}
+more=[Box(value:i,text:$"xxxxx{i}") for i in 0..50];
+await job==12&&await other==9&&more.length()==50;}

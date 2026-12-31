@@ -446,6 +446,7 @@ struct Node {
   int64_t v;
   double f;
   bool keyed;   /* m[key] */
+  bool shares;  /* coroutine f(x) */
   bool safe;    /* an index already proven to be in range */
   bool some;    /* a variable that could hold null, but does not here */
   int outside;  /* a loop: how many variables there are outside of it. a variable that is set: its place among all */
@@ -534,7 +535,7 @@ struct Def {
   bool limits; /* the function that checks a value for a struct with a condition */
   bool flat, changed; /* flat: small, nothing but numbers in it, and never changed. it stands where it is kept and is no object. changed: it cannot be that */
 };
-struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned, often, once; char *head; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
+struct Inst { Def *d; Type **pt, **env; Type *rt; int id; File *f; int at; bool chooses, spawned, shares, often, once; char *head; }; /* f, at: who first asked for it. chooses: looks at what the object is and calls the function of that copy */
 static Def **defs;
 static int ndefs;
 
@@ -556,9 +557,10 @@ static void want(Lex *L, const char *s) {
   fail(L->f, cur(L)->at, "expected '%s' but found %s", s, seen(L));
 }
 static bool symbol(Tok *t, const char *s);
+static bool coroutines; /* the program starts some: whatever waits lets them change what they share */
 static bool copying; /* inside a struct or enum that is a copy: base is the original there */
 static bool word(const char *s) { /* from, where, as, test and raw mean something only in places where no name can stand */
-  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "this", "thread", "await", "true", "false", "null", 0};
+  static const char *w[] = {"void", "struct", "enum", "public", "if", "else", "match", "for", "in", "while", "break", "continue", "return", "this", "thread", "coroutine", "await", "true", "false", "null", 0};
   for (int i = 0; w[i]; i++) if (eq(s, w[i])) return true;
   return false;
 }
@@ -703,7 +705,7 @@ static Node *primary(Lex *L) {
     Tok *e = t + 1;
     while (symbol(e, ".") && e[1].k == K_ID) e += 2;
     Tok *then = behind_type(e);
-    if (then && symbol(then, "(") && container(t->s)) fail(L->f, t->at, eq(t->s, "list") ? "a new list is []: what goes in says the type" : eq(t->s, "job") ? "a job begins with thread: job=thread f(x);" : "write %s(): what goes in says the type", t->s);
+    if (then && symbol(then, "(") && container(t->s)) fail(L->f, t->at, eq(t->s, "list") ? "a new list is []: what goes in says the type" : eq(t->s, "job") ? "a job begins with coroutine or thread: job=coroutine f(x);" : "write %s(): what goes in says the type", t->s);
     if (then && !symbol(then, ".") && container(t->s) && ((container(e[1].s) && symbol(e + 2, "[")) || eq(e[1].s, "int") || eq(e[1].s, "float") || eq(e[1].s, "string") || eq(e[1].s, "bool") || eq(e[1].s, "char"))) fail(L->f, t->at, "a type stands here only in list[Enemy].from_json(text). a new list is [], a new map is map()");
     if (then && symbol(then, ".") && then[1].k == K_ID && eq(then[1].s, "from_json")) { /* Enemy.from_json(text) is a call like others. list[Enemy].from_json(text), map[string,int].from_json(text) */
       n = node(L, N_CALL, t->at);
@@ -814,10 +816,13 @@ static Node *unary(Lex *L) {
     n->s = "await";
     return n;
   }
-  if (got(L, "thread")) {
+  bool shares = is(L, "coroutine");
+  if (got(L, "thread") || got(L, "coroutine")) {
     Node *n = node(L, N_SPAWN, at);
+    n->shares = shares;
+    coroutines |= shares;
     n->a = postfix(L);
-    if (n->a->k != N_CALL) fail(L->f, at, "thread stands in front of a call: job=thread f(x);");
+    if (n->a->k != N_CALL) fail(L->f, at, "%s stands in front of a call: job=%s f(x);", shares ? "coroutine" : "thread", shares ? "coroutine" : "thread");
     return n;
   }
   return postfix(L);
@@ -1477,7 +1482,7 @@ int main(int argc, char **argv) {
   char *stem = fmt("%s/build/%s%s", full, test ? ".test/" : "", base), *c = fmt("%s.c", stem), *exe = fmt("%s%s", stem, win ? ".exe" : "");
   bool window = false;
   for (int i = 0; i < ninsts && !test; i++) window |= insts[i]->d->f->lib && eq(insts[i]->d->name, "open_window");
-  char *defines = fmt("%s%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "", program.words ? "#define WORDS\n" : "",
+  char *defines = fmt("%s%s%s%s%s%s%s%s%s", window ? "#define WINDOW\n" : "", program.tasks ? "#define TASKS\n" : "", program.tasks && program.foreign ? "#define CALLS_C\n" : "", program.shares ? "#define SHARES\n" : "", program.stops ? "#define STOPS\n" : "", program.ends ? "#define ENDS\n" : "", program.drops ? "#define BORN\n" : "", program.words ? "#define WORDS\n" : "",
                       getenv("FRACTAL_DIRTY") ? "#define DIRTY\n" : getenv("FRACTAL_TAKEN") ? "#define TAKEN\n" : release ? "" : "#define WATCHED\n"); /* DIRTY, for tests: what has ended is overwritten, and its place is not used again. what C leaves undefined ends the program */
   const char *cut = strstr(runtime_c, "@UNICODE@");
   char *runtime = fmt("%s%s%s", slice(runtime_c, 0, (int)(cut - runtime_c)), unicode_c, cut + 9);

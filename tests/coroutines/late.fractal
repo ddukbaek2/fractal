@@ -1,0 +1,2 @@
+int late(int n){nap(n);return n;}
+test{job=coroutine late(30);early=job.within(0.001);early==null&&job.within(9.0)==30&&await job==30;}

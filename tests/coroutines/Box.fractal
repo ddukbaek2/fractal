@@ -1,0 +1,18 @@
+struct Box{
+int value;
+string text;
+Box inner;
+list[Box] boxes;
+job[Box] work;
+Box make(int n){
+time.sleep(time.milliseconds(1));
+return Box(value:n,text:$"box {n}",inner:Box(value:n+1,text:$"in {n}"));
+}
+void begin(int n){this.work=coroutine this.make(n);}
+void fill(int times){
+for(i in 0..times){
+this.inner=Box(value:i,text:$"round {i}");
+time.sleep(time.milliseconds(1));
+}
+}
+}

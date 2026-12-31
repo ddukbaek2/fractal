@@ -132,16 +132,18 @@ L3 standard library: functions of a value are called on it: xs.push(v) text.spli
    these codespace names are taken: no folder in the project root may use them
 
 ## Concurrency
-K1 job=thread f(x);   f runs at the same time as what follows, on the threads of the computer.  v=await job;  waits for it and gives what it returned. type job[R], job[void]
-   jobs=[thread f(x) for x in xs];results=[await job for job in jobs];   (await job).length()
-   f is a function of the project, x.f(y) too. any function can await: there is no async. a job that nothing refers to any more is waited for
-   thread f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
+K1 job=coroutine f(x);   f and what follows take turns, in the same thread, and share their objects. one runs until it waits (await, time.sleep, receive, the network), then the other goes on: so no locks
+   job=thread f(x);   f runs at the same time as what follows, on the other processors. it gets copies of what it is given, and await gives a copy of the result: nothing is shared, so no locks
+   v=await job;  waits for it and gives what it returned. any function can await: there is no async. type job[R], job[void]
+   jobs=[coroutine f(x) for x in xs];results=[await job for job in jobs];   (await job).length()
+   coroutine for what waits and works on the same objects: scenes, timers, downloads. thread for long calculations. both are cheap: start one for every connection
+K2 f is a function of the project, x.f(y) too. a job that nothing refers to any more is waited for: where the variable, the list or the object that has it ends
+   coroutine f(x);  thread f(x);   when nobody needs its end: it belongs to the program, which waits for it before it ends
    job.within(2.0) waits at most 2 seconds: null when the time is over. job.stop(); ends it at its next wait, with all that it started: await gives null
-   threads are cheap: start one for every connection
-K2 threads share nothing, so there are no locks: f gets copies of what it is given, await gives a copy of the result
-K3 channel[T] sends values between threads, as copies:  names=channel();job=thread f(names);for(name in names){...}
+   between two waits nobody else changes anything. after a wait another coroutine may have: read the field again. the job of a coroutine cannot be given to a thread
+K3 channel[T] sends values between jobs, as copies:  names=channel();job=thread f(names);for(name in names){...}
    channel.send(v) never waits. channel.receive() waits, null when closed and empty. channel.receive(2.0) at most 2 seconds, then null. channel.close() ends it, for the receivers too
-   several threads may send and receive: to wait for several things let them all send into one channel. jobs and channels are not copied: every copy means the same one
+   several jobs may send and receive: to wait for several things let them all send into one channel. jobs and channels are not copied: every copy means the same one
    when everything waits, the program stops and says where
 
 ## System code
@@ -166,5 +168,5 @@ i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32  only for files, foreign code and 
 + - * wrap around when they overflow. bits are functions: bits.and(a,b)
 
 ## Keywords
-void struct enum public from if else match for in while break continue return test where it this base raw thread await true false null
+void struct enum public from if else match for in while break continue return test where it this base raw thread coroutine await true false null
 from where test raw base it may be names of variables too   [c] use

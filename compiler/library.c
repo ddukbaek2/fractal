@@ -812,7 +812,7 @@ static const char *const helpers_are[] = {"name", "equal", "hash", "clone", "ord
 static char *helper(HKind k, Type *t, Inst *order) {
   t = real(t);
   if (k == H_CLONE && (t->k == T_TASK || t->k == T_CHANNEL)) return "rt_handle_copy";
-  if (k == H_LIFT && (t->k == T_TASK || t->k == T_CHANNEL)) return "0";
+  if (k == H_LIFT && (t->k == T_TASK || t->k == T_CHANNEL)) return t->k == T_TASK && coroutines ? "rt_job_rises" : "0";
   if (k > H_ONLY && !t->def->nkept) k = (HKind)(k - H_ONLY);
   int id = 0;
   while (id < nmade && !(made[id].k == k && equal_type(made[id].t, t))) id++;
@@ -1124,7 +1124,9 @@ static char *helper(HKind k, Type *t, Inst *order) {
   case H_JOIN: {
     Type *gives = maybe(wide(t->of));
     head = fmt("static %s %s(%srt_handle *a, i64 most, const char *at)", ctype(gives), name, is_ref(gives) ? "rt_obj *to, " : "");
-    put(&b, fmt("  rt_task *t = rt_join_task(a, at, most);\n  if (!t) return %s;\n  %s v = %s;\n  return %s;\n", empty(gives), ctype(t->of), unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
+    put(&b, fmt("  rt_task *t = rt_join_task(a, at, most);\n  if (!t) return %s;\n", empty(gives)));
+    if (coroutines) put(&b, fmt("  if (t->family) { %s v = %s; return %s; }\n%s", ctype(t->of), is_ref(t->of) ? "rt_load(*(ref *)t->result)" : core(t->of)->k == T_TEXT ? "rt_text_here(*(str *)t->result)" : fmt("*(%s *)t->result", stype(t->of)), convert("v", wide(t->of), gives, 0), is_ref(gives) ? "  to = rt_home(a);\n" : ""));
+    put(&b, fmt("  %s v = %s;\n  return %s;\n", ctype(t->of), unpacked(t->of, fmt("*(%s *)t->result", is_ref(t->of) ? "void *" : ctype(t->of))), convert("v", wide(t->of), gives, 0)));
     break;
   }
   case H_SEND:

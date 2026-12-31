@@ -1,0 +1,20 @@
+int keep_old(Box box){
+old=box.inner;
+text=box.text;
+nap(20);
+if(old.text!="round 0"&&old.text!="first"){return -1;}
+if(text!="long text of a box"){return -2;}
+return old.value;
+}
+test{box=Box(value:1,text:"long text of a box",inner:Box(value:7,text:"first"));
+job=coroutine keep_old(box);
+nap(1);
+box.text=$"other text {box.value}";
+for(i in 0..100){box.inner=Box(value:i,text:$"new {i}");box.text=$"text {i}";}
+await job==7&&box.inner.value==99&&box.text=="text 99";}
+test{box=Box(text:"long text of a box",inner:Box(value:7,text:"first"));
+other=coroutine box.fill(30);
+job=coroutine keep_old(box);
+value=await job;
+await other;
+(value==7||value==0)&&box.inner.text=="round 29";}

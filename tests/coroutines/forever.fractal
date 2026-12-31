@@ -1,0 +1,11 @@
+int forever(list[int] seen,int n){
+mine=[$"{n}"];
+while(true){seen.push(n);mine.push($"{n}");nap(1);}
+return n;
+}
+test{seen=[0];jobs=[coroutine forever(seen,i) for i in 0..5];nap(10);
+for(job in jobs){job.stop();}
+got=[await job for job in jobs];
+n=seen.length();
+nap(5);
+got==[null,null,null,null,null]&&n>5&&seen.length()==n;}

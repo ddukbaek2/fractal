@@ -1,0 +1,8 @@
+int listen(channel[Box] news,Box box){
+for(one in news){box.boxes.push(one);}
+return box.boxes.length();
+}
+test{news=channel();box=Box(boxes:[]);job=coroutine listen(news,box);
+for(i in 0..30){news.send(Box(value:i,text:$"news {i}"));if(i%7==0){nap(1);}}
+news.close();
+await job==30&&box.boxes[29].text=="news 29";}

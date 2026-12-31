@@ -1,0 +1,18 @@
+void in_turn(list[string] all,string name,int times){
+for(i in 0..times){
+all.push($"{name}{i}");
+nap(1);
+}
+}
+test{all=[""];a=coroutine in_turn(all,"a",3);b=coroutine in_turn(all,"b",3);
+begun=all.length();
+await a;
+await b;
+all.sort();
+begun==1&&all==["","a0","a1","a2","b0","b1","b2"];}
+test{all=[""];
+for(i in 0..3){job=coroutine in_turn(all,$"{i}",1);}
+all==["","00","10","20"];}
+test{all=[""];jobs=[coroutine in_turn(all,"x",2) for i in 0..200];
+for(job in jobs){await job;}
+all.length()==401;}

@@ -1,0 +1,1 @@
+void nap(int n){time.sleep(time.milliseconds(n));}

@@ -43,7 +43,7 @@ static char *type_key(Type *t) {
   return b.p;
 }
 static void find_names(Program *p) {
-  int all = ndefs * 3 + ninsts * 5 + nmade * 2 + nmaps + nconstants * 2 + nthunks + nfamily + p->tests + p->ncases;
+  int all = ndefs * 3 + ninsts * 9 + nmade * 2 + nmaps + nconstants * 2 + nthunks + nfamily + p->tests + p->ncases;
   for (nnew_names = 64; nnew_names < (size_t)all * 2; nnew_names *= 2);
   new_names = need(sizeof *new_names * nnew_names);
   used_names = need(sizeof *used_names * nnew_names);
@@ -64,6 +64,10 @@ static void find_names(Program *p) {
     renamed(fmt("spawn%d", in->id), fmt("spawn_%s", s));
     renamed(fmt("task%d", in->id), fmt("task_%s", s));
     renamed(fmt("T%d", in->id), fmt("T_%s", s));
+    renamed(fmt("coroutine%d", in->id), fmt("coroutine_%s", s));
+    renamed(fmt("corun%d", in->id), fmt("corun_%s", s));
+    renamed(fmt("corise%d", in->id), fmt("corise_%s", s));
+    renamed(fmt("CT%d", in->id), fmt("CT_%s", s));
   }
   for (int i = 0; i < nmade; i++) {
     char *s = stable(fmt("helper %d %s", made[i].k, type_key(made[i].t)));

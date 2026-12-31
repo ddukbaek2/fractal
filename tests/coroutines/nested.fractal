@@ -1,0 +1,10 @@
+int nested(int depth,list[int] seen){
+if(depth==0){nap(1);return 1;}
+left=coroutine nested(depth-1,seen);
+right=coroutine nested(depth-1,seen);
+total=await left+await right;
+seen.push(depth);
+return total;
+}
+test{seen=[0];nested(6,seen)==64&&seen.length()==64;}
+test{seen=[0];job=coroutine nested(4,seen);await job==16&&seen.length()==16;}

@@ -1,0 +1,5 @@
+job[Box] made_by(Box box,int n){
+return coroutine box.make(n);
+}
+test{box=Box(value:0);job=made_by(box,5);got=await job;got.text=="box 5"&&got.inner.text=="in 5";}
+test{box=Box(value:0);box.begin(3);got=await box.work;box.work=null;[Box(value:i) for i in 0..50].length()==50&&got.inner.value==4;}

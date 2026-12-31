@@ -1,0 +1,1 @@
+void in_turn_numbers(list[int] all,int n,int times){for(i in 0..times){all.push(n);nap(1);}}

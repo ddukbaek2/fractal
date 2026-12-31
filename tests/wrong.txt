@@ -359,6 +359,45 @@ return 0;
 }
 --- work.fractal
 void work(channel[int] c){for(x in c){io.print($"{x}");}}
+=== main.fractal:4: stopped: everything waits, so nothing can go on: await at main.fractal:4, receive() at work.fractal:1
+int main(){
+c=channel();
+job=coroutine work(c);
+await job;
+return 0;
+}
+--- work.fractal
+void work(channel[int] c){for(x in c){io.print($"{x}");}}
+=== main.fractal:3: stopped: a coroutine cannot end what its own job belongs to
+int main(){
+game=Game();
+game.run=coroutine game.loop();
+await game.run;
+return 0;
+}
+--- Game.fractal
+struct Game{
+job[void] run;
+void loop(){destroy(this.run);}
+}
+=== stopped: the job of a coroutine cannot be copied: it stays with the objects that it works with
+int main(){
+game=Game();
+game.run=coroutine work();
+other=thread look(game);
+return await other;
+}
+--- Game.fractal
+struct Game{job[void] run;}
+--- work.fractal
+void work(){}
+--- look.fractal
+int look(Game game){return 0;}
+=== main.fractal:2:5: error: coroutine stands in front of a call: job=coroutine f(x);
+int main(){
+job=coroutine 3;
+return 0;
+}
 === main.fractal:4: stopped: send() to a channel that is closed
 int main(){
 c=channel();
@@ -390,7 +429,7 @@ int main(){
 task=thread 3;
 return 0;
 }
-=== await takes a job, and this is int: job=thread f(x); and later await job
+=== await takes a job, and this is int: job=coroutine f(x); and later await job
 int main(){
 x=await work(1);
 return 0;

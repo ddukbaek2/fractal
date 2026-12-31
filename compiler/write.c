@@ -438,6 +438,7 @@ static char *place(Node *n) { /* a field or element, checked, ready to read or w
 /* ---------- what functions may do ---------- */
 static void dropping(void) { if (!I->d->drops) I->d->drops = dirty = true; if (!anywhere_drops) anywhere_drops = dirty = true; }
 static void ending(void) { dropping(); if (!I->d->ends) I->d->ends = dirty = true; if (!anywhere_ends) anywhere_ends = dirty = true; }
+static void meanwhile(void) { if (anywhere_ends) ending(); if (anywhere_drops) dropping(); } /* this waits: other coroutines go on */
 static void may(Def *d) { if (d->ends) ending(); if (d->drops) dropping(); }
 /* v was computed, then something that may destroy it runs, then v is used: an object that was destroyed is null */
 static void held(char *v, Type *t, bool more) { if (careful && more && is_ref(t) && mortal(t)) line("RT_HERE(%s);", v); }
@@ -608,6 +609,7 @@ static char *open_for(Slot *s, Node *src, Node *at, Node *body, Rounds **rounds)
     return v;
   }
   Type *t = real(src->t);
+  if (t->k == T_CHANNEL && coroutines) meanwhile();
   if (t->k == T_CHANNEL) { /* until it is closed and empty. what comes out of it belongs to the round */
     char *c = temp(src->t, object(src));
     Node receive = {.k = N_CALL, .t = wide(t->of)};
@@ -759,6 +761,8 @@ static char *gen_foreign(Node *n) { /* found by name when it is called for the f
 }
 static Inst **spawned; /* the functions that tasks run */
 static int nspawned;
+static Inst **shared_by; /* the functions that coroutines run */
+static int nshared_by;
 static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the job */
   Node *c = n->a;
   Inst *in = c->inst = by_itself(c->inst);
@@ -766,10 +770,19 @@ static char *gen_spawn(Node *n, bool alone) { /* alone: nobody keeps the job */
   bool *more = need((size_t)c->n + 1);
   Buf b = {0};
   has_tasks = true;
-  if (!in->spawned) { in->spawned = true; ADD(spawned, nspawned, in); }
+  if (n->shares) { if (!in->shares) { in->shares = true; ADD(shared_by, nshared_by, in); } }
+  else if (!in->spawned) { in->spawned = true; ADD(spawned, nspawned, in); }
   for (int i = c->n - 1; i > 0; i--) more[i - 1] = more[i] || calls(c->kids[i]);
   for (int i = 0; i < c->n; i++) v[i] = temp(in->pt[i], as(c->kids[i], in->pt[i]));
   for (int i = 0; i < c->n; i++) held(v[i], in->pt[i], more[i]);
+  if (n->shares) {
+    put(&b, fmt("coroutine%d(%s, %s, %d", in->id, alone ? "0" : made_in(n), where(n), alone));
+    for (int i = 0; i < c->n; i++) put(&b, fmt(", %s", v[i]));
+    put(&b, ")");
+    meanwhile(); /* where the job ends, this function waits */
+    if (alone) { line("%s;", b.p); return ""; }
+    return temp(n->t, b.p);
+  }
   put(&b, alone ? "rt_go_(" : fmt("rt_go(%s, ", made_in(n)));
   put(&b, fmt("spawn%d(%s", in->id, where(n)));
   for (int i = 0; i < c->n; i++) put(&b, fmt(", %s", v[i]));
@@ -806,7 +819,41 @@ static void compile_spawn(Inst *in) { /* taskN runs f in another heap, spawnN gi
   put(&b, "  return t;\n}\n");
   put(&bodies, b.p);
 }
+static char *kept_value(Type *t, char *v) { return is_ref(t) ? fmt("rt_load(%s)", v) : v; }
+static void compile_shared(Inst *in) { /* coroutineN puts what f gets into the job, corunN runs f with that, coriseN: the job lasts longer */
+  Def *d = in->d;
+  Buf head = {0}, b = {0};
+  int id = in->id;
+  Type *r = real(in->rt);
+  bool gives = is_ref(r), rises = gives;
+  put(&types, fmt("struct CT%d { int none;", id));
+  for (int i = 0; i < d->nfields; i++) { put(&types, fmt(" %s a%d;", stype(in->pt[i]), i)); rises |= is_ref(in->pt[i]); }
+  put(&types, " };\n");
+  put(&b, fmt("static void corun%d(rt_task *t) {\n  struct CT%d *g = (struct CT%d *)t->given;\n  rt_obj *own = rt_block();\n", id, id, id));
+  put(&b, r->k == T_NONE ? "  " : fmt("  %s v = ", ctype(r)));
+  put(&b, fmt("f%d_%s(%s%s", id, d->name, fills(in) ? "own, rt_list_new(own)" : gives ? "own" : "", told(in) ? gives ? ", t->where" : "t->where" : ""));
+  for (int i = 0; i < d->nfields; i++) put(&b, fmt("%s%s", i || told(in) || gives ? ", " : "", kept_value(in->pt[i], fmt("g->a%d", i))));
+  put(&b, ");\n");
+  if (r->k != T_NONE) put(&b, fmt("  *(%s *)t->result = %s;\n", stype(r), stored("v", r, "(rt_obj *)t->handle", false, 0)));
+  put(&b, "  rt_block_end(own);\n}\n");
+  if (rises) {
+    put(&b, fmt("static void corise%d(rt_task *t) {\n  struct CT%d *g = (struct CT%d *)t->given;\n  (void)g;\n", id, id, id));
+    for (int i = 0; i < d->nfields; i++) if (is_ref(in->pt[i])) put(&b, fmt("  rt_rises(g->a%d, %s);\n", i, lifter(in->pt[i])));
+    if (gives) put(&b, fmt("  if (t->done) rt_rises(*(ref *)t->result, %s);\n", lifter(r)));
+    put(&b, "}\n");
+  }
+  put(&head, fmt("static rt_handle *coroutine%d(rt_obj *to, const char *at, int alone", id));
+  for (int i = 0; i < d->nfields; i++) put(&head, fmt(", %s a%d", ctype(in->pt[i]), i));
+  put(&head, ")");
+  put(&protos, fmt("%s;\n", head.p));
+  put(&b, fmt("%s {\n  rt_task *t = rt_task_new(sizeof(struct CT%d), corun%d, at);\n  struct CT%d *g = (struct CT%d *)t->given;\n  (void)g;\n  rt_handle *h = rt_coroutine_new(to, t, alone);\n", head.p, id, id, id, id));
+  for (int i = 0; i < d->nfields; i++) put(&b, fmt("  g->a%d = %s;\n", i, stored(fmt("a%d", i), in->pt[i], "(rt_obj *)h", false, 0)));
+  if (rises) put(&b, fmt("  t->rise = corise%d;\n", id));
+  put(&b, "  rt_coroutine_go(t);\n  return h;\n}\n");
+  put(&bodies, b.p);
+}
 static char *gen_call(Node *n) {
+  if (waits(n)) meanwhile();
   if (n->te) { char *text = temp(&t_text, as(n->kids[0], &t_text)); return temp(n->t, is_ref(n->t) ? fmt("%s(%s, %s)", helper(H_FROM, n->t, 0), made_in(n), text) : fmt("%s(%s)", helper(H_FROM, n->t, 0), text)); }
   if (n->foreign) return gen_foreign(n);
   if (n->inst) return gen_inst(n);
@@ -1270,6 +1317,7 @@ static bool makes(Node *n) { /* could this code make text or objects? */
 }
 static bool drops(Node *n) { /* could it take an object or a text out of its place? */
   if (!n) return false;
+  if (waits(n) && anywhere_drops) return true;
   if (n->k == N_DESTROY || (n->k == N_SET && !n->swaps && (n->filters || (n->a->k != N_NAME && heavy(n->a->t))))) return true;
   if (n->k == N_CALL) {
     if (n->inst ? n->inst->d->drops : !n->v ? anywhere_drops : 0) return true;
@@ -1285,7 +1333,7 @@ static bool sets(Node *n, const char *name) { /* could running n change the vari
   if (n->k == N_SET && n->a->k == N_NAME && eq(n->a->s, name)) return true;
   if ((n->k == N_FOR || n->k == N_COMP) && eq(n->s, name)) return true;
   if (n->k == N_DESTROY || n->k == N_MATCH) return true;
-  if (n->k == N_CALL && (n->inst || !n->v || library[n->v - 1].changes)) return true;
+  if ((n->k == N_CALL && (n->inst || !n->v || library[n->v - 1].changes)) || waits(n)) return true;
   for (int i = 0; i < n->n; i++) if (sets(n->kids[i], name)) return true;
   return sets(n->a, name) || sets(n->b, name) || sets(n->c, name);
 }
@@ -1983,7 +2031,7 @@ static void compile_thunk(Thunk t) {
 /* ---------- the whole program ---------- */
 /* Everything is compiled, and once more when a later function told something about an earlier one: that a field can be null,
    that a function gives a copy, or that calling it can end an object. Nothing is ever taken back, so this comes to an end. */
-typedef struct { char *code, *numbers; bool entry, foreign, tasks, stops, ends, drops, words; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
+typedef struct { char *code, *numbers; bool entry, foreign, tasks, stops, shares, ends, drops, words; int tests; int *cases, ncases; } Program; /* cases: the tags for CASES in the runtime */
 static bool settled(Type *t) {
   t = real(t);
   for (int i = 0; i < t->nin; i++) if (!settled(t->in[i])) return false;
@@ -2053,7 +2101,7 @@ static void keep_apart(Inst *entry) {
 static char *def_key(Def *d) { return d ? fmt("%s:%s/%s", d->f ? d->f->path : "", d->outer ? def_key(d->outer) : "", d->name) : ""; }
 static Program write_program(bool test) {
   in_test = test;
-  static volatile int passes, i, j, made_functions, made_thunks, made_spawned;
+  static volatile int passes, i, j, made_functions, made_thunks, made_spawned, made_shared;
   static Program p;
   static Inst *entry;
   static Buf start;
@@ -2069,8 +2117,8 @@ static Program write_program(bool test) {
     nedges = in_comp = 0;
     edges = 0;
     replaces = false;
-    ninsts = nmade = nmaps = nthunks = nfamily = nspawned = 0;
-    insts = spawned = 0; made = 0; maps = family = 0; thunks = 0;
+    ninsts = nmade = nmaps = nthunks = nfamily = nspawned = nshared_by = 0;
+    insts = spawned = shared_by = 0; made = 0; maps = family = 0; thunks = 0;
     entry = 0;
     p.tests = 0;
     lib_file = 0;
@@ -2092,10 +2140,11 @@ static Program write_program(bool test) {
       }
     }
     if (test) put(&start, "static i64 fractal_main(void) {\n  i64 bad = 0;\n");
-    for (i = made_functions = made_thunks = made_spawned = 0; ; ) {
+    for (i = made_functions = made_thunks = made_spawned = made_shared = 0; ; ) {
       if (made_functions < ninsts) { nmet = 0; if (!setjmp(give_up)) compile_function(insts[made_functions]); else compile_met(); made_functions++; continue; }
       if (made_thunks < nthunks) { nmet = 0; if (!setjmp(give_up)) compile_thunk(thunks[made_thunks]); else compile_met(); made_thunks++; continue; }
       if (made_spawned < nspawned) { if (!nerrors) compile_spawn(spawned[made_spawned]); made_spawned++; continue; }
+      if (made_shared < nshared_by) { if (!nerrors) compile_shared(shared_by[made_shared]); made_shared++; continue; }
       if (!test || i >= ndefs) break;
       if (defs[i]->f->lib) { i++; continue; }
       for (j = 0; j < defs[i]->ntests; j++) {
@@ -2132,6 +2181,7 @@ static Program write_program(bool test) {
   p.foreign = foreign_code;
   p.tasks = has_tasks;
   p.stops = stops;
+  p.shares = coroutines;
   p.ends = anywhere_ends;
   p.drops = replaces;
   p.words = words && !anywhere_ends;
