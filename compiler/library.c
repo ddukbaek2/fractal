@@ -305,6 +305,7 @@ static Type *check_built(Node *n, int at) {
     return maybe(&t_text);
   case B_LENGTH: return &t_int;
   case B_TEXT:
+    if (real(t->of)->k == T_MAYBE && (core(t->of)->k == T_CHAR || core(t->of)->k == T_INT)) { n->kids[0] = each_of(n->kids[0], true); t = core(check(n->kids[0])); }
     if (real(t->of)->k == T_CHAR) return &t_text;
     if (real(t->of)->k == T_INT && real(t->of)->w == -8) return maybe(&t_text);
     fail(F, n->at, "text() is for char[] and u8[] but this is %s", tname(t));

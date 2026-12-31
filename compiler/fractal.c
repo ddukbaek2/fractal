@@ -409,7 +409,7 @@ typedef struct Node Node;
    key: the key of a Map, the Err of a Result.  T_FN with def or lib: this very function, so calls go straight to it.
    T_PTR: of = what it points to, 0 when nobody said. always can be null.
    from: the code that made the list, Map or Result, or, if written, the type in a definition: that is where it says that it holds null. */
-struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from; bool written; };
+struct Type { TKind k; int w; Type *of, *key; Def *def; Type **in; int nin, lib; Node *from, *maker; bool written; }; /* maker: the call of the library that made this list */
 static Type t_none = {T_NONE}, t_int = {T_INT}, t_u64 = {T_INT, .w = -64}, t_i128 = {T_INT, .w = 128}, t_float = {T_FLOAT}, t_bool = {T_BOOL}, t_char = {T_CHAR}, t_text = {T_TEXT}, t_null = {T_NULL};
 
 /* what is known about a value, see lifetime.c. lo, hi: the longest and the shortest it may live. in: the longest that something in it may live. need: how long that is needed.
@@ -467,6 +467,7 @@ struct Node {
   Node *value; /* constant */
   Field *field; /* the field this reads, or the case it names */
   Type *hint, *hint_key; int epoch; /* what a later line of the same function told about it */
+  int any_null; /* the T of the library function that is called here holds null: in this epoch */
   int nulls; /* what it makes holds null: in this epoch. in a written type: not 0 */
   /* filled by lifetime.c, for what makes an object */
   int level, inner; /* how many loops are around the block that owns it, and how long what is in it is needed */

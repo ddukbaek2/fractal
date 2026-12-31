@@ -94,7 +94,7 @@ static char *as_written(Node *n) { /* n as it is written, "" when it is long */
 }
 static char *where_null(Node *n) { /* file.fractal:12, and what it is */
   char *w = where(n), *what = as_written(n);
-  return *w != '"' || !*what || strlen(what) > 60 ? w : fmt("%.*s\\t%s\"", (int)strlen(w) - 1, w, what);
+  return *w != '"' || !*what || !strcmp(what, "each_") || strlen(what) > 60 ? w : fmt("%.*s\\t%s\"", (int)strlen(w) - 1, w, what);
 }
 static char *var(Slot *s) { return fmt("v%d_%s", s->id, s->name); }
 static char *left_of(Slot *s) { return fmt("left%s", var(s)); } /* C: does the value of this variable belong to nothing? 2: and it was moved, so that it lasts for the next round */

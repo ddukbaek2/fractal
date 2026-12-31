@@ -5874,3 +5874,76 @@ return this;
 }
 --- ../expected
 row me 3 3 4 [4] Counter(n:103,xs:[1,1,11],rows:[[1,2],[3,20]])
+=== lists of char, u8 and int that get values which may be null
+--- main.fractal
+int main(){
+c=Cell(ink:'c',n:99);
+if(io.arguments().length()>5){c=Cell();}
+xs=[];
+xs.push(c.ink);
+ys="ab".chars();
+ys.push(c.ink);
+u8[] b=[];
+b.push(c.n);
+zs="ab".bytes();
+zs.push(c.n);
+zs.push(c.n+256);
+big=c.n;
+if(big>5){big=c.n+257;}
+zs.push(big);
+ws="ab".chars();
+ws[0]=null;
+io.print($"{xs.text()} {ys.text()} {b.text()} {zs.text()} {ws} {ys}");
+return 0;
+}
+--- Cell.fractal
+struct Cell{
+char ink;
+int n;
+}
+--- ../expected
+c abc c abccd [null,'b'] ['a','b','c']
+=== lists that the library makes get null, also those inside of other lists
+--- main.fractal
+int main(){
+c=Cell(n:4);
+if(io.arguments().length()>5){c=Cell();}
+p=[1,2,3].chunks(2);
+p[0].push(null);
+p[1].push(c.n);
+xs=[5,6,7];
+q=xs.chunks(2);
+q[1][0]=null;
+fs=[1.5,2.5].chunks(1);
+fs[0].push(null);
+io.print($"{p} {xs} {q} {fs} {xs.sum()}");
+b="ab".bytes();
+b.push(null);
+u="x=".utf16();
+u[0]=null;
+r=[[1,2],[3]].flatten();
+r.push(null);
+d=[1,2,2].distinct();
+d.insert(0,null);
+k=marks();
+k.push(null);
+io.print($"{b} {u} {r} {d} {k} {marks()}");
+for(piece in "abc".chars().chunks(2)){
+piece.push(null);
+io.print($"{piece}");
+}
+return 0;
+}
+--- marks.fractal
+char[] marks(){
+return "yz".chars();
+}
+--- Cell.fractal
+struct Cell{
+int n;
+}
+--- ../expected
+[[1,2,null],[3,4]] [5,6,7] [[5,6],[null]] [[1.5,null],[2.5]] 18
+[97,98,null] [null,61] [1,2,3,null] [null,1,2] ['y','z',null] ['y','z']
+['a','b',null]
+['c',null]

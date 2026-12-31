@@ -78,8 +78,14 @@ static void made_by(Type *t, Node *n) { /* a list, Map or Result that this code 
 static bool holds_null(Type *t) { /* the values in this list, Map or Result can be null from now on. false: it is made in the library */
   t = real(t);
   if (is_ref(t->of) || real(t->of)->k == T_MAYBE) return true;
+  if (t->maker) { /* s.chars() gets null: it is made anew then, see each_of */
+    if (t->maker->nulls != epoch) { t->maker->nulls = epoch; again = true; }
+    t->of = maybe(t->of);
+    return true;
+  }
   if (!t->from) {
     if (t->of->k != T_OPEN || !t->of->of) return false;
+    if (t->of->maker && t->of->maker->any_null != epoch) { t->of->maker->any_null = epoch; again = true; } /* what the function was given has to hold it too */
     t->of->of = maybe(t->of->of); /* T of a library function */
     return true;
   }
@@ -723,6 +729,15 @@ static Type *there(Node **p) { /* the program stops here if it is null */
   *p = s;
   return s->t;
 }
+static Node *each_of(Node *list, bool sure) { /* [x for x in list]. sure: the program stops where x is null */
+  Node *c = node(0, N_COMP, list->at);
+  c->s = "each_";
+  c->a = node(0, N_NAME, list->at);
+  c->a->s = c->s;
+  c->b = list;
+  if (sure) { Node *s = node(0, N_SOME, list->at); s->a = c->a; c->a = s; }
+  return c;
+}
 static bool null_or_flat(Type *t) { return real(t)->k == T_MAYBE && in_place(core(t)); }
 /* n is used, not only passed on: from here on it is not null. the program stops if it was */
 static Type *used(Node **p) {
@@ -919,6 +934,10 @@ static Type *call_this(Node *n, Def *d, bool chooses) { /* just this function */
     if (real(w)->k != T_OPEN && !equal_type(t, w) && adapts(t, w)) pt[i] = t;
     else keep(n->kids[i], &pt[i], d->fields[i].name);
     if (real(w)->k == T_FN && (t->def || t->lib)) pt[i] = t;
+  }
+  if (lib) for (int i = 0; i < 26; i++) if (mine[i] && mine[i]->k == T_OPEN) {
+    if (n->any_null && n->any_null == epoch && mine[i]->of && !is_ref(mine[i]->of) && real(mine[i]->of)->k != T_MAYBE && real(mine[i]->of)->k != T_OPEN) mine[i]->of = maybe(mine[i]->of);
+    mine[i]->maker = n;
   }
   if (lib) for (int i = 0; i < n->n; i++) if (object_type(real(pt[i])) && !equal_type(n->kids[i]->t, pt[i])) fits(n->kids[i], pt[i], d->fields[i].name); /* T turned out to hold null */
   n->inst = instance(d, pt, mine, chooses);
@@ -1580,7 +1599,8 @@ static Type *check_(Node *n) {
     Type *of = open_type(n), *t = list_of(of), *a = real(n->a->t);
     made_by(t, n);
     if (a->k == T_NULL || a->k == T_MAYBE) holds_null(t);
-    if (of->of) fits(n->a, t->of, "this list");
+    if (!strcmp(n->s, "each_") && real(n->b->t)->k == T_LIST) of->of = core(real(n->b->t)->of); /* each_of: u8 stays u8 */
+    else if (of->of) fits(n->a, t->of, "this list");
     else if (a->k != T_NULL) of->of = a->k == T_MAYBE ? a->of : n->a->t;
     return t;
   }
@@ -1649,7 +1669,22 @@ static Type *check_(Node *n) {
     return wide(t->of);
   }
   case N_CALL: {
+    if (n->nulls && n->nulls == epoch) { /* a list of the library that holds null from now on */
+      Node *call = node(0, N_CALL, n->at), *l;
+      *call = *n;
+      call->nulls = 0;
+      l = each_of(call, false);
+      l->nulls = epoch;
+      *n = *l;
+      return check_(n);
+    }
     Type *t = check_call(n);
+    if ((n->inst ? n->inst->d->f->lib : !n->foreign && n->v) && real(t)->k == T_LIST && !real(t)->from && !is_ref(real(t)->of) && real(real(t)->of)->k != T_MAYBE && real(real(t)->of)->k != T_OPEN) {
+      Type *own = new_type(T_LIST);
+      *own = *real(t);
+      own->maker = n;
+      t = own;
+    }
     if (n->inst || n->foreign || !n->v || (library[n->v - 1].changes && library[n->v - 1].b != B_PUSH && library[n->v - 1].b != B_INSERT)) spill();
     else if (library[n->v - 1].changes) fill(n->kids[0]);
     return t;
