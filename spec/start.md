@@ -59,7 +59,7 @@ return 0;
 - Numbers mix: `1.0*a/b` is a float, `7/2` is 3. From float to int: `math.floor(x)`. From text: `text.parse_int()`. From a char: `c.code()`, and back `char.from_code(n)`. There are no casts.
 - Text with values in it: `$"{name}: {count+1}"`. This is how texts are joined, `+` is for numbers. `{x:F2}` two digits behind the point, `{n:D3}` 007, `{n:X}` hex, `{s,-12}` and `{n,6}` fill up with spaces to a width in characters, which can be a variable too: `{s,-width}`, `{{ }}` are braces. Characters are `'a'`, in both `\n \t \" \' \\ \u{1F600}`.
 - `== != < <= > >= && || !`. `==` compares the contents of everything, texts and lists too.
-- Lists: `[a,b]`, `xs[i]`, `xs[a..b]` (without b), `xs[a..]`, `[f(x) for x in xs if c]`.
+- Lists: `[a,b]`, `xs[i]`, `xs[a..b]` (without b), `xs[a..]`, `[f(x) for x in xs if c]`, `[0 for i in 0..n]`.
 - When an object ends is the work of the compiler. `destroy(x);` ends one early, only where a long running program needs it.
 
 ## Statements
@@ -126,9 +126,10 @@ numbers string char bool  Comparison compare(other)     enum Comparison{Less,Equ
 list[T]     int length()  push(v)  insert(i,v)  pop() or null  T remove(i)  list[T] concatenate(b)  bool contains(v)  int find(v) or null
             reverse()  sort()  sort_by(keys)  (both in place, stable)  sum()  minimum() maximum() or null  list[string]: string join(between)  list[char]: string text()
 int         7/2 is 3, -7/2 is -3, -7%2 is -1. more than 64 bits go around at the end.  bits.and(a,b) or xor not(a) shift_left(a,n) shift_right(a,n)
-string      int length() (bytes. characters: s.chars().length())  char s[i]  s[a..b]  list[string] split(between)  list[string] lines()  list[char] chars()  list[u8] bytes()  trim() trim_start() trim_end()  upper() lower()
+string      int length() (bytes. characters: s.chars().length())  char s[i]  s[a..b]  list[string] split(between)  list[string] lines()  list[char] chars()  list[u8] bytes()  trim() trim_start() trim_end() (spaces, tabs, line ends)  trim(" ") trim_end("0") (only these characters)  upper() lower()
             replace(old,new)  int find(part) find(part,start) or null  bool contains(part) starts(part) ends(part)  int parse_int() or null  float parse_float() or null
 list[u8]    string text() or null (it is not UTF-8)
+pattern     p=Pattern(text:"^[0-9]{1,4}$")  bool p.is_in(s)  Match p.find(s) or null  list[Match] p.find_all(s)  string p.replace(s,new)     Match: list[string] groups (0: all of it)  int start end
 char        bool is_letter() is_digit() is_space()  upper() lower()  int code()
 map[K,V]    int length()  m[k] or null  m[k]=v;  V remove(k) or null  bool contains(k)  list[K] keys()  list[V] values()   in the order in which keys came in
 set[T]      int length()  bool add(v) (false: it was there)  bool remove(v)  bool contains(v)
@@ -140,8 +141,9 @@ process     exit(code)
 ```
 Exactly:
 - `parse_int` takes a sign and the digits 0 to 9. Everything else gives null: `""`, spaces, `1.5`, more than 64 bits. `parse_float` takes `.5` `5.` `1e3` too.
+- What a text has to look like is said with a pattern, not with a loop over its characters: `if(!Pattern(text:"^[a-z]+$").is_in(name)){return null;}`. `^` and `$` are for the whole text, without them it may stand anywhere. Its parts come with it: `m=Pattern(text:"^([0-9]{4})-([0-9]{2})$").find(s);if(m==null){return null;}year=m.groups[1].parse_int();`. In a text `\d` is written `\\d`. A pattern that the program puts together is made with `p=pattern.parse($"^{word}$");`, null when it is a wrong one.
 - `split` keeps empty parts: `"a,,b,"` has 4, `""` has 1. `lines` ends a line at `\n` or `\r\n`, behind the last one is no empty line.
-- `is_digit is_letter is_space` are for all of Unicode. A digit 0 to 9: `c>='0'&&c<='9'`, its number: `c.code()-48`.
+- `is_digit is_letter is_space` are for all of Unicode. A digit 0 to 9 is `c>='0'&&c<='9'`, its number `c.code()-48`.
 - A place outside of a text or list stops the program, also in `xs[a..b]`. `xs[n..]` is empty when n is the length. `xs[a..b]` is a list of its own. `for(i in a..b)` has no round when b<=a.
 - `file.read` leaves out a BOM at the start, and bytes that are not UTF-8 become `\u{FFFD}`. Where such a file has to be refused: `data=file.read_bytes(path);text=data.text();`, text is null then, and a BOM stays in it.
 - Texts are ordered by the numbers of their characters: `"B"<"a"`. To sort by two things sort by the second one first: `xs.sort_by([x.name for x in xs]);xs.sort_by([-x.size for x in xs]);`.
