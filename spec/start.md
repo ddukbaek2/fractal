@@ -1,4 +1,4 @@
-# Fractal 0.0.47
+# Fractal 0.0.48
 
 This page is the grammar of Fractal, for the version of the compiler that prints it. Write by this page, not from memory of another language: every situation has one form, and what is not in the grammar is a build error. The compiler corrects nothing.
 

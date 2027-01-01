@@ -3,7 +3,7 @@
 **A native programming language written by AI, not by humans.**
 사람이 아니라 AI가 코딩하는 네이티브 프로그래밍 언어 · 미래지향 언어
 
-> **Status: in development.** The specification is at 0.0.47. The compiler builds and runs a large part of the language on Windows, Mac and Linux: structs with their functions and copies, enums, lists, maps, sets, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, threads and channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. All tests pass on Windows, Mac and Linux, each on x64 and on arm64, [after every change](https://github.com/ddukbaek2/fractal/actions).
+> **Status: in development.** The specification is at 0.0.48. The compiler builds and runs a large part of the language on Windows, Mac and Linux: structs with their functions and copies, enums, lists, maps, sets, text, regular expressions, files, other programs, HTTP and TCP, time, dates, random numbers, JSON and tests, with the standard library for them, threads and channels between them, windows with drawing, input and sound, WebSocket, and C functions, pointers and callbacks. All tests pass on Windows, Mac and Linux, each on x64 and on arm64, [after every change](https://github.com/ddukbaek2/fractal/actions).
 
 Today's languages are made for people. Fractal gives up being written by hand and is designed for one thing: an AI should read and write it cheaply and never have to guess.
 

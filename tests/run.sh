@@ -76,7 +76,7 @@ io.write($"{i}");
 return 0;
 }
 END
-out=$("$fractal" write "$dir/cut" -- 2>&1 <<'END'
+cat > "$dir/pieces.txt" <<'END' # not inside of $( ): the bash of a Mac counts the brackets in it
 main{}else if(i==2){io.write("b");}}={}else if(i==2||i==4){
 io.write("b");
 }else if(i==3){
@@ -86,7 +86,7 @@ main{i==1){io.write("a");}={i==1){io.write("A");}
 main{else{io}={else{io}
 int more(){return 1;}
 END
-)
+out=$("$fractal" write "$dir/cut" -- 2>&1 < "$dir/pieces.txt")
 case $out in *0Abcb) ;; *) bad=1; echo "FAILED pieces from the middle of the code: $out" ;; esac
 [ -f "$dir/cut/more.fractal" ] || { bad=1; echo "FAILED what stands behind a piece"; }
 out=$(printf 'else if(i==9){io.write("z");}
