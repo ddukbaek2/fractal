@@ -720,13 +720,15 @@ typedef u32 ref;
 #define REF(o) NO(o)
 #endif
 /* Value.Int(3) of an enum Value{Int(int n),...,List(Value[] all)}: small values need no object. they stand in the reference itself:
-   the lowest bit is 1, then comes the case, then the number. b: how many bits stand before the number. a number that is too large gets an object */
+   the lowest bit is 1, then comes the case, then the number. b: how many bits stand before the number. a number that is too large gets an object.
+   a number that could be null has one more bit before it: 1 is null */
 #ifdef WORDS
 #define IS_WORD(v) ((u64)(v) & 1)
 #else
 #define IS_WORD(v) 0
 #endif
 #define NO_OBJECT(v) (!(v) || IS_WORD(v))
+#define RT_OWN(f, h, v) ({ void *v_ = (v); NO_OBJECT(v_) ? (ref)(u64)v_ : f(h, v_); }) /* only an object has to be copied */
 #define WORD(n, k, b) ((void *)((u64)(n) << (b) | (u64)(k) << 1 | 1))
 #define WORD_CASE(v, b) ((i64)((u64)(v) >> 1 & ((1ull << ((b) - 1)) - 1)))
 #define WORD_INT(v, b) ((i64)(u64)(v) >> (b))
@@ -1031,19 +1033,20 @@ __attribute__((returns_nonnull)) static inline void *rt_new(rt_obj *to, u64 size
   rt_attach(to, o);
   return o;
 }
-__attribute__((noinline, cold)) static void *rt_large_word(rt_obj *to, u64 n, i64 k, u64 size) { /* it does not fit: the case and the number stand in an object, as those of the other cases do */
+__attribute__((noinline, cold)) static void *rt_large_word(rt_obj *to, u64 n, i64 k, u64 size, _Bool maybe) { /* it does not fit: the case and the number stand in an object, as those of the other cases do */
   rt_obj *o = rt_new(to, size, 0);
   any64 *w = (any64 *)(o + 1);
   w[0] = (u64)k;
   w[1] = n;
+  if (maybe) w[2] = 1; /* not null */
   return o;
 }
 /* a float: 11 - b of the 11 bits of the exponent are enough for what is not very large or very small. the sign goes to the end. 0.0 stands where the smallest one would */
 #define WORD_FLOAT_FROM(b) ((u64)(1024 - (1 << (10 - (b)))) << 53)
-static inline void *rt_word_float(rt_obj *to, double x, i64 k, int b, u64 size) {
+static inline void *rt_word_float(rt_obj *to, double x, i64 k, int b, u64 size, _Bool maybe) {
   union { double x; u64 u; } v = {x};
   u64 r = (v.u << 1 | v.u >> 63) - WORD_FLOAT_FROM(b);
-  if (!v.u) r = 0; else if (RARE(r >> (64 - b) || !r)) return rt_large_word(to, v.u, k, size);
+  if (!v.u) r = 0; else if (RARE(r >> (64 - b) || !r)) return rt_large_word(to, v.u, k, size, maybe);
   return WORD(r, k, b);
 }
 static inline double rt_float_word(const void *w, int b) {

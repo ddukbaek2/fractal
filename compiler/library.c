@@ -438,8 +438,8 @@ static bool mortal(Type *t) { /* only such objects have to be looked at before t
 /* enum Value{Int(int n),Bool(bool b),Nothing,List(Value[] all)}: values like Value.Int(3) and Value.Nothing are no objects. they stand in the reference itself, see WORD in the runtime */
 static bool anywhere_ends;
 static bool words; /* the program has such an enum */
-static bool in_a_word(Type *t) { /* a number that can stand there */
-  t = real(t);
+static bool in_a_word(Type *t) { /* a number, or null, that can stand there */
+  t = core(t);
   return (t->k == T_INT && t->w != 128) || t->k == T_FLOAT || t->k == T_BOOL || t->k == T_CHAR || (t->k == T_ENUM && !t->def->data);
 }
 static int word_bits(Type *t) { /* how many bits stand before the number. 0: every value is an object */
@@ -454,26 +454,32 @@ static int word_bits(Type *t) { /* how many bits stand before the number. 0: eve
   return b;
 }
 static bool word_case(Field *c) { return !c->nsub || (c->nsub == 1 && in_a_word(c->sub[0].t)); }
-static bool always_fits(Type *t) { t = real(t); return t->k == T_BOOL || t->k == T_CHAR || (t->k == T_INT && t->w && abs(t->w) < 64) || (t->k == T_FLOAT && t->w == 32); }
+static bool always_fits(Type *t) { t = core(t); return t->k == T_BOOL || t->k == T_CHAR || (t->k == T_INT && t->w && abs(t->w) < 64) || (t->k == T_FLOAT && t->w == 32); }
 static char *word_of(Type *t, int k, char *v, char *to) { /* C: the value of case k with v in it. to: where it goes if it gets an object */
   t = core(t);
   int b = word_bits(t);
   Field *c = &t->def->fields[k];
   char *name = struct_name(t->def);
   if (!c->nsub) return fmt("((%s *)WORD(0, %d, %d))", name, k, b);
-  Type *of = real(c->sub[0].t);
-  if (of->k == T_FLOAT && of->w) return fmt("((%s *)WORD(rt_float_bits((float)%s), %d, %d))", name, v, k, b);
-  if (of->k == T_FLOAT) return fmt("((%s *)rt_word_float(%s, %s, %d, %d, sizeof(%s)))", name, to, v, k, b, name);
-  if (always_fits(of)) return fmt("((%s *)WORD((i64)(%s)%s, %d, %d))", name, stype(of), v, k, b);
-  return fmt("(WORD_%sFITS(%s, %d) ? (%s *)WORD(%s, %d, %d) : (%s *)rt_large_word(%s, (u64)%s, %d, sizeof(%s)))", of->w == -64 ? "U" : "", v, b, name, v, k, b, name, to, v, k, name);
+  Type *of = core(c->sub[0].t);
+  bool maybe = boxed(c->sub[0].t); /* one more bit stands before the number: it is null */
+  char *null = maybe ? fmt("!%s.some ? (%s *)WORD(1, %d, %d) : ", v, name, k, b) : "";
+  if (maybe) { v = fmt("%s.v", v); b++; }
+  if (of->k == T_FLOAT && of->w) return fmt("(%s(%s *)WORD(rt_float_bits((float)%s), %d, %d))", null, name, v, k, b);
+  if (of->k == T_FLOAT) return fmt("(%s(%s *)rt_word_float(%s, %s, %d, %d, sizeof(%s), %d))", null, name, to, v, k, b, name, maybe);
+  if (always_fits(of)) return fmt("(%s(%s *)WORD((i64)(%s)%s, %d, %d))", null, name, stype(of), v, k, b);
+  return fmt("(%sWORD_%sFITS(%s, %d) ? (%s *)WORD(%s, %d, %d) : (%s *)rt_large_word(%s, (u64)%s, %d, sizeof(%s), %d))", null, of->w == -64 ? "U" : "", v, b, name, v, k, b, name, to, v, k, name, maybe);
 }
 static char *from_word(Type *t, int k, char *v) { /* C: the number in the word v, which is of case k */
   t = core(t);
   int b = word_bits(t);
-  Type *of = real(t->def->fields[k].sub[0].t);
-  if (of->k == T_FLOAT) return fmt("rt_float%s_word(%s, %d)", of->w ? "32" : "", v, b);
-  if (of->k == T_BOOL || of->k == T_CHAR || (of->k == T_INT && of->w < 0)) return fmt("((%s)WORD_UINT(%s, %d))", ctype(of), v, b);
-  return fmt("WORD_INT(%s, %d)", v, b);
+  Type *all = t->def->fields[k].sub[0].t, *of = core(all);
+  bool maybe = boxed(all);
+  if (maybe) b++;
+  char *n = of->k == T_FLOAT ? fmt("rt_float%s_word(%s, %d)", of->w ? "32" : "", v, b)
+          : of->k == T_BOOL || of->k == T_CHAR || (of->k == T_INT && of->w < 0) ? fmt("((%s)WORD_UINT(%s, %d))", ctype(of), v, b)
+          : fmt("WORD_INT(%s, %d)", v, b);
+  return maybe ? fmt("((%s){%s, !(WORD_UINT(%s, %d) & 1)})", ctype(all), n, v, b - 1) : n;
 }
 static char *load_in(char *place, Type *t) { return is_ref(t) ? fmt(mortal(t) ? "rt_load(%s)" : "rt_get(%s)", place) : place; }
 static char *equal(Type *t, char *a, char *b, char *at) { /* a C expression: are two values of type t the same? */

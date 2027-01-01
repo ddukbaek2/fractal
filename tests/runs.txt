@@ -6061,3 +6061,147 @@ f
 h
 g
 null 2 null 1 -1
+=== a value with one number or null in it stands in the reference itself: numbers that fit and those that do not, null, as text, as json and back, equal, copied, as keys
+--- main.fractal
+int main(){
+all=[];
+none=map();
+none["x"]=1;
+all.push(Part.Whole(none["y"]));
+for(n in [0,1,-1,7,288230376151711743,288230376151711744,-288230376151711744,-288230376151711745,576460752303423487,576460752303423488,-576460752303423488,-576460752303423489,9223372036854775807]){
+m=map();
+m[1]=n;
+all.push(Part.Whole(m[1]));
+}
+reals=map();
+reals[0]=0.0;
+reals[1]=-0.5;
+reals[2]=1e300;
+reals[3]=1e-300;
+reals[4]=3.25;
+reals[5]=1.0/3.0;
+for(i in 0..7){all.push(Part.Real(reals[i]));}
+flags=map();
+flags[0]=false;
+flags[1]=true;
+for(i in 0..3){all.push(Part.Flag(flags[i]));}
+signs=map();
+signs[0]='a';
+signs[1]='한';
+for(i in 0..3){all.push(Part.Sign(signs[i]));}
+kinds=map();
+kinds[0]=Kind.Red;
+kinds[1]=Kind.Blue;
+for(i in 0..3){all.push(Part.Color(kinds[i]));}
+all.push(Part.Nothing);
+all.push(Part.Many([Part.Whole(none["z"]),Part.Flag(flags[1])]));
+for(p in all){io.print($"{name(p)} {p} {p.json()}");}
+for(i in 0..all.length()){
+same="";
+for(j in 0..all.length()){if(all[i]==all[j]){same=$"{same} {j}";}}
+io.print($"{i}:{same}");
+}
+seen=set();
+for(p in all){seen.add(p);}
+for(p in all){seen.add(p);}
+io.print($"{seen.length()} {all.length()}");
+back=list[Part].from_json(all.json());
+io.print($"{back==all}");
+copy=all.clone();
+io.print($"{copy==all}");
+places=map();
+for(i in 0..all.length()){places[all[i]]=i;}
+found=0;
+for(i in 0..all.length()){if(places[back[i]]==i){found+=1;}}
+io.print($"{found}");
+return 0;
+}
+--- Kind.fractal
+enum Kind{
+Red,Green,Blue
+}
+--- Part.fractal
+enum Part{
+Whole(int n),Real(float x),Flag(bool b),Sign(char c),Color(Kind k),Nothing,Many(list[Part] all)
+}
+--- name.fractal
+string name(Part p){
+match(p){
+Whole(n){if(n==null){return "whole null";}return $"whole {n}";}
+Real(x){if(x==null){return "real null";}return $"real {x}";}
+Flag(b){if(b==null){return "flag null";}return $"flag {b}";}
+Sign(c){if(c==null){return "sign null";}return $"sign {c}";}
+Color(k){if(k==null){return "color null";}return $"color {k}";}
+Nothing{return "nothing";}
+Many(all){return $"many {all.length()}";}
+}
+}
+--- ../expected
+whole null Whole(null) {"Whole":{"n":null}}
+whole 0 Whole(0) {"Whole":{"n":0}}
+whole 1 Whole(1) {"Whole":{"n":1}}
+whole -1 Whole(-1) {"Whole":{"n":-1}}
+whole 7 Whole(7) {"Whole":{"n":7}}
+whole 288230376151711743 Whole(288230376151711743) {"Whole":{"n":288230376151711743}}
+whole 288230376151711744 Whole(288230376151711744) {"Whole":{"n":288230376151711744}}
+whole -288230376151711744 Whole(-288230376151711744) {"Whole":{"n":-288230376151711744}}
+whole -288230376151711745 Whole(-288230376151711745) {"Whole":{"n":-288230376151711745}}
+whole 576460752303423487 Whole(576460752303423487) {"Whole":{"n":576460752303423487}}
+whole 576460752303423488 Whole(576460752303423488) {"Whole":{"n":576460752303423488}}
+whole -576460752303423488 Whole(-576460752303423488) {"Whole":{"n":-576460752303423488}}
+whole -576460752303423489 Whole(-576460752303423489) {"Whole":{"n":-576460752303423489}}
+whole 9223372036854775807 Whole(9223372036854775807) {"Whole":{"n":9223372036854775807}}
+real 0 Real(0) {"Real":{"x":0}}
+real -0.5 Real(-0.5) {"Real":{"x":-0.5}}
+real 1E+300 Real(1E+300) {"Real":{"x":1E+300}}
+real 1E-300 Real(1E-300) {"Real":{"x":1E-300}}
+real 3.25 Real(3.25) {"Real":{"x":3.25}}
+real 0.3333333333333333 Real(0.3333333333333333) {"Real":{"x":0.3333333333333333}}
+real null Real(null) {"Real":{"x":null}}
+flag false Flag(false) {"Flag":{"b":false}}
+flag true Flag(true) {"Flag":{"b":true}}
+flag null Flag(null) {"Flag":{"b":null}}
+sign a Sign('a') {"Sign":{"c":"a"}}
+sign 한 Sign('한') {"Sign":{"c":"한"}}
+sign null Sign(null) {"Sign":{"c":null}}
+color Red Color(Red) {"Color":{"k":"Red"}}
+color Blue Color(Blue) {"Color":{"k":"Blue"}}
+color null Color(null) {"Color":{"k":null}}
+nothing Nothing "Nothing"
+many 2 Many([Whole(null),Flag(true)]) {"Many":{"all":[{"Whole":{"n":null}},{"Flag":{"b":true}}]}}
+0: 0
+1: 1
+2: 2
+3: 3
+4: 4
+5: 5
+6: 6
+7: 7
+8: 8
+9: 9
+10: 10
+11: 11
+12: 12
+13: 13
+14: 14
+15: 15
+16: 16
+17: 17
+18: 18
+19: 19
+20: 20
+21: 21
+22: 22
+23: 23
+24: 24
+25: 25
+26: 26
+27: 27
+28: 28
+29: 29
+30: 30
+31: 31
+32 32
+true
+true
+32

@@ -212,7 +212,7 @@ static char *gen_into(Node *n, Type *want, char *o) { /* a value of the new obje
 }
 static char *stored(char *v, Type *t, const char *owner, bool fits, Node *at) { /* C: what a field or an element of owner holds then */
   if (is_ref(t) && at && at->tells && at->tells->asks) line("%s = 0;", left_of(at->tells));
-  if (is_ref(t) && at && at->copies && is_cell(t)) return fmt("%s(%s, %s)", helper(H_OWN, t, 0), owner, v);
+  if (is_ref(t) && at && at->copies && is_cell(t)) return fmt(word_bits(t) ? "RT_OWN(%s, %s, %s)" : "%s(%s, %s)", helper(H_OWN, t, 0), owner, v);
   if (is_ref(t) && at && at->take && (at->over || at->asks)) return replaces = true, fmt("rt_take_over(&%s, %s, %s, %s)", at->over ? at->over->left : left_of(at->asks), owner, v, lifter(t));
   if (is_ref(t)) return at && at->take ? fmt("rt_take%s(%s, %s, %s)", contains_itself(t) ? "_near" : "", owner, v, lifter(t)) : fits ? fmt("rt_ref(%s)", v) : fmt("rt_store(%s, %s, %s)", owner, v, lifter(t));
   if (core(t)->k == T_TEXT) return fmt("rt_store_text(%s, %s)", owner, v);
